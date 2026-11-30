@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,20 +34,28 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 private const val META_SEPARATOR = " · "
 
+/** The meta line may wrap once so the due text is never cut at large font sizes. */
+private const val META_MAX_LINES = 2
+
 /** What a task or note row shows. Built by the screen from domain data so the row has no logic. */
 data class RowContent(
     val title: String,
     val status: ItemStatus,
     val meta: List<String> = emptyList(),
+    /** Due or overdue text, drawn before [meta] and never the part that is cut ("5 days overdue"). */
+    val due: String? = null,
     val source: String? = null,
     val pending: Boolean = false,
     val done: Boolean = false,
-    val speakable: String = title
+    val speakable: String = title,
+    /** Drawn instead of the status glyph for rows that are not items (a project's folder). */
+    val iconRes: Int? = null
 )
 
 /**
- * The shared list row: 56 dp minimum, status glyph, one-line title, a muted meta line, optional source tag
- * and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour at 40%.
+ * The shared list row: 56 dp minimum, status glyph, one-line title (two at large font), a muted meta line,
+ * optional source tag and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour
+ * at 40%.
  */
 @Composable
 fun ListRow(
@@ -89,7 +98,8 @@ fun ListRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StatusIcon(content.status)
+            val icon = content.iconRes
+            if (icon != null) AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon) else StatusIcon(content.status)
             Column(Modifier.weight(1f)) {
                 val titleColor by animateColorAsState(
                     if (content.done) colors.ink3 else colors.ink,
@@ -102,24 +112,46 @@ fun ListRow(
                         textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
                     ),
                     color = titleColor,
-                    maxLines = 1
+                    maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) LARGE_FONT_TITLE_LINES else 1
                 )
-                if (content.meta.isNotEmpty()) {
-                    AppText(
-                        content.meta.joinToString(META_SEPARATOR),
-                        style = AppTheme.type.caption,
-                        color = colors.ink3,
-                        maxLines = 1
-                    )
-                }
+                MetaLines(content.due, content.meta, colors.ink3)
             }
             if (content.pending) PendingBadge()
-            if (content.source != null) SourceTag(content.source)
+            if (content.source != null && showsSourceTag(LocalSourceCount.current)) SourceTag(content.source)
         }
     }
 }
 
+/**
+ * The muted line under a title. Normally due and meta share up to two lines with due first; at large font the due
+ * text gets its own line with no limit, so it can never be the part that is cut.
+ */
+@Composable
+private fun MetaLines(due: String?, meta: List<String>, color: Color) {
+    val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    if (due != null && large) {
+        AppText(due, style = AppTheme.type.caption, color = color)
+        if (meta.isNotEmpty()) {
+            AppText(meta.joinToString(META_SEPARATOR), style = AppTheme.type.caption, color = color, maxLines = 1)
+        }
+        return
+    }
+    val line = listOfNotNull(due) + meta
+    if (line.isNotEmpty()) {
+        AppText(
+            line.joinToString(META_SEPARATOR),
+            style = AppTheme.type.caption,
+            color = color,
+            maxLines = META_MAX_LINES
+        )
+    }
+}
+
 private const val PRESSED_ALPHA = 0.4f
+
+/** From this font scale a title may take two lines, so large text does not cut every title to a few words. */
+private const val LARGE_FONT_SCALE = 1.3f
+private const val LARGE_FONT_TITLE_LINES = 2
 
 private fun Modifier.divider(color: Color): Modifier = drawBehind {
     val y = size.height - 0.5f

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiosqlite
 
-from notesmcp.cache._types import instant, search_filters_sql, utc_iso
+from notesmcp.cache._types import fold_function, instant, search_filters_sql, utc_iso
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
 Projection = Literal["row", "summary", "title", "count"]
@@ -171,14 +171,16 @@ class ItemRowsMixin:
             # "!" escapes LIKE's own wildcards, so "50%" or "a_b" match literally.
             escaped = text_match.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
             like = f"%{escaped}%"
+            # ASCII text keeps the indexed lower(); other scripts need the Unicode-aware ulower().
+            fold = fold_function(text_match)
             # Tags, projects and assignees are matched once (IN lists), not per item row.
             wheres.append(
-                "(lower(title) LIKE ? ESCAPE '!' "
-                "OR project_id IN (SELECT id FROM projects WHERE lower(name) LIKE ? ESCAPE '!') "
+                f"({fold}(title) LIKE ? ESCAPE '!' "
+                f"OR project_id IN (SELECT id FROM projects WHERE {fold}(name) LIKE ? ESCAPE '!') "
                 "OR id IN (SELECT it.item_id FROM item_tags it WHERE it.tag_id IN "
-                "(SELECT id FROM tags WHERE lower(name) LIKE ? ESCAPE '!')) "
+                f"(SELECT id FROM tags WHERE {fold}(name) LIKE ? ESCAPE '!')) "
                 "OR id IN (SELECT item_id FROM item_assignees "
-                "WHERE lower(assignee) LIKE ? ESCAPE '!'))"
+                f"WHERE {fold}(assignee) LIKE ? ESCAPE '!'))"
             )
             params.extend([like] * 4)
         named_clauses, named_params = search_filters_sql(named)

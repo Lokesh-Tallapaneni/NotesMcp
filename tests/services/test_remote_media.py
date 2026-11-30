@@ -157,3 +157,30 @@ async def test_a_large_image_and_a_missing_one_are_refused(public_host: list[str
             "http://a.example.com/x.png",
             transport=_transport(lambda r: httpx.Response(404)),
         )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("refused"),
+        httpx.ConnectTimeout("slow"),
+        httpx.ReadTimeout("slow"),
+        httpx.RemoteProtocolError("closed early"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+async def test_an_unreachable_image_host_is_a_clean_not_found(
+    public_host: list[str], error: httpx.HTTPError
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    with pytest.raises(NotFoundError, match="could not be reached"):
+        await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+
+
+async def test_an_address_httpx_cannot_parse_is_a_validation_error() -> None:
+    with pytest.raises(ValidationError):
+        await remote_media.fetch_image(
+            "http://exa mple.com/a.png", transport=_transport(lambda r: httpx.Response(200))
+        )

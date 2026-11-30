@@ -93,6 +93,7 @@ class AggregatorService:
             cache=cache,
             sources=self._sources,
             clock=clock,
+            zone=self._local_day.zone,
             locks=self._locks,
             sync=self._sync,
             idempotency_ttl=timedelta(days=settings.idempotency_ttl_days),

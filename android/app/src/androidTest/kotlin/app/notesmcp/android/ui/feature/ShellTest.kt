@@ -1,9 +1,14 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +24,8 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
@@ -58,9 +65,9 @@ class ShellTest {
     }
 
     @Test
-    fun compactBarShowsTodayInboxUpcomingSearchAndMenu() {
+    fun compactBarShowsTodayInboxTasksNotesAndMenu() {
         shell(WindowSize.COMPACT)
-        listOf("Today", "Inbox", "Upcoming", "Search", "Menu").forEach {
+        listOf("Today", "Inbox", "Tasks", "Notes", "Menu").forEach {
             rule.onNodeWithText(it).assertIsDisplayed()
         }
         rule.onNodeWithText("content").assertIsDisplayed()
@@ -70,8 +77,17 @@ class ShellTest {
     fun theMenuSheetHoldsEverythingElse() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("Menu").performClick()
-        listOf("Tasks", "Notes", "Map", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Settings")
+        listOf("Upcoming", "Search", "Map", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Settings")
             .forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+    }
+
+    @Test
+    fun theMenuIsGroupedAndSettingsNeedsNoScrolling() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithText("Menu").performClick()
+        rule.onNodeWithText("Workspace").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("System").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Settings").assertIsDisplayed()
     }
 
     private val cutout = WindowInsets(left = 48.dp, top = 0.dp, right = 48.dp, bottom = 0.dp)
@@ -136,6 +152,43 @@ class ShellTest {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("1").assertIsDisplayed()
         rule.onNodeWithText("4").assertIsDisplayed()
+    }
+
+    @Test
+    fun aToastSitsAboveThePlusButton() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AppShell(
+                    state = ShellState(Destination.TODAY, null, ConnectionState.ONLINE, false),
+                    onSelect = {},
+                    onSignIn = {},
+                    windowSize = WindowSize.COMPACT,
+                    onQuickAdd = {},
+                    sideInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        ToastHost(ToastMessage(1, "Completed: Call Sam"), {}, Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+            }
+        }
+        val toast = rule.onNodeWithText("Completed: Call Sam").getUnclippedBoundsInRoot()
+        val plus = rule.onNodeWithContentDescription("New item").getUnclippedBoundsInRoot()
+        assertTrue("the toast ends above the + button", toast.bottom <= plus.top)
+    }
+
+    @Test
+    fun barBadgesAreNotClippedByTheSelectedPill() {
+        shell(WindowSize.COMPACT, destination = Destination.TODAY)
+        val badge = rule.onNodeWithContentDescription("4 need action", useUnmergedTree = true)
+        assertEquals(badge.getUnclippedBoundsInRoot(), badge.getBoundsInRoot())
+    }
+
+    @Test
+    fun badgesSayWhatTheyCount() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithContentDescription("4 need action").assertExists()
+        rule.onNodeWithContentDescription("1 unread").assertExists()
     }
 
     @Test

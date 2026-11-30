@@ -17,6 +17,7 @@ import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskTab
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -82,7 +83,7 @@ class SyncEngine(
                     items.replaceScopes(
                         resolved + (SyncScope.TODAY_HOLDING_UP to today.holdingUp.map { it.toSyncedItem(now) })
                     )
-                    val view = encodeTodayView(StoredToday(today.date, result.value.extras))
+                    val view = encodeTodayView(StoredToday(today.date, result.value.extras, today.overdueHidden))
                     snapshots.save(SnapshotEntity(SyncScope.TODAY_VIEW, view, now))
                     AppResult.Success(Unit)
                 }
@@ -90,9 +91,18 @@ class SyncEngine(
         }
     }
 
+    /** Pages of open tasks a refresh reads: the first, plus one per "Load more" this session. */
+    private var openPages = 1
+
+    /** Reads one more page of open tasks and keeps it on later refreshes (until the app restarts). */
+    suspend fun loadMoreTasks(): AppResult<Unit> {
+        openPages++
+        return refreshTasks()
+    }
+
     /** Open tasks are asked for on their own, so done rows can never push an open task past the server's row cap. */
     suspend fun refreshTasks(): AppResult<Unit> = recorded(SyncScope.TASKS) {
-        val open = when (val result = api.tasks(includeDone = false)) {
+        val open = when (val result = openPages()) {
             is AppResult.Failure -> return@recorded result
             is AppResult.Success -> result.value
         }
@@ -114,6 +124,30 @@ class SyncEngine(
                 AppResult.Success(Unit)
             }
         }
+    }
+
+    /** The first page, then further pages while the budget allows; one answer carrying the last page's paging. */
+    private suspend fun openPages(): AppResult<TaskListDto> {
+        val first = when (val result = api.tasks(includeDone = false)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> result.value
+        }
+        val rows = first.tasks.toMutableList()
+        var next = first.nextOffset
+        var read = 1
+        // Pages, not rows: a server that clips the page size must not make a refresh read everything.
+        while (next != null && read < openPages) {
+            read++
+            val page = when (val result = api.tasks(includeDone = false, offset = next, limit = MORE_TASKS)) {
+                is AppResult.Failure -> return result
+                is AppResult.Success -> result.value
+            }
+            rows += page.tasks
+            next = page.nextOffset.takeIf { page.tasks.isNotEmpty() }
+        }
+        // A server without paging says only "truncated"; a paging one says whether a next page exists.
+        val cut = if (first.total != null) next != null else first.truncated
+        return AppResult.Success(first.copy(tasks = rows.distinctBy { it.id }, nextOffset = next, truncated = cut))
     }
 
     private fun rows(dtos: List<TaskRowDto>, now: Long): AppResult<List<SyncedItem>> {
@@ -142,6 +176,9 @@ class SyncEngine(
     private fun describe(error: AppError): String = error::class.simpleName.orEmpty()
 }
 
+/** Open tasks read by each "Load more": half a server page, so one tap stays quick. */
+private const val MORE_TASKS = 1000
+
 /** The rows of the Tasks list and what the server said about the whole of it. */
 internal data class TaskListParts(val rows: List<TaskRowDto>, val limits: TaskListLimits)
 
@@ -154,26 +191,48 @@ internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskList
     val openIds = openRows.mapTo(mutableSetOf()) { it.id }
     val doneRows = withDone?.tasks.orEmpty().filter { it.done && it.id !in openIds }.distinctBy { it.id }
     val truncated = open.truncated || doneRows.size < open.doneTotal
-    return TaskListParts(openRows + doneRows, TaskListLimits(open.doneTotal, truncated))
+    val tabCounts = open.tabCounts.orEmpty().mapNotNull { (wire, count) ->
+        TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
+    }.toMap()
+    val limits = TaskListLimits(open.doneTotal, truncated, tabCounts, open.total, moreOpen = open.nextOffset != null)
+    return TaskListParts(openRows + doneRows, limits)
 }
 
 @Serializable
-private data class StoredLimits(val doneTotal: Int, val truncated: Boolean)
+private data class StoredLimits(
+    val doneTotal: Int,
+    val truncated: Boolean,
+    val tabCounts: Map<String, Int> = emptyMap(),
+    val openTotal: Int? = null,
+    val moreOpen: Boolean = false
+)
 
 private val storedJson = Json { ignoreUnknownKeys = true }
 
 internal fun encodeLimits(limits: TaskListLimits): String =
-    storedJson.encodeToString(StoredLimits.serializer(), StoredLimits(limits.doneTotal, limits.truncated))
+    storedJson.encodeToString(
+        StoredLimits.serializer(),
+        StoredLimits(
+            limits.doneTotal,
+            limits.truncated,
+            limits.tabCounts.mapKeys { it.key.wire },
+            limits.openTotal,
+            limits.moreOpen
+        )
+    )
 
 /** Null for nothing stored; a row that does not parse is a bug in this file, so it is not hidden. */
 fun decodeLimits(json: String?): TaskListLimits? {
     val stored = json?.let { storedJson.decodeFromString(StoredLimits.serializer(), it) } ?: return null
-    return TaskListLimits(stored.doneTotal, stored.truncated)
+    val tabCounts = stored.tabCounts.mapNotNull { (wire, count) ->
+        TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
+    }.toMap()
+    return TaskListLimits(stored.doneTotal, stored.truncated, tabCounts, stored.openTotal, stored.moreOpen)
 }
 
 /** The day Today's lists were made for, as the server wrote it, and the extras from the same answer. */
 @Serializable
-data class StoredToday(val date: String, val extras: TodayExtrasDto)
+data class StoredToday(val date: String, val extras: TodayExtrasDto, val overdueHidden: Int = 0)
 
 internal fun encodeTodayView(view: StoredToday): String = storedJson.encodeToString(StoredToday.serializer(), view)
 

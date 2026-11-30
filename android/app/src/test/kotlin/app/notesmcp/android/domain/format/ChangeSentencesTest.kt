@@ -1,0 +1,99 @@
+package app.notesmcp.android.domain.format
+
+import app.notesmcp.android.domain.model.DiffLine
+import app.notesmcp.android.domain.model.Priority
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ChangeSentencesTest {
+    private val india = ZoneId.of("Asia/Kolkata")
+
+    private fun of(op: String, vararg lines: DiffLine) = ChangeSentences.of(op, lines.toList(), india)
+
+    @Test
+    fun `a created marker reads as Created and nothing else`() {
+        assertEquals(
+            listOf(ChangeSentence.Created),
+            of("add_item", DiffLine("__created__", null, "Call Sam"), DiffLine("title", null, "Call Sam"))
+        )
+    }
+
+    @Test
+    fun `a due change names the day in the server zone`() {
+        val sentence = of("set_due", DiffLine("due_at", null, "2026-11-27T17:00:00+05:30")).single()
+        assertEquals(ChangeSentence.DueChanged(LocalDate.of(2026, 11, 27)), sentence)
+    }
+
+    @Test
+    fun `a timestamp late in UTC falls on the next day in the server zone`() {
+        val sentence = of("snooze", DiffLine("snoozed_until", null, "2026-11-25T23:00:00+00:00")).single()
+        assertEquals(ChangeSentence.Snoozed(LocalDate.of(2026, 11, 26)), sentence)
+    }
+
+    @Test
+    fun `clearing due and snooze reads as removed and woken`() {
+        assertEquals(listOf(ChangeSentence.DueRemoved), of("set_due", DiffLine("due", "2026-11-20", null)))
+        assertEquals(listOf(ChangeSentence.Woken), of("unsnooze", DiffLine("snoozed_until", "2026-11-20", null)))
+    }
+
+    @Test
+    fun `an unreadable date keeps the sentence without a day`() {
+        assertEquals(listOf(ChangeSentence.DueChanged(null)), of("set_due", DiffLine("due_at", null, "soon")))
+    }
+
+    @Test
+    fun `done false to true is marked done and done_at adds nothing`() {
+        assertEquals(
+            listOf(ChangeSentence.MarkedDone),
+            of("mark_done", DiffLine("done", "false", "true"), DiffLine("done_at", null, "2026-11-25T10:00:00Z"))
+        )
+        assertEquals(listOf(ChangeSentence.Reopened), of("mark_undone", DiffLine("done", "true", "false")))
+    }
+
+    @Test
+    fun `body title priority and project read as sentences`() {
+        assertEquals(listOf(ChangeSentence.EditedNote), of("set_body", DiffLine("body", "a", "b")))
+        assertEquals(
+            listOf(ChangeSentence.Renamed("Decide (notes)")),
+            of("update_item", DiffLine("title", "x", "Decide ([notes](http://x))"))
+        )
+        assertEquals(
+            listOf(ChangeSentence.PriorityChanged(Priority.HIGH)),
+            of("set_priority", DiffLine("priority", null, "high"))
+        )
+        assertEquals(listOf(ChangeSentence.PriorityRemoved), of("set_priority", DiffLine("priority", "high", null)))
+        assertEquals(listOf(ChangeSentence.MovedToProject), of("set_project", DiffLine("project_id", null, "p1")))
+        assertEquals(listOf(ChangeSentence.RemovedFromProject), of("set_project", DiffLine("project_id", "p1", null)))
+    }
+
+    @Test
+    fun `tags name what was added and what was removed`() {
+        assertEquals(
+            listOf(ChangeSentence.Tagged(listOf("backend")), ChangeSentence.Untagged(listOf("old"))),
+            of("add_tags", DiffLine("tags", "old, keep", "keep, backend"))
+        )
+    }
+
+    @Test
+    fun `a change without a diff reads from its operation`() {
+        assertEquals(listOf(ChangeSentence.WaitsOnAdded), of("add_dependency"))
+        assertEquals(listOf(ChangeSentence.Linked), of("link_items"))
+        assertEquals(listOf(ChangeSentence.Edited), of("something_new"))
+    }
+
+    @Test
+    fun `unknown fields read as Edited once`() {
+        assertEquals(
+            listOf(ChangeSentence.Edited),
+            of("update_item", DiffLine("colour", "a", "b"), DiffLine("size", "1", "2"))
+        )
+    }
+
+    @Test
+    fun `the recent list kinds on Today are known`() {
+        assertEquals(ChangeSentence.MarkedDone, ChangeSentences.ofOp("completed"))
+        assertEquals(ChangeSentence.Created, ChangeSentences.ofOp("created"))
+    }
+}

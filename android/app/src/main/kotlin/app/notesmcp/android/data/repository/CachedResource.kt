@@ -7,14 +7,27 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.local.SnapshotEntity
 import java.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /** A value as it was last saved from the server, with the time it was saved. */
 data class Cached<out D>(val value: D, val fetchedAt: Instant)
+
+/**
+ * Runs a resource's reading and saving on [work] instead of the caller's thread. A saved answer can be a megabyte
+ * of JSON (a thousand notes, the whole dependency graph); decoding or encoding it on the main thread stalls frames.
+ */
+class DispatchedResource<D>(private val inner: Resource<D>, private val work: CoroutineDispatcher) : Resource<D> {
+    override fun observe(): Flow<Cached<D>?> = inner.observe().flowOn(work)
+
+    override suspend fun refresh(): AppResult<Unit> = withContext(work) { inner.refresh() }
+}
 
 /** One read-only endpoint whose answer is saved so the screen can be drawn offline. */
 interface Resource<D> {

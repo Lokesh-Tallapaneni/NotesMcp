@@ -35,6 +35,13 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .att-name{margin-top:6px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .viewer{--v-bg:#14130f;--v-fg:#f4f2ed;--v-dim:#a7a398;--v-line:#34322b;position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;background:var(--v-bg);color:var(--v-fg);animation:v-in var(--t-base) var(--ease-out)}
 @keyframes v-in{from{opacity:0}to{opacity:1}}
+.viewer.closing{animation:v-out var(--t-fast) var(--ease) forwards;pointer-events:none}
+@keyframes v-out{to{opacity:0}}
+.v-stage[data-anim] > :not(.v-nav){animation:var(--v-stage-anim,v-open) var(--t-base) var(--ease-out)}
+.v-stage[data-anim="next"]{--v-stage-anim:v-next}.v-stage[data-anim="prev"]{--v-stage-anim:v-prev}
+@keyframes v-open{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+@keyframes v-next{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes v-prev{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
 .v-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid var(--v-line);flex-wrap:wrap}
 .v-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .v-dim{color:var(--v-dim);font-size:13px}
@@ -56,7 +63,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .v-thumb{flex:none;min-width:72px;height:52px;padding:0 12px;border:1px solid var(--v-line);border-radius:var(--r-ctl);background:#1d1b16;color:var(--v-fg);font:500 13px var(--font-ui);cursor:pointer}
 .v-thumb[aria-current="true"]{border-color:var(--v-fg)}
 @media (max-width:760px){.v-body{grid-template-columns:minmax(0,1fr)}.v-side{display:none}.v-bar{padding:10px 12px}}
-@media (prefers-reduced-motion:reduce){.viewer,.v-stage img{animation:none;transition:none}}
+@media (prefers-reduced-motion:reduce){.viewer,.v-stage img,.v-stage[data-anim] > :not(.v-nav){animation:none;transition:none}}
 @media (max-width:600px){
   .topbar{padding-right:72px;flex-wrap:wrap;gap:8px}
   #actions{position:fixed;inset:auto 0 56px 0;z-index:19;padding:8px 16px;background:var(--surface);border-top:1px solid var(--line);gap:8px}
@@ -86,6 +93,10 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
     <dl class="panel metacard" id="meta"></dl>
     <div id="body-view" class="body md"></div>
     <div id="body-edit" hidden>
+      <div id="conflict" class="panel" hidden style="padding:12px;margin:0 0 8px">
+        <p class="meta" style="margin:0 0 6px">Their saved version (copy anything you want to keep):</p>
+        <pre class="mono" id="conflict-theirs" style="white-space:pre-wrap;margin:0;max-height:240px;overflow:auto"></pre>
+      </div>
       <div id="body-tools"></div>
       <textarea class="edit" id="body-text" aria-label="Body (Markdown)"></textarea>
       <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>

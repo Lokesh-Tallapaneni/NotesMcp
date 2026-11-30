@@ -50,7 +50,12 @@ fun QueueScreen(state: QueueUiState, onEvent: (QueueEvent) -> Unit, onBack: () -
             if (state.actions.isEmpty()) MutedText(stringResource(R.string.queue_empty))
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.lg),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = Spacing.lg,
+                    top = Spacing.lg,
+                    end = Spacing.lg,
+                    bottom = Sizes.fabClearance
+                ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 items(state.actions.size, key = { state.actions[it].id }, contentType = { "action" }) { index ->

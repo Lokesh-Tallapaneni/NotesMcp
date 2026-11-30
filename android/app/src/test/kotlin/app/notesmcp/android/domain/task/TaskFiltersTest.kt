@@ -129,4 +129,41 @@ class TaskFiltersTest {
     fun `the done total comes from the server when it says how many there are`() {
         assertEquals(TaskTotals(open = 4, done = 900), TaskFilters.totals(tasks, TaskListLimits(900, truncated = true)))
     }
+
+    @Test
+    fun `a cut list takes tab and open counts from the server and keeps the listed figure`() {
+        val limits = TaskListLimits(
+            900,
+            truncated = true,
+            tabCounts = mapOf(
+                TaskTab.ALL_OPEN to 2612,
+                TaskTab.OVERDUE to 340
+            )
+        )
+        val counts = TaskFilters.tabCounts(tasks, today, limits = limits)
+        assertEquals(2612, counts[TaskTab.ALL_OPEN])
+        assertEquals(340, counts[TaskTab.OVERDUE])
+        assertEquals(1, counts[TaskTab.DUE_TODAY])
+        assertEquals(TaskTotals(open = 2612, done = 900, listed = 4), TaskFilters.totals(tasks, limits))
+    }
+
+    @Test
+    fun `a whole list keeps its own live counts even when the server sent some`() {
+        val limits = TaskListLimits(1, truncated = false, tabCounts = mapOf(TaskTab.ALL_OPEN to 99))
+        assertEquals(4, TaskFilters.tabCounts(tasks, today, limits = limits)[TaskTab.ALL_OPEN])
+        assertEquals(4, TaskFilters.totals(tasks, limits).open)
+    }
+
+    @Test
+    fun `mine is what a source marks as mine or a local task under my name, in any case`() {
+        val local = tasks.first().copy(assignedToMe = false, assignee = " Sam Lee ")
+        val synced = tasks.first().copy(id = "s", assignedToMe = true, assignee = null)
+        val other = tasks.first().copy(id = "o", assignedToMe = false, assignee = "Priya")
+        assertEquals(true, local.isMine("sam lee"))
+        assertEquals(false, local.isMine(""))
+        assertEquals(true, synced.isMine(null))
+        assertEquals(false, other.isMine("Sam Lee"))
+        val shown = TaskFilters.apply(listOf(local, synced, other), TaskQuery(mine = true), today, myName = "Sam Lee")
+        assertEquals(listOf(local.id, "s"), shown.map { it.id })
+    }
 }

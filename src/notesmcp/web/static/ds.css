@@ -2219,3 +2219,152 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .cluster-card p {
   margin: 0;
 }
+
+/* --- motion (claudedocs/motion-audit.md) ----------------------------------------------------------
+   One set of tokens (--t-fast, --t-base, --ease-out). Transform and opacity only, so nothing around a
+   moving element reflows. The sliding ink and thumb are placed by NM.ink in ds.js. */
+.tabs,
+.seg {
+  position: relative;
+}
+.tab-ink {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 2px;
+  background: var(--ink);
+  transform-origin: left top;
+  transition: transform var(--t-base) var(--ease-out);
+  pointer-events: none;
+}
+.tabs.has-ink .tab[aria-selected="true"]::after {
+  display: none;
+}
+.seg-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  transition:
+    transform var(--t-base) var(--ease-out),
+    width var(--t-base) var(--ease-out);
+  pointer-events: none;
+}
+.seg button {
+  position: relative;
+  transition:
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease-out);
+}
+.seg.has-ink button[aria-pressed="true"] {
+  background: none;
+}
+.tab {
+  transition:
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease-out);
+}
+.tab:active,
+.seg button:active {
+  transform: scale(0.97);
+}
+
+/* A list that changes because another tab was chosen enters from that tab's side. */
+.swap-l,
+.swap-r {
+  animation: swap-in var(--t-fast) var(--ease-out);
+}
+.swap-l {
+  --swap-from: -8px;
+}
+.swap-r {
+  --swap-from: 8px;
+}
+.swap-l .row-in,
+.swap-r .row-in {
+  animation: none;
+}
+@keyframes swap-in {
+  from {
+    opacity: 0.55;
+    transform: translateX(var(--swap-from));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Dialogs leave faster than they arrive (about two thirds of the way in). */
+dialog[open]::backdrop {
+  animation: backdrop-in var(--t-base) var(--ease-out);
+}
+dialog.closing {
+  animation: dialog-out var(--t-fast) var(--ease) forwards;
+}
+dialog.closing::backdrop {
+  animation: backdrop-out var(--t-fast) var(--ease) forwards;
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Menus grow from the edge they hang from. */
+.menu {
+  transform-origin: top left;
+  animation: menu-in var(--t-fast) var(--ease-out);
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A field's focus ring eases in instead of snapping. */
+.field {
+  transition:
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-ink,
+  .seg-thumb {
+    transition: none;
+  }
+  .swap-l,
+  .swap-r,
+  .menu {
+    animation: none;
+  }
+  dialog.closing,
+  dialog.closing::backdrop,
+  dialog[open]::backdrop {
+    animation: none;
+  }
+  .tab:active,
+  .seg button:active {
+    transform: none;
+  }
+}

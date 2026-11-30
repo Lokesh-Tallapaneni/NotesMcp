@@ -22,9 +22,19 @@ enum class WindowSize {
             widthDp >= Breakpoints.MEDIUM -> MEDIUM
             else -> COMPACT
         }
+
+        /**
+         * A short window (a phone on its side) gets the rail even when it is wide: the sidebar and a header would
+         * leave too little height for the list.
+         */
+        fun of(widthDp: Int, heightDp: Int): WindowSize {
+            val byWidth = fromWidthDp(widthDp)
+            return if (byWidth == EXPANDED && heightDp < Breakpoints.SHORT_HEIGHT) MEDIUM else byWidth
+        }
     }
 }
 
 @Composable
 @ReadOnlyComposable
-fun currentWindowSize(): WindowSize = WindowSize.fromWidthDp(LocalConfiguration.current.screenWidthDp)
+fun currentWindowSize(): WindowSize =
+    LocalConfiguration.current.let { WindowSize.of(it.screenWidthDp, it.screenHeightDp) }

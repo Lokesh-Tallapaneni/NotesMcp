@@ -85,6 +85,8 @@
   });
 
   function openTotal() { return state.data.tab_counts ? state.data.tab_counts.all : state.data.tasks.filter(function (t) { return !t.done; }).length; }
+  /* A list older than this is refreshed in the background when a tab is picked, so a switch never shows old rows. */
+  var STALE_MS = 30000;
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
@@ -97,6 +99,7 @@
     }).join("");
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+    NM.ink.sync(host);
     document.getElementById("sub").textContent =
       openTotal() + " open · " + state.data.done_total + " done" + (state.data.next_offset != null ? " · " + state.data.tasks.length + " of " + state.data.total + " loaded" : "");
   }
@@ -307,6 +310,7 @@
     return NM.api(pageUrl(0)).then(function (first) { return readPages(want, first); }).then(function (d) {
       if (mine !== loadSeq) return;
       state.data = d;
+      state.loadedAt = Date.now();
       state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
       paint();
       if (state.focus) peek(state.focus);
@@ -353,7 +357,14 @@
       return;
     }
     var tab = e.target.closest("[data-tab]");
-    if (tab) { state.tab = tab.getAttribute("data-tab"); state.activeView = null; paint(); return; }
+    if (tab) {
+      var next = tab.getAttribute("data-tab");
+      var step = TABS.findIndex(function (t) { return t[0] === next; }) - TABS.findIndex(function (t) { return t[0] === state.tab; });
+      state.tab = next; state.activeView = null; paint();
+      if (step) NM.swapIn(document.getElementById("list"), step);
+      if (Date.now() - (state.loadedAt || 0) > STALE_MS) load();
+      return;
+    }
     var dlg = document.getElementById("sheet");
     if (e.target.closest("#open-display")) {
       var pop = document.getElementById("display-pop");

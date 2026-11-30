@@ -211,4 +211,33 @@ def test_a_control_that_picks_which_part_of_a_list_you_see_is_a_tab_strip(
     """Tabs switch the subset being read; the segmented control is for how it is shown."""
     html = (WEB / "templates" / template).read_text(encoding="utf-8")
     tag = html[html.rindex("<", 0, html.index(marker)) : html.index(">", html.index(marker))]
-    assert 'class="tabs"' in tag and 'role="tablist"' in tag
+    assert re.search(r'class="tabs( ink)?"', tag) and 'role="tablist"' in tag
+
+
+MOTION = CSS[CSS.index("/* --- motion (claudedocs/motion-audit.md)") :]
+MOTION_CODE = re.sub(r"/\*.*?\*/", "", MOTION, flags=re.S)
+
+
+def test_the_motion_block_uses_the_shared_tokens_not_literal_times() -> None:
+    assert re.findall(r"(?<![\w-])\d+(?:\.\d+)?m?s\b", MOTION_CODE) == []
+    assert "transition: all" not in MOTION_CODE
+
+
+def test_motion_keyframes_move_only_transform_and_opacity() -> None:
+    frames = re.findall(r"@keyframes [\w-]+ \{(.*?)\n\}", MOTION_CODE, flags=re.S)
+    assert frames
+    for body in frames:
+        assert re.findall(r"(?:width|height|top|left|right|bottom|margin|padding)\s*:", body) == []
+
+
+def test_every_motion_in_the_block_is_switched_off_for_reduced_motion() -> None:
+    reduced = MOTION[MOTION.index("@media (prefers-reduced-motion: reduce)") :]
+    for selector in (".tab-ink", ".seg-thumb", ".swap-l", ".menu", "dialog.closing"):
+        assert selector in reduced, selector
+
+
+def test_only_strips_that_opt_in_get_a_sliding_ink() -> None:
+    tasks = (WEB / "templates" / "tasks.html").read_text(encoding="utf-8")
+    settings = (WEB / "templates" / "settingspage.html").read_text(encoding="utf-8")
+    assert 'class="tabs ink"' in tasks
+    assert 'class="tabs ink"' not in settings  # Settings has vertical, highlighted tabs

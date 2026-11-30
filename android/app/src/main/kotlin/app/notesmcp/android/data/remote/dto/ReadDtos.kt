@@ -28,7 +28,12 @@ data class ItemViewDto(
 )
 
 @Serializable
-data class LastChangedDto(val actor: String = "", val op: String = "", val at: String = "")
+data class LastChangedDto(
+    val actor: String = "",
+    val op: String = "",
+    val at: String = "",
+    @SerialName("actor_kind") val actorKind: String? = null
+)
 
 @Serializable
 data class LinkDto(
@@ -62,7 +67,14 @@ data class RelationshipsDto(
 )
 
 @Serializable
-data class ChangeDto(val op: String, val actor: String = "", val at: String = "")
+data class ChangeDto(
+    val op: String,
+    val actor: String = "",
+    val at: String = "",
+    /** `person`, `agent` or `system` (round 4); null from older servers. */
+    @SerialName("actor_kind") val actorKind: String? = null,
+    @SerialName("actor_label") val actorLabel: String? = null
+)
 
 @Serializable
 data class HistoryDto(val changes: List<ChangeDto> = emptyList())
@@ -121,7 +133,10 @@ data class ChangeEventDto(
     val op: String,
     val actor: String = "",
     val at: String = "",
-    val diff: JsonObject? = null
+    val diff: JsonObject? = null,
+    /** `person`, `agent` or `system` (round 4); null from older servers. */
+    @SerialName("actor_kind") val actorKind: String? = null,
+    @SerialName("actor_label") val actorLabel: String? = null
 )
 
 @Serializable
@@ -137,6 +152,9 @@ data class ActivityEventDto(
     val actor: String = "",
     val at: String = "",
     @SerialName("is_agent") val isAgent: Boolean = false,
+    /** `person`, `agent` or `system` (round 4); null from older servers. */
+    @SerialName("actor_kind") val actorKind: String? = null,
+    @SerialName("actor_label") val actorLabel: String? = null,
     val diff: JsonObject? = null,
     val review: String? = null,
     val refused: Boolean = false,
@@ -159,11 +177,35 @@ data class GraphNodeDto(
     val source: String = "local",
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
-    @SerialName("is_task") val isTask: Boolean = true
+    @SerialName("is_task") val isTask: Boolean = true,
+    /** Map views: the item's project, so a project's map can tell its own items from linked ones elsewhere. */
+    @SerialName("project_id") val projectId: String? = null
 )
 
 @Serializable
-data class GraphDto(val nodes: List<GraphNodeDto> = emptyList(), val blocks: List<List<String>> = emptyList())
+data class GraphDto(
+    val nodes: List<GraphNodeDto> = emptyList(),
+    val blocks: List<List<String>> = emptyList(),
+    /** `map` or `clusters` from servers with map views; null from older servers (the full graph). */
+    val view: String? = null,
+    /** Map items in scope (map views). */
+    val total: Int = 0,
+    /** Above this many map items the server suggests clusters instead of one board. */
+    val threshold: Int = 0,
+    val clusters: List<MapClusterDto> = emptyList()
+)
+
+/** One project's share of the map, for graphs too large to list at once. */
+@Serializable
+data class MapClusterDto(
+    @SerialName("project_id") val projectId: String? = null,
+    val name: String = "",
+    val path: String = "",
+    val nodes: Int = 0,
+    val open: Int = 0,
+    val blocked: Int = 0,
+    val overdue: Int = 0
+)
 
 @Serializable
 data class SourceStatsDto(
@@ -220,6 +262,18 @@ data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
 
 @Serializable
 data class PinsDto(val ids: List<String> = emptyList())
+
+/** One project's open-task figures from `tasks/by-project`. */
+@Serializable
+data class ProjectTaskFiguresDto(val open: Int = 0, val overdue: Int = 0, val waiting: Int = 0)
+
+/** `tasks/by-project`: figures per project id; a project with no open task is left out. */
+@Serializable
+data class TasksByProjectDto(val projects: Map<String, ProjectTaskFiguresDto> = emptyMap())
+
+/** The project list and, from servers that have `tasks/by-project`, the open-task count of each. */
+@Serializable
+data class ProjectsWithCountsDto(val projects: ProjectListDto, val counts: TasksByProjectDto? = null)
 
 /** Two answers saved together: the Insights screen needs project names as well as the counts. */
 @Serializable
@@ -299,3 +353,29 @@ data class CommentDto(
 
 @Serializable
 data class CommentsDto(val comments: List<CommentDto> = emptyList())
+
+/** One item in `GET /tree`: its children and progress below it, for the Tree a level at a time. */
+@Serializable
+data class TreeNodeDto(
+    val id: String,
+    val title: String = "",
+    val status: String? = null,
+    @SerialName("is_task") val isTask: Boolean = true,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("days_overdue") val daysOverdue: Int = 0,
+    val source: String = "local",
+    val children: Int = 0,
+    @SerialName("done_below") val doneBelow: Int = 0,
+    @SerialName("total_below") val totalBelow: Int = 0,
+    @SerialName("waits_on_count") val waitsOnCount: Int = 0,
+    @SerialName("holds_up_count") val holdsUpCount: Int = 0
+)
+
+/** One page of a tree level. [looseTotal]: top-level items without children (top-level call only). */
+@Serializable
+data class TreePageDto(
+    val nodes: List<TreeNodeDto> = emptyList(),
+    val total: Int = 0,
+    @SerialName("next_offset") val nextOffset: Int? = null,
+    @SerialName("loose_total") val looseTotal: Int? = null
+)

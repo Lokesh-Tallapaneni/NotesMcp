@@ -70,17 +70,10 @@ async def _item_pages(agg: AggregatorService) -> AsyncIterator[list[dict[str, An
         after = (str(rows[-1]["created_at"]), str(rows[-1]["id"]))
 
 
-async def export_chunks(agg: AggregatorService) -> AsyncIterator[bytes]:
-    """The export document in pieces: items stream page by page, the small sections follow."""
-    stamp = datetime.now(UTC).isoformat()
-    yield b'{"exported_at": ' + await _encode(stamp) + b', "items": ['
-    first = True
-    async for page in _item_pages(agg):
-        body = await _encode(page)
-        yield (b"" if first else b", ") + body[1:-1]
-        first = False
+async def _small_sections(agg: AggregatorService) -> dict[str, Any]:
+    """Everything but the items, read before anything is sent so a failure here is a plain error."""
     _, edges = await agg.cache.load_relationship_rows()
-    rest: dict[str, Any] = {
+    return {
         "projects": [_clean(p) for p in await agg.cache.list_project_rows()],
         "tags": [_clean(t) for t in await agg.cache.list_tag_rows()],
         "dependencies": [list(edge) for edge in edges],
@@ -94,6 +87,23 @@ async def export_chunks(agg: AggregatorService) -> AsyncIterator[bytes]:
         "project_updates": await agg.cache.list_all_project_updates(),
         "saved_views": await agg.cache.list_saved_views(),
     }
+
+
+async def export_chunks(agg: AggregatorService) -> AsyncIterator[bytes]:
+    """The export document in pieces: items stream page by page, the small sections follow.
+
+    The small sections and the first page of items are read before the first piece is yielded, so
+    the route can answer a plain error if they fail. A failure on a later page of items can only
+    cut the transfer short (the client sees an incomplete download, never a complete file).
+    """
+    rest = await _small_sections(agg)
+    pages = _item_pages(agg)
+    first_page: list[dict[str, Any]] = await anext(pages, [])
+    stamp = datetime.now(UTC).isoformat()
+    head = b'{"exported_at": ' + await _encode(stamp) + b', "items": ['
+    yield head + (await _encode(first_page))[1:-1]
+    async for page in pages:
+        yield b", " + (await _encode(page))[1:-1]
     yield b"]"
     for name in SECTIONS[1:]:
         yield b", " + await _encode(name) + b": " + await _encode(rest[name])

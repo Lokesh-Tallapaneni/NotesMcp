@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -33,10 +34,20 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** One destination in the bottom bar, rail or sidebar. [count] shows as a badge when above zero. */
-data class NavEntry(val key: String, val label: String, val iconRes: Int, val count: Int = 0)
+/** [countDescription] is what TalkBack reads for the count ("3 need action"); the bare number by default. */
+data class NavEntry(
+    val key: String,
+    val label: String,
+    val iconRes: Int,
+    val count: Int = 0,
+    val countDescription: String? = null
+)
 
 private val BAR_ICON = 20.dp
 private val BADGE_MIN = 16.dp
+
+// The badge starts just inside the icon's top-right corner and grows rightwards, so "99+" never covers the icon.
+private val BADGE_START = Spacing.md + BAR_ICON - 6.dp
 
 /** Phone navigation: equal tabs along the bottom, the current one in ink and semi-bold, no indicator pill. */
 @Composable
@@ -49,7 +60,9 @@ fun BottomNavBar(
     val colors = AppTheme.colors
     Column(modifier.background(colors.surface)) {
         Divider()
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(Sizes.tabBarHeight)) {
+        // Each item is at least the bar height and may grow with the font; the bar wraps them. An item must not use
+        // fillMaxHeight here: the bar has no fixed height, so that would stretch it over the whole screen.
+        Row(Modifier.fillMaxWidth().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
             entries.forEach { entry ->
                 val selected = entry.key == selectedKey
                 TouchTarget(
@@ -57,20 +70,39 @@ fun BottomNavBar(
                     role = Role.Tab,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .heightIn(min = Sizes.tabBarHeight)
                         .semantics { this.selected = selected }
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        // The selected place gets a pill behind its icon; the label keeps one weight so its width
+                        // never changes and a long label at large font cannot push into its neighbour.
+                        // Only the pill is clipped: the badge sits outside it, so it is never cut.
                         Box {
-                            AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
-                            CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
+                            Box(
+                                Modifier
+                                    .clip(Radii.full)
+                                    .background(if (selected) colors.selected else Color.Transparent)
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                            ) {
+                                AppIcon(
+                                    entry.iconRes,
+                                    tint = if (selected) colors.ink else colors.ink2,
+                                    size = BAR_ICON
+                                )
+                            }
+                            CountBadge(
+                                entry.count,
+                                Modifier.align(Alignment.TopStart).offset(x = BADGE_START, y = (-4).dp),
+                                entry.countDescription
+                            )
                         }
                         AppText(
                             entry.label,
-                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.caption,
+                            modifier = Modifier.padding(horizontal = Spacing.xxs),
+                            style = AppTheme.type.caption,
                             color = if (selected) colors.ink else colors.ink2,
                             maxLines = 1
                         )
@@ -112,13 +144,32 @@ fun NavRail(
                             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        // The selected place gets a pill behind its icon; the label keeps one weight so its width
+                        // never changes and a long label at large font cannot push into its neighbour.
+                        // Only the pill is clipped: the badge sits outside it, so it is never cut.
                         Box {
-                            AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
-                            CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
+                            Box(
+                                Modifier
+                                    .clip(Radii.full)
+                                    .background(if (selected) colors.selected else Color.Transparent)
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                            ) {
+                                AppIcon(
+                                    entry.iconRes,
+                                    tint = if (selected) colors.ink else colors.ink2,
+                                    size = BAR_ICON
+                                )
+                            }
+                            CountBadge(
+                                entry.count,
+                                Modifier.align(Alignment.TopStart).offset(x = BADGE_START, y = (-4).dp),
+                                entry.countDescription
+                            )
                         }
                         AppText(
                             entry.label,
-                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.caption,
+                            modifier = Modifier.padding(horizontal = Spacing.xxs),
+                            style = AppTheme.type.caption,
                             color = if (selected) colors.ink else colors.ink2,
                             maxLines = 1
                         )
@@ -183,14 +234,14 @@ private fun SidebarRow(entry: NavEntry, selected: Boolean, onClick: () -> Unit) 
                 style = AppTheme.type.body.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
                 maxLines = 1
             )
-            if (entry.count > 0) AppText(entry.count.toString(), style = AppTheme.type.number, color = colors.ink3)
+            if (entry.count > 0) CountText(entry)
         }
     }
 }
 
 /** Small red count on top of an icon. Draws nothing for zero. */
 @Composable
-fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+fun CountBadge(count: Int, modifier: Modifier = Modifier, description: String? = null) {
     if (count <= 0) return
     val colors = AppTheme.colors
     AppText(
@@ -198,7 +249,7 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
         style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
         color = colors.onInk,
         modifier = modifier
-            .semantics { contentDescription = count.toString() }
+            .semantics { contentDescription = description ?: count.toString() }
             .height(BADGE_MIN)
             .clip(Radii.full)
             .background(colors.signal)
@@ -208,3 +259,14 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
 }
 
 private const val MAX_BADGE = 99
+
+/** A count beside a menu or sidebar entry, read out with its meaning. */
+@Composable
+fun CountText(entry: NavEntry) {
+    AppText(
+        entry.count.toString(),
+        Modifier.semantics { contentDescription = entry.countDescription ?: entry.count.toString() },
+        style = AppTheme.type.number,
+        color = AppTheme.colors.ink3
+    )
+}

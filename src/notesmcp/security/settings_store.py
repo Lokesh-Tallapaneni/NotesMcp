@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -18,6 +19,8 @@ class AppSettings:
     updated_at: str | None = None
     # Bumped by sign-out; session cookies signed in an older epoch are refused.
     session_epoch: int = 0
+    # Digests of cookies whose browser signed out, until those cookies would have expired anyway.
+    signed_out_sessions: frozenset[str] = frozenset()
 
 
 _ACCESS_KEYS = (
@@ -27,6 +30,7 @@ _ACCESS_KEYS = (
     "trust_proxy_headers",
 )
 _EPOCH_KEY = "session_epoch"
+_SIGNED_OUT_PREFIX = "signed_out_session:"
 _PASSWORD_KEY = "sign_in_password_hash"
 # Names this server to clients (the phone keeps its outbox only for the same instance).
 _INSTANCE_KEY = "instance_id"
@@ -88,6 +92,27 @@ class AppSettingsStore:
                 row = await cur.fetchone()
         self._snapshot = None
         return int(row[0]) if row else 0
+
+    async def sign_out_session(self, cookie: str) -> None:
+        """Stop this one cookie (and any copy of it) from verifying, until it would have expired."""
+        from notesmcp.security.session import digest, expires_at
+
+        until = expires_at(cookie)
+        if until is None:
+            return
+        now = datetime.now(UTC).isoformat()
+        async with self._cache.connect() as conn:
+            await conn.execute(
+                "DELETE FROM app_settings WHERE key LIKE ? AND CAST(value AS INTEGER) < ?",
+                (_SIGNED_OUT_PREFIX + "%", int(time.time())),
+            )
+            await conn.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                "updated_at = excluded.updated_at",
+                (_SIGNED_OUT_PREFIX + digest(cookie), str(until), now),
+            )
+        self._snapshot = None
 
     async def password_hash(self) -> str | None:
         """The stored sign-in password hash, or None while the master key signs in."""
@@ -151,6 +176,11 @@ class AppSettingsStore:
             trust_proxy_headers=values.get("trust_proxy_headers", ("0", ""))[0] == "1",
             updated_at=updated_at,
             session_epoch=int(values.get(_EPOCH_KEY, ("0", ""))[0] or 0),
+            signed_out_sessions=frozenset(
+                key.removeprefix(_SIGNED_OUT_PREFIX)
+                for key, (until, _ts) in values.items()
+                if key.startswith(_SIGNED_OUT_PREFIX) and int(until or 0) >= time.time()
+            ),
         )
 
 

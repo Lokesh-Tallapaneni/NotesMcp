@@ -28,6 +28,11 @@ def instant(column: str) -> str:
     return f"julianday({column})"
 
 
+def fold_function(text: str) -> str:
+    """The SQL lower-casing function to compare with ``text``: the indexed ASCII one when enough."""
+    return "lower" if text.isascii() else "ulower"
+
+
 def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str], list[Any]]:
     """``AND`` clauses and parameters; ``prefix`` qualifies columns (``"items."``)."""
     p = prefix
@@ -70,19 +75,21 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         params.append(tag)
     if filters.assignee:
         # A local item's assignee is free text beside it; a synced one's comes from the source.
+        fold = fold_function(filters.assignee)
         clauses.append(
             "(EXISTS (SELECT 1 FROM item_assignees a "
-            f"WHERE a.item_id = {outer_id} AND lower(a.assignee) LIKE ?) OR "
-            f"(json_valid({p}raw_payload) AND lower("
+            f"WHERE a.item_id = {outer_id} AND {fold}(a.assignee) LIKE ?) OR "
+            f"(json_valid({p}raw_payload) AND {fold}("
             f"COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
             f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) LIKE ?))"
         )
         params.extend([f"%{filters.assignee.lower()}%"] * 2)
     if filters.mine_name is not None:
         # "Assigned to me": what a source marks as mine, plus local items under my name.
+        mine = fold_function(filters.mine_name)
         clauses.append(
             f"({p}assigned_to_me = 1 OR (? != '' AND EXISTS (SELECT 1 FROM item_assignees a "
-            f"WHERE a.item_id = {outer_id} AND lower(trim(a.assignee)) = lower(trim(?)))))"
+            f"WHERE a.item_id = {outer_id} AND {mine}(trim(a.assignee)) = {mine}(trim(?)))))"
         )
         params.extend([filters.mine_name, filters.mine_name])
     if filters.item_type:

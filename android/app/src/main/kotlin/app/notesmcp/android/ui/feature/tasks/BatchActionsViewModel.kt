@@ -29,7 +29,9 @@ sealed interface BatchNotice {
         val action: ItemAction,
         val queued: Boolean = false,
         /** The items that changed, so Undo reverses exactly those. */
-        val changed: List<String> = emptyList()
+        val changed: List<String> = emptyList(),
+        /** The item's title when one named item changed, so the toast can say which. */
+        val title: String? = null
     ) : BatchNotice
 
     /** Some changed and some did not; [firstError] explains the first that did not. */
@@ -58,8 +60,8 @@ sealed interface BatchEvent {
     /** Runs [action] on the selection. */
     data class RunOnSelection(val action: ItemAction) : BatchEvent
 
-    /** Runs [action] on one item that is not part of a selection (the Today buttons). */
-    data class RunOn(val id: String, val action: ItemAction) : BatchEvent
+    /** Runs [action] on one item that is not part of a selection (a swipe); [title] names it in the toast. */
+    data class RunOn(val id: String, val action: ItemAction, val title: String? = null) : BatchEvent
 
     /** Reverses the change that notice [noticeId] reported. */
     data class Undo(val noticeId: Long) : BatchEvent
@@ -83,8 +85,8 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
         when (event) {
             is BatchEvent.Toggle -> local.update { it.copy(selected = it.selected.toggled(event.id)) }
             BatchEvent.ClearSelection -> local.update { it.copy(selected = emptySet()) }
-            is BatchEvent.RunOnSelection -> run(state.value.selected.toList(), event.action, clearSelection = true)
-            is BatchEvent.RunOn -> run(listOf(event.id), event.action, clearSelection = false)
+            is BatchEvent.RunOnSelection -> run(Run(state.value.selected.toList(), event.action, clear = true))
+            is BatchEvent.RunOn -> run(Run(listOf(event.id), event.action, clear = false, title = event.title))
             is BatchEvent.Undo -> undo(event.noticeId)
             BatchEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             is BatchEvent.DismissNotice -> local.update {
@@ -118,28 +120,36 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
         return BatchNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
     }
 
-    private fun run(ids: List<String>, action: ItemAction, clearSelection: Boolean) {
+    private fun run(asked: Run) {
         val current = state.value
-        if (ids.isEmpty() || current.busy) return
-        if (!current.canWrite || (!current.online && !action.queueable())) {
+        if (asked.ids.isEmpty() || current.busy) return
+        if (!current.canWrite || (!current.online && !asked.action.queueable())) {
             local.update { it.copy(notice = unavailable()) }
             return
         }
         local.update { it.copy(busy = true) }
+        val run = asked.copy(queued = !current.online)
         viewModelScope.launch {
-            val result = batch.perform(ids, action)
-            local.update { after(it, result, Run(ids, action, clearSelection, queued = !current.online)) }
+            val result = batch.perform(run.ids, run.action)
+            local.update { after(it, result, run) }
         }
     }
 
     /** What was asked: the items, the change, whether it clears the selection, and whether it was queued offline. */
-    private data class Run(val ids: List<String>, val action: ItemAction, val clear: Boolean, val queued: Boolean)
+    private data class Run(
+        val ids: List<String>,
+        val action: ItemAction,
+        val clear: Boolean,
+        val queued: Boolean = false,
+        val title: String? = null
+    )
 
     private fun after(state: BatchUiState, result: BatchResult, run: Run): BatchUiState {
         // Items that failed stay selected so the user can retry just those.
         val remaining = if (run.clear) state.selected.filter { it in result.failures }.toSet() else state.selected
         val notice = noticeFor(result, run.action, run.queued, ids = run.ids)
-        return state.copy(busy = false, selected = remaining, notice = notice)
+        val named = if (notice is BatchNotice.Done && run.ids.size == 1) notice.copy(title = run.title) else notice
+        return state.copy(busy = false, selected = remaining, notice = named)
     }
 
     private fun noticeFor(

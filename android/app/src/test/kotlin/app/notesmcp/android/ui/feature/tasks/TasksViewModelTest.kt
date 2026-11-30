@@ -12,6 +12,7 @@ import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskSearchPage
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -101,6 +103,7 @@ class TasksViewModelTest {
         val first = TasksViewModel(scenario.tasks, scenario.scheduler, FixedClock(), { null }, saved)
         first.onEvent(TasksUiEvent.SelectTab(TaskTab.WAITING))
         first.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         first.onEvent(TasksUiEvent.ShowDoneChanged(true))
         first.onEvent(TasksUiEvent.GroupChanged(TaskGroup.PROJECT))
         first.onEvent(TasksUiEvent.OrderChanged(TaskOrder.DUE))
@@ -155,9 +158,11 @@ class TasksViewModelTest {
         scenario.tasks.updated.value = FIXED_NOW
         val state = observe()
         viewModel.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
         assertEquals(listOf("a"), content(state).rows.map { it.id })
         viewModel.onEvent(TasksUiEvent.FilterChanged("launch"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
         assertEquals(listOf("b"), content(state).rows.map { it.id })
     }
@@ -176,6 +181,7 @@ class TasksViewModelTest {
         scenario.tasks.updated.value = FIXED_NOW
         val state = observe()
         viewModel.onEvent(TasksUiEvent.FilterChanged("zzz"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
         assertTrue(content(state).rows.isEmpty())
         assertTrue(content(state).hasAnyTasks)
@@ -207,5 +213,97 @@ class TasksViewModelTest {
         viewModel.onEvent(TasksUiEvent.Refresh)
         runCurrent()
         assertEquals(null, content(state).refreshError)
+    }
+
+    @Test
+    fun `fast typing shows each character at once but filters the rows only after the pause`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        val state = observe()
+        val before = content(state).rows.map { it.id }
+        viewModel.onEvent(TasksUiEvent.FilterChanged("#back"))
+        viewModel.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        runCurrent()
+        assertEquals("#backend", viewModel.filterText.value)
+        assertEquals(before, content(state).rows.map { it.id })
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(listOf("a"), content(state).rows.map { it.id })
+    }
+
+    @Test
+    fun `load more is offered only by a paging server with open tasks left`() {
+        val tasks = scenario.tasks.tasks.value.ifEmpty { listOf() }
+        val open = tasks.count { !it.done && !it.pending }
+        assertEquals(0, moreLeft(tasks, null))
+        assertEquals(0, moreLeft(tasks, TaskListLimits(0, truncated = true)))
+        assertEquals(10, moreLeft(tasks, TaskListLimits(0, true, openTotal = open + 10, moreOpen = true)))
+        assertEquals(0, moreLeft(tasks, TaskListLimits(0, false, openTotal = open + 10, moreOpen = false)))
+    }
+
+    @Test
+    fun `load more asks the repository for the next page`() = runTest {
+        viewModel.onEvent(TasksUiEvent.LoadMore)
+        runCurrent()
+        assertEquals(1, scenario.tasks.loadMoreCount)
+    }
+
+    @Test
+    fun `filter text is matched on the server, which also gives the tab counts`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        val far = scenario.tasks.tasks.value.first().copy(id = "far", title = "Ledger far away")
+        scenario.tasks.searchResult = AppResult.Success(
+            TaskSearchPage(
+                "ledger",
+                listOf(far),
+                total = 1,
+                tabCounts = mapOf(TaskTab.ALL_OPEN to 1),
+                nextOffset = null
+            )
+        )
+        val state = observe()
+        viewModel.onEvent(TasksUiEvent.FilterChanged("ledger"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
+        runCurrent()
+        // The loaded rows are filtered at once; the server is asked only after the longer settle.
+        assertEquals(emptyList<String>(), scenario.tasks.searches)
+        assertEquals(emptyList<String>(), content(state).rows.map { it.id })
+        advanceTimeBy(SERVER_SETTLE_MS + 1)
+        runCurrent()
+        assertEquals(listOf("ledger"), scenario.tasks.searches)
+        assertEquals(listOf("far"), content(state).rows.map { it.id })
+        assertEquals(1, content(state).tabs.first { it.tab == TaskTab.ALL_OPEN }.count)
+    }
+
+    @Test
+    fun `offline the filter falls back to the saved rows`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        val state = observe()
+        viewModel.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(listOf("a"), content(state).rows.map { it.id })
+    }
+
+    @Test
+    fun `the search icon is not left dimmed when the filter is cleared mid request`() = runTest {
+        val hanging = object : app.notesmcp.android.data.repository.TaskRepository by scenario.tasks {
+            override suspend fun search(
+                text: String,
+                includeDone: Boolean,
+                previous: TaskSearchPage?
+            ): AppResult<TaskSearchPage> = kotlinx.coroutines.awaitCancellation()
+        }
+        val slow = TasksViewModel(hanging, scenario.scheduler, FixedClock(), serverTimezone = { null })
+        slow.state.onEach { }.launchIn(backgroundScope)
+        slow.searchingAll.onEach { }.launchIn(backgroundScope)
+        runCurrent()
+        slow.onEvent(TasksUiEvent.FilterChanged("abc"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + SERVER_SETTLE_MS + 5)
+        runCurrent()
+        assertTrue(slow.searchingAll.value)
+        slow.onEvent(TasksUiEvent.FilterChanged(""))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 5)
+        runCurrent()
+        assertFalse(slow.searchingAll.value)
     }
 }

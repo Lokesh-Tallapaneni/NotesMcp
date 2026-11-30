@@ -1,5 +1,6 @@
 package app.notesmcp.android.tile
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -16,6 +17,8 @@ class NewItemTileService : TileService() {
         }
     }
 
+    // The Intent overload is the only one below Android 14 (minSdk 26); from 14 the PendingIntent one is used.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val intent = Intent(this, MainActivity::class.java)
             .setAction(MainActivity.ACTION_NEW_ITEM)

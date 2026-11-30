@@ -38,6 +38,7 @@ from notesmcp.security.session import (
     REMEMBER_MAX_AGE,
     csrf_token,
     issue,
+    verify,
     verify_csrf,
 )
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
@@ -195,16 +196,18 @@ class SettingsAuthMiddleware(Middleware):
     """
 
     # "/api/v1/settings/me" is the owner's own name (a preference, not an admin setting): any key
-    # with the right scope may read or change it, like every other API route.
-    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset(
-        {"/settings/login", "/settings/logout", "/api/v1/settings/me"}
-    )
+    # with the right scope may read or change it, like every other API route. A browser session
+    # still needs the CSRF token there (``_csrf_for_cookie``), as on every other settings route.
+    _OWNER_NAME_PATH = "/api/v1/settings/me"
+    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     async def process_request(self, request: Request) -> Response | None:
         path = request.url.path
         if not path.startswith(("/settings", "/api/v1/settings")):
             return None
+        if path == self._OWNER_NAME_PATH:
+            return await self._csrf_for_cookie(request)
         if path in self._EXEMPT_PATHS:
             return None
         if getattr(request.state, "api_key_prefix", None):
@@ -235,6 +238,22 @@ class SettingsAuthMiddleware(Middleware):
                     status_code=403,
                 )
         return None
+
+    async def _csrf_for_cookie(self, request: Request) -> Response | None:
+        """Ask for the CSRF token when a browser session cookie, not a key, makes the change."""
+        if request.method not in self._STATE_CHANGING:
+            return None
+        if getattr(request.state, "api_key_prefix", None):
+            return None  # a key header cannot be sent by a cross-site page
+        cookie = request.cookies.get(COOKIE_NAME)
+        if not cookie:
+            return None  # nothing for a forged request to ride on; the API gate decides
+        presented = await _presented_csrf_token(request)
+        if verify_csrf(presented, cookie, master_key=_current_master_key(request)):
+            return None
+        return JSONResponse(
+            {"code": "csrf_failed", "message": "missing or invalid CSRF token"}, status_code=403
+        )
 
 
 SIGNED_IN_HINT = "nm_signed_in"
@@ -308,6 +327,8 @@ async def login_post(request: Request) -> Any:
     next_path = _safe_next_path(form.get("next"))
     ip = await _login_client_ip(request)
     throttled_client = not _login_is_loopback(request)
+    store = app_state.settings_store(request)
+    password_hash = await store.password_hash() if store is not None else None
     if throttled_client:
         remaining = _login_retry_after(ip, _time.monotonic())
         if remaining > 0:
@@ -318,14 +339,12 @@ async def login_post(request: Request) -> Any:
                     "request": request,
                     "next_path": next_path,
                     "error": "Too many attempts — try again shortly.",
-                    "password_set": False,
+                    "password_set": password_hash is not None,
                 },
                 status_code=429,
                 headers={"Retry-After": str(int(remaining) + 1)},
             )
     mk = _current_master_key(request)
-    store = app_state.settings_store(request)
-    password_hash = await store.password_hash() if store is not None else None
     # With a sign-in password set, that is the only secret the page takes; until then, the master
     # key. Both checks are constant-time so the field leaks nothing per character.
     if password_hash is not None:
@@ -358,8 +377,23 @@ async def login_post(request: Request) -> Any:
 
 @router.post("/settings/logout")
 async def logout_post(request: Request) -> Any:
-    """Sign out this browser only. Other browsers stay signed in; "Sign out everywhere" is the
-    separate emergency action (``POST /api/v1/settings/sessions/revoke``)."""
+    """Sign out this browser only: its session stops working, even as a copied cookie.
+
+    Other browsers stay signed in; "Sign out everywhere" is the separate emergency action
+    (``POST /api/v1/settings/sessions/revoke``)."""
+    cookie = request.cookies.get(COOKIE_NAME)
+    store = app_state.settings_store(request)
+    if cookie and store is not None:
+        snap = await store.snapshot()
+        # Only a cookie this server signed is recorded: anything else is not a session, and storing
+        # it would let a visitor fill the settings table with rows that never expire.
+        if verify(
+            cookie,
+            master_key=_current_master_key(request),
+            epoch=snap.session_epoch,
+            signed_out=snap.signed_out_sessions,
+        ):
+            await store.sign_out_session(cookie)  # a copy of this cookie stops working too
     resp = RedirectResponse(url="/settings/login?signed_out=1", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
     resp.delete_cookie(SIGNED_IN_HINT)

@@ -11,11 +11,12 @@ import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
+import app.notesmcp.android.ui.designsystem.components.StatusChip
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /**
- * The notices shown above every screen: offline, server trouble, a rejected key. Online with a good key draws
- * nothing. Wording follows spec 6 and 5.3.
+ * The notices shown above every screen: offline and server trouble as a slim one-line chip, a rejected key as a
+ * banner with Sign in. Online with a good key draws nothing. Wording follows spec 6 and 5.3.
  */
 @Composable
 fun StatusBanners(
@@ -25,7 +26,10 @@ fun StatusBanners(
     modifier: Modifier = Modifier
 ) {
     if (connection == ConnectionState.ONLINE && !keyRejected) return
-    Column(modifier.fillMaxWidth().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
         if (keyRejected) {
             Banner(
                 message = stringResource(R.string.banner_key_rejected),
@@ -35,11 +39,8 @@ fun StatusBanners(
             )
         }
         when (connection) {
-            ConnectionState.OFFLINE -> Banner(stringResource(R.string.banner_offline), tone = BannerTone.WARNING)
-            ConnectionState.SERVER_ERROR -> Banner(
-                stringResource(R.string.banner_server_error),
-                tone = BannerTone.WARNING
-            )
+            ConnectionState.OFFLINE -> StatusChip(stringResource(R.string.banner_offline))
+            ConnectionState.SERVER_ERROR -> StatusChip(stringResource(R.string.banner_server_error))
             ConnectionState.ONLINE -> Unit
         }
     }

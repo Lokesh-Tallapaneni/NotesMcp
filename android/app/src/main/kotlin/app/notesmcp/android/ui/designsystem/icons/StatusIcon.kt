@@ -49,18 +49,23 @@ fun StatusIcon(status: ItemStatus, modifier: Modifier = Modifier, size: Dp = Siz
         ItemStatus.PLACEHOLDER, ItemStatus.NOTE -> colors.ink3
     }
     Canvas(modifier.size(size).semantics { contentDescription = status.label }) {
-        val unit = this.size.minDimension / GRID
-        when (status) {
-            ItemStatus.OPEN -> ring(color, unit)
-            ItemStatus.WAITING -> {
-                ring(color, unit)
-                drawCircle(color, radius = 2.2f * unit, center = center)
-            }
-            ItemStatus.OVERDUE -> overdue(color, colors.surface, unit)
-            ItemStatus.DONE -> done(color, colors.surface, unit)
-            ItemStatus.PLACEHOLDER -> ring(color, unit, dashed = true)
-            ItemStatus.NOTE -> note(color, unit)
+        statusGlyph(status, color, colors.surface)
+    }
+}
+
+/** The glyph for [status] in this draw scope's size: the one drawing for a status icon and the flat list row. */
+fun DrawScope.statusGlyph(status: ItemStatus, color: Color, mark: Color) {
+    val unit = size.minDimension / GRID
+    when (status) {
+        ItemStatus.OPEN -> ring(color, unit)
+        ItemStatus.WAITING -> {
+            ring(color, unit)
+            drawCircle(color, radius = 2.2f * unit, center = center)
         }
+        ItemStatus.OVERDUE -> overdue(color, mark, unit)
+        ItemStatus.DONE -> done(color, mark, unit)
+        ItemStatus.PLACEHOLDER -> ring(color, unit, dashed = true)
+        ItemStatus.NOTE -> note(color, unit)
     }
 }
 

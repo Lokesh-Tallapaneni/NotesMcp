@@ -1,16 +1,22 @@
 package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.local.ItemWithDetails
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.local.SyncStateDao
+import app.notesmcp.android.data.mapper.toSyncedItem
 import app.notesmcp.android.data.mapper.toTaskSummary
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScope
 import app.notesmcp.android.data.sync.decodeLimits
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskSearchPage
+import app.notesmcp.android.domain.task.TaskTab
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -26,13 +32,23 @@ interface TaskRepository {
     fun observeLimits(): Flow<TaskListLimits?>
 
     suspend fun refresh(): AppResult<Unit>
+
+    /** Reads the next page of open tasks (a server that pages); kept on later refreshes this session. */
+    suspend fun loadMore(): AppResult<Unit>
+
+    /**
+     * Every task matching [text] on the server, from [offset] (`tasks/view?q=`), with [previous] rows kept in front.
+     * Not saved: a search is read again when it is typed again.
+     */
+    suspend fun search(text: String, includeDone: Boolean, previous: TaskSearchPage? = null): AppResult<TaskSearchPage>
 }
 
 class DefaultTaskRepository(
     private val items: ItemDao,
     private val state: SyncStateDao,
     private val snapshots: SnapshotDao,
-    private val sync: SyncEngine
+    private val sync: SyncEngine,
+    private val api: NotesApi
 ) : TaskRepository {
     /** Tasks created on this phone and not sent yet come first, marked pending. */
     override fun observe(): Flow<List<TaskSummary>> = combine(
@@ -50,4 +66,30 @@ class DefaultTaskRepository(
         snapshots.observe(SyncScope.TASKS_LIMITS).map { decodeLimits(it?.json) }
 
     override suspend fun refresh(): AppResult<Unit> = sync.refreshTasks()
+
+    override suspend fun loadMore(): AppResult<Unit> = sync.loadMoreTasks()
+
+    override suspend fun search(
+        text: String,
+        includeDone: Boolean,
+        previous: TaskSearchPage?
+    ): AppResult<TaskSearchPage> =
+        api.tasks(includeDone = includeDone, offset = previous?.nextOffset ?: 0, limit = SEARCH_PAGE, q = text)
+            .flatMap { page -> searchPage(text, page, previous) }
+
+    private fun searchPage(text: String, page: TaskListDto, previous: TaskSearchPage?): AppResult<TaskSearchPage> {
+        val rows = page.tasks.map { it.toSyncedItem(0L) }
+        rows.firstNotNullOfOrNull { it as? AppResult.Failure }?.let { return it }
+        val summaries = rows.map { (it as AppResult.Success).value.toTaskSummary() }
+        val tabs = page.tabCounts.orEmpty().mapNotNull { (wire, n) ->
+            TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to n }
+        }.toMap()
+        val all = (previous?.rows.orEmpty() + summaries).distinctBy { it.id }
+        return AppResult.Success(TaskSearchPage(text, all, page.total ?: all.size, tabs, page.nextOffset))
+    }
+
+    private companion object {
+        /** Matches read per page: one screenful many times over, small enough to arrive quickly. */
+        const val SEARCH_PAGE = 500
+    }
 }

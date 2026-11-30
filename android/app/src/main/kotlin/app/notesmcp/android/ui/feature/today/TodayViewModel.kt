@@ -17,14 +17,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val STOP_TIMEOUT_MS = 5_000L
 
-class TodayViewModel(repository: TodayRepository, private val scheduler: SyncScheduler, private val clock: AppClock) :
-    ViewModel() {
+class TodayViewModel(
+    private val repository: TodayRepository,
+    private val scheduler: SyncScheduler,
+    private val clock: AppClock
+) : ViewModel() {
     private val refresh = MutableStateFlow(RefreshState())
 
     val state: StateFlow<TodayUiState> = combine(
@@ -45,9 +49,12 @@ class TodayViewModel(repository: TodayRepository, private val scheduler: SyncSch
         }
     }
 
+    private suspend fun savedAgeMs(): Long? =
+        repository.lastUpdated().first()?.let { clock.now().toEpochMilli() - it.toEpochMilli() }
+
     /** Runs while the screen is visible; the screen cancels it when it is not. */
     suspend fun keepFresh() {
-        scheduler.keepFresh(RefreshTarget.TODAY) { result ->
+        scheduler.keepFresh(RefreshTarget.TODAY, ::savedAgeMs) { result ->
             refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
         }
     }
@@ -63,13 +70,13 @@ class TodayViewModel(repository: TodayRepository, private val scheduler: SyncSch
                 date = content.date,
                 actNow = content.actNow,
                 holdingUp = content.holdingUp,
-                restOfWeek = content.restOfWeek,
                 backFromSnooze = content.backFromSnooze,
                 freshness = freshness,
                 refreshing = refreshState.refreshing,
                 refreshError = refreshState.error?.inlineNoticeOrNull(),
                 fromEarlierDay = content.fromEarlierDay,
-                extras = content.extras
+                extras = content.extras,
+                actNowHidden = content.actNowHidden
             )
         }
     }

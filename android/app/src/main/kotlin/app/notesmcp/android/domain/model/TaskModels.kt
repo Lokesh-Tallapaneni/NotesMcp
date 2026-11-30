@@ -39,8 +39,16 @@ data class TaskSummary(
     val waitingOn: Int,
     val holdsUp: Int,
     val pending: Boolean,
-    val assignedToMe: Boolean = false
-)
+    val assignedToMe: Boolean = false,
+    /** Who a local task is assigned to (free text); null when nobody or a synced task. */
+    val assignee: String? = null
+) {
+    /** Mine: what a source marks as mine, or a local task under [myName] (trimmed, any case), as on the web. */
+    fun isMine(myName: String?): Boolean {
+        val me = myName?.trim().orEmpty()
+        return assignedToMe || (me.isNotEmpty() && assignee?.trim()?.equals(me, ignoreCase = true) == true)
+    }
+}
 
 /** The groups of the Today screen, in server order. */
 data class TodayContent(
@@ -52,8 +60,13 @@ data class TodayContent(
     /** The workload, chart, week and recent edits from the same answer as the lists; null before the first one. */
     val extras: TodayExtras? = null,
     /** The lists were made for an earlier day than the server's today (the phone was offline past midnight). */
-    val fromEarlierDay: Boolean = false
+    val fromEarlierDay: Boolean = false,
+    /** Overdue tasks the server left out of [actNow] (it sends the oldest 100); they are on the Tasks screen. */
+    val actNowHidden: Int = 0
 ) {
+    /** Everything that needs action now, the rows left out included. */
+    val actNowCount: Int get() = actNow.size + actNowHidden
+
     val isEmpty: Boolean get() = actNow.isEmpty() &&
         holdingUp.isEmpty() &&
         restOfWeek.isEmpty() &&

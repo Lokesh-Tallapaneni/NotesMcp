@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -108,5 +109,33 @@ class QuickAddViewModelTest {
         val vm = viewModel(SavedStateHandle())
         assertEquals("", vm.state.value.text)
         assertEquals(true, vm.state.value.isTask)
+    }
+
+    private fun connected(up: Boolean) =
+        QuickAddViewModel(NoOutbox(), {
+            LocalDate.of(2026, 11, 24)
+        }, { ZoneOffset.UTC }, SavedStateHandle(), flowOf(up))
+
+    @Test
+    fun `saving offline marks the item as not sent yet`() = runTest {
+        val vm = connected(false)
+        runCurrent()
+        assertFalse(vm.state.value.online)
+        vm.onEvent(QuickAddEvent.TextChanged("Call Sam"))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertTrue(vm.state.value.saved)
+        assertTrue(vm.state.value.savedOffline)
+    }
+
+    @Test
+    fun `saving online is not marked as waiting`() = runTest {
+        val vm = connected(true)
+        runCurrent()
+        vm.onEvent(QuickAddEvent.TextChanged("Call Sam"))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertTrue(vm.state.value.saved)
+        assertFalse(vm.state.value.savedOffline)
     }
 }

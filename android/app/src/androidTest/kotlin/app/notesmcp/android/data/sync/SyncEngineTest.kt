@@ -24,6 +24,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,6 +38,9 @@ class SyncEngineTest {
     private lateinit var server: MockWebServer
     private lateinit var engine: SyncEngine
     private val routes = mutableMapOf<String, MockResponse>()
+
+    /** Answers by full path and query, checked before [routes]: one page of a paged list each. */
+    private val exact = mutableMapOf<String, MockResponse>()
     private var unauthorized = 0
     private var now = Instant.parse("2026-11-13T12:00:00Z")
 
@@ -51,7 +55,8 @@ class SyncEngineTest {
         server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
-                    routes[request.path?.substringBefore('?')] ?: MockResponse().setResponseCode(404)
+                    exact[request.path] ?: routes[request.path?.substringBefore('?')]
+                        ?: MockResponse().setResponseCode(404)
             }
             start()
         }
@@ -196,5 +201,26 @@ class SyncEngineTest {
         routes["/api/v1/nav/counts"] = ok(fixture("nav_counts"))
         engine.refreshCounts()
         assertNull(db.navCountsDao().observe().first()?.timezone)
+    }
+
+    private fun taskPage(ids: List<String>, total: Int, next: Int?) = ok(
+        """{"tasks":[${ids.joinToString(",") { "{\"id\":\"$it\",\"title\":\"$it\",\"status\":\"open\"}" }}],""" +
+            """"total":$total,"next_offset":${next ?: "null"},"truncated":${next != null}}"""
+    )
+
+    @Test
+    fun loadMoreReadsTheNextPageAndLaterRefreshesKeepIt() = runBlocking {
+        exact["/api/v1/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 4, next = 2)
+        exact["/api/v1/tasks/view?include_done=false&offset=2&limit=1000"] = taskPage(listOf("c", "d"), 4, null)
+        engine.refreshTasks()
+        assertEquals(listOf("a", "b"), scopeIds(SyncScope.TASKS_ALL))
+        val before = decodeLimits(db.snapshotDao().observe(SyncScope.TASKS_LIMITS).first()?.json)!!
+        assertTrue(before.moreOpen)
+        assertEquals(4, before.openTotal)
+        assertTrue(engine.loadMoreTasks() is AppResult.Success)
+        assertEquals(listOf("a", "b", "c", "d"), scopeIds(SyncScope.TASKS_ALL))
+        assertFalse(decodeLimits(db.snapshotDao().observe(SyncScope.TASKS_LIMITS).first()?.json)!!.moreOpen)
+        engine.refreshTasks()
+        assertEquals(listOf("a", "b", "c", "d"), scopeIds(SyncScope.TASKS_ALL))
     }
 }

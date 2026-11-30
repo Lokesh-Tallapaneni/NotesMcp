@@ -14,6 +14,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskSearchPage
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -71,6 +72,23 @@ class FakeTodayRepository : TodayRepository {
 
 class FakeTaskRepository : TaskRepository {
     val limits = MutableStateFlow<TaskListLimits?>(null)
+    var loadMoreCount = 0
+    var searchResult: AppResult<TaskSearchPage>? = null
+    val searches = mutableListOf<String>()
+
+    override suspend fun search(
+        text: String,
+        includeDone: Boolean,
+        previous: TaskSearchPage?
+    ): AppResult<TaskSearchPage> {
+        searches += text
+        return searchResult ?: AppResult.Failure(AppError.Offline)
+    }
+
+    override suspend fun loadMore(): AppResult<Unit> {
+        loadMoreCount++
+        return AppResult.Success(Unit)
+    }
 
     override fun observeLimits(): Flow<TaskListLimits?> = limits
 

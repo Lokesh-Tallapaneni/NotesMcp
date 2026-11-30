@@ -110,7 +110,7 @@ def _item_page(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{item_id}")
         page.locator("[data-do=snooze]").click()
-        page.locator("#snooze-menu button.menu-item").nth(2).click()
+        page.locator("#snooze-menu button.menu-item").last.click()
         page.wait_for_selector(".toast.show")
         out["changed"] = _view(page, item_id)["snoozed_until"]
         page.locator(".toast .btn").click()

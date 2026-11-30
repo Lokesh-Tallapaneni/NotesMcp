@@ -22,7 +22,9 @@ data class ItemEntity(
     val pending: Boolean,
     val syncedAt: Long,
     /** Whether the server says this task is assigned to the signed-in key's person. */
-    val assignedToMe: Boolean = false
+    val assignedToMe: Boolean = false,
+    /** The local assignee's name, free text (synced tasks use [assignedToMe]). */
+    val assignee: String? = null
 )
 
 @Entity(tableName = "item_status")

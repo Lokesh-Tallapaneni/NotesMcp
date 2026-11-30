@@ -1,0 +1,90 @@
+package app.notesmcp.android.ui.common
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.core.os.ConfigurationCompat
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.ChangeSentence
+import app.notesmcp.android.domain.format.ChangeSentences
+import app.notesmcp.android.domain.model.ChangeEntry
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val DAY_PATTERN = "EEE d MMM"
+
+/** The sentences for a change, in the server's zone: "Due changed to Fri 27 Nov", "Marked done". */
+@Composable
+fun changeSentences(entry: ChangeEntry): List<String> {
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
+    return ChangeSentences.of(entry.op, entry.diff, zone).map { it.text() }
+}
+
+/** What an operation did, for history rows that carry no field diff. */
+@Composable
+fun opLabel(op: String): String = ChangeSentences.ofOp(op).text()
+
+@Composable
+fun ChangeSentence.text(): String = when (this) {
+    ChangeSentence.Created -> stringResource(R.string.change_created)
+    ChangeSentence.Edited -> stringResource(R.string.change_edited)
+    ChangeSentence.EditedNote -> stringResource(R.string.change_edited_note)
+    is ChangeSentence.Renamed -> stringResource(R.string.change_renamed, title)
+    ChangeSentence.MarkedDone -> stringResource(R.string.change_marked_done)
+    ChangeSentence.Reopened -> stringResource(R.string.change_reopened)
+    is ChangeSentence.DueChanged ->
+        day?.let { stringResource(R.string.change_due_changed_to, dayText(it)) }
+            ?: stringResource(R.string.change_due_changed)
+    ChangeSentence.DueRemoved -> stringResource(R.string.change_due_removed)
+    is ChangeSentence.Snoozed ->
+        day?.let { stringResource(R.string.change_snoozed_until, dayText(it)) }
+            ?: stringResource(R.string.change_snoozed)
+    ChangeSentence.Woken -> stringResource(R.string.change_woken)
+    is ChangeSentence.PriorityChanged ->
+        level?.let { stringResource(R.string.change_priority_set, stringResource(it.rowLabelRes())) }
+            ?: stringResource(R.string.change_priority_changed)
+    ChangeSentence.PriorityRemoved -> stringResource(R.string.change_priority_removed)
+    is ChangeSentence.Tagged ->
+        if (names.isEmpty()) {
+            stringResource(R.string.change_tagged)
+        } else {
+            stringResource(R.string.change_tagged_with, tags(names))
+        }
+    is ChangeSentence.Untagged ->
+        if (names.isEmpty()) {
+            stringResource(R.string.change_untagged)
+        } else {
+            stringResource(R.string.change_untagged_with, tags(names))
+        }
+    else -> stringResource(plainRes())
+}
+
+private fun ChangeSentence.plainRes(): Int = when (this) {
+    ChangeSentence.MovedToProject -> R.string.change_moved_to_project
+    ChangeSentence.RemovedFromProject -> R.string.change_removed_from_project
+    ChangeSentence.MovedUnder -> R.string.change_moved_under
+    ChangeSentence.Archived -> R.string.change_archived
+    ChangeSentence.Restored -> R.string.change_restored
+    ChangeSentence.MadeTask -> R.string.change_made_task
+    ChangeSentence.MadeNote -> R.string.change_made_note
+    ChangeSentence.AssigneeChanged -> R.string.change_assignee
+    ChangeSentence.WaitsOnAdded -> R.string.change_waits_on_added
+    ChangeSentence.WaitsOnRemoved -> R.string.change_waits_on_removed
+    ChangeSentence.Linked -> R.string.change_linked
+    ChangeSentence.Unlinked -> R.string.change_unlinked
+    ChangeSentence.Commented -> R.string.change_commented
+    ChangeSentence.Pinned -> R.string.change_pinned
+    ChangeSentence.Unpinned -> R.string.change_unpinned
+    else -> R.string.change_edited
+}
+
+private fun tags(names: List<String>): String = names.joinToString(" ") { "#$it" }
+
+/** "Fri 27 Nov" in the reader's language. */
+@Composable
+fun dayText(day: LocalDate): String {
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+    return DateTimeFormatter.ofPattern(DAY_PATTERN, locale).format(day)
+}

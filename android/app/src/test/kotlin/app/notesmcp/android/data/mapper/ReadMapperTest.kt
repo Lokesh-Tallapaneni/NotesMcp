@@ -9,12 +9,18 @@ import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectTaskFiguresDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.Priority
@@ -60,6 +66,7 @@ class ReadMapperTest {
         assertNull(detail.status)
         assertFalse(detail.isTask)
         assertTrue(detail.body.isNotBlank())
+        assertEquals(Markdown.blocks(detail.body), detail.blocks)
     }
 
     @Test
@@ -128,6 +135,33 @@ class ReadMapperTest {
         assertNotNull(first.diff.first().to)
         val feed = parse("activity_feed", ActivityDto.serializer()).events.map { it.toEntry() }
         assertTrue(feed.any { it.isAgent })
+    }
+
+    @Test
+    fun `a list inside a pair is joined so tags read as names`() {
+        val diff = buildJsonObject {
+            put(
+                "tags",
+                buildJsonArray {
+                    add(buildJsonArray { add("old") })
+                    add(
+                        buildJsonArray {
+                            add("old")
+                            add("backend")
+                        }
+                    )
+                }
+            )
+        }.toDiffLines().single()
+        assertEquals("old", diff.from)
+        assertEquals("old, backend", diff.to)
+    }
+
+    @Test
+    fun `markdown in titles is dropped from rows and change entries`() {
+        val feed = parse("activity_feed", ActivityDto.serializer())
+        val event = feed.events.first().copy(itemTitle = "Watch [this](https://example.com)")
+        assertEquals("Watch this", event.toEntry().itemTitle)
     }
 
     @Test
@@ -216,5 +250,35 @@ class ReadMapperTest {
         assertEquals(emptyList<String>(), withNames[1].tags)
         val older = parse("find_items_notes_compact", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
         assertTrue(older.all { it.tags.isEmpty() })
+    }
+
+    @Test
+    fun `projects get their open count from by-project, zero when left out, unknown without it`() {
+        val list = ProjectListDto(
+            listOf(
+                ProjectDto("p1", "Payments", createdAt = "2026-01-01T00:00:00Z", updatedAt = "2026-01-01T00:00:00Z"),
+                ProjectDto("p2", "Ledger", createdAt = "2026-01-01T00:00:00Z", updatedAt = "2026-01-01T00:00:00Z")
+            )
+        )
+        val counts = TasksByProjectDto(mapOf("p1" to ProjectTaskFiguresDto(open = 7)))
+        assertEquals(listOf(7, 0), ProjectsWithCountsDto(list, counts).toSummaries().map { it.openTasks })
+        assertEquals(listOf(null, null), ProjectsWithCountsDto(list).toSummaries().map { it.openTasks })
+    }
+
+    @Test
+    fun `the review list keeps agent changes only and every change says who made it`() {
+        val inbox = ApiClient.defaultJson.decodeFromString(
+            InboxDto.serializer(),
+            """{"count":1,"changes":[""" +
+                """{"id":1,"item_id":"i","op":"update","actor":"bot","actor_kind":"agent","actor_label":"Planner"},""" +
+                """{"id":2,"item_id":"i","op":"update","actor":"phone","actor_kind":"person"},""" +
+                """{"id":3,"item_id":"i","op":"update","actor":"system","actor_kind":"system"},""" +
+                """{"id":4,"item_id":"i","op":"update","actor":"old"}]}"""
+        ).toInbox()
+        assertEquals(listOf(1L, 4L), inbox.changes.map { it.id })
+        assertEquals("Planner", inbox.changes.first().actor)
+        assertEquals(ActorKind.AGENT, inbox.changes.first().kind)
+        assertEquals(ActorKind.UNKNOWN, inbox.changes.last().kind)
+        assertEquals(1, inbox.count)
     }
 }

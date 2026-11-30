@@ -42,7 +42,8 @@ data class ConnectedIdentity(
     val kind: KeyKind?,
     val serverTimezone: String?,
     val idempotencyDays: Int? = null,
-    val instanceId: String? = null
+    val instanceId: String? = null,
+    val timezoneSource: String? = null
 )
 
 sealed interface ConnectionTestResult {
@@ -70,15 +71,17 @@ class ConnectionTest(private val api: NotesApi) {
         val kind = KeyKind.parse(who.kind)
         if (kind == KeyKind.AGENT) return ConnectionTestResult.Stopped(ConnectFailure.AgentKey)
         progress.onStepDone(ConnectStep.REQUIREMENTS)
+        val counts = (api.navCounts() as? AppResult.Success)?.value
         return ConnectionTestResult.Passed(
             ConnectedIdentity(
                 who.prefix,
                 who.displayName,
                 scope,
                 kind,
-                serverTimezone(),
+                counts?.timezone,
                 passed.idempotencyDays,
-                passed.instanceId
+                passed.instanceId,
+                counts?.timezoneSource
             )
         )
     }
@@ -108,8 +111,6 @@ class ConnectionTest(private val api: NotesApi) {
         (api.connectedKeys() as? AppResult.Success)?.value?.keys
             ?.firstOrNull { it.prefix == prefix }
             ?.let { KeyScope.parse(it.scope) }
-
-    private suspend fun serverTimezone(): String? = (api.navCounts() as? AppResult.Success)?.value?.timezone
 
     private fun AppResult<*>.stopOnFailure(): ConnectionTestResult.Stopped? =
         (this as? AppResult.Failure)?.let { stopped(it.error) }
