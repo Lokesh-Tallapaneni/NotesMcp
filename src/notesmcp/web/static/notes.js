@@ -5,9 +5,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [], authors: {} };
 
-  function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function bucket(iso) {
-    var age = (startOfDay(new Date()) - startOfDay(iso)) / 86400000;
+    var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
     return age < 7 ? "This week" : "Older";
   }
   function snippet(b) { return NM.plainPreview(b, 110); }
@@ -190,7 +189,7 @@
   });
   document.addEventListener("click", function (e) {
     if (e.target.id !== "todays-note") return;
-    var today = new Date(), title = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    var title = NM.todayKey();
     var have = state.items.filter(function (i) { return i.title === title; })[0];
     var go = function (id) { state.sel = id; state.view = null; history.replaceState(null, "", "/notes?note=" + id); return load(); };
     if (have) { go(have.id); return; }

@@ -187,8 +187,7 @@
     uploadAll(e.dataTransfer.files);
   });
   document.addEventListener("paste", function (e) {
-    var target = e.target, typing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-    if (typing || view || !e.clipboardData || !e.clipboardData.files.length) return;
+    if (NM.isTyping(e) || view || !e.clipboardData || !e.clipboardData.files.length) return;
     e.preventDefault();
     uploadAll(e.clipboardData.files);
   });

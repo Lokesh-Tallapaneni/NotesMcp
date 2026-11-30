@@ -403,8 +403,7 @@
   });
   document.addEventListener("keydown", function (e) {
     if ((kind !== "review" && kind !== "inbox") || e.metaKey || e.ctrlKey || e.altKey) return;
-    var t = e.target;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (NM.isTyping(e)) return;
     var rows = Array.prototype.slice.call(host.querySelectorAll(".row"));
     var at = rows.indexOf(document.activeElement.closest ? document.activeElement.closest(".row") : null);
     var k = e.key.toLowerCase();

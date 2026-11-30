@@ -213,6 +213,41 @@
     return parts.year + "-" + parts.month + "-" + parts.day;
   };
 
+  /* Synchronous helpers on the server's calendar. The shell renders the zone into a meta tag. */
+  NM.zoneId = function () {
+    var meta = document.querySelector('meta[name="server-zone"]');
+    return (meta && meta.content) || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  };
+  NM.dayKey = function (date) { return NM.ymdIn(NM.zoneId(), date); };
+  NM.todayKey = function () { return NM.dayKey(new Date()); };
+  function keyDate(key) { var p = key.split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+  NM.addDays = function (key, n) { var d = keyDate(key); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  NM.daysBetween = function (fromKey, toKey) { return Math.round((keyDate(toKey) - keyDate(fromKey)) / 86400000); };
+  NM.weekdayOf = function (key) { return keyDate(key).getUTCDay(); };
+  /* The last ``count`` days, oldest first, ending ``endAgo`` days before today. */
+  NM.recentDays = function (count, endAgo) {
+    var today = NM.todayKey(), out = [];
+    for (var i = count - 1; i >= 0; i--) out.push(NM.addDays(today, -(i + (endAgo || 0))));
+    return out;
+  };
+  /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
+  NM.atInZone = function (key, hour, minute) {
+    var zoneId = NM.zoneId(), wall = Date.parse(key + "T00:00:00Z") + (hour * 60 + (minute || 0)) * 60000;
+    var guess = wall;
+    for (var i = 0; i < 2; i++) {
+      var p = {};
+      new Intl.DateTimeFormat("en-US", { timeZone: zoneId, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        .formatToParts(new Date(guess)).forEach(function (x) { p[x.type] = x.value; });
+      var shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+      guess += wall - shown;
+    }
+    return new Date(guess);
+  };
+  /* "HH:MM" of an instant on the server's clock. */
+  NM.clockIn = function (date) {
+    return new Intl.DateTimeFormat("en-GB", { timeZone: NM.zoneId(), hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  };
+
   NM.needsKey = function (data) {
     var code = data && data.code;
     return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys" || code === "session_required";
@@ -326,7 +361,13 @@
     return { promise: promise, cancel: function () { cancelled = true; xhr.abort(); }, wasCancelled: function () { return cancelled; } };
   };
 
-  NM.SOURCE_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
+  /* The one table of sources: display name and the two-letter code shown in a row. */
+  var SOURCES = {
+    azure: ["Azure DevOps", "AZ"], github: ["GitHub", "GH"], todoist: ["Todoist", "TD"], notion: ["Notion", "NT"],
+    dropbox: ["Dropbox", "DB"], s3: ["Amazon S3", "S3"], gdrive: ["Google Drive", "GD"], local: ["Local notes", "MD"]
+  };
+  NM.SOURCE_NAMES = {};
+  Object.keys(SOURCES).forEach(function (k) { if (k !== "local") NM.SOURCE_NAMES[k] = SOURCES[k][0]; });
 
   /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
@@ -399,6 +440,15 @@
   /* What a refused write tried to do, by op ("refused:<op>:<scope>" in the change log). */
   NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
 
+  /* True while a key press belongs to a field or an open dialog, so page shortcuts must leave it alone. */
+  NM.isTyping = function (e) {
+    var t = e && e.target;
+    if (document.querySelector("dialog[open]")) return true;
+    if (!t) return false;
+    if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return true;
+    return t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "radio" && t.type !== "button";
+  };
+
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
   };
@@ -422,8 +472,7 @@
     );
   };
 
-  var SRC_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
-  NM.srcName = function (name) { return SRC_NAMES[name] || name; };
+  NM.srcName = function (name) { return SOURCES[name] ? SOURCES[name][0] : name; };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   };
@@ -519,16 +568,12 @@
   var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   NM.day = function (iso) {
     if (!iso) return "";
-    var d = new Date(iso);
-    var today = new Date();
-    today.setHours(0, 0, 0, 0);
-    var that = new Date(d);
-    that.setHours(0, 0, 0, 0);
-    var diff = Math.round((that - today) / 86400000);
+    var key = NM.dayKey(new Date(iso));
+    var diff = NM.daysBetween(NM.todayKey(), key);
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
     if (diff === -1) return "Yesterday";
-    return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+    return DAYS[NM.weekdayOf(key)] + " " + parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1];
   };
   var FIELD_LABELS = { due_at: "Due date", snoozed_until: "Snoozed until", done_at: "Completed", is_task: "Type", done: "Done", archived: "Archived", project_id: "Project", parent_id: "Parent", title: "Title", body: "Notes", tags: "Tags", assignee: "Assignee" };
   NM.fieldLabel = function (key) {
@@ -629,7 +674,7 @@
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
   };
   NM.srcCode = function (name) {
-    return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();
+    return SOURCES[name] ? SOURCES[name][1] : String(name || "").slice(0, 2).toUpperCase();
   };
   /* Which sources exist: rendered into <body data-sources> by the server, so the first paint already
      knows; refreshNav keeps it current. With only one, a chip says nothing, so it is left out. */
@@ -851,7 +896,7 @@
   });
 
   /* Debounced live refresh: on tab focus and on a timer, never faster than every 20 s. */
-  NM.live = function (fn, everyMs) {
+  NM.live = function (fn, everyMs, background) {
     var last = 0;
     function tick(force) {
       if (document.hidden && !force) return;
@@ -869,8 +914,13 @@
     var refresh = function () {
       tick(true);
     };
-    NM.live.refreshers.push(refresh);
+    // A refresher that is not a list (the navigation counts) must not make "N new changes" appear.
+    (background ? NM.live.background : NM.live.refreshers).push(refresh);
     return refresh;
+  };
+  NM.live.background = [];
+  NM.live.refreshAll = function () {
+    NM.live.refreshers.concat(NM.live.background).forEach(function (fn) { fn(); });
   };
 
   /* --- lists that update by id ----------------------------------------------------------------- */
@@ -988,7 +1038,7 @@
   NM.showChanges = function () {
     pendingChanges = 0;
     paintChangeNote();
-    NM.live.refreshers.forEach(function (fn) { fn(); });
+    NM.live.refreshAll();
   };
   NM.pendingChanges = function () { return pendingChanges; };
   /* One live connection serves every tab. A browser allows only 6 open connections per server on HTTP/1.1, so a
@@ -999,7 +1049,7 @@
     var el = document.getElementById("live-note");
     if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
     if (typeof EventSource === "undefined") return;
-    function catchUp() { NM.live.refreshers.forEach(function (fn) { fn(); }); }
+    function catchUp() { NM.live.refreshAll(); }
     var source = null, release = null, channel = null, gone = false;
     function stream(announce) {
       var s = new EventSource("/api/v1/events"), dropped = false;
@@ -1039,24 +1089,23 @@
       if (release) { release(); release = null; }
     }
     window.addEventListener("pagehide", stop);
-    window.addEventListener("pageshow", function (e) { if (e.persisted) { start(); catchUp(); } });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) start(); });
     start();
   }
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
-  function at(d, h, m) { var x = new Date(d); x.setHours(h, m || 0, 0, 0); return x; }
   NM.snoozeChoices = function (now) {
     now = now || new Date();
-    var out = [];
-    var later = at(now, 17, 0);
+    var out = [], today = NM.dayKey(now);
+    var later = NM.atInZone(today, 17, 0);
     if (later - now > 30 * 60000) out.push({ label: "Later today", detail: "17:00", until: later });
-    var tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
-    out.push({ label: "Tomorrow", detail: DAYS[tomorrow.getDay()] + " 08:30", until: at(tomorrow, 8, 30) });
-    var monday = new Date(now); monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
-    out.push({ label: "Next week", detail: DAYS[monday.getDay()] + " " + monday.getDate() + " " + MONTHS[monday.getMonth()], until: at(monday, 8, 30) });
+    var tomorrow = NM.addDays(today, 1);
+    out.push({ label: "Tomorrow", detail: DAYS[NM.weekdayOf(tomorrow)] + " 08:30", until: NM.atInZone(tomorrow, 8, 30) });
+    var monday = NM.addDays(today, (8 - NM.weekdayOf(today)) % 7 || 7);
+    out.push({ label: "Next week", detail: DAYS[NM.weekdayOf(monday)] + " " + parseInt(monday.slice(8), 10) + " " + MONTHS[parseInt(monday.slice(5, 7), 10) - 1], until: NM.atInZone(monday, 8, 30) });
     return out;
   };
-  NM.snoozeLabel = function (until) { return NM.day(until.toISOString()) + " " + String(until.getHours()).padStart(2, "0") + ":" + String(until.getMinutes()).padStart(2, "0"); };
+  NM.snoozeLabel = function (until) { return NM.day(until.toISOString()) + " " + NM.clockIn(until); };
   /* Open the menu under ``anchor``; resolves with {until: Date} or null when dismissed. */
   NM.pickSnooze = function (anchor) {
     return new Promise(function (resolve) {
@@ -1066,7 +1115,7 @@
       menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Snooze until");
       menu.innerHTML = '<div class="menu-head">Snooze until</div>' + NM.snoozeChoices().map(function (c, i) {
         return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
-      }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + new Date().toISOString().slice(0, 10) + '"></label>';
+      }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + NM.todayKey() + '"></label>';
       document.body.appendChild(menu);
       var r = anchor.getBoundingClientRect();
       menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 6) + "px";
@@ -1087,8 +1136,7 @@
       });
       menu.querySelector("#snooze-date").addEventListener("change", function () {
         if (!this.value) return;
-        var p = this.value.split("-");
-        done({ until: new Date(+p[0], +p[1] - 1, +p[2], 8, 30) });
+        done({ until: NM.atInZone(this.value, 8, 30) });
       });
       document.addEventListener("mousedown", away, true);
       document.addEventListener("keydown", keys, true);
@@ -1107,7 +1155,7 @@
       var old = document.getElementById("date-menu");
       if (old) old.remove();
       var selected = opts.value || "";
-      var view = selected ? fromYmd(selected) : new Date();
+      var view = fromYmd(selected || NM.todayKey());
       view = new Date(view.getFullYear(), view.getMonth(), 1);
       var typed = null, timer = null, seq = 0;
       var box = document.createElement("div");
@@ -1124,7 +1172,7 @@
       function calendar() {
         var first = new Date(view.getFullYear(), view.getMonth(), 1);
         var start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
-        var today = ymd(new Date()), cells = "";
+        var today = NM.todayKey(), cells = "";
         ["M", "T", "W", "T", "F", "S", "S"].forEach(function (d) { cells += '<span class="dp-dow" aria-hidden="true">' + d + "</span>"; });
         for (var i = 0; i < 42; i++) {
           var d = new Date(start); d.setDate(start.getDate() + i);
@@ -1187,7 +1235,7 @@
         var note = SRC_NOTE[s.state] || (s.age_secs != null ? Math.max(1, Math.round(s.age_secs / 60)) + " min" : s.remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
-          '<span class="src-name">' + NM.esc(SRC_NAMES[s.name] || s.name) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
+          '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
         );
       })
       .join("");
@@ -1362,9 +1410,7 @@
         .then(function () { NM.quickAdd.busyUi(form, form.elements.title, false); });
     });
     document.addEventListener("keydown", function (e) {
-      var t = e.target;
-      var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === "c") {
+      if (!NM.isTyping(e) && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === "c") {
         e.preventDefault();
         open();
       }
@@ -1566,9 +1612,7 @@
     var dlg = document.getElementById("keymap");
     if (!dlg || typeof dlg.showModal !== "function") return;
     document.addEventListener("keydown", function (e) {
-      var t = e.target;
-      var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-      if (e.key === "?" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("dialog[open]")) {
+      if (e.key === "?" && !NM.isTyping(e) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         dlg.showModal();
       }
@@ -1798,7 +1842,7 @@
 
   /* A page restored from the back/forward cache shows what it showed when it was left: refresh it. */
   window.addEventListener("pageshow", function (e) {
-    if (e.persisted && NM.live && NM.live.refreshers) NM.live.refreshers.forEach(function (fn) { fn(); });
+    if (e.persisted && NM.live && NM.live.refreshAll) NM.live.refreshAll();
   });
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -1813,6 +1857,6 @@
     wireHoverCard();
     wireNewItem();
     NM.refreshNav();
-    NM.live(NM.refreshNav, 60000);
+    NM.live(NM.refreshNav, 60000, true);
   });
 })();

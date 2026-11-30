@@ -31,7 +31,7 @@
 
   function chart(created, done, W) {
     var days = [];
-    for (var i = 13; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
+    days = NM.recentDays(14);
     var max = Math.max(1, Math.max.apply(null, days.map(function (k) { return Math.max(created[k] || 0, done[k] || 0); })));
     var H = 170, pad = 28, bw = (W - pad) / days.length, step = Math.max(1, Math.ceil(30 / bw));
     var bars = days.map(function (k, idx) {

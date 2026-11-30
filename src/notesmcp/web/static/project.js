@@ -39,7 +39,7 @@
     }).join("") : '<div class="empty">No updates yet. Post one when the plan changes.</div>';
     $("tasks-n").textContent = d.tasks.length + " open";
     $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
-      var due = t.status === "overdue" ? '<span class="due-over">' + t.days_overdue + " days overdue</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
+      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
       return line(t, due + (t.waiting_on ? " · waits on " + t.waiting_on : ""));
     }).join("") : '<div class="empty">Nothing open in this project.</div>';
     // The side sections are drawn only when they have something in them.

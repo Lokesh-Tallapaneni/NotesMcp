@@ -9,7 +9,7 @@
 
   function byId(d) { var m = {}; (d || data).nodes.forEach(function (n) { m[n.id] = n; }); return m; }
   function due(n) {
-    if (n.status === "overdue") return '<span class="due-over">' + n.days_overdue + " day" + (n.days_overdue === 1 ? "" : "s") + " overdue</span>";
+    if (n.status === "overdue") return '<span class="due-over">' + NM.overdueLabel(n.days_overdue) + "</span>";
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
   }
 
@@ -223,7 +223,7 @@
         pos[n.id] = { x: x, y: y };
         var color = n.status === "overdue" ? "var(--signal)" : n.status === "waiting" ? "var(--wait)" : n.status === "done" ? "var(--positive)" : "var(--line-strong)";
         var t = NM.clip(NM.plainTitle(n.title), 23);
-        var l2 = n.status === "overdue" ? n.days_overdue + " days overdue" : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
+        var l2 = n.status === "overdue" ? NM.overdueLabel(n.days_overdue) : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
         boxes += '<a href="/item/' + encodeURIComponent(n.id) + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
           NM.status(n.status).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +

@@ -63,10 +63,9 @@
     for (var w = weeks - 1; w >= 0; w--) {
       var b = { c: 0, d: 0, label: "" };
       for (var k = 6; k >= 0; k--) {
-        var day = new Date(); day.setDate(day.getDate() - w * 7 - k);
-        var key = day.toISOString().slice(0, 10);
+        var key = NM.addDays(NM.todayKey(), -(w * 7 + k));
         b.c += created[key] || 0; b.d += done[key] || 0;
-        if (k === 6) b.label = day.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+        if (k === 6) b.label = new Date(key + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
       }
       buckets.push(b);
     }

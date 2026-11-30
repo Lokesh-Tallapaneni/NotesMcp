@@ -732,3 +732,126 @@ def test_a_summary_event_counts_as_every_change_it_stands_for() -> None:
         "NM.pendingChanges())"
     )
     assert count == 6
+
+
+_BOOT = (
+    "(globalThis.EventSource = function () { this.addEventListener = function () {}; this.close = function () {}; }, "
+    "globalThis.MutationObserver = function () { this.observe = function () {}; }, "
+    "globalThis.fetch = function () { return new Promise(function () {}); }, "
+    "listeners.DOMContentLoaded.forEach(function (f) { f(); }), "
+)
+
+
+def test_a_page_with_no_list_does_not_count_changes() -> None:
+    refreshers = run_ds(_BOOT + "NM.live.refreshers.length)")
+    assert refreshers == 0, "only a page that lists things registers a refresher"
+
+
+def test_a_page_restored_from_the_back_forward_cache_refreshes_once() -> None:
+    calls = run_ds(
+        _BOOT + "(function () { var n = 0; NM.live.refreshers.push(function () { n += 1; }); "
+        "listeners.pageshow.forEach(function (f) { f({ persisted: true }); }); return n; })())"
+    )
+    assert calls == 1
+
+
+def test_overdue_text_is_built_in_one_place() -> None:
+    static = DS.parent
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(static.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "days overdue" in line and "overdueLabel" not in line and "days === 1" not in line
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    ("target", "typing"),
+    [
+        ("{tagName: 'SELECT'}", True),
+        ("{tagName: 'TEXTAREA'}", True),
+        ("{tagName: 'INPUT', type: 'text'}", True),
+        ("{tagName: 'DIV', isContentEditable: true}", True),
+        ("{tagName: 'INPUT', type: 'checkbox'}", False),
+        ("{tagName: 'BUTTON'}", False),
+    ],
+)
+def test_is_typing_knows_every_kind_of_field(target: str, typing: bool) -> None:
+    assert run_ds(f"NM.isTyping({{ target: {target} }})") is typing
+
+
+def test_no_page_hand_writes_its_own_typing_check() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "settings.js"  # its check is "is a field focused", not a key handler
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'tagName === "TEXTAREA"' in line or "INPUT|TEXTAREA|SELECT" in line
+    ]
+    assert offenders == ["ds.js:" + offenders[0].split(":")[1]], offenders
+
+
+@pytest.mark.parametrize(
+    ("source", "label", "code"),
+    [
+        ("gdrive", "Google Drive", "GD"),
+        ("dropbox", "Dropbox", "DB"),
+        ("s3", "Amazon S3", "S3"),
+        ("github", "GitHub", "GH"),
+        ("local", "Local notes", "MD"),
+    ],
+)
+def test_every_source_has_one_name_and_one_short_code(source: str, label: str, code: str) -> None:
+    assert run_ds(f"[NM.srcName('{source}'), NM.SOURCE_NAMES['{source}'] || 'Local notes']") == [
+        label,
+        label,
+    ]
+    assert run_ds(f"NM.srcCode('{source}')") == code
+
+
+def test_item_page_uses_the_shared_source_names() -> None:
+    assert "SRC_TITLE" not in (DS.parent / "item.js").read_text(encoding="utf-8")
+
+
+def test_no_script_reads_a_source_name_table_that_no_longer_exists() -> None:
+    text = "".join(path.read_text(encoding="utf-8") for path in DS.parent.glob("*.js"))
+    assert "SRC_NAMES" not in text and "SRC_TITLE" not in text
+
+
+SERVER_ZONE = (
+    "(document.querySelector = function (s) { return s.indexOf('server-zone') >= 0 "
+    "? { content: 'Pacific/Auckland' } : null; }, "
+)
+
+
+@pytest.fixture
+def browser_in_los_angeles(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+
+
+def test_a_day_label_uses_the_servers_zone_not_the_browsers(browser_in_los_angeles: None) -> None:
+    label = run_ds(SERVER_ZONE + "NM.day('2027-03-10T11:30:00Z'))")  # 00:30 on 11 Mar in Auckland
+    assert label == "Thu 11 Mar"
+
+
+def test_the_last_chart_day_is_today_in_the_servers_zone(browser_in_los_angeles: None) -> None:
+    days = run_ds(SERVER_ZONE + "[NM.recentDays(14), NM.ymdIn('Pacific/Auckland', new Date())])")
+    keys, today = days
+    assert len(keys) == 14 and len(set(keys)) == 14 and keys == sorted(keys)
+    assert keys[-1] == today
+
+
+def test_snooze_choices_are_times_on_the_servers_clock(browser_in_los_angeles: None) -> None:
+    out = run_ds(
+        SERVER_ZONE
+        + "NM.snoozeChoices(new Date('2026-12-01T00:00:00Z')).map(function (c) { return "
+        "[c.label, new Intl.DateTimeFormat('en-GB', { timeZone: 'Pacific/Auckland', hour: '2-digit', "
+        "minute: '2-digit', hour12: false }).format(c.until), NM.ymdIn('Pacific/Auckland', c.until)]; }))"
+    )
+    # 00:00Z is 13:00 on 1 Dec in Auckland: later today 17:00, tomorrow and next Monday at 08:30
+    assert out == [
+        ["Later today", "17:00", "2026-12-01"],
+        ["Tomorrow", "08:30", "2026-12-02"],
+        ["Next week", "08:30", "2026-12-07"],
+    ]

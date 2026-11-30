@@ -233,7 +233,7 @@
     host.innerHTML =
       '<div style="display:flex;justify-content:space-between"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
       '<h2 class="h2" style="display:flex;gap:8px;align-items:center;margin-top:10px">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
-      "<dl><dt>Status</dt><dd>" + ({ overdue: t.days_overdue + " days overdue", waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
+      "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
       (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
@@ -425,7 +425,7 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }
     var t = e.target;
-    if (t && (t.tagName === "INPUT" && t.type !== "checkbox" || t.tagName === "TEXTAREA")) return;
+    if (NM.isTyping(e)) return;
     if (!state.data || e.metaKey || e.ctrlKey || e.altKey) return;
     var rows = Array.from(document.querySelectorAll(".task[data-id]"));
     var i = rows.findIndex(function (x) { return x.getAttribute("data-id") === state.focus; });
@@ -491,9 +491,8 @@
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
   });
   document.addEventListener("keydown", function (e) {
-    var t = e.target;
     if (e.key.toLowerCase() !== "h" || e.metaKey || e.ctrlKey || e.altKey || !state.focus) return;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+    if (NM.isTyping(e)) return;
     var row = document.querySelector('.task[data-id="' + state.focus + '"]');
     if (!row) return;
     e.preventDefault();
