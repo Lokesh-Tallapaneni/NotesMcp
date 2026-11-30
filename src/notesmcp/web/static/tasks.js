@@ -95,7 +95,7 @@
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
-      return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + v.id + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + v.id + '" aria-hidden="true" tabindex="-1" style="min-width:28px;padding:0 6px">×</button></span>';
+      return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1" style="min-width:28px;padding:0 6px">×</button></span>';
     }).join("");
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -134,7 +134,7 @@
 
   function row(t) {
     return (
-      '<div class="task" tabindex="0" data-id="' + t.id + '" aria-current="' + (state.focus === t.id) + '">' +
+      '<div class="task" tabindex="0" data-id="' + NM.esc(t.id) + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       NM.status(t.status) +
       '<div style="min-width:0"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
@@ -237,7 +237,7 @@
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
       (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
-      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>';
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
     clearTimeout(peekTimer);
     peekTimer = setTimeout(function () { if (state.focus === id) peekRelationships(id); }, PEEK_FETCH_DELAY_MS);
@@ -457,26 +457,12 @@
     m.innerHTML = ROW_ACTIONS.map(function (a) {
       return '<button type="button" role="menuitem" class="menu-item" data-row-act="' + a[0] + '"><span>' + a[1] + '</span><kbd>' + a[2] + "</kbd></button>";
     }).join("");
-    document.body.appendChild(m);
-    m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, x)) + "px";
-    m.style.top = Math.max(8, Math.min(window.innerHeight - m.offsetHeight - 8, y)) + "px";
-    var items = Array.prototype.slice.call(m.querySelectorAll("button"));
-    items[0].focus();
-    function away(e) { if (!m.contains(e.target)) stop(); }
-    function keys(e) {
-      var k = items.indexOf(document.activeElement);
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(); if (anchor && anchor.focus) anchor.focus(); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); items[(k + 1) % items.length].focus(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); items[(k - 1 + items.length) % items.length].focus(); }
-    }
-    function stop() { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); m.remove(); }
-    document.addEventListener("mousedown", away, true);
-    document.addEventListener("keydown", keys, true);
+    var stop = NM.popover(m, { anchor: anchor, at: function () { return { left: x, top: y }; } });
     m.addEventListener("click", function (e) {
       var b = e.target.closest("[data-row-act]");
       if (!b) return;
       var kind = b.getAttribute("data-row-act");
-      stop();
+      stop(false);
       if (kind === "open") location.href = "/item/" + id;
       else if (kind === "snooze") NM.pickSnooze(anchor || document.body).then(function (c) { if (c) act("snooze", [id], c.until); });
       else if (kind === "link") {

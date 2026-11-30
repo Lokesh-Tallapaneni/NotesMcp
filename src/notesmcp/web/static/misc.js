@@ -107,7 +107,7 @@
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>';
+    return '<div class="row" tabindex="-1" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -121,7 +121,6 @@
       });
       $("sub").textContent = rows.length ? rows.length + (rows.length === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
       NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
-      host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
       pendingChanges = r.changes.map(function (x) { return x.id; });
       var all = $("mark-all-read");
       if (all) {
@@ -142,7 +141,7 @@
   var inboxFocus = null;
   function unsortedRow(t) {
     var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
-    return '<div class="row inbox-row" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status || "open") + "</button>" +
+    return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status || "open") + "</button>" +
       '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
       '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-schedule="' + id + '">Schedule</button></div>' +
       '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg></button></div>';
@@ -156,26 +155,12 @@
     menu.innerHTML = [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]].map(function (a) {
       return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + a[1] + "</span></button>";
     }).join("");
-    document.body.appendChild(menu);
     var box = anchor.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, box.right - menu.offsetWidth)) + "px";
-    menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, box.bottom + 4)) + "px";
-    var items = Array.prototype.slice.call(menu.querySelectorAll("button"));
-    items[0].focus();
-    function stop() { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); menu.remove(); }
-    function away(e) { if (!menu.contains(e.target)) stop(); }
-    function keys(e) {
-      var at = items.indexOf(document.activeElement);
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(); anchor.focus(); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); items[(at + 1) % items.length].focus(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
-    }
-    document.addEventListener("mousedown", away, true);
-    document.addEventListener("keydown", keys, true);
+    var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.right - m.offsetWidth, top: box.bottom + 4 }; } });
     menu.addEventListener("click", function (e) {
       var pick = e.target.closest("[data-pick-action]");
       if (!pick) return;
-      stop();
+      stop(false);
       var control = row.querySelector("[data-" + pick.getAttribute("data-pick-action") + "]");
       if (control) control.click();
     });
@@ -186,7 +171,6 @@
       var items = r.items, more = r.has_more;
       $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
       NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
-      host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
     }).catch(fail);
   }
   if (kind === "inbox") {

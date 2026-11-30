@@ -964,8 +964,15 @@
     var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
     if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
+    // An unchanged heading or footer is reused, not replaced: replacing it would move every row after it,
+    // and a moved row loses keyboard focus.
+    var spare = current.filter(function (n) { return !rowKey(n); }), reused = [];
     fresh.forEach(function (next) {
       var k = rowKey(next), existing = k ? byKey[k] : null, node = next;
+      if (!k) {
+        var at = spare.findIndex(function (n) { return n.isEqualNode(next); });
+        if (at !== -1) { node = spare.splice(at, 1)[0]; reused.push(node); }
+      }
       if (existing) {
         kept[k] = true;
         if (existing.isEqualNode(next)) node = existing;
@@ -980,6 +987,7 @@
     current.forEach(function (n) {
       var k = rowKey(n);
       if (k && kept[k]) return;
+      if (!k && reused.indexOf(n) !== -1) return;
       if (!k || !n.parentNode) { if (n.parentNode) n.parentNode.removeChild(n); return; }
       // A leaving row is no longer a row of the list: it keeps only its look for the fade.
       n.removeAttribute("data-id");
@@ -1035,10 +1043,22 @@
   NM.live.refreshers = [];
   var pendingChanges = 0, lastWriteAt = 0;
   NM.noteOwnWrite = function () { lastWriteAt = Date.now(); };
-  /* ``count`` is how many changes one event stands for: a bulk operation sends one event, not one per item. */
-  NM.onServerChange = function (count) {
+  /* A change is news when its item is on this page, when the page has no row for it yet (a new or restored
+     item), or when it is a summary of many. ``info`` is the event: {item_id, op, count}. ``count`` is how many
+     changes one event stands for: a bulk operation sends one event, not one per item. */
+  var ARRIVALS = /^(add_item|restore_item|duplicate_item|import|bulk)/;
+  function isNewsHere(info) {
+    if (!info || !info.item_id || ARRIVALS.test(info.op || "")) return true;
+    var rows = document.querySelectorAll("[data-key],[data-id]");
+    if (!rows.length) return true;
+    var id = String(info.item_id).replace(/"/g, "");
+    return !!document.querySelector('[data-key="' + id + '"],[data-id="' + id + '"]');
+  }
+  NM.onServerChange = function (count, info) {
     if (Date.now() - lastWriteAt < NM.OWN_WRITE_QUIET_MS) return;
     if (!NM.live.refreshers.length) return;
+    if (!isNewsHere(info)) return;
+    if (!(count > 0) && info && info.count > 0) count = info.count;
     pendingChanges += count > 0 ? count : 1;
     paintChangeNote();
   };
@@ -1069,10 +1089,10 @@
       var s = new EventSource("/api/v1/events"), dropped = false;
       source = s;
       s.addEventListener("item_changed", function (e) {
-        var count = 1;
-        try { count = Math.max(1, parseInt(JSON.parse(e.data).count, 10) || 1); } catch (_) { /* a plain event is one change */ }
-        NM.onServerChange(count);
-        announce("item_changed:" + count);
+        var info = null;
+        try { info = JSON.parse(e.data); } catch (_) { /* a plain event is one change */ }
+        NM.onServerChange(undefined, info);
+        announce("item_changed|" + (info ? JSON.stringify(info) : ""));
       });
       s.onerror = function () { dropped = true; NM.live.streaming = false; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
@@ -1083,7 +1103,11 @@
       if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
       channel = channel || new BroadcastChannel("nm-live");
       channel.onmessage = function (e) {
-        if (String(e.data).indexOf("item_changed") === 0) NM.onServerChange(parseInt(String(e.data).split(":")[1], 10) || 1);
+        if (String(e.data).indexOf("item_changed") === 0) {
+          var info = null;
+          try { info = JSON.parse(String(e.data).slice(String(e.data).indexOf("|") + 1)); } catch (_) { /* one change */ }
+          NM.onServerChange(undefined, info);
+        }
         else if (e.data === "catch_up") catchUp();
       };
       var askedAt = Date.now();
@@ -1106,6 +1130,38 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) start(); });
     start();
   }
+
+  /* --- popover menus: one placement rule and one keyboard and focus rule ----------------------- */
+  /* Keep the menu inside the window: 8 px from every edge, even in a window shorter than the menu. */
+  NM.placeMenu = function (menu, left, top) {
+    menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, left)) + "px";
+    menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, top)) + "px";
+  };
+  /* Show a filled menu: place it, focus its first button, close on an outside click or Escape and give focus
+     back to ``opts.anchor``; the arrow keys move between its buttons. Returns ``stop(restoreFocus)``. */
+  NM.popover = function (menu, opts) {
+    document.body.appendChild(menu);
+    var at = opts.at(menu);
+    NM.placeMenu(menu, at.left, at.top);
+    var items = Array.prototype.slice.call(menu.querySelectorAll("button"));
+    if (items.length) items[0].focus();
+    function stop(restore) {
+      document.removeEventListener("mousedown", away, true);
+      document.removeEventListener("keydown", keys, true);
+      menu.remove();
+      if (restore && opts.anchor && opts.anchor.focus) opts.anchor.focus();
+    }
+    function away(e) { if (!menu.contains(e.target)) stop(true); }
+    function keys(e) {
+      var k = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(true); }
+      else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); items[(k + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); items[(k - 1 + items.length) % items.length].focus(); }
+    }
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("keydown", keys, true);
+    return stop;
+  };
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
   NM.snoozeChoices = function (now) {
@@ -1132,8 +1188,7 @@
       }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + NM.todayKey() + '"></label>';
       document.body.appendChild(menu);
       var r = anchor.getBoundingClientRect();
-      menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 6) + "px";
-      menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left)) + "px";
+      NM.placeMenu(menu, r.left, r.bottom + 6);
       var choices = NM.snoozeChoices();
       function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); menu.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
       function away(e) { if (!menu.contains(e.target)) done(null); }
@@ -1652,7 +1707,9 @@
   var pausedObserver = null;
   function pauseControls(root) {
     if (!root.querySelectorAll) return;
-    Array.prototype.forEach.call(root.querySelectorAll(NM.WRITE_SELECTOR), function (el) {
+    var found = Array.prototype.slice.call(root.querySelectorAll(NM.WRITE_SELECTOR));
+    if (root.matches && root.matches(NM.WRITE_SELECTOR)) found.push(root);
+    found.forEach(function (el) {
       if (el.disabled || el.hasAttribute("data-offline-off")) return; // disabled for another reason: leave it
       el.disabled = true;
       el.setAttribute("data-offline-off", "");
@@ -1665,7 +1722,12 @@
     if (paused) {
       pauseControls(document);
       if (!pausedObserver && typeof MutationObserver !== "undefined") {
-        pausedObserver = new MutationObserver(function () { pauseControls(document); });
+        // Only what was added needs pausing; the rest of the page was paused already.
+        pausedObserver = new MutationObserver(function (records) {
+          records.forEach(function (r) {
+            Array.prototype.forEach.call(r.addedNodes, function (n) { if (n.nodeType === 1) pauseControls(n); });
+          });
+        });
         pausedObserver.observe(document.body, { childList: true, subtree: true });
       }
       return;

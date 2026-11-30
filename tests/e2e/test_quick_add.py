@@ -71,9 +71,14 @@ def _s01_s06_s12(seeded: Seeded) -> dict[str, Any]:
         page.fill("#capture-input", "Buy milk")
         page.keyboard.press("Enter")
         # S12: while the request is in flight the input keeps focus and the form says it is busy
-        out["focus_while_busy"] = page.evaluate("document.activeElement.id")
-        out["aria_busy_during"] = page.get_attribute("#capture", "aria-busy")
-        out["read_only_during"] = page.evaluate("document.getElementById('capture-input').readOnly")
+        # One evaluate: the route handler's sleep can land between two Playwright calls.
+        during = page.evaluate(
+            "({ focus: document.activeElement.id, busy: document.getElementById('capture')"
+            ".getAttribute('aria-busy'), readOnly: document.getElementById('capture-input').readOnly })"
+        )
+        out["focus_while_busy"] = during["focus"]
+        out["aria_busy_during"] = during["busy"]
+        out["read_only_during"] = during["readOnly"]
         page.keyboard.press("Enter")
         page.wait_for_selector(".toast.show")
         out["aria_busy_after"] = page.get_attribute("#capture", "aria-busy")

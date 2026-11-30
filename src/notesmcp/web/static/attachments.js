@@ -18,8 +18,8 @@
       var thumb = isImage(a) ? '<img src="' + a.url + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
       // Removing deletes the stored file, so it takes a second, named confirmation.
       var del = confirming === a.id
-        ? '<button type="button" class="link due-over" data-att-del="' + a.id + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
-        : '<button type="button" class="link" data-att-ask="' + a.id + '" aria-label="Remove ' + NM.esc(a.file_name) + '">Remove</button>';
+        ? '<button type="button" class="link due-over" data-att-del="' + NM.esc(a.id) + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
+        : '<button type="button" class="link" data-att-ask="' + NM.esc(a.id) + '" aria-label="Remove ' + NM.esc(a.file_name) + '">Remove</button>';
       return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + size(a.size_bytes) + " · " + del + "</div></div>";
     }).join("") + "</div>" : '<p class="muted">No files attached. Drop, paste or add a screenshot, a PDF or any file up to 5 MB.</p>';
   }

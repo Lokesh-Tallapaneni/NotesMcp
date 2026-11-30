@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -126,3 +127,77 @@ def _sources_on_a_phone(seeded: Seeded) -> dict[str, Any]:
 async def test_the_sources_page_keeps_its_action_buttons_on_a_phone(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _sources_on_a_phone(seeded))
     assert out["buttons"] >= 1 and out["visible"] == out["buttons"], out
+
+
+FOCUS_TARGETS = {
+    "/inbox": ".row button, .row a",
+    "/archive": "tbody input[type=checkbox]",
+    "/today": ".row a.title",
+    "/tasks": ".task input[type=checkbox]",
+    "/notes": ".note-row",
+}
+
+
+def _focus_survives_a_refresh(seeded: Seeded, path: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        page = _page(pw, f"{seeded.base_url}{path}")
+        page.wait_for_timeout(1200)
+        target = page.locator(FOCUS_TARGETS[path]).first
+        if target.count() == 0:
+            return {"found": False}
+        target.focus()
+        page.evaluate("document.activeElement.__same = true")
+        page.evaluate("NM.live.refreshAll()")
+        page.wait_for_timeout(1500)
+        return {"found": True, "same": page.evaluate("!!document.activeElement.__same")}
+
+
+@pytest.mark.parametrize("path", list(FOCUS_TARGETS))
+async def test_a_background_refresh_leaves_the_focused_control_alone(
+    seeded: Seeded, path: str
+) -> None:
+    for n in range(4):
+        due = datetime.now(UTC) - timedelta(hours=1) if path == "/today" else None
+        item = await seeded.svc.add_item(title=f"focus {n}", is_task=True, due_at=due)
+        if path == "/archive":
+            await seeded.svc.archive_item(item.id)
+    await seeded.svc.add_item(title="a note", is_task=False, body="x")
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _focus_survives_a_refresh(seeded, path)
+    )
+    assert out["found"] and out["same"], out
+
+
+def _menus(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1000, "height": 700}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        row = page.locator(".task[data-id]").first
+        row.click(button="right")
+        page.wait_for_selector("#row-menu")
+        page.keyboard.press("ArrowDown")
+        out["arrowed"] = page.evaluate("document.activeElement.getAttribute('data-row-act')")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        out["menu_gone"] = page.locator("#row-menu").count() == 0
+        out["focus_after_escape"] = page.evaluate(
+            "document.activeElement === document.body ? 'body' : document.activeElement.className"
+        )
+        page.set_viewport_size({"width": 1000, "height": 140})
+        page.evaluate("(() => { NM.pickSnooze(document.querySelector('.task')); })()")
+        page.wait_for_selector("#snooze-menu")
+        out["snooze_top"] = page.evaluate(
+            "parseFloat(document.getElementById('snooze-menu').style.top)"
+        )
+        browser.close()
+    return out
+
+
+async def test_menus_return_focus_and_stay_on_screen(seeded: Seeded) -> None:
+    await _tasks(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _menus(seeded))
+    assert out["menu_gone"] and out["arrowed"] and out["focus_after_escape"] != "body", out
+    assert out["snooze_top"] >= 8, out

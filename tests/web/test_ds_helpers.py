@@ -911,3 +911,54 @@ def test_a_day_key_does_not_build_a_new_formatter_each_time() -> None:
         "Intl.DateTimeFormat = Real; return n; })()"
     )
     assert built <= 1
+
+
+def _on_screen(row_ids: list[str]) -> str:
+    rows = json.dumps(row_ids)
+    return (
+        "(NM.live.refreshers.push(function () {}), "
+        f"document.querySelectorAll = function () {{ return {rows}.map(function (i) {{ return i; }}); }}, "
+        f"document.querySelector = function (s) {{ return {rows}.some(function (i) {{ return s.indexOf('\"' + i + '\"') >= 0; }}) ? {{}} : null; }}, "
+    )
+
+
+@pytest.mark.parametrize(
+    ("event", "counted"),
+    [
+        ("{ item_id: 'other', op: 'update_item' }", 0),
+        ("{ item_id: 'a', op: 'update_item' }", 1),
+        ("{ item_id: 'other', op: 'add_item' }", 1),
+        ("{ item_id: 'other', op: 'bulk', count: 4 }", 4),
+    ],
+)
+def test_a_change_to_an_item_that_is_not_on_screen_is_not_news(event: str, counted: int) -> None:
+    out = run_ds(_on_screen(["a"]) + f"NM.onServerChange(undefined, {event}), NM.pendingChanges())")
+    assert out == counted
+
+
+def test_while_offline_only_the_added_nodes_are_scanned_for_write_controls() -> None:
+    out = run_ds(
+        "(function () { var callback = null, documentScans = 0, nodeScans = 0;"
+        " globalThis.MutationObserver = function (cb) { callback = cb; this.observe = function () {}; this.disconnect = function () {}; };"
+        " document.querySelectorAll = function () { documentScans += 1; return []; };"
+        " NM.setWritesPaused(true);"
+        " var afterPause = documentScans;"
+        " var added = { nodeType: 1, matches: function () { return false; },"
+        "   querySelectorAll: function () { nodeScans += 1; return []; } };"
+        " for (var i = 0; i < 20; i++) callback([{ addedNodes: [added] }]);"
+        " return { documentScans: documentScans - afterPause, nodeScans: nodeScans }; })()"
+    )
+    assert out == {"documentScans": 0, "nodeScans": 20}
+
+
+def test_an_item_id_is_escaped_where_it_is_put_into_an_attribute() -> None:
+    import re
+
+    pattern = re.compile(r"=\"' \+ ([A-Za-z_]\w*(?:\.\w+)*\.id) \+ '\"")
+    sites = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if pattern.search(line)
+    ]
+    assert sites == []

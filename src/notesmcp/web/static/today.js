@@ -15,10 +15,10 @@
     if (t.holds_up) meta.push("holds up " + t.holds_up);
     // No tags on Today: the due text and the project are what order the day.
     // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
-    var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>' : "";
-    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + t.id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
+    var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>' : "";
+    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
     return (
-      '<div class="row" data-key="' + t.id + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
+      '<div class="row" data-key="' + NM.esc(t.id) + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
     );
   }
 
