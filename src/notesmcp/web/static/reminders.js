@@ -61,10 +61,23 @@
         return fresh;
       }).catch(function () { return []; });
     },
-    timer: null,
+    timer: null, holding: false, waiting: false,
     start: function () {
       if (reminders.timer) { clearInterval(reminders.timer); reminders.timer = null; }
       if (!reminders.settings().on) return;
+      // One tab polls for all of them: the others wait for the lock and take over when that tab closes.
+      var locks = typeof navigator !== "undefined" && navigator.locks;
+      if (locks && !reminders.holding) {
+        if (!reminders.waiting) {
+          reminders.waiting = true;
+          locks.request("nm-reminders", function () { reminders.holding = true; reminders.poll(); return new Promise(function () {}); });
+        }
+        return;
+      }
+      reminders.poll();
+    },
+    poll: function () {
+      if (reminders.timer) return;
       reminders.check();
       reminders.timer = setInterval(reminders.check, EVERY_MS);
     },

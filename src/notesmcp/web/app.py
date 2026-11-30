@@ -6,6 +6,7 @@ import mimetypes
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ from notesmcp.web.api import settings as routes_settings_api
 from notesmcp.web.api.events import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.pages import settings as routes_settings
+from notesmcp.whats_new import latest
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +188,12 @@ def _source_names(app: Veloce) -> list[str]:
     return list(svc.sources) if isinstance(svc, AggregatorService) else []
 
 
+@cache
+def _release() -> str:
+    """The newest release heading, rendered into the shell so a page can skip asking for it."""
+    return latest()[0]
+
+
 def _server_zone(app: Veloce) -> str:
     """The zone whose "today" it is, rendered into the shell so a page need not ask for it."""
     svc = app.state.get("service")
@@ -243,6 +251,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
+        context.setdefault("release", _release())
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.pages.settings import current_csrf_token
 

@@ -855,3 +855,49 @@ def test_snooze_choices_are_times_on_the_servers_clock(browser_in_los_angeles: N
         ["Tomorrow", "08:30", "2026-12-02"],
         ["Next week", "08:30", "2026-12-07"],
     ]
+
+
+_STREAM = (
+    "(globalThis.__timers = [], globalThis.setInterval = function (f) { __timers.push(f); return 0; }, "
+    "globalThis.EventSource = function () { globalThis.__es = this; this.addEventListener = function () {}; "
+    "this.close = function () {}; }, "
+    "globalThis.MutationObserver = function () { this.observe = function () {}; }, "
+    "globalThis.fetch = function () { return new Promise(function () {}); }, "
+    "listeners.DOMContentLoaded.forEach(function (f) { f(); }), "
+)
+
+_POLL = (
+    "(function () { var n = 0, real = Date.now(), shift = 0; NM.live(function () { n += 1; }, 60000); "
+    "Date.now = function () { return real + shift; }; "
+    "for (var i = 0; i < 5; i++) { shift += 61000; __timers.forEach(function (f) { f(); }); } return n; })()"
+)
+
+
+def test_a_list_polls_every_minute_when_there_is_no_live_stream() -> None:
+    assert run_ds(_STREAM + _POLL + ")") == 5
+
+
+def test_a_list_polls_rarely_while_the_live_stream_is_connected() -> None:
+    polls = run_ds(_STREAM + "(__es.onopen(), " + _POLL + "))")
+    assert polls == 1
+
+
+def test_polling_resumes_when_the_live_stream_drops() -> None:
+    polls = run_ds(_STREAM + "(__es.onopen(), __es.onerror(), " + _POLL + "))")
+    assert polls == 5
+
+
+@pytest.mark.parametrize(
+    ("stored", "release", "needs"),
+    [("v2", "v2", False), ("v1", "v2", True), (None, "v2", True), ("v2", "", True)],
+)
+def test_the_whats_new_request_is_skipped_when_the_release_was_already_seen(
+    stored: str | None, release: str, needs: bool
+) -> None:
+    value = "null" if stored is None else f"'{stored}'"
+    assert (
+        run_ds(
+            f"NM.whatsNewNeedsFetch('{release}', {{ getItem: function () {{ return {value}; }} }})"
+        )
+        is needs
+    )

@@ -897,9 +897,11 @@
 
   /* Debounced live refresh: on tab focus and on a timer, never faster than every 20 s. */
   NM.live = function (fn, everyMs, background) {
-    var last = 0;
-    function tick(force) {
+    var last = 0, quiet = 0;
+    function tick(force, timer) {
       if (document.hidden && !force) return;
+      // The live stream announces item changes, so the timer only backs it up: every fifth tick.
+      if (timer && NM.live.streaming && ++quiet % NM.LIVE_BACKUP_EVERY) return;
       if (!force && Date.now() - last < 20000) return;
       last = Date.now();
       fn();
@@ -908,7 +910,7 @@
       if (!document.hidden) tick(false);
     });
     setInterval(function () {
-      tick(false);
+      tick(false, true);
     }, everyMs || 45000);
     last = Date.now();
     var refresh = function () {
@@ -919,6 +921,8 @@
     return refresh;
   };
   NM.live.background = [];
+  NM.live.streaming = false;
+  NM.LIVE_BACKUP_EVERY = 5;
   NM.live.refreshAll = function () {
     NM.live.refreshers.concat(NM.live.background).forEach(function (fn) { fn(); });
   };
@@ -994,9 +998,17 @@
     if (seen === null) { try { storage.setItem(NM.WHATS_NEW_KEY, about.release); } catch (_) { /* nothing to keep it in */ } return false; }
     return seen !== about.release;
   };
+  /* False when the shell's release is the one this browser already saw: nothing to fetch or show. */
+  NM.whatsNewNeedsFetch = function (release, storage) {
+    var seen = null;
+    try { seen = storage.getItem(NM.WHATS_NEW_KEY); } catch (_) { return true; }
+    return !release || seen !== release;
+  };
   function wireWhatsNew() {
     var box = document.getElementById("whats-new");
     if (!box) return;
+    var meta = document.querySelector('meta[name="release"]');
+    try { if (meta && !NM.whatsNewNeedsFetch(meta.content, window.localStorage)) return; } catch (_) { /* ask the server */ }
     NM.api("/api/v1/nav/about").then(function (about) {
       if (!NM.whatsNew(about, window.localStorage)) return;
       box.querySelector("[data-whats-release]").textContent = about.release;
@@ -1060,9 +1072,9 @@
         NM.onServerChange(count);
         announce("item_changed:" + count);
       });
-      s.onerror = function () { dropped = true; };
+      s.onerror = function () { dropped = true; NM.live.streaming = false; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
-      s.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
+      s.onopen = function () { NM.live.streaming = true; if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
     }
     function start() {
       gone = false;

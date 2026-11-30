@@ -26,3 +26,8 @@ def test_no_file_means_no_note(monkeypatch) -> None:
 def test_the_endpoint_returns_release_and_notes(authed_client: TestClient) -> None:
     body = authed_client.get("/api/v1/nav/about").json()
     assert body["release"] and isinstance(body["notes"], list) and body["notes"]
+
+
+def test_the_shell_tells_the_page_which_release_this_is(authed_client: TestClient) -> None:
+    html = authed_client.get("/tasks").text
+    assert f'<meta name="release" content="{whats_new.latest()[0]}">' in html
