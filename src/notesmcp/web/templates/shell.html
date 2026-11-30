@@ -111,7 +111,7 @@
   </main>
 </div>
 
-<dialog id="new-item" aria-labelledby="ni-h" class="panel" style="padding:20px;width:min(440px,92vw);color:var(--ink)">
+<dialog id="new-item" aria-labelledby="ni-h" class="panel dialog-box" style="--dialog-w:440px">
   <form method="dialog" style="display:grid;gap:12px">
     <h2 class="h2" id="ni-h">New item</h2>
     <label>Title<input class="field" name="title" style="width:100%" autocomplete="off" maxlength="200"></label>
@@ -139,7 +139,7 @@
   </div>
   <aside class="pal-preview" id="palette-preview" aria-label="Preview" hidden></aside>
 </dialog>
-<dialog id="keymap" class="panel" aria-label="Keyboard shortcuts" style="padding:20px;width:min(620px,94vw);color:var(--ink)">
+<dialog id="keymap" class="panel dialog-box" aria-label="Keyboard shortcuts" style="--dialog-w:620px">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 class="h2" style="font-size:18px">Keyboard shortcuts</h2><button type="button" class="btn quiet" data-close-keymap>Close</button></div>
   <table class="grid" id="keymap-table"><thead><tr><th>Key</th><th>Action</th><th>Where</th></tr></thead><tbody>
     <tr><td><kbd data-mod="K">Ctrl K</kbd></td><td>Search or jump</td><td>Every page</td></tr>

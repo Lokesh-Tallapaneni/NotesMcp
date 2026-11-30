@@ -193,8 +193,7 @@
   function load() {
     return NM.api("/api/v1/today/view").then(render).catch(function (e) {
       revealBelowAct();
-      $("act").innerHTML = '<div class="empty due-over" role="alert">Could not load Today: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = $("retry"); if (r) r.addEventListener("click", load);
+      NM.loadFailed($("act"), e, function () { load(); }, "Today");
     });
   }
 

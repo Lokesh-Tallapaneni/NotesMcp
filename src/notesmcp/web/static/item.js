@@ -43,9 +43,8 @@
     var box = $("remote-att"), files = view.remote_attachments || [];
     box.hidden = !files.length;
     if (!files.length) { box.innerHTML = ""; return; }
-    var kb = function (n) { return n == null ? "" : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB"; };
     box.innerHTML = '<h3 class="meta" style="margin:16px 0 6px">From ' + NM.esc(NM.SOURCE_NAMES[view.source] || view.source) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
-      return '<div class="row" style="padding:8px 0"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(kb(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.SOURCE_NAMES[f.from] || f.from) + "</div></div></div>";
+      return '<div class="row" style="padding:8px 0"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.SOURCE_NAMES[f.from] || f.from) + "</div></div></div>";
     }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(NM.SOURCE_NAMES[view.source] || view.source) + " sign-in never reaches the browser.</p>";
   }
   var sourceState = null;

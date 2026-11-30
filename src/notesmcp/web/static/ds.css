@@ -2391,3 +2391,19 @@ dialog.closing::backdrop {
 .pal-row[aria-selected="true"]{background:var(--selected)}
 @media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
+
+/* One box for every modal dialog; a dialog sets only its width with --dialog-w. */
+.dialog-box {
+  width: min(var(--dialog-w, 460px), 94vw);
+  padding: 20px;
+  color: var(--ink);
+}
+
+/* A choice shown as a card with a radio on its left (Connect and Access settings). */
+.kind-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px;
+  cursor: pointer;
+}

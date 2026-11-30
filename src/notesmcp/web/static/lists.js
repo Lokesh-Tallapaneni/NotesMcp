@@ -98,8 +98,7 @@
       r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
       state.items = r[0].items; render();
     }).catch(function (e) {
-      host.innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = document.getElementById("retry"); if (r) r.addEventListener("click", load);
+      NM.loadFailed(host, e, function () { load(); });
     });
   }
 

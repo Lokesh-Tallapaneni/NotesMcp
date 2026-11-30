@@ -62,8 +62,7 @@
       NM.seedStatuses(res[1].statuses);
       return withStatuses(res[0].items.concat(res[1].items));
     }).catch(function (e) {
-      $("cal").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var b = $("retry"); if (b) b.addEventListener("click", load);
+      NM.loadFailed($("cal"), e, function () { load(); });
     });
   }
 

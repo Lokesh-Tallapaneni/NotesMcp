@@ -14,7 +14,7 @@
   <input class="field" id="filter" type="search" placeholder="{{ 'Search archive' if nav == 'archive' else 'Filter by title or #tag' }}" style="width:min(320px,100%)" aria-label="Filter">
 </div>
 {% if nav == 'archive' %}<div id="bulk" class="bulkbar" hidden role="status"></div>{% endif %}
-{% if nav == 'archive' %}<dialog id="purge-dialog" class="panel" aria-labelledby="pg-h" style="padding:20px;width:min(460px,94vw);color:var(--ink)">
+{% if nav == 'archive' %}<dialog id="purge-dialog" class="panel dialog-box" aria-labelledby="pg-h" style="--dialog-w:460px">
   <form id="purge-form" method="dialog">
     <h2 class="h2" id="pg-h" style="font-size:18px"></h2>
     <p class="meta" id="pg-body" style="margin:8px 0 12px"></p>

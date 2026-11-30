@@ -154,8 +154,7 @@
       if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
       if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';
     }).catch(function (e) {
-      $("note-list").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = $("retry"); if (r) r.addEventListener("click", load);
+      NM.loadFailed($("note-list"), e, function () { load(); });
     });
   }
 

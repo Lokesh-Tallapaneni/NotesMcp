@@ -201,3 +201,35 @@ async def test_menus_return_focus_and_stay_on_screen(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _menus(seeded))
     assert out["menu_gone"] and out["arrowed"] and out["focus_after_escape"] != "body", out
     assert out["snooze_top"] >= 8, out
+
+
+def _retry_after_a_failed_load(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+        fail = {"on": True}
+
+        def maybe_fail(route: Any) -> None:
+            if fail["on"]:
+                route.fulfill(
+                    status=500, content_type="application/json", body='{"message": "down"}'
+                )
+            else:
+                route.continue_()
+
+        page.route("**/api/v1/tasks/view*", maybe_fail)
+        page.goto(f"{seeded.base_url}/tasks")
+        page.get_by_role("button", name="Retry").wait_for()
+        out = {"message": page.locator(".load-failed").inner_text()}
+        fail["on"] = False
+        page.get_by_role("button", name="Retry").click()
+        page.wait_for_selector(".task[data-id]")
+        out["rows"] = page.locator(".task[data-id]").count()
+        browser.close()
+    return out
+
+
+async def test_a_failed_list_offers_retry_that_loads_it(seeded: Seeded) -> None:
+    await _tasks(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _retry_after_a_failed_load(seeded))
+    assert "Could not load tasks" in out["message"] and out["rows"] >= 6, out

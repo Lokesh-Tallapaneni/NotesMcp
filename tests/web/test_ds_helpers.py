@@ -962,3 +962,72 @@ def test_an_item_id_is_escaped_where_it_is_put_into_an_attribute() -> None:
         if pattern.search(line)
     ]
     assert sites == []
+
+
+@pytest.mark.parametrize(
+    ("n", "text"),
+    [
+        (0, "0 B"),
+        (100, "100 B"),
+        (1536, "2 KB"),
+        (1048576, "1.0 MB"),
+        (5 * 1048576, "5.0 MB"),
+        (None, ""),
+    ],
+)
+def test_one_formatter_writes_every_file_size(n: int | None, text: str) -> None:
+    assert run_ds(f"NM.bytes({'null' if n is None else n})") == text
+
+
+def test_no_page_formats_a_file_size_by_itself() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "ds.js"  # NM.bytes lives there
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "1048576" in line
+    ]
+    assert offenders == []
+
+
+def test_the_clipboard_is_written_in_one_place() -> None:
+    sites = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "navigator.clipboard" in line
+    ]
+    assert sites == ["itemactions.js:110"], sites
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "```js\nlet a = 1;\n```\nAfter",
+        "See [[Plan|the plan]] and [[Other]]",
+        "- [ ] **bold** `code`\n# Title",
+    ],
+)
+def test_there_is_one_markdown_stripper_for_previews(markdown: str) -> None:
+    both = run_ds(
+        f"[NM.plainText({json.dumps(markdown)}, 180), NM.plainPreview({json.dumps(markdown)}, 180)]"
+    )
+    assert both[0] == both[1]
+
+
+def test_a_failed_load_says_what_failed_and_always_offers_retry() -> None:
+    html = run_ds("NM.loadFailedHtml(new Error('<b>boom</b>'), 'tasks')")
+    assert 'role="alert"' in html and "Could not load tasks:" in html
+    assert "&lt;b&gt;boom&lt;/b&gt;" in html and "<b>boom</b>" not in html
+    assert "data-load-retry" in html and 'id="retry"' not in html
+
+
+def test_the_failed_load_block_is_not_hand_written_per_page() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "ds.js"
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'id="retry"' in line or 'class="empty due-over" role="alert">Could not load' in line
+    ]
+    assert offenders == []

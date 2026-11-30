@@ -20,7 +20,7 @@
 {% if nav == 'activity' %}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who"></div><div class="filter-row" id="act-filters"></div>{% endif %}
 {% if nav == 'projects' %}<p class="meta" style="max-width:640px;margin:0 0 16px">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
 <div id="err" class="due-over" role="alert" style="margin-bottom:8px"></div>
-<dialog id="merge-dialog" class="panel" aria-label="Merge tags" style="padding:20px;width:min(460px,94vw);color:var(--ink)"></dialog>
+<dialog id="merge-dialog" class="panel dialog-box" aria-label="Merge tags" style="--dialog-w:460px"></dialog>
 <section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} style="overflow-x:auto" aria-live="polite">
   <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
 </section>

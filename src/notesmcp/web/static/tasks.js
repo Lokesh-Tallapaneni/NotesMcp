@@ -315,9 +315,7 @@
       paint();
       if (state.focus) peek(state.focus);
     }).catch(function (e) {
-      document.getElementById("list").innerHTML = '<div class="empty due-over" role="alert">Could not load tasks: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = document.getElementById("retry");
-      if (r) r.addEventListener("click", load);
+      NM.loadFailed(document.getElementById("list"), e, function () { load(); }, "tasks");
     });
   }
 

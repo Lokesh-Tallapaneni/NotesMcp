@@ -59,8 +59,8 @@
       var gated = c.require_master_key_for_dashboard;
       pane.innerHTML = '<form id="access-form" class="panel" style="padding:16px">' +
         '<fieldset style="border:0;padding:0;margin:0 0 16px;display:grid;gap:8px"><legend style="padding:0;margin-bottom:6px;font-weight:600">Who can open NotesMCP?</legend>' +
-        '<label class="panel kind-card" style="display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' style="margin-top:3px"><span><b>Only people who are signed in</b><br><span class="meta">Everything asks for your password, also on this computer.</span></span></label>' +
-        '<label class="panel kind-card" style="display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' style="margin-top:3px"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
+        '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' style="margin-top:3px"><span><b>Only people who are signed in</b><br><span class="meta">Everything asks for your password, also on this computer.</span></span></label>' +
+        '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' style="margin-top:3px"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
         '<details style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:500">Advanced: limit by website or address</summary><div style="margin-top:12px">' +
         field("Websites allowed to use the API (one per line)", '<textarea class="field" name="origins" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Technical name: CORS origins. Leave empty to allow only pages served by NotesMCP itself.") +
         field("Only these computers (one per line)", '<textarea class="field" name="ips" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Technical name: IP addresses or CIDR ranges. Leave empty to allow every address.") +
@@ -101,7 +101,7 @@
         '<label style="display:grid;gap:4px">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
         '<label style="display:grid;gap:4px">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
         '<fieldset id="mint-kind" style="border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;flex-basis:100%"><legend style="padding:0;margin-bottom:6px">What is it for?</legend>' +
-        KIND_CHOICES.map(function (c) { return '<label class="panel kind-card" style="display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' style="margin-top:3px"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
+        KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' style="margin-top:3px"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
         '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
       html += d.keys.length ? '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
         var dead = k.revoked_at || k.expired;
@@ -239,7 +239,7 @@
     if (mm) { mcpMode = mm.getAttribute("data-mcp-mode"); mcp(); return; }
     if (e.target.closest("[data-mcp-copy]")) {
       var txt = $("mcp-json").textContent;
-      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { say("Copied."); }).catch(fail);
+      NM.copyText(txt, "Copied.");
       return;
     }
     var th = e.target.closest("[data-theme-set]");

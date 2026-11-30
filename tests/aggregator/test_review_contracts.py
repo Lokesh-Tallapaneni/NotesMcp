@@ -183,3 +183,26 @@ def test_c1_a_row_is_written_through_few_call_sites() -> None:
     assert text.count("_cache.upsert_project(") <= 2, (
         "project rows are spelled out column by column"
     )
+
+
+def test_c1_the_two_remote_label_writes_share_their_drift_handling() -> None:
+    assert inspect.getsource(writes).count('"tag_mirror_drift"') == 1
+
+
+def test_c1_local_item_edits_share_one_lock_read_check_write_sequence() -> None:
+    text = inspect.getsource(writes)
+    assert text.count("async with self._lock(LOCAL_SOURCE):") <= 4
+
+
+def test_c1_writes_py_is_split_along_its_sections() -> None:
+    lines = inspect.getsource(writes).count("\n")
+    assert lines <= 1500, f"writes.py is {lines} lines"
+
+
+async def test_c1_the_moved_project_writes_are_still_guarded_by_scope() -> None:
+    from notesmcp.security.scope import Actor, ScopeError, acting_as
+
+    svc = await _build_aggregator()
+    reader = Actor(prefix="nmcp_r", label="reader", scope="read", kind="agent")
+    with acting_as(reader), pytest.raises(ScopeError):
+        await svc._writes.create_project("Nope")

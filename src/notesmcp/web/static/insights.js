@@ -43,7 +43,7 @@
       $("load").innerHTML = list.length ? list.map(function (m) {
         return '<div style="display:grid;grid-template-columns:140px 1fr 40px;gap:12px;align-items:center;padding:8px 0"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready" style="display:flex;overflow:hidden">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
       }).join("") : '<div class="empty">No open tasks yet.</div>';
-    }).catch(function (e) { $("load").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
+    }).catch(function (e) { NM.loadFailed($("load"), e, function () { refresh(); }); });
   }
   function loadWho() {
     return NM.api("/api/v1/activity/feed?limit=200").then(function (d) {
@@ -55,7 +55,7 @@
       var max = Math.max(a, y, 1);
       var row = function (label, n, color) { return '<div style="display:grid;grid-template-columns:90px 1fr 36px;gap:12px;align-items:center;padding:8px 0"><span>' + label + '</span><div class="bar" aria-hidden="true"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
       $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta" style="margin-top:12px">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
-    }).catch(function (e) { $("who").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
+    }).catch(function (e) { NM.loadFailed($("who"), e, function () { refresh(); }); });
   }
 
   function chart(created, done, days, W) {
@@ -93,7 +93,7 @@
       NM.fitChart($("flow"), function (width) { return chart(s.created_per_day, s.done_per_day, days, width); });
       var unreviewed = s.done_unreviewed ? " (" + s.done_unreviewed + " of the done by an agent, not yet reviewed)" : "";
       $("flow-note").textContent = (cs > ds ? "More is coming in than going out: " + cs + " created and " + ds + " done." : cs + " created and " + ds + " done.") + unreviewed;
-    }).catch(function (e) { $("flow").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
+    }).catch(function (e) { NM.loadFailed($("flow"), e, function () { refresh(); }); });
   }
 
   var LABELS = { project: "Project", assignee: "Assignee", source: "Source", tag: "Tag", due_week: "Due" };

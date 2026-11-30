@@ -94,6 +94,22 @@
 
   /* The rule for a failed one-click action: a toast, with Retry when trying again can help.
      (Forms show their error inline, next to the field.) */
+  /* The block a list shows when it could not load: what failed, why, and a Retry that runs ``retry``. */
+  NM.loadFailedHtml = function (err, what) {
+    return '<div class="empty due-over load-failed" role="alert">Could not load' + (what ? " " + NM.esc(what) : "") + ": " +
+      NM.esc(err && err.message ? err.message : String(err)) + ' <button type="button" class="btn" data-load-retry>Retry</button></div>';
+  };
+  NM.loadFailed = function (host, err, retry, what) {
+    host.innerHTML = NM.loadFailedHtml(err, what);
+    var block = host.querySelector(".load-failed");
+    if (block) block.__nmRetry = retry;
+  };
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-load-retry]");
+    var block = b && b.closest(".load-failed");
+    if (block && block.__nmRetry) block.__nmRetry();
+  });
+
   NM.reportError = function (err, retry) {
     NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");
   };
@@ -308,8 +324,7 @@
   /* "body: must be <= 262144 bytes (got 300000)" as a sentence a person can act on. */
   var LIMITED = { body: "The notes are", title: "The title is", name: "The name is", comment: "The comment is" };
   NM.tooLong = function (field, limit, got) {
-    var kb = function (n) { return n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes"; };
-    return (LIMITED[field] || "That is") + " too long: up to " + kb(limit) + " are allowed, and this is " + kb(got) + ". Shorten it and try again.";
+    return (LIMITED[field] || "That is") + " too long: up to " + NM.bytes(limit) + " are allowed, and this is " + NM.bytes(got) + ". Shorten it and try again.";
   };
 
   /* A button that is working: after 300 ms it shows a busy mark (a quick action never flickers). The promise
@@ -451,6 +466,12 @@
     return t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "radio" && t.type !== "button";
   };
 
+  /* A file size for people: "512 B", "12 KB", "3.4 MB"; "" when unknown. */
+  NM.bytes = function (n) {
+    if (n == null) return "";
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+  };
+
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
   };
@@ -512,12 +533,7 @@
       return out;
     });
   };
-  NM.plainText = function (markdown, max) {
-    var text = String(markdown || "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[[ xX]\]\s*/g, "")
-      .replace(/^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)/gm, "").replace(/\*\*|__|~~|`/g, "").replace(/[\[\]]/g, "")
-      .replace(/\s+/g, " ").trim();
-    return max ? NM.clip(text, max) : text;
-  };
+  NM.plainText = function (markdown, max) { return NM.plainPreview(markdown, max || Infinity); };
 
   /* Projects in tree order: parents before children, siblings by name. Each entry has its depth
      and its full path ("Payments › API › Q1"), so projects with the same name can be told apart.

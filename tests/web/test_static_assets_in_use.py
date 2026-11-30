@@ -76,3 +76,21 @@ def test_the_type_scale_lives_in_root_and_ds_css_uses_it() -> None:
 def test_the_shell_has_no_inline_stylesheet() -> None:
     shell = (WEB / "templates" / "shell.html").read_text(encoding="utf-8")
     assert "<style" not in shell, "inline CSS is re-sent with every page and never cached"
+
+
+def test_dialogs_share_one_box_style_instead_of_repeating_it_inline() -> None:
+    inline = [
+        p.name
+        for p in sorted((WEB / "templates").glob("*.html"))
+        for line in p.read_text(encoding="utf-8").splitlines()
+        if "<dialog" in line and "padding:20px" in line
+    ]
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    assert inline == [] and ".dialog-box {" in css
+
+
+def test_the_connect_kind_card_is_styled_in_the_stylesheet() -> None:
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    js = (STATIC / "settings.js").read_text(encoding="utf-8")
+    assert ".kind-card {" in css
+    assert "display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer" not in js
