@@ -636,11 +636,17 @@ def test_a_project_picker_labels_each_option_by_path_and_escapes_names() -> None
     )
 
 
-@pytest.mark.parametrize("name", ["admin.js", "misc.js", "graph.js"])
+@pytest.mark.parametrize("name", ["admin.js", "graph.js"])
 def test_every_project_picker_names_projects_by_path(name: str) -> None:
     source = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.projectOptions(" in source
     assert not re.search(r"<option value=\"' \+ [\w.()]*id[^;]*NM\.esc\(p\.name\)", source)
+
+
+def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() -> None:
+    source = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    assert "data-move-open" in source and 'runPaletteAction("move")' in source
+    assert "data-move=" not in source
 
 
 def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:
@@ -709,3 +715,12 @@ def test_a_change_is_labelled_by_the_kind_of_actor(
 ) -> None:
     out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
     assert out[0] == name and f">{badge}</span>" in out[1]
+
+
+def test_a_toast_reserves_room_under_the_page_while_it_shows() -> None:
+    room = run_ds(
+        "(() => { const read = () => document.documentElement.style.props['--toast-clearance'];"
+        " const none = read(); NM.toast('Added to Inbox: Row', () => {}); const one = read();"
+        " NM.toast('Another'); return [none, one, read()]; })()"
+    )
+    assert room[0] is None and room[1] == "72px" and room[2] == "72px"

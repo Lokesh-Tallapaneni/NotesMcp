@@ -37,6 +37,7 @@ async def build_sources(
     credentials are returned as ``UnconfiguredSource`` stubs.
     """
     # Imported here: the source modules import aggregator.provider, so a top-level import cycles.
+    from notesmcp.adapters._http_base import warm_tls_context
     from notesmcp.sources._registry import all_sources, get_source
 
     out: dict[str, SourceProvider] = {}
@@ -50,6 +51,8 @@ async def build_sources(
             out[name] = UnconfiguredSource(name=name, schema=schema)
             continue
         creds = await resolve_all(schema.fields, source=name, store=credential_store)
+        if name != "local":
+            await warm_tls_context()
         out[name] = await entry.cls.from_credentials(cache=cache, creds=creds)
     return out
 

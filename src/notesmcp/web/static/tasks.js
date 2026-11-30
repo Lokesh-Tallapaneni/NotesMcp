@@ -139,7 +139,7 @@
       NM.status(t.status) +
       '<div style="min-width:0"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project || "") + "</div>" +
-      "<div>" + dueCell(t) + "</div>" +
+      '<div class="t-due">' + dueCell(t) + "</div>" +
       '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
     );
   }
@@ -151,6 +151,7 @@
     var panel = host.closest ? host.closest(".task-list") : null;
     if (panel) {
       panel.classList.toggle("no-proj", state.group === "project" || !rows.some(function (t) { return t.project; }));
+      panel.classList.toggle("no-due", !rows.some(function (t) { return t.due_at; }));
       panel.classList.toggle("no-src", !NM.sourceNames || NM.sourceNames.length < 2);
     }
     if (!rows.length) {

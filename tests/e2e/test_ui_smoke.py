@@ -376,7 +376,7 @@ def _notes_pane(seeded: Seeded) -> dict[str, object]:
         out["first_open"] = page.locator(".note-title").inner_text()
         page.get_by_role("button", name="Kickoff").click()
         page.locator(".note-title", has_text="Kickoff").wait_for()
-        out["rendered_heading"] = page.locator("#note-pane .body h2").inner_text()
+        out["rendered_heading"] = page.locator("#note-pane .body h3").inner_text()
         out["url"] = page.url
         page.get_by_label("Filter notes").fill("zzz")
         out["no_match"] = page.locator("#note-list .empty").inner_text()
@@ -685,7 +685,7 @@ def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
         page.locator("#note-body").fill("## Plan\n\nship it")
         page.get_by_role("button", name="Save").click()
         page.locator(".note-title", has_text="Final").wait_for()
-        out["heading"] = page.locator("#note-pane .body h2").inner_text()
+        out["heading"] = page.locator("#note-pane .body h3").inner_text()
         stored = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"]
         out["stored"] = (stored["title"], stored["body"])
         page.get_by_role("button", name="Edit", exact=True).click()

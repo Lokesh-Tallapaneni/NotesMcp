@@ -721,7 +721,7 @@
   };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
-  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["due today", "due today"], tasks: ["open task", "open tasks"], notes: ["note", "notes"] };
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["due today", "due today"] };
   NM.countLabel = function (key, n) {
     if (!(n > 0)) return "";
     var w = COUNT_WORDS[key] || ["", ""];
@@ -772,6 +772,13 @@
      fade, and the most that stay at once. Android uses the same numbers (decision in its DECISIONS.md). */
   NM.TOAST_TIMING = { plain: 4000, action: 8000, exit: 120 };
 
+  /* While toasts show, the page gets that much room under its content (--toast-clearance), so the last
+     row can always be scrolled clear of them. */
+  function reserveToastRoom() {
+    var room = toastStack && toastStack.children.length ? toastStack.offsetHeight + 32 : 0;
+    document.documentElement.style.setProperty("--toast-clearance", room + "px");
+  }
+
   /* A toast: the message, an optional action (default "Undo"), and a close button. It stays while the pointer,
      keyboard focus or a touch is on it. An identical message that is still showing is grouped ("x ×3"), and the
      action then runs for every one of them. Esc closes the newest. A screen reader hears it through the live
@@ -791,6 +798,7 @@
       if (undo) newest.nmUndos.push(undo);
       newest.nmText.textContent = msg + " ×" + newest.nmCount;
       newest.nmArm();
+      reserveToastRoom();
       return;
     }
     var el = document.createElement("div"), timer = null;
@@ -804,7 +812,7 @@
       el.nmLeaving = true;
       el.classList.remove("show");
       el.classList.add("leaving");
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, NM.TOAST_TIMING.exit);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); reserveToastRoom(); }, NM.TOAST_TIMING.exit);
     }
     el.nmRemove = remove;
     if (undo) {
@@ -825,6 +833,7 @@
     void el.offsetWidth; // start from the hidden state so the entry animates
     while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
     el.classList.add("show");
+    reserveToastRoom();
     function arm() { clearTimeout(timer); timer = setTimeout(remove, undo ? NM.TOAST_TIMING.action : NM.TOAST_TIMING.plain); }
     el.nmArm = arm;
     function hold() { clearTimeout(timer); }
@@ -1182,8 +1191,6 @@
       .then(function (d) {
         setCount("unsorted", d.unsorted);
         setCount("review", d.review);
-        setCount("tasks", d.tasks);
-        setCount("notes", d.notes);
         setCount("today", d.today);
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;

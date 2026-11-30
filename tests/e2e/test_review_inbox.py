@@ -35,7 +35,10 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
             "review": page.locator('.nav-link[href="/review"] .count').inner_text(),
         }
         # Done, with Undo
-        page.locator("#list .row", has_text="Plumber").get_by_role("button", name="Done").click()
+        out["selects_in_rows"] = page.locator("#list .row select").count()
+        page.locator("#list .row", has_text="Plumber").get_by_role(
+            "button", name="Complete: Plumber"
+        ).click()
         toast = page.locator(".toast.show", has_text="Completed")
         expect(toast).to_be_visible()
         expect(page.locator("#list .row", has_text="Plumber")).to_have_count(0)
@@ -43,14 +46,20 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         expect(page.locator("#list .row", has_text="Plumber")).to_have_count(1)
         # Move to a project
         row = page.locator("#list .row", has_text="Plumber")
-        row.locator("select[data-move]").select_option(label="Home")
+        row.get_by_role("button", name="Move…").click()
+        expect(page.locator("#palette-input")).to_have_attribute(
+            "placeholder", "Move to which project?"
+        )
+        page.locator("#palette-list .pal-row", has_text="Home").first.click()
         expect(page.locator("#list .row", has_text="Plumber")).to_have_count(0)
         out["moved"] = page.request.get(
             f"{seeded.base_url}/api/v1/items/{ids['plumber']}/view", headers=HDR
         ).json()["project_name"]
         # Schedule
-        row = page.locator("#list .row", has_text="Electrician")
-        row.get_by_role("button", name="Schedule").click()
+        # the keyboard works the list: J lands on the row, H opens the schedule menu
+        page.keyboard.press("j")
+        expect(page.locator("#list .row", has_text="Electrician")).to_be_focused()
+        page.keyboard.press("h")
         page.locator("#snooze-menu button.menu-item").nth(1).click()
         expect(page.locator("#list .row", has_text="Electrician")).to_have_count(0)
         out["scheduled"] = (
@@ -87,6 +96,36 @@ async def test_s04_s05_the_inbox_holds_only_unsorted_tasks_and_each_can_be_place
     )
     assert out["no_due_task"] and out["no_project_task"]
     assert out["moved"] == "Home" and out["scheduled"] is True
+    assert out["selects_in_rows"] == 0
+
+
+def _phone_inbox(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.goto(f"{seeded.base_url}/inbox")
+        row = page.locator("#list .row", has_text="Phone triage").first
+        expect(row).to_be_visible()
+        out["inline_actions_hidden"] = row.locator(".row-actions").is_hidden()
+        title = row.locator("a.title").bounding_box()
+        out["title_width"] = title["width"] if title else 0
+        row.locator(".row-more").click()
+        page.locator("#row-menu [data-pick-action=done]").click()
+        expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
+        expect(page.locator("#list .row", has_text="Phone triage")).to_have_count(0)
+        out["gone"] = 0
+        browser.close()
+    return out
+
+
+async def test_the_phone_inbox_row_keeps_its_title_and_acts_through_one_menu(
+    seeded: Seeded,
+) -> None:
+    await seeded.svc.add_item(title="Phone triage", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _phone_inbox(seeded))
+    assert out["inline_actions_hidden"] is True and out["title_width"] > 220
+    assert out["gone"] == 0
 
 
 def _review(seeded: Seeded) -> dict[str, Any]:

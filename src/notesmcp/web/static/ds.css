@@ -435,6 +435,7 @@ body.v3 :focus-visible {
 .main {
   min-width: 0;
   padding: 24px 32px 56px;
+  margin-bottom: var(--toast-clearance, 0px);
 }
 .scrim {
   display: none;
@@ -482,6 +483,15 @@ h2.h2 {
 .link {
   color: var(--ink);
   text-underline-offset: 3px;
+}
+/* A link that stands alone (a section's "All", "See upcoming", a row title) keeps a 24px target; links inside a sentence stay inline. */
+.section-head a.link,
+.see-upcoming a.link,
+table.grid td .title a.link,
+a.link.solo {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit);
 }
 /* A text-style button (Remove, Show again): no native button chrome, a 24px hit area. */
 button.link {
@@ -684,6 +694,18 @@ kbd {
   flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
+/* Filters sit under the tabs on their own row: they wrap on a phone instead of squeezing into the tab strip. */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+.filter-row select.field {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
 .tab {
   position: relative;
   height: 36px;
@@ -848,6 +870,10 @@ kbd {
   flex: 1;
   min-width: 0;
 }
+/* A title link keeps a 24px target without moving the text. */
+a.title {
+  padding-block: 2px;
+}
 .row .title {
   font-weight: 500;
   text-decoration: none;
@@ -892,18 +918,45 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .chain {
+  list-style: none;
+  margin: 0;
+  padding: 12px 0 4px;
+  display: grid;
+  gap: 4px;
+}
+.chain li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 0 4px;
+  min-width: 0;
+  min-height: 32px;
+}
+.chain-rel {
+  flex: none;
+  width: 52px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.chain-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-decoration: none;
+}
+.chain-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 12px;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line-ctl);
   border-radius: var(--r-ctl);
   background: var(--surface);
@@ -1082,7 +1135,7 @@ table.grid th.num {
 }
 .task {
   display: grid;
-  grid-template-columns: 28px 22px minmax(0, 1fr) 150px 110px 90px;
+  grid-template-columns: 28px 22px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 10px;
   min-height: 48px;
@@ -1097,19 +1150,19 @@ table.grid th.num {
   }
 }
 /* A column that would be blank on every row is dropped: Project when grouped by project or when no
-   row has one, Source when only one source is enabled. */
-@media (min-width: 861px) {
-  .task-list.no-proj .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 110px 90px;
-  }
-  .task-list.no-src .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 150px 110px;
-  }
-  .task-list.no-proj.no-src .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 110px;
-  }
+   row has one, Due when no row has a date, Source when only one source is enabled. Each cell has its
+   own width, so the remaining columns line up across rows. */
+.task .t-proj {
+  width: 150px;
+}
+.task .t-due {
+  width: 110px;
+}
+.task .t-src {
+  width: 90px;
 }
 .task-list.no-proj .t-proj,
+.task-list.no-due .t-due,
 .task-list.no-src .t-src {
   display: none;
 }
@@ -1295,6 +1348,7 @@ bdi {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100vw - 24px);
   display: flex;
   flex-direction: column;
@@ -1477,6 +1531,13 @@ bdi {
   .toast {
     bottom: calc(56px + env(safe-area-inset-bottom) + 16px);
   }
+  /* With the + button on the right, toasts line up on the left and stop short of it. */
+  body.has-fab .toast-stack {
+    left: 12px;
+    transform: none;
+    align-items: flex-start;
+    max-width: calc(100vw - 96px);
+  }
   .tabbar {
     display: flex;
     position: fixed;
@@ -1620,6 +1681,12 @@ bdi {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
+    /* Edge shadows show only on the side that has more tabs, since the scrollbar is hidden. */
+    background:
+      linear-gradient(to right, var(--bg) 30%, transparent) left / 24px 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 30%, transparent) right / 24px 100% no-repeat local,
+      linear-gradient(to right, rgb(0 0 0 / 14%), transparent) left / 12px 100% no-repeat scroll,
+      linear-gradient(to left, rgb(0 0 0 / 14%), transparent) right / 12px 100% no-repeat scroll;
   }
   .tabs::-webkit-scrollbar {
     display: none;
@@ -1647,7 +1714,10 @@ bdi {
     max-width: none;
   }
   .task {
-    grid-template-columns: 22px minmax(0, 1fr) 84px;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+  .task .t-due {
+    width: auto;
   }
   .task .t-proj,
   .task .t-src {
@@ -1710,6 +1780,21 @@ bdi {
   color: var(--ink);
   font-weight: 600;
 }
+/* On a phone only the current step keeps a visible name; the others stay readable to screen readers. */
+@media (max-width: 600px) {
+  .stepper {
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  .stepper li:not(.now) .step-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
 .stepper .dot {
   display: inline-flex;
   align-items: center;
@@ -1731,9 +1816,13 @@ bdi {
   color: var(--surface);
 }
 
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
 mark {
   background: color-mix(in srgb, var(--wait) 24%, transparent);
-  color: inherit;
+  color: var(--ink);
   border-radius: 3px;
   padding: 0 1px;
 }
@@ -1957,12 +2046,54 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   .tree-grid .t-rel {
     display: none;
   }
+  .tree-grid td {
+    padding-inline: 8px;
+  }
+  .tree-grid td:first-child > div {
+    flex-wrap: wrap;
+  }
 }
 
 @media (max-width: 600px) {
   #proj th:nth-child(n + 5),
   #proj td:nth-child(n + 5) {
     display: none;
+  }
+}
+
+.proj-figures {
+  display: none;
+}
+/* Projects on a phone: name and health on one line, the actions under it, the open figures in the meta line. */
+@media (max-width: 600px) {
+  .proj-figures {
+    display: inline;
+  }
+  #list[data-kind="projects"] table.grid thead,
+  #list[data-kind="projects"] table.grid td:nth-child(n + 3):not(:last-child) {
+    display: none;
+  }
+  #list[data-kind="projects"] table.grid tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  #list[data-kind="projects"] table.grid td {
+    border-bottom: 0;
+    padding-block: 8px;
+  }
+  #list[data-kind="projects"] table.grid td:first-child {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  #list[data-kind="projects"] table.grid td:last-child {
+    flex: 1 1 100%;
+    text-align: left !important;
+    padding-top: 0;
+  }
+  #list[data-kind="projects"] table.grid tr.group-row td {
+    flex: 1 1 100%;
   }
 }
 
@@ -2037,6 +2168,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 @media (hover: hover) { .row:hover .row-actions { opacity: 1; } }
 @media (hover: none) { .row-actions { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .row-actions { transition: none; } }
+/* Inbox rows: hover actions on desktop, one "..." button on phones so titles keep their width. */
+.inbox-row .row-more { display: none; min-width: 44px; justify-content: center; }
+@media (max-width: 860px) {
+  .inbox-row .row-actions { display: none; }
+  .inbox-row .row-more { display: inline-flex; }
+}
+/* Inbox and Review: the J/K cursor row is tinted and carries a bar, as on Tasks. */
+#list[data-kind="inbox"] .row:focus, #list[data-kind="review"] .row:focus { outline: none; background: var(--hover); box-shadow: inset 2px 0 0 var(--ink); }
 
 /* Code blocks: token colours from the design tokens (the renderer emits Pygments classes). */
 .hl code { font-family: var(--font-mono); }

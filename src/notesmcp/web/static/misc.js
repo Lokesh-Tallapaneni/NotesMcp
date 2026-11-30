@@ -51,9 +51,9 @@
     if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
     $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
-    var head = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span class="meta">In</span>' + chips.map(function (ch) {
-      return '<button type="button" class="chip" data-search-in="' + ch[0] + '" aria-pressed="' + (searchIn === ch[0]) + '">' + ch[1] + " " + ch[2] + "</button>";
-    }).join("") + '<label class="meta" style="margin-left:auto;display:flex;gap:8px;align-items:center">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
+    var head = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><div class="tabs" role="tablist" aria-label="Search in" style="margin:0">' + chips.map(function (ch) {
+      return '<button type="button" class="tab" role="tab" data-search-in="' + ch[0] + '" aria-selected="' + (searchIn === ch[0]) + '">' + ch[1] + '<span class="count">' + ch[2] + "</span></button>";
+    }).join("") + '</div><label class="meta" style="margin-left:auto;display:flex;gap:8px;align-items:center">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
     var shown = (searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items).slice();
     if (searchSort === "edited") shown.sort(function (a, b) { return String(b.updated_at || "") < String(a.updated_at || "") ? -1 : 1; });
     else if (searchSort === "due") shown.sort(function (a, b) { return String(a.due_at || "9999") < String(b.due_at || "9999") ? -1 : 1; });
@@ -138,23 +138,63 @@
   }
 
   /* Inbox: tasks with no project and no date, until each one is given a place. */
-  var projectChoices = null;
-  function unsortedRow(t, projects) {
-    var options = '<option value="">Move to project…</option>' + NM.projectOptions(projects);
-    return '<div class="row" data-key="' + NM.esc(t.id) + '" style="padding:12px 14px;align-items:center;flex-wrap:wrap;gap:8px">' + NM.status(t.status || "open") +
-      '<div class="grow" style="min-width:200px"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
-      '<select class="field" data-move="' + NM.esc(t.id) + '" aria-label="Move ' + NM.title(t.title) + ' to a project" style="width:auto;max-width:200px">' + options + "</select>" +
-      '<button type="button" class="btn" data-schedule="' + NM.esc(t.id) + '">Schedule</button>' +
-      '<button type="button" class="btn" data-done="' + NM.esc(t.id) + '">Done</button></div>';
+  /* The circle completes; Move and Schedule show on hover or focus (always on touch), as on Today. */
+  var inboxFocus = null;
+  function unsortedRow(t) {
+    var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
+    return '<div class="row inbox-row" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status || "open") + "</button>" +
+      '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
+      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-schedule="' + id + '">Schedule</button></div>' +
+      '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg></button></div>';
+  }
+  /* Phones get one "…" button per row; it opens the same three actions the desktop row shows on hover. */
+  function closeRowMore() { var m = document.getElementById("row-menu"); if (m) m.remove(); }
+  function rowMore(anchor, id) {
+    closeRowMore();
+    var menu = document.createElement("div"), row = anchor.closest(".row");
+    menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Inbox row actions");
+    menu.innerHTML = [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]].map(function (a) {
+      return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + a[1] + "</span></button>";
+    }).join("");
+    document.body.appendChild(menu);
+    var box = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, box.right - menu.offsetWidth)) + "px";
+    menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, box.bottom + 4)) + "px";
+    var items = Array.prototype.slice.call(menu.querySelectorAll("button"));
+    items[0].focus();
+    function stop() { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); menu.remove(); }
+    function away(e) { if (!menu.contains(e.target)) stop(); }
+    function keys(e) {
+      var at = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(); anchor.focus(); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); items[(at + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+    }
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("keydown", keys, true);
+    menu.addEventListener("click", function (e) {
+      var pick = e.target.closest("[data-pick-action]");
+      if (!pick) return;
+      stop();
+      var control = row.querySelector("[data-" + pick.getAttribute("data-pick-action") + "]");
+      if (control) control.click();
+    });
   }
   function loadInbox() {
     var query = "/api/v1/queries/find-items?is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100&compact=true";
-    var projects = projectChoices ? Promise.resolve(projectChoices) : NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) { projectChoices = r.projects.filter(function (p) { return !p.archived; }); return projectChoices; });
-    return Promise.all([NM.api(query), projects]).then(function (r) {
-      var items = r[0].items, more = r[0].has_more;
+    return NM.api(query).then(function (r) {
+      var items = r.items, more = r.has_more;
       $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
-      NM.reconcile(host, items.map(function (t) { return unsortedRow(t, r[1]); }).join("") || '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
+      NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
+      host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
     }).catch(fail);
+  }
+  if (kind === "inbox") {
+    NM.paletteSelection = function () { return inboxFocus ? [inboxFocus] : []; };
+    host.addEventListener("focusin", function (e) {
+      var row = e.target.closest && e.target.closest(".row[data-key]");
+      if (row) inboxFocus = row.getAttribute("data-key");
+    });
   }
 
   /* ---------------- agents ---------------- */
@@ -234,7 +274,7 @@
     var at = { choose: 0, signin: 1, check: 2, sync: 3 }[stage];
     return '<ol class="stepper" aria-label="Progress">' + STEPS.map(function (t, i) {
       var st = i < at ? "done" : i === at ? "now" : "next";
-      return '<li class="' + st + '"' + (i === at ? ' aria-current="step"' : "") + '><span class="dot">' + (i < at ? "✓" : i + 1) + "</span>" + t + "</li>";
+      return '<li class="' + st + '"' + (i === at ? ' aria-current="step"' : "") + '><span class="dot">' + (i < at ? "✓" : i + 1) + "</span><span class=\"step-label\">" + t + "</span></li>";
     }).join("") + "</ol>";
   }
   function loadConnect() {
@@ -330,10 +370,19 @@
       NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
+    var more = e.target.closest("[data-row-more]");
+    if (more) { rowMore(more, more.getAttribute("data-row-more")); return; }
+    var mvOpen = e.target.closest("[data-move-open]");
+    if (mvOpen) {
+      inboxFocus = mvOpen.getAttribute("data-move-open");
+      NM.runPaletteAction("move");
+      return;
+    }
     var sch = e.target.closest("[data-schedule]");
     if (sch) {
       var sid = sch.getAttribute("data-schedule"), schTitle = rowTitle(sch);
-      NM.pickSnooze(sch).then(function (c) {
+      var anchor = sch.offsetParent ? sch : sch.closest(".row").querySelector(".row-more") || sch;
+      NM.pickSnooze(anchor).then(function (c) {
         if (!c) return;
         NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { due: c.until.toISOString() } }).then(function () {
           NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { clear_due: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
@@ -353,7 +402,7 @@
     });
   });
   document.addEventListener("keydown", function (e) {
-    if (kind !== "review" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((kind !== "review" && kind !== "inbox") || e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     var rows = Array.prototype.slice.call(host.querySelectorAll(".row"));
@@ -362,8 +411,13 @@
     if (k === "j" || k === "k") {
       if (!rows.length) return;
       e.preventDefault();
-      rows[Math.max(0, Math.min(rows.length - 1, at === -1 ? 0 : at + (k === "j" ? 1 : -1)))].focus();
-    } else if ((k === "a" || k === "r") && at !== -1) {
+      var next = rows[Math.max(0, Math.min(rows.length - 1, at === -1 ? 0 : at + (k === "j" ? 1 : -1)))];
+      next.focus();
+      next.scrollIntoView({ block: "nearest" });
+    } else if (kind === "inbox" && at !== -1 && (k === "m" || k === "h" || k === "x")) {
+      var control = rows[at].querySelector(k === "m" ? "[data-move-open]" : k === "h" ? "[data-schedule]" : "[data-done]");
+      if (control && !control.disabled) { e.preventDefault(); control.click(); }
+    } else if (kind === "review" && (k === "a" || k === "r") && at !== -1) {
       var btn = rows[at].querySelector(k === "a" ? "[data-accept]" : "[data-revert]");
       if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
     } else if (k === "enter" && at !== -1 && t === rows[at]) {
@@ -372,16 +426,6 @@
     }
   });
   document.addEventListener("change", function (e) {
-    var mv = e.target.getAttribute && e.target.getAttribute("data-move");
-    if (mv && e.target.value) {
-      var pid = e.target.value, sel = e.target, movedTitle = rowTitle(sel);
-      sel.disabled = true;
-      NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { project_id: pid } }).then(function () {
-        NM.toast("Moved to " + sel.options[sel.selectedIndex].text + (movedTitle ? ": " + movedTitle : ""), function () { NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { clear_project: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
-        loadInbox(); NM.refreshNav();
-      }).catch(function (err) { sel.disabled = false; sel.value = ""; NM.reportError(err); });
-      return;
-    }
     if (e.target.id === "search-sort") { searchSort = e.target.value; renderSearch(); return; }
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;

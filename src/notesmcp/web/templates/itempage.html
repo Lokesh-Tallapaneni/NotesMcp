@@ -18,7 +18,9 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .sidegroup:last-child{border-bottom:0}
 .sidegroup h3{margin:0 0 8px;font-size:12px;font-weight:500;color:var(--ink-2);display:flex;justify-content:space-between}
 .rel{display:flex;gap:8px;align-items:flex-start;padding:5px 0}
-.rel .pill{margin-left:auto;white-space:nowrap}
+.rel-body{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.rel .pill{white-space:nowrap}
+.rel-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;max-width:100%}
 .hist{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px;line-height:16px;color:var(--ink-2)}
 .hist b{color:var(--ink)}
 .hist:last-child{border-bottom:0}
@@ -123,7 +125,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
       </form>
     </section>
     <section class="section" aria-labelledby="h-hist">
-      <div class="section-head"><h2 class="h2" id="h-hist">History</h2><div class="seg" id="hist-tabs" role="group" aria-label="Who"><button type="button" data-hist="all" aria-pressed="true">All</button><button type="button" data-hist="people" aria-pressed="false">People</button><button type="button" data-hist="agents" aria-pressed="false">Agents</button><button type="button" data-hist="syncs" aria-pressed="false">Syncs</button></div></div>
+      <div class="section-head"><h2 class="h2" id="h-hist">History</h2><div class="tabs" id="hist-tabs" role="tablist" aria-label="Who" style="margin:0"><button type="button" class="tab" role="tab" data-hist="all" aria-selected="true">All</button><button type="button" class="tab" role="tab" data-hist="people" aria-selected="false">People</button><button type="button" class="tab" role="tab" data-hist="agents" aria-selected="false">Agents</button><button type="button" class="tab" role="tab" data-hist="syncs" aria-selected="false">Syncs</button></div></div>
       <div id="hist"></div>
     </section>
   </article>

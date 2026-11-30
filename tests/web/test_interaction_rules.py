@@ -197,6 +197,23 @@ def test_a_phone_page_head_gives_its_actions_their_own_row() -> None:
     assert ".page-head > :last-child:not(:first-child) {\n    flex: 1 1 100%;" in CSS
 
 
+@pytest.mark.parametrize(
+    ("template", "marker"),
+    [
+        ("adminpage.html", 'id="proj-seg"'),
+        ("itempage.html", 'id="hist-tabs"'),
+        ("tasks.html", 'aria-label="Task views"'),
+    ],
+)
+def test_a_control_that_picks_which_part_of_a_list_you_see_is_a_tab_strip(
+    template: str, marker: str
+) -> None:
+    """Tabs switch the subset being read; the segmented control is for how it is shown."""
+    html = (WEB / "templates" / template).read_text(encoding="utf-8")
+    tag = html[html.rindex("<", 0, html.index(marker)) : html.index(">", html.index(marker))]
+    assert re.search(r'class="tabs( ink)?"', tag) and 'role="tablist"' in tag
+
+
 MOTION = CSS[CSS.index("/* --- motion (claudedocs/motion-audit.md)") :]
 MOTION_CODE = re.sub(r"/\*.*?\*/", "", MOTION, flags=re.S)
 

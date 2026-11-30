@@ -33,6 +33,7 @@ def _change_row(r: dict[str, Any]) -> dict[str, Any]:
         "item_id": r["item_id"],
         "item_title": r["item_title"],
         "source": r["item_source"],
+        "is_task": None if r["item_is_task"] is None else bool(r["item_is_task"]),
         "op": r["op"],
         "actor": r["actor_label"],
         "actor_label": r["actor_label"],

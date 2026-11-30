@@ -301,13 +301,6 @@ def settings_error(request: Request, msg: str, *, status_code: int = 400) -> Res
 _error = settings_error
 
 
-def _key_file_hint(request: Request) -> str:
-    """The master key file path, for a caller on this machine only."""
-    if not _login_is_loopback(request):
-        return ""
-    return str(getattr(app_state.master_key(request), "path", "") or "")
-
-
 @router.get("/settings/login", exclude_middleware=["ratelimit"])
 async def login_get(request: Request) -> Any:
     next_path = _safe_next_path(request.query_params.get("next"))
@@ -320,7 +313,6 @@ async def login_get(request: Request) -> Any:
             "error": None,
             "signed_out": request.query_params.get("signed_out") == "1",
             "password_set": store is not None and await store.password_hash() is not None,
-            "key_file": _key_file_hint(request),
         },
     )
 
@@ -348,7 +340,6 @@ async def login_post(request: Request) -> Any:
                     "next_path": next_path,
                     "error": "Too many attempts — try again shortly.",
                     "password_set": password_hash is not None,
-                    "key_file": "",
                 },
                 status_code=429,
                 headers={"Retry-After": str(int(remaining) + 1)},
@@ -374,7 +365,6 @@ async def login_post(request: Request) -> Any:
                 if password_hash is not None
                 else "Invalid master key.",
                 "password_set": password_hash is not None,
-                "key_file": _key_file_hint(request),
             },
             status_code=401,
         )
