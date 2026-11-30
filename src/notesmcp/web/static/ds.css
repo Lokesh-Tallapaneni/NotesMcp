@@ -435,6 +435,7 @@ body.v3 :focus-visible {
 .main {
   min-width: 0;
   padding: 24px 32px 56px;
+  margin-bottom: var(--toast-clearance, 0px);
 }
 .scrim {
   display: none;
@@ -1322,6 +1323,7 @@ bdi {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100vw - 24px);
   display: flex;
   flex-direction: column;
@@ -1503,6 +1505,13 @@ bdi {
   /* Above the tab bar, which is 56px tall plus the home-indicator inset. */
   .toast {
     bottom: calc(56px + env(safe-area-inset-bottom) + 16px);
+  }
+  /* With the + button on the right, toasts line up on the left and stop short of it. */
+  body.has-fab .toast-stack {
+    left: 12px;
+    transform: none;
+    align-items: flex-start;
+    max-width: calc(100vw - 96px);
   }
   .tabbar {
     display: flex;

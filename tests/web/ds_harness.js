@@ -5,7 +5,8 @@ const on = (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); }
 class El {
   constructor(tag) { this.tag = tag; this.children = []; this.parentNode = null; this.textContent = "";
     this.attrs = {}; const cls = new Set(); this.classList = { add: (c) => cls.add(c),
-      remove: (c) => cls.delete(c), contains: (c) => cls.has(c) }; this.className = ""; }
+      remove: (c) => cls.delete(c), contains: (c) => cls.has(c) }; this.className = ""; this.offsetHeight = 40;
+    this.style = { props: {}, setProperty(k, v) { this.props[k] = v; } }; }
   appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
   removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; }
   get firstChild() { return this.children[0]; }
@@ -15,7 +16,7 @@ class El {
 }
 const store = new Map();
 const document = { addEventListener: on, querySelector: () => null, querySelectorAll: () => [],
-  getElementById: () => null, hidden: false, createElement: (t) => new El(t), body: new El("body") };
+  getElementById: () => null, hidden: false, createElement: (t) => new El(t), body: new El("body"), documentElement: new El("html") };
 Object.assign(document.body.attrs, JSON.parse(process.env.DS_BODY_ATTRS || "{}"));
 const window = { addEventListener: on, assigned: [],
   location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };

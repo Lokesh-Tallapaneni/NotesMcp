@@ -715,3 +715,12 @@ def test_a_change_is_labelled_by_the_kind_of_actor(
 ) -> None:
     out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
     assert out[0] == name and f">{badge}</span>" in out[1]
+
+
+def test_a_toast_reserves_room_under_the_page_while_it_shows() -> None:
+    room = run_ds(
+        "(() => { const read = () => document.documentElement.style.props['--toast-clearance'];"
+        " const none = read(); NM.toast('Added to Inbox: Row', () => {}); const one = read();"
+        " NM.toast('Another'); return [none, one, read()]; })()"
+    )
+    assert room[0] is None and room[1] == "72px" and room[2] == "72px"

@@ -14,6 +14,7 @@
   }
 
   var filter = "all";
+  var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, mapZoom = 1;
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
   function links(d) {
@@ -246,7 +247,8 @@
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
     var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
     var key = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 4px" class="meta"><span style="display:inline-flex;gap:16px"><span>→ Must finish first</span><span style="color:var(--signal)">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
-    host.innerHTML = back + banner + '<div class="panel" style="overflow:auto;padding:8px"><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
+    var zoomBar = '<div class="map-zoom" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:8px"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
+    host.innerHTML = back + banner + zoomBar + '<div class="panel" id="map-panel" tabindex="0" aria-label="Dependency map. Drag or scroll to move around; plus and minus zoom, 0 resets." style="overflow:auto;padding:8px;cursor:grab"><svg viewBox="0 0 ' + width + " " + height + '" data-w="' + width + '" data-h="' + height + '" width="' + Math.round(width * mapZoom) + '" height="' + Math.round(height * mapZoom) + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
   }
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
@@ -297,6 +299,64 @@
       if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.projects);
     }).catch(function () {});
   }
+  /* Map zoom and pan: buttons, Ctrl+wheel, + - 0 keys on the focused map, and dragging to move around.
+     The drawing itself is untouched; only its displayed size changes, so links and focus keep working. */
+  function setMapZoom(next, cx, cy) {
+    var panel = document.getElementById("map-panel"), svg = panel && panel.querySelector("svg");
+    if (!svg) return;
+    var z = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, next));
+    if (z === mapZoom) return;
+    var ratio = z / mapZoom, ax = cx == null ? panel.clientWidth / 2 : cx, ay = cy == null ? panel.clientHeight / 2 : cy;
+    var left = (panel.scrollLeft + ax) * ratio - ax, top = (panel.scrollTop + ay) * ratio - ay;
+    mapZoom = z;
+    svg.setAttribute("width", String(Math.round(Number(svg.getAttribute("data-w")) * z)));
+    svg.setAttribute("height", String(Math.round(Number(svg.getAttribute("data-h")) * z)));
+    panel.scrollLeft = left; panel.scrollTop = top;
+    var pct = document.getElementById("zoom-pct");
+    if (pct) pct.textContent = Math.round(z * 100) + "%";
+  }
+  document.addEventListener("click", function (e) {
+    var z = e.target.closest("[data-zoom]");
+    if (!z) return;
+    var how = z.getAttribute("data-zoom");
+    setMapZoom(how === "in" ? mapZoom * MAP_ZOOM_STEP : how === "out" ? mapZoom / MAP_ZOOM_STEP : 1);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.target.id !== "map-panel" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); setMapZoom(mapZoom * MAP_ZOOM_STEP); }
+    else if (e.key === "-") { e.preventDefault(); setMapZoom(mapZoom / MAP_ZOOM_STEP); }
+    else if (e.key === "0") { e.preventDefault(); setMapZoom(1); }
+  });
+  document.addEventListener("wheel", function (e) {
+    var panel = e.target.closest && e.target.closest("#map-panel");
+    if (!panel || !e.ctrlKey) return;
+    e.preventDefault();
+    var box = panel.getBoundingClientRect();
+    setMapZoom(mapZoom * Math.exp(-e.deltaY * 0.002), e.clientX - box.left, e.clientY - box.top);
+  }, { passive: false });
+  var drag = null, dragged = false;
+  document.addEventListener("pointerdown", function (e) {
+    var panel = e.target.closest && e.target.closest("#map-panel");
+    if (!panel || e.button !== 0 || e.pointerType === "touch") return;
+    drag = { x: e.clientX, y: e.clientY, left: panel.scrollLeft, top: panel.scrollTop, panel: panel };
+    dragged = false;
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!dragged && Math.abs(dx) + Math.abs(dy) < 5) return;
+    dragged = true;
+    drag.panel.style.cursor = "grabbing";
+    drag.panel.scrollLeft = drag.left - dx;
+    drag.panel.scrollTop = drag.top - dy;
+  });
+  document.addEventListener("pointerup", function () { if (drag) drag.panel.style.cursor = "grab"; drag = null; });
+  /* A drag that ends on a card is not a click on it. */
+  document.addEventListener("click", function (e) {
+    if (!dragged) return;
+    dragged = false;
+    if (e.target.closest && e.target.closest("#map-panel")) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
   load();
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
