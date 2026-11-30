@@ -100,20 +100,19 @@ async def test_s03_the_doctor_leaves_existing_data_untouched(
     await cache.close()
 
 
-async def test_s04_a_database_broken_by_the_old_doctor_is_reported_with_the_repair(
+async def test_s04_a_database_that_began_as_the_standalone_app_is_repaired_and_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db = tmp_path / "broken.db"
+    db = tmp_path / "legacy.db"
     legacy = SQLiteAdapter(path=db)
     await legacy.open()
     await legacy.migrate()
     await legacy.close()
     monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(db))
-    assert await run_doctor() == 1
+    assert await run_doctor() == 0
     out = capsys.readouterr().out
-    assert "FAIL: the database cannot take a write" in out
-    assert "items_fts" in out and "delete" in out and "restore a backup" in out
-    assert "OK" not in out.splitlines()[-1]
+    assert "cannot take a write" not in out
+    assert "OK" in out.splitlines()[-1]
 
 
 async def test_s05_a_postgres_backend_still_goes_through_its_adapter(

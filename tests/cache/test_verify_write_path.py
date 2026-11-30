@@ -35,7 +35,27 @@ async def test_a_healthy_database_passes_and_keeps_nothing(tmp_path: Path) -> No
         await cache.close()
 
 
-async def test_a_database_first_built_by_the_legacy_adapter_is_reported_broken(
+async def test_a_database_whose_writes_fail_is_reported_broken(tmp_path: Path) -> None:
+    cache = UnifiedCache(path=str(tmp_path / "broken.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        conn = cache._require_conn()
+        await conn.execute(
+            "CREATE TRIGGER stale_items_ai AFTER INSERT ON items BEGIN "
+            "INSERT INTO items_fts(rowid, title, body) VALUES (new.rowid, new.title, new.body); END"
+        )
+        problem = await cache.verify_write_path()
+        assert problem is not None and "items_fts" in problem
+        async with conn.execute("SELECT count(*) FROM items") as cur:
+            assert (await cur.fetchone())[0] == 0, "the failed probe left nothing behind"
+        # the connection is usable again: no transaction was left open
+        assert await cache.verify_write_path() is not None
+    finally:
+        await cache.close()
+
+
+async def test_a_database_first_built_by_the_legacy_adapter_is_repaired_by_the_migrations(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "mixed.db"
@@ -47,13 +67,7 @@ async def test_a_database_first_built_by_the_legacy_adapter_is_reported_broken(
     await cache.open()
     await cache.migrate()
     try:
-        problem = await cache.verify_write_path()
-        assert problem is not None and "items_fts" in problem
-        conn = cache._require_conn()
-        async with conn.execute("SELECT count(*) FROM items") as cur:
-            assert (await cur.fetchone())[0] == 0, "the failed probe left nothing behind"
-        # the connection is usable again: no transaction was left open
-        assert await cache.verify_write_path() is not None
+        assert await cache.verify_write_path() is None
     finally:
         await cache.close()
 
