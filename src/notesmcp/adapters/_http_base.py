@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
+import ssl
 from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
@@ -16,6 +18,17 @@ from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError
 
 logger = logging.getLogger(__name__)
+
+
+@functools.cache
+def shared_tls_context() -> ssl.SSLContext:
+    """The TLS context every adapter client shares; loading its certificates takes 150-450 ms."""
+    return httpx.create_ssl_context()
+
+
+async def warm_tls_context() -> None:
+    """Load the shared TLS context off the event loop, so no search timeout pays for it."""
+    await asyncio.to_thread(shared_tls_context)
 
 
 class HttpClientBase:
@@ -97,12 +110,14 @@ class HttpClientBase:
     # Lifecycle ----------------------------------------------------------
 
     async def open(self) -> None:
-        # Building the client loads TLS certificates (about 150 ms of CPU), so keep it off the loop.
+        # The client is built in a thread too: even with the certificates loaded it does real work.
+        tls = await asyncio.to_thread(shared_tls_context)
         self._http = await asyncio.to_thread(
             httpx.AsyncClient,
             base_url=self._base_url,
             headers=self._build_auth_headers(),
             timeout=self._timeout,
+            verify=tls,
         )
         try:
             try:
