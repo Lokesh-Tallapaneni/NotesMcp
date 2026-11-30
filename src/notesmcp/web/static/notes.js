@@ -196,6 +196,11 @@
     NM.api("/api/v1/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
   });
   load();
-  var refresh = NM.live(function () { return load().then(function () { if (state.sel && !state.editing) return open(state.sel); }); }, 60000);
+  /* Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top. */
+  function openNoteChanged() {
+    var row = state.items.filter(function (i) { return i.id === state.sel; })[0];
+    return !row || !state.view || row.updated_at !== state.view.item.updated_at;
+  }
+  var refresh = NM.live(function () { return load().then(function () { if (state.sel && !state.editing && openNoteChanged()) return open(state.sel); }); }, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

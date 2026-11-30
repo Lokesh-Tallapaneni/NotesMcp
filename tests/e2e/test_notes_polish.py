@@ -196,3 +196,43 @@ async def test_s05_the_item_page_editor_has_the_notes_toolbar_and_link_picker(
     assert out["tools"] == ["Link to an item or note", "Add a checkbox", "Add a tag", "Mention"]
     assert out["checkbox"] == "- [ ] "
     assert out["linked"].endswith("see [[Draft pricing page]]")
+
+
+def _refresh_an_open_note(seeded: Seeded, note_id: str, change: Any) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        views: list[str] = []
+        page.on("request", lambda r: views.append(r.url) if r.url.endswith("/view") else None)
+        page.goto(f"{seeded.base_url}/notes?note={note_id}")
+        page.locator("#note-pane .note-title").wait_for()
+        opened = len(views)
+        if change is not None:
+            change()
+        page.evaluate("NM.live.refreshAll()")
+        page.wait_for_timeout(1200)
+        browser.close()
+    return {"opened": opened, "after": len(views)}
+
+
+async def test_a_refresh_does_not_reopen_a_note_that_has_not_changed(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Steady note", is_task=False, body="Same text.\n")
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _refresh_an_open_note(seeded, str(note.id), None)
+    )
+    assert out["after"] == out["opened"], out
+
+
+async def test_a_refresh_reopens_a_note_that_changed_elsewhere(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Moving note", is_task=False, body="One.\n")
+    loop = asyncio.get_running_loop()
+
+    def edit_elsewhere() -> None:
+        asyncio.run_coroutine_threadsafe(
+            seeded.svc.update_item(note.id, body="Two.\n"), loop
+        ).result(timeout=10)
+
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _refresh_an_open_note(seeded, str(note.id), edit_elsewhere)
+    )
+    assert out["after"] > out["opened"], out

@@ -112,3 +112,38 @@ async def test_the_overdue_task_is_marked_from_the_statuses_that_came_with_the_l
     await _seed(seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _statuses_shown(seeded))
     assert out["late_text"] is True and out["overdue_count"] >= 1, out
+
+
+def _item_page_history_start(seeded: Seeded, item_id: str) -> dict[str, float]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        stamps: dict[str, float] = {}
+
+        def slow_view(route: Any) -> None:
+            page.wait_for_timeout(1200)
+            stamps["view_released"] = time.perf_counter()
+            route.continue_()
+
+        page.route("**/api/v1/items/*/view", slow_view)
+        page.on(
+            "request",
+            lambda r: (
+                stamps.setdefault("history", time.perf_counter()) if "/history" in r.url else None
+            ),
+        )
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.wait_for_selector("#title", timeout=10000)
+        page.wait_for_timeout(300)
+        browser.close()
+    return stamps
+
+
+async def test_the_item_page_asks_for_its_history_while_the_view_is_loading(
+    seeded: Seeded,
+) -> None:
+    item = await seeded.svc.add_item(title="History parallel", is_task=True)
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _item_page_history_start(seeded, str(item.id))
+    )
+    assert out["history"] < out["view_released"], out
