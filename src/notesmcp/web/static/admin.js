@@ -26,7 +26,7 @@
       $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + open.open_tasks + " open tasks";
       var seg = $("proj-seg");
       if (seg) {
-        seg.innerHTML = '<button type="button" data-show="active" aria-pressed="' + !state.showArchived + '">Active</button><button type="button" data-show="archived" aria-pressed="' + state.showArchived + '">Archived ' + archived.length + "</button>";
+        seg.innerHTML = '<button type="button" class="tab" role="tab" data-show="active" aria-selected="' + !state.showArchived + '">Active</button><button type="button" class="tab" role="tab" data-show="archived" aria-selected="' + state.showArchived + '">Archived <span class="count">' + archived.length + "</span></button>";
       }
       // Tree order and full paths come from every project, so a child of an archived parent still says where it sits.
       var tree = NM.projectTree(all), entryOf = {};

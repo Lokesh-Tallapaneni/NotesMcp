@@ -213,7 +213,7 @@
     var t = e.target.closest("[data-hist]");
     if (!t) return;
     histFilter = t.getAttribute("data-hist");
-    document.querySelectorAll("[data-hist]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === t)); });
+    document.querySelectorAll("[data-hist]").forEach(function (b) { b.setAttribute("aria-selected", String(b === t)); });
     paintHistory();
   });
 
