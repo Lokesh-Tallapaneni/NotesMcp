@@ -31,7 +31,7 @@ from notesmcp.aggregator.provider import (
     SourceStatus,
 )
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
-from notesmcp.aggregator.sync import SyncCollaborator
+from notesmcp.aggregator.sync import SyncCollaborator, safe_close
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
@@ -160,7 +160,7 @@ class AggregatorService:
     async def close_adapter(self) -> None:
         """Close every registered source provider that exposes ``close``."""
         for src in self._sources.values():
-            await _safe_close(src)
+            await safe_close(src)
 
     def start_background_sync(self) -> None:
         """Start the periodic background sync ticker. Idempotent."""
@@ -606,16 +606,6 @@ class AggregatorService:
             "last_sync_at": last.isoformat() if last else None,
             "ratelimit_remaining": min(remaining) if remaining else None,
         }
-
-
-async def _safe_close(source: object) -> None:
-    close = getattr(source, "close", None)
-    if close is None:
-        return
-    try:
-        await close()
-    except Exception:
-        logger.exception("error closing source during rebuild")
 
 
 __all__ = [

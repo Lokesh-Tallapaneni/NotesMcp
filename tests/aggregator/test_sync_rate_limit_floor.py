@@ -53,6 +53,9 @@ class _Cache:
 class _Settings:
     github_ratelimit_floor = 100
 
+    def ratelimit_floor(self, source: str) -> int:
+        return int(getattr(self, f"{source}_ratelimit_floor", 0))
+
 
 _NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 

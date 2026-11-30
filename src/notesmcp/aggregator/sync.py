@@ -125,7 +125,7 @@ class SyncCollaborator:
             )
             old = self._sources[name]
             await self._cache.clear_sync_checkpoints(name)
-            await _safe_close(old)
+            await safe_close(old)
             self._sources[name] = new[name]
             # New credentials passed their check, so the old error no longer describes the source.
             last_sync_at, _error = await self._cache.get_source_sync_state(name)
@@ -268,7 +268,7 @@ class SyncCollaborator:
                 outcome="not_configured",
                 error="source is not configured",
             )
-        floor = int(getattr(self._settings, f"{name}_ratelimit_floor", 0) or 0)
+        floor = self._settings.ratelimit_floor(name)
         if floor > 0:
             status = await source.sync_status()
             remaining = status.ratelimit_remaining
@@ -363,8 +363,8 @@ class SyncCollaborator:
     ) -> WebhookResult:
         """Resolve the webhook secret and dispatch to the named provider.
 
-        Sources without a webhook inherit ``BaseSource.handle_webhook`` and reject the
-        delivery, so callers need no provider-aware branching.
+        Registered sources inherit ``BaseSource.handle_webhook`` and reject a delivery they
+        do not take, so callers need no provider-aware branching.
         """
         src = self._sources.get(source)
         if src is None:
@@ -374,7 +374,7 @@ class SyncCollaborator:
                 changed_item_ids=[],
                 detail=f"unknown source: {source}",
             )
-        # A source without handle_webhook is not a WebhookAcceptingSource: report
+        # Only a provider that is not a BaseSource can lack handle_webhook: report
         # accepted=False rather than probing for the method.
         if not isinstance(src, WebhookAcceptingSource):
             return WebhookResult(
@@ -400,7 +400,7 @@ def below_ratelimit_floor(status: SourceStatus, floor: int, *, now: datetime) ->
     return resets_at is None or now < resets_at
 
 
-async def _safe_close(source: object) -> None:
+async def safe_close(source: object) -> None:
     close = getattr(source, "close", None)
     if close is None:
         return
@@ -410,4 +410,9 @@ async def _safe_close(source: object) -> None:
         logger.exception("error closing source during rebuild")
 
 
-__all__ = ["ON_ACCESS_KICK_THROTTLE_SECS", "SyncCollaborator", "below_ratelimit_floor"]
+__all__ = [
+    "ON_ACCESS_KICK_THROTTLE_SECS",
+    "SyncCollaborator",
+    "below_ratelimit_floor",
+    "safe_close",
+]

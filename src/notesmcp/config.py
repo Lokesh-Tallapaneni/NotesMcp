@@ -213,6 +213,13 @@ class Settings(BaseSettings):
     azure_ratelimit_floor: int = 50
     todoist_ratelimit_floor: int = 50
 
+    def ratelimit_floor(self, source: str) -> int:
+        """Requests to keep in reserve for ``source``; 0 for a source that reports no limit."""
+        value = type(self).model_fields.get(f"{source}_ratelimit_floor") and getattr(
+            self, f"{source}_ratelimit_floor"
+        )
+        return int(value or 0)
+
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.
     archive_retention_days: int = 90

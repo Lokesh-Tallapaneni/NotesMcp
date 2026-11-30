@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator._row import iso_to_dt
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
@@ -29,11 +30,7 @@ async def require_project(agg: AggregatorService, project_id: str) -> dict[str, 
     return row
 
 
-def parse_time(value: Any) -> datetime | None:
-    if not value:
-        return None
-    parsed = datetime.fromisoformat(str(value))
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+parse_time = iso_to_dt
 
 
 def _local_due_date(row: dict[str, Any], now: datetime) -> date | None:

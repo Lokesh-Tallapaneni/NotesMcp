@@ -182,6 +182,22 @@ _ITEM_ARG = {
 }
 
 
+# The operations a provider may implement for a remote write; a name outside this set is a typo.
+REMOTE_OPS = frozenset(
+    {
+        "mark_done",
+        "mark_undone",
+        "set_body",
+        "set_due",
+        "add_comment",
+        "set_assignee",
+        "set_remote_status",
+        "set_repeat",
+        "add_remote_label",
+        "remove_remote_label",
+    }
+)
+
 # Item columns whose change a person can accept or revert from the Inbox.
 _REVIEWED_FIELDS = (
     "title",
@@ -486,6 +502,8 @@ class WritesCollaborator:
           providers raise the same for a missing `external_url`, so both
           cache-corruption symptoms surface uniformly.
         """
+        if op not in REMOTE_OPS:
+            raise ValueError(f"unknown remote write op: {op!r}")
         source_name = str(row["source"])
         source = self._sources.get(source_name)
         if source is None:
