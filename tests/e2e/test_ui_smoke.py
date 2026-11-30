@@ -875,22 +875,20 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         snoozed = page.request.get(f"{base}/api/v1/items/{ids[0]}", headers=hdr).json()["item"][
             "snoozed_until"
         ]
-        tomorrow = (datetime.now().astimezone() + timedelta(days=1)).replace(hour=8, minute=30)
+        tomorrow = (datetime.now(UTC) + timedelta(days=1)).replace(hour=8, minute=30)
         out["stored"] = str(snoozed)[:16]
-        out["expected"] = tomorrow.astimezone(UTC).strftime("%Y-%m-%dT%H:%M")
+        out["expected"] = tomorrow.strftime("%Y-%m-%dT%H:%M")
         page.goto(f"{base}/item/{ids[1]}")
         page.get_by_role("button", name="Snooze", exact=True).click()
         menu.wait_for()
-        later = datetime.now().astimezone() + timedelta(days=5)
+        later = datetime.now(UTC) + timedelta(days=5)
         page.locator("#snooze-date").fill(later.strftime("%Y-%m-%d"))
         page.locator(".toast.show", has_text="Snoozed until").wait_for()
         picked = page.request.get(f"{base}/api/v1/items/{ids[1]}", headers=hdr).json()["item"][
             "snoozed_until"
         ]
         out["picked"] = str(picked)[:10]
-        out["picked_expected"] = (
-            later.replace(hour=8, minute=30).astimezone(UTC).strftime("%Y-%m-%d")
-        )
+        out["picked_expected"] = later.strftime("%Y-%m-%d")
         browser.close()
     return out
 
@@ -1797,7 +1795,7 @@ def _todays_note(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        today = page.evaluate("new Date().toLocaleDateString('en-CA')")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
         page.goto(f"{base}/notes")
         page.locator("#note-list").wait_for()
         page.get_by_role("button", name="Today's note").click()
