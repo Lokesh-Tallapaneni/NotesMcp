@@ -62,8 +62,7 @@ def test_every_network_call_lives_in_the_shared_helper() -> None:
     others = [
         p.name
         for p in STATIC.glob("*.js")
-        if p.name not in {"ds.js", "htmx.min.js"}
-        and "XMLHttpRequest" in p.read_text(encoding="utf-8")
+        if p.name != "ds.js" and "XMLHttpRequest" in p.read_text(encoding="utf-8")
     ]
     assert others == []
 

@@ -58,7 +58,7 @@ Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s
 
 `docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
 
-UI pages follow `claudedocs/typography.md` (Inter + JetBrains Mono); use tokens, not literal fonts, sizes or colours. The live design system is `web/static/ds.css` (used by `shell.html`); `app.css` is legacy and only loaded by `base.html` and the settings templates, so do not add tokens or rules there.
+UI pages follow `claudedocs/typography.md` (Inter + JetBrains Mono); use tokens, not literal fonts, sizes or colours. The live design system is `web/static/ds.css` (used by `shell.html`); `app.css` and `base.html` no longer exist, so every page uses `ds.css`.
 
 ## UI Rules (web and Android)
 
