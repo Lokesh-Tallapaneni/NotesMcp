@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
@@ -77,7 +77,7 @@ class SyncCollaborator:
 
     def is_configured(self, name: str) -> bool:
         src = self._sources.get(name)
-        return src is not None and not isinstance(src, UnconfiguredSource)
+        return src is not None and not is_unconfigured(src)
 
     async def sync_source(self, name: str, *, join_running: bool = False) -> SyncResult:
         """Sync ``name``. ``join_running`` shares a sync already under way instead of queueing one.
@@ -259,7 +259,7 @@ class SyncCollaborator:
 
     async def _run_sync_once(self, name: str) -> SyncResult:
         source = self._sources[name]
-        if isinstance(source, UnconfiguredSource):
+        if is_unconfigured(source):
             logger.debug("source_skipped_unconfigured", extra={"source": name})
             return SyncResult(
                 items_upserted=0,

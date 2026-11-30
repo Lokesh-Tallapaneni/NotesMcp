@@ -113,6 +113,12 @@
 
 :root,
 :root[data-theme="light"] {
+  --fs-caption: 12px;
+  --fs-small: 13px;
+  --fs-body: 14px;
+  --fs-read: 16px;
+  --fs-heading: 20px;
+  --fs-title: 28px;
   color-scheme: light;
   --bg: #f4f3ef;
   --surface: #fbfaf8;
@@ -242,7 +248,7 @@ body.v3 button.btn {
   padding: 0 8px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 /* The remove cross on a pill is at least 24 by 24 so it can be hit. */
 .pill button {
@@ -272,7 +278,7 @@ body.v3 :focus-visible {
 }
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 .nums {
@@ -282,7 +288,7 @@ body.v3 :focus-visible {
   color: var(--ink-2);
 }
 .meta {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 16px;
   color: var(--ink-3);
 }
@@ -333,7 +339,7 @@ body.v3 :focus-visible {
   color: var(--on-ink);
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 .side .btn.primary,
@@ -345,7 +351,7 @@ body.v3 :focus-visible {
 }
 .nav-group {
   padding: 14px 8px 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--ink-2);
   font-weight: 500;
 }
@@ -395,7 +401,7 @@ body.v3 :focus-visible {
 .side-sources h2 {
   margin: 0;
   padding: 0 8px 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   color: var(--ink-2);
 }
@@ -417,7 +423,7 @@ body.v3 :focus-visible {
   margin-left: auto;
   flex: none;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   white-space: nowrap;
 }
 .src-row.setup .src-note,
@@ -450,12 +456,12 @@ body.v3 :focus-visible {
   margin-bottom: 20px;
 }
 .page-head .eyebrow {
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--ink-2);
 }
 .page-title {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--fs-title);
   line-height: 36px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -466,7 +472,7 @@ body.v3 :focus-visible {
 }
 h2.h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-read);
   line-height: 24px;
   font-weight: 600;
 }
@@ -505,7 +511,7 @@ button.link {
 
 /* --- rendered markdown (item page, notes reader): one prose style for every body ---------- */
 .md {
-  font-size: 16px;
+  font-size: var(--fs-read);
   line-height: 26px;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -529,7 +535,7 @@ button.link {
 }
 .md code {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-small);
   background: var(--selected);
   padding: 1px 4px;
   border-radius: 4px;
@@ -612,7 +618,7 @@ button.link {
   margin: 0 6px 0 -22px;
 }
 .md .footnotes {
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 20px;
   color: var(--ink-2);
 }
@@ -791,7 +797,7 @@ kbd {
   display: inline-grid;
   place-items: center;
   background: var(--selected);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -912,7 +918,7 @@ a.title {
   padding-top: 12px;
 }
 .stat-grid .n {
-  font-size: 28px;
+  font-size: var(--fs-title);
   line-height: 36px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -935,7 +941,7 @@ a.title {
   flex: none;
   width: 52px;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .chain-link {
   display: flex;
@@ -993,7 +999,7 @@ a.title {
 }
 .dp-dow {
   text-align: center;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--ink-3);
   padding: 4px 0;
 }
@@ -1037,7 +1043,7 @@ body.v3 .dp-day[aria-pressed="true"] {
 }
 .menu-head {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   color: var(--ink-2);
 }
@@ -1071,7 +1077,7 @@ body.v3 .dp-day[aria-pressed="true"] {
 }
 body.v3 select.field {
   height: var(--select-h);
-  font-size: 13px;
+  font-size: var(--fs-small);
   /* A select is as wide as its longest option; one long project path must not widen the page. */
   max-width: 320px;
   text-overflow: ellipsis;
@@ -1098,7 +1104,7 @@ table.grid {
 table.grid th {
   text-align: left;
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--ink-2);
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
@@ -1231,7 +1237,7 @@ table.grid th.num {
   border-radius: 999px;
   background: var(--wait-soft);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .status-chip > span {
   min-width: 0;
@@ -1243,7 +1249,7 @@ body.v3 .status-chip .btn {
   height: 24px;
   min-height: 24px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 /* Read-only facts (the tool set agents see) are shown as information, never as a choice. */
 .info-card {
@@ -1409,7 +1415,7 @@ bdi {
     border-radius: var(--r-ctl);
     background: var(--ink);
     color: var(--on-ink);
-    font-size: 12px;
+    font-size: var(--fs-caption);
     white-space: nowrap;
     pointer-events: none;
     z-index: 30;
@@ -1509,7 +1515,7 @@ bdi {
   flex-wrap: wrap;
   margin-top: 16px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 /* --- responsive --------------------------------------------------------------------------- */
@@ -1558,7 +1564,7 @@ bdi {
     justify-content: center;
     gap: 2px;
     min-width: 0;
-    font-size: 12px;
+    font-size: var(--fs-caption);
     color: var(--ink-2);
     text-decoration: none;
   }
@@ -1567,7 +1573,7 @@ bdi {
     border: 0;
     padding: 0;
     font: inherit;
-    font-size: 12px;
+    font-size: var(--fs-caption);
     cursor: pointer;
   }
   .tabbar .tab-menu[aria-expanded="true"],
@@ -1589,7 +1595,7 @@ bdi {
     border-radius: 999px;
     background: var(--signal);
     color: var(--on-ink);
-    font-size: 12px;
+    font-size: var(--fs-caption);
     line-height: 16px;
     text-align: center;
   }
@@ -1803,7 +1809,7 @@ bdi {
   height: 24px;
   border: 1px solid var(--line-ctl);
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .stepper li.now .dot {
   background: var(--ink);
@@ -2137,8 +2143,6 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .legacy-page {
   --font-display: var(--font-ui);
   --font-body: var(--font-ui);
-  --fs-caption: 12px;
-  --fs-heading: 20px;
   --reveal: var(--ease);
   --ink-0: var(--bg);
   --ink-1: var(--surface);
@@ -2376,3 +2380,14 @@ dialog.closing::backdrop {
     transform: none;
   }
 }
+
+/* Command palette and note banner (were inline in shell.html). */
+.pal{width:min(620px,94vw)}
+.pal.has-preview{width:min(900px,94vw)}
+.pal.has-preview[open]{display:grid;grid-template-columns:minmax(0,1fr) 300px}
+.pal-preview{padding:16px;border-left:1px solid var(--line);background:var(--sidebar);overflow:auto;max-height:70vh}
+.pal-group{padding:10px 10px 4px;font-size:var(--fs-caption);color:var(--ink-2);font-weight:500}
+.pal-row{padding:8px 10px;border-radius:6px;cursor:pointer;display:flex;gap:10px;align-items:center}
+.pal-row[aria-selected="true"]{background:var(--selected)}
+@media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
+.note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}

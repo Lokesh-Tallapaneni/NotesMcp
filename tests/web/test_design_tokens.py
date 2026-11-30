@@ -93,7 +93,9 @@ def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
 )
 def test_type_scale_matches_the_board(selector: str, size: str, line: str) -> None:
     body = CSS[CSS.index(selector) : CSS.index("}", CSS.index(selector))]
-    assert f"font-size: {size}" in body and f"line-height: {line}" in body
+    token = {"28px": "--fs-title", "12px": "--fs-caption", "16px": "--fs-read"}[size]
+    assert f"font-size: {size}" in body or f"font-size: var({token})" in body
+    assert f"{token}: {size}" in CSS and f"line-height: {line}" in body
 
 
 def test_body_text_is_13_over_20_in_the_ui_font() -> None:

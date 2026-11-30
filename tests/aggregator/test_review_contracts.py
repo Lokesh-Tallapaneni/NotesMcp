@@ -142,3 +142,44 @@ def test_c3_there_is_one_function_that_closes_a_source() -> None:
     from notesmcp.aggregator import service, sync
 
     assert service.safe_close is sync.safe_close
+
+
+def test_k3_only_the_stub_module_tests_whether_a_source_is_unconfigured() -> None:
+    from pathlib import Path
+
+    root = Path(writes.__file__).resolve().parents[1]
+    sites = [
+        f"{p.relative_to(root).as_posix()}:{n}"
+        for p in sorted(root.rglob("*.py"))
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+        if "isinstance(" in line and "UnconfiguredSource" in line
+    ]
+    assert len(sites) == 1 and sites[0].startswith("aggregator/_stub.py"), sites
+
+
+async def test_k3_both_is_configured_answers_agree() -> None:
+    svc = await _build_aggregator()
+    for name in svc.sources:
+        assert svc.is_configured(name) == svc._sync.is_configured(name)
+
+
+async def test_c2_rebuilding_a_source_needs_admin_scope() -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    svc = await _build_aggregator()
+    reader = Actor(prefix="nmcp_x", label="reader", scope="read", kind="agent")
+    with acting_as(reader), pytest.raises(Exception, match=r"admin|scope|permission|forbidden"):
+        await svc.rebuild_source("github")
+
+
+def test_c1_the_read_back_check_is_written_once() -> None:
+    text = inspect.getsource(writes)
+    assert text.count("vanished") <= 2, f"{text.count('vanished')} copies of the read-back check"
+
+
+def test_c1_a_row_is_written_through_few_call_sites() -> None:
+    text = inspect.getsource(writes)
+    assert text.count("_cache.upsert_item(") <= 2, "item rows are spelled out column by column"
+    assert text.count("_cache.upsert_project(") <= 2, (
+        "project rows are spelled out column by column"
+    )

@@ -182,6 +182,12 @@ _ITEM_ARG = {
 }
 
 
+class _Keep:
+    """Marks "leave this field as it is" where ``None`` is a real value (a root project)."""
+
+
+_KEEP = _Keep()
+
 # The operations a provider may implement for a remote write; a name outside this set is a typo.
 REMOTE_OPS = frozenset(
     {
@@ -360,25 +366,7 @@ class WritesCollaborator:
 
     async def _write_local_row(self, merged: dict[str, Any]) -> None:
         """Persist an existing local row using the merged dict."""
-        await self._cache.upsert_item(
-            id=str(merged["id"]),
-            source=LOCAL_SOURCE,
-            external_id=None,
-            external_url=(str(merged["external_url"]) if merged.get("external_url") else None),
-            title=str(merged["title"]),
-            body=str(merged["body"]) if merged.get("body") is not None else "",
-            is_task=bool(merged.get("is_task", False)),
-            done=bool(merged.get("done", False)),
-            done_at=iso_to_dt(merged.get("done_at")),
-            due_at=iso_to_dt(merged.get("due_at")),
-            snoozed_until=iso_to_dt(merged.get("snoozed_until")),
-            project_id=(str(merged["project_id"]) if merged.get("project_id") else None),
-            assigned_to_me=bool(merged.get("assigned_to_me", False)),
-            archived=bool(merged.get("archived", False)),
-            created_at=iso_to_dt(merged.get("created_at")),
-            updated_at=iso_to_dt(merged.get("updated_at")),
-            raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
-        )
+        await self._write_cache_row({**merged, "source": LOCAL_SOURCE, "external_id": None})
 
     async def _write_cache_row(self, merged: dict[str, Any]) -> None:
         """Persist an existing row preserving its source / external_id.
@@ -490,6 +478,45 @@ class WritesCollaborator:
                     "fields and tags."
                 ),
             )
+
+    async def _read_back(self, item_id: str, when: str) -> dict[str, Any]:
+        """The row just written, or an ``AdapterError`` naming ``when`` if it is gone."""
+        row = await self._cache.get_item_row(item_id)
+        if row is None:
+            raise AdapterError(backend=LOCAL_SOURCE, message=f"item {item_id} vanished {when}")
+        return row
+
+    async def _save_project(
+        self,
+        row: dict[str, Any],
+        *,
+        now: datetime,
+        name: str | None = None,
+        parent_id: str | None | _Keep = _KEEP,
+        archived: bool | None = None,
+    ) -> None:
+        """Write an existing local project row back, changing only what is given."""
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=str(row["name"]) if name is None else name,
+            parent_id=(str(row["parent_id"]) if row["parent_id"] else None)
+            if isinstance(parent_id, _Keep)
+            else parent_id,
+            archived=bool(row["archived"]) if archived is None else archived,
+            created_at=iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+
+    async def _read_back_project(self, project_id: str, when: str) -> dict[str, Any]:
+        """The project row just written, or an ``AdapterError`` naming ``when`` if it is gone."""
+        row = await self._cache.get_project_row(project_id)
+        if row is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE, message=f"project {project_id} vanished {when}"
+            )
+        return row
 
     async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
         """Route a write to the source provider; surface NotConfigured / unsupported.
@@ -641,13 +668,7 @@ class WritesCollaborator:
         )
         for tid in tag_ids:
             await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
-        row = await self._cache.get_item_row(str(new_id))
-        if row is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {new_id} vanished immediately after create",
-            )
+        row = await self._read_back(str(new_id), "immediately after create")
         await self.refresh_wikilinks(str(new_id), body)
         item = row_to_item(row)
         return replace_tag_ids(item, tag_ids)
@@ -712,13 +733,7 @@ class WritesCollaborator:
             await self._write_local_row(merged)
             if body is not None:
                 await self.refresh_wikilinks(iid, body)
-        updated = await self._cache.get_item_row(iid)
-        if updated is None:
-            # Post-write invariant: raise explicitly (an assert vanishes under `python -O`).
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {iid} vanished between update and read-back",
-            )
+        updated = await self._read_back(iid, "between update and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def _apply_mutation(
@@ -747,13 +762,7 @@ class WritesCollaborator:
             if not is_local(source):
                 await self._remote_write(row, op, **remote_kwargs)
             await self._write_cache_row(merged)
-        updated = await self._cache.get_item_row(str(item_id))
-        if updated is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between write and read-back",
-            )
+        updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def set_body(
@@ -999,13 +1008,7 @@ class WritesCollaborator:
                 "updated_at": now.isoformat(),
             }
             await self._write_local_row(merged)
-        updated = await self._cache.get_item_row(str(item_id))
-        if updated is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between write and read-back",
-            )
+        updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def unsnooze(
@@ -1020,12 +1023,7 @@ class WritesCollaborator:
             now = self._clock()
             merged = {**row, "snoozed_until": None, "updated_at": now.isoformat()}
             await self._write_local_row(merged)
-        updated = await self._cache.get_item_row(str(item_id))
-        if updated is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between write and read-back",
-            )
+        updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
@@ -1168,13 +1166,7 @@ class WritesCollaborator:
                     },
                 )
                 raise
-        refreshed = await self._cache.get_item_row(str(item_id))
-        if refreshed is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between remote write and read-back",
-            )
+        refreshed = await self._read_back(str(item_id), "between remote write and read-back")
         return await self._enrich(row_to_item(refreshed))
 
     async def remove_remote_label(self, item_id: ItemId, label: str) -> Item:
@@ -1206,13 +1198,7 @@ class WritesCollaborator:
                     },
                 )
                 raise
-        refreshed = await self._cache.get_item_row(str(item_id))
-        if refreshed is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between remote write and read-back",
-            )
+        refreshed = await self._read_back(str(item_id), "between remote write and read-back")
         return await self._enrich(row_to_item(refreshed))
 
     # --- organize -------------------------------------------------------
@@ -1231,13 +1217,7 @@ class WritesCollaborator:
                 "updated_at": now.isoformat(),
             }
             await self._write_local_row(merged)
-        updated = await self._cache.get_item_row(str(item_id))
-        if updated is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between write and read-back",
-            )
+        updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def add_tags(
@@ -1256,13 +1236,7 @@ class WritesCollaborator:
             now = self._clock()
             merged = {**row, "updated_at": now.isoformat()}
             await self._write_local_row(merged)
-        updated = await self._cache.get_item_row(str(item_id))
-        if updated is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between write and read-back",
-            )
+        updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def remove_tags(
@@ -1283,13 +1257,7 @@ class WritesCollaborator:
             now = self._clock()
             merged = {**row, "updated_at": now.isoformat()}
             await self._write_local_row(merged)
-        updated = await self._cache.get_item_row(str(item_id))
-        if updated is None:
-            # Post-write invariant: the row just written must exist.
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"item {item_id} vanished between write and read-back",
-            )
+        updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
     async def add_dependency(
@@ -1527,12 +1495,7 @@ class WritesCollaborator:
             created_at=now,
             updated_at=now,
         )
-        row = await self._cache.get_project_row(str(pid))
-        if row is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"project {pid} vanished immediately after create",
-            )
+        row = await self._read_back_project(str(pid), "immediately after create")
         return row_to_project(row)
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
@@ -1546,22 +1509,8 @@ class WritesCollaborator:
             name, str(row["parent_id"]) if row["parent_id"] else None, exclude_id=str(row["id"])
         )
         now = self._clock()
-        await self._cache.upsert_project(
-            id=str(row["id"]),
-            source=LOCAL_SOURCE,
-            external_id=None,
-            name=name.strip(),
-            parent_id=str(row["parent_id"]) if row["parent_id"] else None,
-            archived=bool(row["archived"]),
-            created_at=iso_to_dt(row["created_at"]),
-            updated_at=now,
-        )
-        updated = await self._cache.get_project_row(str(project_id))
-        if updated is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"project {project_id} vanished between write and read-back",
-            )
+        await self._save_project(row, now=now, name=name.strip())
+        updated = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(updated)
 
     async def _require_acyclic_parent(self, project_id: str, parent_id: str) -> None:
@@ -1597,22 +1546,10 @@ class WritesCollaborator:
                 exclude_id=str(row["id"]),
             )
         now = self._clock()
-        await self._cache.upsert_project(
-            id=str(row["id"]),
-            source=LOCAL_SOURCE,
-            external_id=None,
-            name=str(row["name"]),
-            parent_id=str(new_parent_id) if new_parent_id is not None else None,
-            archived=bool(row["archived"]),
-            created_at=iso_to_dt(row["created_at"]),
-            updated_at=now,
+        await self._save_project(
+            row, now=now, parent_id=str(new_parent_id) if new_parent_id is not None else None
         )
-        updated = await self._cache.get_project_row(str(project_id))
-        if updated is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"project {project_id} vanished between write and read-back",
-            )
+        updated = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(updated)
 
     async def archive_project(self, project_id: ProjectId) -> None:
@@ -1625,16 +1562,7 @@ class WritesCollaborator:
             is_note=False,
         )
         now = self._clock()
-        await self._cache.upsert_project(
-            id=str(row["id"]),
-            source=LOCAL_SOURCE,
-            external_id=None,
-            name=str(row["name"]),
-            parent_id=str(row["parent_id"]) if row["parent_id"] else None,
-            archived=True,
-            created_at=iso_to_dt(row["created_at"]),
-            updated_at=now,
-        )
+        await self._save_project(row, now=now, archived=True)
 
     async def unarchive_project(self, project_id: ProjectId) -> tuple[Project, bool]:
         """Restore one archived project (not its archived sub-projects).
@@ -1655,22 +1583,8 @@ class WritesCollaborator:
             if parent is None or parent["archived"]:
                 parent_id, moved_to_root = None, True
         await self._require_free_name(str(row["name"]), parent_id, exclude_id=str(row["id"]))
-        await self._cache.upsert_project(
-            id=str(row["id"]),
-            source=LOCAL_SOURCE,
-            external_id=None,
-            name=str(row["name"]),
-            parent_id=parent_id,
-            archived=False,
-            created_at=iso_to_dt(row["created_at"]),
-            updated_at=self._clock(),
-        )
-        restored = await self._cache.get_project_row(str(project_id))
-        if restored is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"project {project_id} vanished between write and read-back",
-            )
+        await self._save_project(row, now=self._clock(), parent_id=parent_id, archived=False)
+        restored = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(restored), moved_to_root
 
     async def get_project(self, project_id: ProjectId) -> Project:

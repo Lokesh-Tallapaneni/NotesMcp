@@ -39,9 +39,40 @@ def test_the_asset_version_is_not_recomputed_for_every_use_in_a_page(monkeypatch
         stats += 1
         return real(self, *args, **kwargs)
 
+    monkeypatch.setattr(_render, "_memo", None)
     monkeypatch.setattr(Path, "stat", counting)
     _render._asset_version()
     first = stats
     for _ in range(20):
         _render._asset_version()
     assert first > 0 and stats == first, f"{stats - first} extra stats for 20 more uses"
+
+
+def _root_block() -> str:
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    start = css.index(':root,\n:root[data-theme="light"] {')
+    return css[start : css.index("\n}\n", start)]
+
+
+def test_the_type_scale_lives_in_root_and_ds_css_uses_it() -> None:
+    import re
+
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    root = _root_block()
+    scale = {
+        "--fs-caption": "12px",
+        "--fs-small": "13px",
+        "--fs-body": "14px",
+        "--fs-read": "16px",
+        "--fs-heading": "20px",
+        "--fs-title": "28px",
+    }
+    missing = [t for t, v in scale.items() if not re.search(rf"{t}:\s*{v}", root)]
+    assert missing == [], f"not defined in :root: {missing}"
+    literals = re.findall(r"font-size:\s*(12|13|16|20|28)px", css.replace(root, ""))
+    assert literals == [], f"{len(literals)} literal font sizes that have a token"
+
+
+def test_the_shell_has_no_inline_stylesheet() -> None:
+    shell = (WEB / "templates" / "shell.html").read_text(encoding="utf-8")
+    assert "<style" not in shell, "inline CSS is re-sent with every page and never cached"
