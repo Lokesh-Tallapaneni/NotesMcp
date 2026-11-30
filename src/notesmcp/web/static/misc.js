@@ -274,7 +274,7 @@
     var at = { choose: 0, signin: 1, check: 2, sync: 3 }[stage];
     return '<ol class="stepper" aria-label="Progress">' + STEPS.map(function (t, i) {
       var st = i < at ? "done" : i === at ? "now" : "next";
-      return '<li class="' + st + '"' + (i === at ? ' aria-current="step"' : "") + '><span class="dot">' + (i < at ? "✓" : i + 1) + "</span>" + t + "</li>";
+      return '<li class="' + st + '"' + (i === at ? ' aria-current="step"' : "") + '><span class="dot">' + (i < at ? "✓" : i + 1) + "</span><span class=\"step-label\">" + t + "</span></li>";
     }).join("") + "</ol>";
   }
   function loadConnect() {

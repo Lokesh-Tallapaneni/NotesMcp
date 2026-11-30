@@ -48,12 +48,14 @@
           var f = open.projects[p.id] || NONE, overdue = f.overdue, waiting = f.waiting, next = f.next_due;
           var health = overdue ? ["overdue", "Off track", "due-over"] : waiting ? ["waiting", "Blocked work", "due-wait"] : f.open && !f.dated ? ["open", "No dates", "muted"] : ["done", "On track", ""];
           var total = c.done + f.open, pct = total ? Math.round(c.done / total * 100) : 0;
+          // The figure columns are hidden on a phone, so the row says what is open, overdue and waiting.
+          var figures = [[f.open, "open"], [overdue, "overdue"], [waiting, "waiting"]].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + " " + x[1]; }).join(" · ");
           var entry = entryOf[p.id], indent = grouped || state.showArchived ? 0 : entry.depth;
           var where = entry.parentPath && (grouped || state.showArchived || !indent) ? "in " + NM.esc(entry.parentPath) + " · " : "";
           var name = state.editing === p.id
             ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
             : state.moving === p.id ? moveForm(p, active)
-            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
+            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "") + "</div>";
           // Archiving asks once, naming the project and its open work; archived rows offer Restore.
           var actions = p.archived ? '<button class="btn" data-restore-project="' + p.id + '">Restore</button>' : state.confirm === "archive:" + p.id
             ? '<span class="meta" style="margin-right:6px">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + p.id + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
@@ -155,7 +157,7 @@
     var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
     state.shownFeed = shown;
     var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
-    $("tabs").insertAdjacentHTML("beforeend", '<select class="field" id="act-op" aria-label="Action" style="margin-left:auto"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : NM.verb(o)) + "</option>"; }).join("") + '</select><button type="button" class="btn" id="act-export" style="height:32px">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>");
+    $("act-filters").innerHTML = '<select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : NM.verb(o)) + "</option>"; }).join("") + '</select><button type="button" class="btn" id="act-export" style="height:32px">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>";
     $("sub").textContent = "Every change, who made it and where it came from. A change made through a key can be undone from here until you review it.";
     if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
     var last = null;
