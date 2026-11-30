@@ -11,8 +11,14 @@ from notesmcp.services.markdown import render_markdown, toggle_task_line
 
 def test_renders_basic_markdown() -> None:
     out = render_markdown("# Hello\n\n- a\n- b")
-    assert "<h1>Hello</h1>" in out
+    assert "<h2>Hello</h2>" in out
     assert "<li>a</li>" in out
+
+
+def test_body_headings_move_one_level_down_and_stop_at_h6() -> None:
+    out = render_markdown("# a\n\n## b\n\n##### c\n\n###### d")
+    assert "<h1" not in out
+    assert all(f"<h{n}>" in out for n in (2, 3, 6)) and out.count("<h6>") == 2
 
 
 def test_strips_raw_html() -> None:

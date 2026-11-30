@@ -3,6 +3,7 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
+  var CHAIN_ROWS = 4;
 
   function taskRow(t, actions) {
     var meta = [];
@@ -90,9 +91,11 @@
     // A section with nothing in it is not drawn; the rest of the week lives on Upcoming.
     var chain = d.holding_up.slice().reverse();
     $("hold-sec").hidden = chain.length < 2;
-    $("hold").innerHTML = chain.length < 2 ? "" : '<div class="chain">' + chain.map(function (n, i) {
-      return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.title(n.title) + "</a>";
-    }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.title(chain[chain.length - 1].title) + "</b>.</p>";
+    var shown = chain.slice(0, CHAIN_ROWS), hidden = chain.length - shown.length;
+    $("hold").innerHTML = chain.length < 2 ? "" : '<ol class="chain">' + shown.map(function (n, i) {
+      var last = i === chain.length - 1;
+      return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span></a></li>";
+    }).join("") + "</ol>" + '<p class="muted">' + (hidden ? hidden + " more in the chain · " : "") + '<a class="link" href="/map">Open map</a></p>';
 
     var rows = d.by_project;
     $("proj-sec").hidden = !rows.length;

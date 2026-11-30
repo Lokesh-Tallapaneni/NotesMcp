@@ -77,7 +77,7 @@ def test_there_is_no_separate_floating_menu_button_and_search_is_a_header_icon(c
     assert 'class="phone-search" href="/search"' in html
 
 
-@pytest.mark.parametrize("path", ["/today", "/inbox", "/tasks", "/notes", "/upcoming", "/projects"])
+@pytest.mark.parametrize("path", ["/today", "/inbox", "/tasks", "/upcoming", "/projects"])
 def test_the_add_button_shows_where_adding_is_the_natural_action(client, path: str) -> None:  # noqa: F811
     html = client.get(path).text
     assert 'class="fab"' in html and "has-fab" in _body_tag(html)
@@ -85,7 +85,17 @@ def test_the_add_button_shows_where_adding_is_the_natural_action(client, path: s
 
 @pytest.mark.parametrize(
     "path",
-    ["/map", "/insights", "/sources", "/search", "/agents", "/activity", "/archive", "/welcome"],
+    [
+        "/map",
+        "/insights",
+        "/sources",
+        "/search",
+        "/agents",
+        "/activity",
+        "/archive",
+        "/welcome",
+        "/notes",
+    ],
 )
 def test_the_add_button_is_hidden_where_adding_is_not_the_point(client, path: str) -> None:  # noqa: F811
     html = client.get(path).text

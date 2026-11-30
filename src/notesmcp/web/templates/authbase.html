@@ -16,8 +16,8 @@
 </script>
 <link rel="stylesheet" href="/static/ds.css">
 <style>
-.auth{min-height:100vh;display:grid;place-items:center;padding:24px}
-.auth-card{width:min(420px,100%);padding:28px}
+.auth{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:24px}
+.auth-card{width:min(420px,100%);min-width:0;padding:28px;overflow-wrap:anywhere}
 .auth-card .brand{margin:0 0 20px;padding:0}
 .auth-card form{display:flex;flex-direction:column;gap:6px}
 .auth-card .field{width:100%}

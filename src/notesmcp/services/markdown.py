@@ -233,14 +233,26 @@ def _expand_wikilinks(tokens: list[Token], resolved: Mapping[str, Sequence[str]]
         block.children = rebuilt
 
 
+def _demote_headings(tokens: list[Token]) -> None:
+    """Move every heading one level down: the page's own title is the h1, a body ``#`` is an h2."""
+    for token in tokens:
+        if token.type in ("heading_open", "heading_close") and token.tag in _HEADING_TAGS:
+            token.tag = f"h{min(int(token.tag[1]) + 1, 6)}"
+
+
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+
+
 def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = None) -> str:
     """Render markdown text to safe HTML with internal-link rewriting.
 
     ``wikilinks`` maps ``normalize_title(title)`` to matching item ids; when given, ``[[Title]]``
     becomes a link (one match), a disambiguation link (several) or a "create" affordance (none).
+    Headings are demoted one level so the body never adds a second h1 to the page.
     """
     source = _rewrite_internal(text)
     tokens = _MD.parse(source)
+    _demote_headings(tokens)
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:
         _expand_wikilinks(tokens, wikilinks)

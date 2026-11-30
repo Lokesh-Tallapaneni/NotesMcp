@@ -636,11 +636,17 @@ def test_a_project_picker_labels_each_option_by_path_and_escapes_names() -> None
     )
 
 
-@pytest.mark.parametrize("name", ["admin.js", "misc.js", "graph.js"])
+@pytest.mark.parametrize("name", ["admin.js", "graph.js"])
 def test_every_project_picker_names_projects_by_path(name: str) -> None:
     source = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.projectOptions(" in source
     assert not re.search(r"<option value=\"' \+ [\w.()]*id[^;]*NM\.esc\(p\.name\)", source)
+
+
+def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() -> None:
+    source = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    assert "data-move-open" in source and 'runPaletteAction("move")' in source
+    assert "data-move=" not in source
 
 
 def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:

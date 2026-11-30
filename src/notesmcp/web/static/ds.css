@@ -892,18 +892,45 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .chain {
+  list-style: none;
+  margin: 0;
+  padding: 12px 0 4px;
+  display: grid;
+  gap: 4px;
+}
+.chain li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 0 4px;
+  min-width: 0;
+  min-height: 32px;
+}
+.chain-rel {
+  flex: none;
+  width: 52px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.chain-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-decoration: none;
+}
+.chain-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 12px;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line-ctl);
   border-radius: var(--r-ctl);
   background: var(--surface);
@@ -1082,7 +1109,7 @@ table.grid th.num {
 }
 .task {
   display: grid;
-  grid-template-columns: 28px 22px minmax(0, 1fr) 150px 110px 90px;
+  grid-template-columns: 28px 22px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 10px;
   min-height: 48px;
@@ -1097,19 +1124,19 @@ table.grid th.num {
   }
 }
 /* A column that would be blank on every row is dropped: Project when grouped by project or when no
-   row has one, Source when only one source is enabled. */
-@media (min-width: 861px) {
-  .task-list.no-proj .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 110px 90px;
-  }
-  .task-list.no-src .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 150px 110px;
-  }
-  .task-list.no-proj.no-src .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 110px;
-  }
+   row has one, Due when no row has a date, Source when only one source is enabled. Each cell has its
+   own width, so the remaining columns line up across rows. */
+.task .t-proj {
+  width: 150px;
+}
+.task .t-due {
+  width: 110px;
+}
+.task .t-src {
+  width: 90px;
 }
 .task-list.no-proj .t-proj,
+.task-list.no-due .t-due,
 .task-list.no-src .t-src {
   display: none;
 }
@@ -1647,7 +1674,10 @@ bdi {
     max-width: none;
   }
   .task {
-    grid-template-columns: 22px minmax(0, 1fr) 84px;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+  .task .t-due {
+    width: auto;
   }
   .task .t-proj,
   .task .t-src {
@@ -1731,9 +1761,13 @@ bdi {
   color: var(--surface);
 }
 
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
 mark {
   background: color-mix(in srgb, var(--wait) 24%, transparent);
-  color: inherit;
+  color: var(--ink);
   border-radius: 3px;
   padding: 0 1px;
 }
@@ -2037,6 +2071,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 @media (hover: hover) { .row:hover .row-actions { opacity: 1; } }
 @media (hover: none) { .row-actions { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .row-actions { transition: none; } }
+/* Inbox rows: hover actions on desktop, one "..." button on phones so titles keep their width. */
+.inbox-row .row-more { display: none; min-width: 44px; justify-content: center; }
+@media (max-width: 860px) {
+  .inbox-row .row-actions { display: none; }
+  .inbox-row .row-more { display: inline-flex; }
+}
+/* Inbox and Review: the J/K cursor row is tinted and carries a bar, as on Tasks. */
+#list[data-kind="inbox"] .row:focus, #list[data-kind="review"] .row:focus { outline: none; background: var(--hover); box-shadow: inset 2px 0 0 var(--ink); }
 
 /* Code blocks: token colours from the design tokens (the renderer emits Pygments classes). */
 .hl code { font-family: var(--font-mono); }
