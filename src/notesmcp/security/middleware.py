@@ -199,6 +199,11 @@ def _session_check_applies(path: str) -> bool:
     return not is_gated_path(path)
 
 
+# Pages a remote browser may reach without a session when "anyone on this computer" is set:
+# first-run setup guards itself (this computer plus a one-time token), and signing out needs none.
+_OPEN_TO_REMOTE_WITHOUT_SESSION = ("/setup", "/settings/logout")
+
+
 def _check(request: Request, cfg: AppSettings) -> None:
     """Raise Forbidden or SessionExpired if `request` fails any active check."""
     path = request.url.path
@@ -207,7 +212,11 @@ def _check(request: Request, cfg: AppSettings) -> None:
         raise Forbidden(reason="ip_not_allowed")
     if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
         raise Forbidden(reason="origin_not_allowed")
-    if cfg.require_master_key_for_dashboard and _session_check_applies(path):
+    remote = not is_loopback_peer(request.client, request.headers)
+    needs_session = cfg.require_master_key_for_dashboard or (
+        remote and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)
+    )
+    if needs_session and _session_check_applies(path):
         mk = resolve_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
         if not verify(
