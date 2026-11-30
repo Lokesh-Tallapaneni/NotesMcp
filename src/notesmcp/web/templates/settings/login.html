@@ -15,6 +15,6 @@
 {% if password_set %}
 <p class="meta" style="margin:16px 0 0">Forgot it? On the computer that runs NotesMCP, run <span class="mono">notesmcp --reset-password</span>; the master key signs in again.</p>
 {% else %}
-<p class="meta" style="margin:16px 0 0">The master key is the value of <span class="mono">NOTESMCP_MASTER_KEY</span> on the server{% if key_file %}, or the file <span class="mono">{{ key_file }}</span> on this computer{% endif %}. A new key signs everyone out.</p>
+<p class="meta" style="margin:16px 0 0">The master key is the value of <span class="mono">NOTESMCP_MASTER_KEY</span> on the server, or the <span class="mono">master.key</span> file in the NotesMCP settings folder on this computer. A new key signs everyone out.</p>
 {% endif %}
 {% endblock %}
