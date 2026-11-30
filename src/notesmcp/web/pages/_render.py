@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +14,20 @@ _STATIC = Path(__file__).resolve().parent.parent / "static"
 _ASSET_SUFFIXES = frozenset({".js", ".css"})
 
 
+_MEMO_SECS = 1.0
+_memo: tuple[float, str] | None = None
+
+
 def _asset_version() -> str:
-    """Changes whenever a page asset changes, so the 1 h static cache never serves a stale one."""
-    return str(
+    """Changes whenever a page asset changes, so the 1 h static cache never serves a stale one.
+
+    A page names the version about twenty times, so it is read once a second, not once per use.
+    """
+    global _memo
+    now = time.monotonic()
+    if _memo is not None and now - _memo[0] < _MEMO_SECS:
+        return _memo[1]
+    version = str(
         int(
             max(
                 p.stat().st_mtime
@@ -24,6 +36,8 @@ def _asset_version() -> str:
             )
         )
     )
+    _memo = (now, version)
+    return version
 
 
 class _LazyAssetVersion:

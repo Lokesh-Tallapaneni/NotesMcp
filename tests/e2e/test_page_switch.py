@@ -147,3 +147,38 @@ async def test_the_item_page_asks_for_its_history_while_the_view_is_loading(
         _in_browser_thread, lambda: _item_page_history_start(seeded, str(item.id))
     )
     assert out["history"] < out["view_released"], out
+
+
+def _undated_request(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        sizes: list[int] = []
+
+        def note(response: Any) -> None:
+            if "has_due=false" in response.url:
+                sizes.append(len(response.json()["items"]))
+
+        page.on("response", note)
+        page.goto(f"{seeded.base_url}/upcoming")
+        page.wait_for_selector(".cal-chip")
+        page.wait_for_timeout(500)
+        everything = page.request.get(
+            f"{seeded.base_url}/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=500&compact=true"
+        ).json()["items"]
+        out = {
+            "sizes": sizes,
+            "sub": page.locator("#sub").inner_text(),
+            "expected": len(everything),
+        }
+        browser.close()
+    return out
+
+
+async def test_upcoming_counts_undated_tasks_without_downloading_them(seeded: Seeded) -> None:
+    await _seed(seeded)
+    for n in range(25):
+        await seeded.svc.add_item(title=f"undated {n}", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _undated_request(seeded))
+    assert out["sizes"] and max(out["sizes"]) <= 1, out
+    assert out["expected"] >= 25 and f"{out['expected']} more have none" in out["sub"], out

@@ -55,10 +55,10 @@
     return Promise.all([
       pager.load(),
       NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(serverTime(today(), "00:00")) + q),
-      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=500&compact=true"),
+      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
-      state.undated = res[2].items.length + (res[2].has_more ? "+" : "");
+      state.undated = res[2].total;
       NM.seedStatuses(res[1].statuses);
       return withStatuses(res[0].items.concat(res[1].items));
     }).catch(function (e) {

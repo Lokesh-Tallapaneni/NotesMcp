@@ -24,11 +24,11 @@
     var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
     list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
     var last = null;
-    $("note-list").innerHTML = list.map(function (i) {
+    NM.reconcile($("note-list"), list.map(function (i) {
       var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
-    }).join("") + widen + pager.footer();
+      return head + '<button type="button" class="note-row" data-note="' + i.id + '" data-key="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+    }).join("") + widen + pager.footer());
   }
 
   function links(label, arr) {

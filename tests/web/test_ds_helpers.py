@@ -901,3 +901,13 @@ def test_the_whats_new_request_is_skipped_when_the_release_was_already_seen(
         )
         is needs
     )
+
+
+def test_a_day_key_does_not_build_a_new_formatter_each_time() -> None:
+    built = run_ds(
+        "(function () { var n = 0, Real = Intl.DateTimeFormat; "
+        "Intl.DateTimeFormat = function () { n += 1; return Real.apply(this, arguments); }; "
+        "for (var i = 0; i < 50; i++) NM.ymdIn('UTC', new Date(i * 86400000)); "
+        "Intl.DateTimeFormat = Real; return n; })()"
+    )
+    assert built <= 1

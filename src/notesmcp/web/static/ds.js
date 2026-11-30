@@ -207,9 +207,11 @@
     return zone;
   };
   /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
+  var dayFormats = {};
   NM.ymdIn = function (tz, date) {
     var parts = {};
-    new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date).forEach(function (x) { parts[x.type] = x.value; });
+    var format = dayFormats[tz] || (dayFormats[tz] = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }));
+    format.formatToParts(date).forEach(function (x) { parts[x.type] = x.value; });
     return parts.year + "-" + parts.month + "-" + parts.day;
   };
 
@@ -1500,6 +1502,18 @@
       if (cur) input.setAttribute("aria-activedescendant", cur.id); else input.removeAttribute("aria-activedescendant");
       showPreview(items[active]);
     }
+    /* An arrow key moves the highlight between two rows; the list itself is not rebuilt. */
+    function moveActive(next) {
+      var prior = list.querySelector('[aria-selected="true"]');
+      active = next;
+      var cur = list.querySelector('.pal-row[data-i="' + active + '"]');
+      if (!cur) { paint(); return; }
+      if (prior) prior.setAttribute("aria-selected", "false");
+      cur.setAttribute("aria-selected", "true");
+      if (cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", cur.id);
+      showPreview(items[active]);
+    }
     function query() {
       var mine = ++seq;
       if (mode) {
@@ -1566,8 +1580,8 @@
     });
     input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(query, 120); });
     input.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(items.length - 1, active + 1); paint(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
+      if (e.key === "ArrowDown") { e.preventDefault(); moveActive(Math.min(items.length - 1, active + 1)); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); moveActive(Math.max(0, active - 1)); }
       else if (e.key === "Enter") { e.preventDefault(); go(active, e.ctrlKey || e.metaKey); }
       else if (e.key === "Backspace" && mode && !input.value) { mode = null; input.placeholder = PLACEHOLDER; query(); }
     });

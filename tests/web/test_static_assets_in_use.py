@@ -24,3 +24,24 @@ def test_every_static_script_is_loaded_by_something() -> None:
 def test_the_sign_in_and_setup_pages_version_the_stylesheet() -> None:
     page = (WEB / "templates" / "authbase.html").read_text(encoding="utf-8")
     assert '/static/ds.css?v={{ asset_v }}"' in page
+
+
+def test_the_asset_version_is_not_recomputed_for_every_use_in_a_page(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from pathlib import Path
+
+    from notesmcp.web.pages import _render
+
+    stats = 0
+    real = Path.stat
+
+    def counting(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal stats
+        stats += 1
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", counting)
+    _render._asset_version()
+    first = stats
+    for _ in range(20):
+        _render._asset_version()
+    assert first > 0 and stats == first, f"{stats - first} extra stats for 20 more uses"

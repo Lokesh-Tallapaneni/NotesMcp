@@ -1,0 +1,128 @@
+# ruff: noqa: E501, F811
+"""A key press in a list moves a highlight; it does not rebuild every row (frontend review 5, 11, 12)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+
+MARK = "(rows) => rows.forEach((r) => { r.__kept = true; })"
+SURVIVORS = "(rows) => rows.filter((r) => r.__kept).length"
+
+
+def _page(pw: Any, url: str) -> Any:
+    browser = _launch(pw)
+    page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+    page.goto(url)
+    return page
+
+
+def _tasks_keys(seeded: Seeded) -> dict[str, int]:
+    with sync_api.sync_playwright() as pw:
+        page = _page(pw, f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        before = page.locator(".task[data-id]").count()
+        page.eval_on_selector_all(".task[data-id]", MARK)
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        page.keyboard.press("k")
+        page.wait_for_timeout(300)
+        kept = page.eval_on_selector_all(".task[data-id]", SURVIVORS)
+        return {"rows": before, "kept": kept}
+
+
+def _palette_keys(seeded: Seeded) -> dict[str, int]:
+    with sync_api.sync_playwright() as pw:
+        page = _page(pw, f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        page.keyboard.press("Control+k")
+        page.wait_for_selector("#palette-list .pal-row")
+        rows = page.locator("#palette-list .pal-row").count()
+        page.eval_on_selector_all("#palette-list .pal-row", MARK)
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(200)
+        kept = page.eval_on_selector_all("#palette-list .pal-row", SURVIVORS)
+        return {"rows": rows, "kept": kept}
+
+
+def _notes_filter(seeded: Seeded) -> dict[str, int]:
+    with sync_api.sync_playwright() as pw:
+        page = _page(pw, f"{seeded.base_url}/notes")
+        page.wait_for_selector(".note-row")
+        page.eval_on_selector_all(".note-row", MARK)
+        page.locator("#filter").fill("alpha")
+        page.wait_for_timeout(500)
+        rows = page.locator(".note-row").count()
+        kept = page.eval_on_selector_all(".note-row", SURVIVORS)
+        return {"rows": rows, "kept": kept}
+
+
+async def _tasks(seeded: Seeded) -> None:
+    for n in range(6):
+        await seeded.svc.add_item(title=f"task {n}", is_task=True)
+
+
+async def test_moving_the_task_cursor_does_not_rebuild_the_rows(seeded: Seeded) -> None:
+    await _tasks(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tasks_keys(seeded))
+    # Only the two rows whose highlight changed are replaced; the others are the same elements.
+    assert out["rows"] >= 6 and out["kept"] >= out["rows"] - 2, out
+
+
+async def test_arrowing_through_the_palette_does_not_rebuild_the_rows(seeded: Seeded) -> None:
+    await _tasks(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _palette_keys(seeded))
+    assert out["rows"] >= 3 and out["kept"] == out["rows"], out
+
+
+async def test_filtering_notes_keeps_the_rows_that_still_match(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="alpha note", is_task=False, body="one")
+    for n in range(5):
+        await seeded.svc.add_item(title=f"other {n}", is_task=False, body="x")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _notes_filter(seeded))
+    assert out["rows"] >= 1 and out["kept"] == out["rows"], out
+
+
+def _sources_on_a_phone(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        fake = {
+            "sources": [
+                {"name": "github", "is_remote": True, "unconfigured": True, "health": "grey"},
+                {
+                    "name": "notion",
+                    "is_remote": True,
+                    "unconfigured": False,
+                    "health": "red",
+                    "error": "boom",
+                },
+            ]
+        }
+        page.route(
+            "**/api/v1/sources",
+            lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps(fake)
+            ),
+        )
+        page.goto(f"{seeded.base_url}/sources")
+        page.wait_for_selector("table.grid tbody tr")
+        buttons = page.locator("table.grid tbody td .btn")
+        out = {"buttons": buttons.count(), "visible": sum(b.is_visible() for b in buttons.all())}
+        browser.close()
+    return out
+
+
+async def test_the_sources_page_keeps_its_action_buttons_on_a_phone(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _sources_on_a_phone(seeded))
+    assert out["buttons"] >= 1 and out["visible"] == out["buttons"], out

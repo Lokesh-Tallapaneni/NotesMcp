@@ -2113,6 +2113,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
+/* The Sources table keeps its fifth column: it holds the Sync, Reconnect and Finish setup buttons. */
+@media (max-width: 600px) {
+  #list[data-kind="sources"] table.grid th:nth-child(5),
+  #list[data-kind="sources"] table.grid td:nth-child(5) {
+    display: table-cell;
+  }
+}
+
 @media (max-width: 600px) {
   table.grid.grid-tight th,
   table.grid.grid-tight td {
