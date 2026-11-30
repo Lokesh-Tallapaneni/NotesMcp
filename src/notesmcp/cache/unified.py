@@ -85,8 +85,14 @@ class UnifiedCache(
     _BACKEND: ClassVar[str] = _BACKEND
     _MIGRATIONS_DIR: ClassVar[Path] = _MIGRATIONS_DIR
 
-    def __init__(self, *, path: str, attachments_path: Path | None = None) -> None:
-        super().__init__(path=Path(path))
+    def __init__(
+        self,
+        *,
+        path: str,
+        attachments_path: Path | None = None,
+        keep_migration_backups: int = 3,
+    ) -> None:
+        super().__init__(path=Path(path), keep_migration_backups=keep_migration_backups)
         self._change_writes = 0
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path

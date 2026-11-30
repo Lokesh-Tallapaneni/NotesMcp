@@ -220,6 +220,10 @@ class Settings(BaseSettings):
     # replay queued creates, so this must outlast their longest time without a connection.
     idempotency_ttl_days: int = 30
 
+    # An upgrade that changes the database schema first copies the database aside; this many of
+    # the newest copies are kept and older ones are deleted.
+    migration_backups_keep: int = 3
+
     @field_validator("web_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:
@@ -238,6 +242,13 @@ class Settings(BaseSettings):
     def _idempotency_ttl_in_range(cls, v: int) -> int:
         if not 1 <= v <= 365:
             raise ValueError(f"idempotency_ttl_days must be 1..365, got {v}")
+        return v
+
+    @field_validator("migration_backups_keep")
+    @classmethod
+    def _migration_backups_keep_in_range(cls, v: int) -> int:
+        if not 1 <= v <= 50:
+            raise ValueError(f"migration_backups_keep must be 1..50, got {v}")
         return v
 
     @model_validator(mode="after")

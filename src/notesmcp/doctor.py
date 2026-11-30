@@ -8,8 +8,9 @@ import sqlite3
 from notesmcp.bootstrap import _resolve_source_names, build_adapter
 from notesmcp.cache.unified import FtsStatus, UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, CredentialsUnreadableError
 from notesmcp.core.models import is_local
+from notesmcp.credentials.master_key import describe_existing as describe_master_key
 from notesmcp.credentials.master_key import read_existing as read_existing_master_key
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.credentials.trial import trial_health_check
@@ -59,11 +60,13 @@ async def _check_sources(settings: Settings) -> int:
     # sqlite/postgres backends own the items table at sqlite_path with a
     # schema that conflicts with UnifiedCache. There is no credential store
     # in those deployments anyway, so source probes do not apply.
-    if settings.storage_backend in _LOCAL_STORAGE_BACKENDS:
+    if not settings.sources and settings.storage_backend in _LOCAL_STORAGE_BACKENDS:
         print(f"  storage_backend={settings.storage_backend}, skipping source health")
         return 0
     names = _resolve_source_names(settings)
-    cache = UnifiedCache(path=str(settings.sqlite_path))
+    cache = UnifiedCache(
+        path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
+    )
     await cache.open()
     await cache.migrate()
     try:
@@ -78,7 +81,15 @@ async def _check_sources(settings: Settings) -> int:
             if is_local(name):
                 creds = {}
             else:
-                stored = await store.list_for(name)
+                try:
+                    stored = await store.list_for(name)
+                except CredentialsUnreadableError:
+                    failures += 1
+                    print(
+                        f"  {name}: FAIL: its saved credentials cannot be read with this "
+                        "master key; enter them again in Settings"
+                    )
+                    continue
                 if not stored:
                     print(f"  {name}: not configured")
                     continue
@@ -103,7 +114,9 @@ async def _check_search_index(settings: Settings) -> FtsStatus | None:
     """FTS coverage of the unified cache, or None when there is no unified database yet."""
     if not settings.sqlite_path.exists():
         return None
-    cache = UnifiedCache(path=str(settings.sqlite_path))
+    cache = UnifiedCache(
+        path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
+    )
     await cache.open()
     try:
         await cache.migrate()
@@ -119,7 +132,9 @@ async def _check_unified_database(settings: Settings) -> int:
     file: it records its own migration 1 there and the server's schema is then left half built.
     """
     print("== Database ==")
-    cache = UnifiedCache(path=str(settings.sqlite_path))
+    cache = UnifiedCache(
+        path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
+    )
     try:
         await cache.open()
         await cache.migrate()
@@ -145,11 +160,31 @@ async def _check_unified_database(settings: Settings) -> int:
     return 0
 
 
+def _report_master_key() -> None:
+    """Say where the master key lives and what losing it costs; never print the key itself."""
+    print("== Master key ==")
+    found = describe_master_key()
+    if found is None:
+        print("  none yet: one is created the first time the server starts")
+    elif found.source == "env":
+        print("  held in the NOTESMCP_MASTER_KEY environment variable")
+    else:
+        print(f"  stored in {found.path}")
+    for line in (
+        "  Keep a copy outside this computer's data folder, for example in a password manager.",
+        "  Saved source credentials are encrypted with it: if it is lost they cannot be read and",
+        "  must be entered again. Notes, tasks, API keys and the sign-in password do not depend on",
+        "  it, and a changed key signs every browser out.",
+    ):
+        print(line)
+
+
 async def run_doctor() -> int:
     settings = Settings()
     print("== NotesMCP doctor ==")
     for k, v in _redact(settings.model_dump()).items():
         print(f"  {k}: {v}")
+    _report_master_key()
     if settings.storage_backend == "sqlite":
         # The server's own store is the unified cache; inspect that, not a legacy adapter.
         if await _check_unified_database(settings):

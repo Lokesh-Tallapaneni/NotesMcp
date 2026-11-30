@@ -127,7 +127,11 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
             "NOTESMCP_POSTGRES_URL (see README 'Data store'). `notesmcp --doctor` still checks a "
             "Postgres schema."
         )
-    cache = UnifiedCache(path=str(settings.sqlite_path), attachments_path=settings.attachments_path)
+    cache = UnifiedCache(
+        path=str(settings.sqlite_path),
+        attachments_path=settings.attachments_path,
+        keep_migration_backups=settings.migration_backups_keep,
+    )
     await cache.open()
     await cache.migrate()
     master_key = load_or_generate()

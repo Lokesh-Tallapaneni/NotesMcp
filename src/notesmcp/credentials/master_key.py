@@ -100,12 +100,20 @@ def generate() -> str:
     return secrets.token_urlsafe(_KEY_BYTES)
 
 
-def read_existing(*, config_dir: Path | None = None) -> str | None:
+def describe_existing(*, config_dir: Path | None = None) -> MasterKey | None:
     """The key a running server would use (env, then ``master.key``), without generating one."""
     env_value = os.environ.get("NOTESMCP_MASTER_KEY")
     if env_value:
-        return env_value
-    return _read_file((config_dir or default_config_dir()) / "master.key") or None
+        return MasterKey(value=env_value, source="env", path=None)
+    key_path = (config_dir or default_config_dir()) / "master.key"
+    on_disk = _read_file(key_path)
+    return MasterKey(value=on_disk, source="file", path=key_path) if on_disk else None
+
+
+def read_existing(*, config_dir: Path | None = None) -> str | None:
+    """The key value a running server would use, without generating one."""
+    found = describe_existing(config_dir=config_dir)
+    return found.value if found else None
 
 
 def load_or_generate(*, config_dir: Path | None = None) -> MasterKey:

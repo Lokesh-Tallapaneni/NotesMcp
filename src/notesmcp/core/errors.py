@@ -177,6 +177,12 @@ class CredentialsLockedError(NotesMCPError):
     code: ClassVar[str] = "credentials_locked"
 
 
+class CredentialsUnreadableError(CredentialsLockedError):
+    """A saved credential cannot be decrypted with the current master key (lost or replaced key)."""
+
+    code: ClassVar[str] = "credentials_unreadable"
+
+
 class CredentialValidationError(NotesMCPError):
     """A credential failed schema validation (missing required, wrong shape)."""
 

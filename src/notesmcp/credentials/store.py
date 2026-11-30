@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.core.errors import CredentialsLockedError
+from notesmcp.core.errors import CredentialsLockedError, CredentialsUnreadableError
 from notesmcp.credentials.crypto import decrypt, encrypt
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
 
 
 class CredentialStore:
@@ -80,6 +83,31 @@ class CredentialStore:
                 keys = [str(r[0]) for r in await cur.fetchall()]
             await conn.execute("DELETE FROM credentials WHERE source=?", (source,))
         return keys
+
+    async def readable_for(self, source: str) -> dict[str, str]:
+        """The saved fields of ``source`` that the current key can decrypt.
+
+        A field saved under another master key reads as not saved (and is logged by name, never by
+        value), so a Settings page can still show the source and let it be entered again.
+        """
+        mk = self._require_key()
+        async with (
+            self._cache.connect() as conn,
+            conn.execute(
+                "SELECT key, value_encrypted FROM credentials WHERE source=?",
+                (source,),
+            ) as cur,
+        ):
+            rows = await cur.fetchall()
+        readable: dict[str, str] = {}
+        for key, ciphertext in rows:
+            try:
+                readable[key] = decrypt(ciphertext, master_key=mk)
+            except CredentialsUnreadableError:
+                logger.warning(
+                    "saved_credential_unreadable", extra={"source": source, "field": key}
+                )
+        return readable
 
     async def list_for(self, source: str) -> dict[str, str]:
         mk = self._require_key()
