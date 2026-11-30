@@ -7,20 +7,21 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
+from notesmcp.core import limits
 from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 
-MAX_TITLE_LEN: Final[int] = 200
+MAX_TITLE_LEN: Final[int] = limits.MAX_TITLE_CHARS
 # Tag names and how many one write may add: a tag is a short label, and each one is a row and a
 # search-index rewrite.
-MAX_TAG_LEN: Final[int] = 100
+MAX_TAG_LEN: Final[int] = limits.MAX_TAG_CHARS
 MAX_TAGS_PER_CALL: Final[int] = 50
 # Item body length ceiling — bounds a single POST /api/v1/items or set_body call
 # so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
 # is generous (fits a longer note, pasted stack trace, or a small screenshot
 # data-URI); ceiling exists to close the "one POST per MAX_CONTENT_LENGTH"
 # amplification path. Callers wanting to store more should attach a file.
-MAX_BODY_LEN: Final[int] = 256 * 1024
+MAX_BODY_LEN: Final[int] = limits.MAX_BODY_BYTES
 
 
 def require_text(value: object, field: str) -> str:
@@ -141,7 +142,7 @@ def validate_project_name(name: str) -> str:
     return stripped
 
 
-MAX_ASSIGNEE_LEN: Final = 100
+MAX_ASSIGNEE_LEN: Final = limits.MAX_ASSIGNEE_CHARS
 
 
 def validate_assignee(value: object, field: str = "assignee") -> str | None:

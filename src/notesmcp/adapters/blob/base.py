@@ -20,13 +20,14 @@ from notesmcp.adapters.blob._serde import dump_document, load_document
 from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
 from notesmcp.adapters.row_utils import parse_tag_csv
+from notesmcp.core import limits
 from notesmcp.core.errors import AdapterError, ConfigError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.ports import BackendInfo
 
 # Blob sources load and rewrite the whole document, so cap it; see _check_size.
-MAX_BLOB_BYTES = 25 * 1024 * 1024
+MAX_BLOB_BYTES = limits.MAX_BLOB_BYTES
 
 logger = logging.getLogger(__name__)
 

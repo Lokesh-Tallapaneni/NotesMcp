@@ -19,12 +19,13 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.services.attachments import sniff_image_type
 
 logger = logging.getLogger(__name__)
 
-MAX_IMAGE_BYTES: Final[int] = 5 * 1024 * 1024
+MAX_IMAGE_BYTES: Final[int] = limits.MAX_REMOTE_IMAGE_BYTES
 MAX_REDIRECTS: Final[int] = 3
 MAX_URL_LEN: Final[int] = 2000
 _TIMEOUT: Final = httpx.Timeout(5.0, read=8.0)
