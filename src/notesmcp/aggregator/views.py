@@ -109,7 +109,7 @@ class ViewsCollaborator:
         self._clock = local_day.clock
         self._sync = sync
         self._list_sources = list_sources
-        self._snapshot: tuple[tuple[int, int], RelationshipSnapshot] | None = None
+        self._snapshot: tuple[int, RelationshipSnapshot] | None = None
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None
@@ -243,8 +243,10 @@ class ViewsCollaborator:
             )
         return item_relationships(graph, str(item_id), now=self._clock())
 
-    async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True, limit=NO_LIMIT)
+    async def find_assigned_to_me(
+        self, *, source: str | None = None, limit: int = NO_LIMIT
+    ) -> list[Item]:
+        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True, limit=limit)
         return await self._items_with_tags(rows)
 
     async def get_item(self, item_id: ItemId) -> ItemView:
@@ -363,34 +365,32 @@ class ViewsCollaborator:
             totals=totals,
         )
 
-    async def today(self, *, source: str | None = None) -> TodayBuckets:
+    def _overdue_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
+        start = self._day.start_of(self._day.today())
+        return ItemQuery(
+            is_task=True, done=False, due_before=start, order_by="due", order="asc", limit=limit
+        )
+
+    def _due_today_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
+        today = self._day.today()
+        return ItemQuery(
+            is_task=True,
+            done=False,
+            due_after=self._day.start_of(today),
+            due_before=self._day.start_of(today + timedelta(days=1)),
+            order_by="due",
+            order="asc",
+            limit=limit,
+        )
+
+    async def today(self, *, source: str | None = None, limit: int = NO_LIMIT) -> TodayBuckets:
+        """The day's buckets; ``limit`` caps the overdue and due-today lists (nothing else)."""
         today = self._day.today()
         start = self._day.start_of(today)
         tomorrow = self._day.start_of(today + timedelta(days=1))
         yesterday = self._day.start_of(today - timedelta(days=1))
-        overdue = await self.find_items(
-            ItemQuery(
-                is_task=True,
-                done=False,
-                due_before=start,
-                order_by="due",
-                order="asc",
-                limit=NO_LIMIT,
-            ),
-            source=source,
-        )
-        due_today = await self.find_items(
-            ItemQuery(
-                is_task=True,
-                done=False,
-                due_after=start,
-                due_before=tomorrow,
-                order_by="due",
-                order="asc",
-                limit=NO_LIMIT,
-            ),
-            source=source,
-        )
+        overdue = await self.find_items(self._overdue_query(limit=limit), source=source)
+        due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
         snoozed_waking_today = await self.find_items(
             ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=NO_LIMIT),
             source=source,
@@ -420,7 +420,7 @@ class ViewsCollaborator:
         ids = [item_id for item_id in plans if item_id not in skip]
         if not ids:
             return []
-        now = self._clock().isoformat()
+        now = self._clock()
         rows = await self._cache.get_item_rows_by_ids(ids)
         return [
             row_to_item(r)
@@ -429,7 +429,7 @@ class ViewsCollaborator:
             and not r["done"]
             and not r["archived"]
             and (source is None or r["source"] == source)
-            and not (r["snoozed_until"] and str(r["snoozed_until"]) > now)
+            and not ((until := iso_to_dt(r["snoozed_until"])) and until > now)
         ]
 
     async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
@@ -449,17 +449,17 @@ class ViewsCollaborator:
         if limit < 1:
             raise ValidationError(field="limit", reason="must be >= 1")
         cutoff = self._clock() - timedelta(days=min_age_days)
-        rows = await self.find_items(
+        return await self.find_items(
             ItemQuery(
                 is_task=True,
                 done=False,
+                updated_before=cutoff,
                 order_by="updated",
                 order="asc",
-                limit=limit * 5,
+                limit=limit,
             ),
             source=source,
         )
-        return [it for it in rows if it.updated_at < cutoff][:limit]
 
     async def recent_activity(
         self, limit: int = 10, *, source: str | None = None
@@ -488,12 +488,12 @@ class ViewsCollaborator:
             for e in events
         ]
 
-    async def _agent_context_totals(self, today_buckets: TodayBuckets) -> dict[str, int]:
+    async def _agent_context_totals(self) -> dict[str, int]:
         """Full size of each briefing bucket before de-duplication and caps."""
         cutoff = self._clock() - timedelta(days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS)
         return {
-            "overdue": len(today_buckets.overdue),
-            "due_today": len(today_buckets.due_today),
+            "overdue": await self._cache.count_item_rows(**self._overdue_query().row_filters()),
+            "due_today": await self._cache.count_item_rows(**self._due_today_query().row_filters()),
             "inbox": await self._cache.count_item_rows(**ItemQuery(no_project=True).row_filters()),
             "assigned_to_me": await self._cache.count_item_rows(assigned_to_me=True),
             "stale": await self._cache.count_item_rows(
@@ -517,12 +517,21 @@ class ViewsCollaborator:
             await self._sync.kick_stale_syncs()
         except Exception:
             logger.warning("agent_context_kick_failed", exc_info=True)
+
+        def cap(default: int) -> int:
+            return default if limit is None else limit
+
+        # Each bucket loads its own cap plus what the buckets before it can claim first, which is
+        # all de-duplication can ever take from it; the full sizes are counted in SQL below.
+        primary = cap(AGENT_CONTEXT_PRIMARY_CAP)
+        inbox_rows = cap(AGENT_CONTEXT_INBOX_CAP) + 3 * primary
+        stale_rows = cap(AGENT_CONTEXT_STALE_CAP) + 3 * primary + cap(AGENT_CONTEXT_INBOX_CAP)
         sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
         raw = await asyncio.gather(
-            self.today(),
-            self.inbox(),
-            self.find_assigned_to_me(source=None),
-            self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS),
+            self.today(limit=primary),
+            self.inbox(limit=inbox_rows),
+            self.find_assigned_to_me(source=None, limit=3 * primary),
+            self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS, limit=stale_rows),
             self._list_sources(),
             return_exceptions=True,
         )
@@ -568,9 +577,6 @@ class ViewsCollaborator:
         def newest_first(items: Iterable[Item]) -> list[Item]:
             return sorted(items, key=lambda i: i.updated_at, reverse=True)
 
-        def cap(default: int) -> int:
-            return default if limit is None else limit
-
         overdue = take(by_due_asc(today_buckets.overdue), cap(AGENT_CONTEXT_PRIMARY_CAP))
         due_today = take(by_due_asc(today_buckets.due_today), cap(AGENT_CONTEXT_PRIMARY_CAP))
         assigned_to_me = take(newest_first(assigned_items), cap(AGENT_CONTEXT_PRIMARY_CAP))
@@ -586,7 +592,7 @@ class ViewsCollaborator:
             today_buckets.snoozed_waking_today[: cap(len(today_buckets.snoozed_waking_today))]
         )
         try:
-            totals = await self._agent_context_totals(today_buckets)
+            totals = await self._agent_context_totals()
         except Exception:
             logger.warning("agent_context_counts_failed", exc_info=True)
             partial = True

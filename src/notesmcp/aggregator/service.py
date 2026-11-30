@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -108,6 +108,7 @@ class AggregatorService:
             clock=clock,
             views=self._views,
             writes=self._writes,
+            events=self._events,
         )
 
     @property
@@ -207,6 +208,10 @@ class AggregatorService:
         """End every open SSE stream (called when the server begins shutting down)."""
         self._events.close()
 
+    def coalesce_item_changes(self) -> AbstractContextManager[None]:
+        """Announce the item changes made inside the block as one live-update event."""
+        return self._events.coalesce_item_changes()
+
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
@@ -224,6 +229,14 @@ class AggregatorService:
     async def list_sources(self, *, with_counts: bool = True) -> list[SourceCard]:
         """One card per source; ``with_counts=False`` skips the per-source assigned-to-me count."""
         cards: list[SourceCard] = []
+        totals = await self._cache.count_items_by_source(include_archived=False)
+        assigned = (
+            await self._cache.count_items_by_source(
+                assigned_to_me=True, done=False, include_archived=False
+            )
+            if with_counts
+            else {}
+        )
         for name, source in self._sources.items():
             status = await source.sync_status()
             identity = self._identity_for(name)
@@ -235,12 +248,8 @@ class AggregatorService:
                     is_remote=source.is_remote,
                     # Counted from the shared cache, so a source that is not connected (no live
                     # provider status) still reports the items it synced before.
-                    items_total=await self._cache.count_items(source=name, include_archived=False),
-                    assigned_to_me=await self._cache.count_items(
-                        source=name, assigned_to_me=True, done=False, include_archived=False
-                    )
-                    if with_counts
-                    else 0,
+                    items_total=totals.get(name, 0),
+                    assigned_to_me=assigned.get(name, 0),
                     last_sync_at=status.last_sync_at,
                     last_sync_age_secs=self._age_secs(status.last_sync_at),
                     health="amber" if unconfigured else self._health_light(status),

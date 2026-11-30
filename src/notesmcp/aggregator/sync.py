@@ -19,7 +19,6 @@ from notesmcp.aggregator.provider import (
     WebhookResult,
     is_local,
 )
-from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import RateLimitFloorReached
 
@@ -73,15 +72,22 @@ class SyncCollaborator:
         self._last_on_access_kick: dict[str, datetime] = {}
         self._kick_pending: set[str] = set()
         self._on_access_tasks: set[asyncio.Task[Any]] = set()
+        # The sync running now for each source, with the source object it runs on.
+        self._syncs_in_flight: dict[str, tuple[Any, asyncio.Future[SyncResult]]] = {}
 
     def is_configured(self, name: str) -> bool:
         src = self._sources.get(name)
         return src is not None and not isinstance(src, UnconfiguredSource)
 
-    async def sync_source(self, name: str) -> SyncResult:
+    async def sync_source(self, name: str, *, join_running: bool = False) -> SyncResult:
+        """Sync ``name``. ``join_running`` shares a sync already under way instead of queueing one.
+
+        Automatic triggers (the background tick, on-access kicks) join; a person's "Sync now"
+        always runs its own, so it sees changes made upstream since the earlier one began.
+        """
         if name not in self._sources:
             raise KeyError(f"unknown source: {name!r}")
-        return await self._run_sync(name)
+        return await self._run_sync(name, join_running=join_running)
 
     async def sync_all(self) -> dict[str, SyncResult]:
         targets = [n for n, s in self._sources.items() if s.is_remote]
@@ -211,7 +217,7 @@ class SyncCollaborator:
     async def _on_access_sync(self, name: str) -> None:
         """Run `sync_source` for an on-access kick, swallowing failures."""
         try:
-            await self.sync_source(name)
+            await self.sync_source(name, join_running=True)
         except RateLimitFloorReached as e:
             logger.info(
                 "on_access_sync_skipped_ratelimit",
@@ -235,7 +241,23 @@ class SyncCollaborator:
         self._on_access_tasks.add(task)
         task.add_done_callback(self._on_access_tasks.discard)
 
-    async def _run_sync(self, name: str) -> SyncResult:
+    async def _run_sync(self, name: str, *, join_running: bool = False) -> SyncResult:
+        """Run a sync of ``name``; with ``join_running``, share one already running for it."""
+        source = self._sources[name]
+        running = self._syncs_in_flight.get(name)
+        if not join_running or running is None or running[0] is not source:
+            future = asyncio.ensure_future(self._run_sync_once(name))
+            running = (source, future)
+            self._syncs_in_flight[name] = running
+            future.add_done_callback(lambda done: self._forget_sync(name, done))
+        return await asyncio.shield(running[1])
+
+    def _forget_sync(self, name: str, done: asyncio.Future[SyncResult]) -> None:
+        entry = self._syncs_in_flight.get(name)
+        if entry is not None and entry[1] is done:
+            del self._syncs_in_flight[name]
+
+    async def _run_sync_once(self, name: str) -> SyncResult:
         source = self._sources[name]
         if isinstance(source, UnconfiguredSource):
             logger.debug("source_skipped_unconfigured", extra={"source": name})
@@ -320,14 +342,7 @@ class SyncCollaborator:
         those buckets after a webhook still counts as "still assigned" rather
         than a phantom delta.
         """
-        rows = await self._cache.find_item_rows(
-            source=name,
-            assigned_to_me=True,
-            include_archived=True,
-            include_snoozed=True,
-            limit=NO_LIMIT,
-        )
-        return {str(r["external_id"]) for r in rows if r.get("external_id")}
+        return await self._cache.assigned_external_ids(name)
 
     async def _emit_assigned_delta(self, name: str, prior: set[str]) -> None:
         """Diff assigned IDs against `prior`; publish if anything new appeared."""

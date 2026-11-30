@@ -61,15 +61,17 @@ async def _purge(
     deleted, skipped, files = await agg.cache.delete_archived_items(item_ids)
     await agg.cache.dismiss_changes_for_items(deleted)
     actor = current_actor()
-    for item_id in deleted:
-        await agg.cache.record_item_change(
-            item_id=item_id,
-            op="purge_item",
-            actor_prefix=actor.prefix if actor else "system",
-            actor_label=actor_label or (actor.label if actor else "system"),
-            request_id=current_request_id(),
-            by_agent=is_agent(actor),
-        )
+    # One change row per item stays (the history); the live-update event is announced once.
+    with agg.coalesce_item_changes():
+        for item_id in deleted:
+            await agg.cache.record_item_change(
+                item_id=item_id,
+                op="purge_item",
+                actor_prefix=actor.prefix if actor else "system",
+                actor_label=actor_label or (actor.label if actor else "system"),
+                request_id=current_request_id(),
+                by_agent=is_agent(actor),
+            )
     base = agg.settings.attachments_path
     if base is not None:
         for name in files:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import json
 import logging
@@ -58,7 +57,6 @@ from notesmcp.core.models import (
     validate_title,
 )
 from notesmcp.core.recurrence import next_due, parse_rule
-from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.security.scope import (
     ScopeError,
@@ -229,13 +227,11 @@ async def _item_state(self: WritesCollaborator, item_id: str) -> dict[str, Any] 
     row = await self._cache.get_item_row(item_id)
     if row is None:
         return None
-    names = {str(t["id"]): str(t["name"]) for t in await self._cache.list_tag_rows()}
-    tag_ids = await self._cache.get_item_tag_ids(item_id)
     state = {
         f: (bool(row[f]) if f in {"is_task", "done", "archived"} else row[f])
         for f in _REVIEWED_FIELDS
     }
-    state["tags"] = sorted(names.get(t, t) for t in tag_ids)
+    state["tags"] = (await self._cache.get_tag_names_for_items([item_id])).get(item_id, [])
     return state
 
 
@@ -409,12 +405,6 @@ class WritesCollaborator:
             raise StaleWriteError(
                 item_id=str(row["id"]), current_updated_at=current.isoformat() if current else None
             )
-
-    def _expected_lock(
-        self, expected: datetime | None
-    ) -> contextlib.AbstractAsyncContextManager[Any]:
-        """The local write lock when ``expected_updated_at`` is set: check and write as one."""
-        return self._lock(LOCAL_SOURCE) if expected is not None else contextlib.nullcontext()
 
     async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:
         """Id a live earlier create with this key made; a reuse with other input is refused."""
@@ -711,7 +701,7 @@ class WritesCollaborator:
                 backend=LOCAL_SOURCE,
                 message=f"item {iid} vanished between update and read-back",
             )
-        return row_to_item(updated)
+        return await self._enrich(row_to_item(updated))
 
     async def _apply_mutation(
         self,
@@ -765,7 +755,7 @@ class WritesCollaborator:
     async def archive_item(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> None:
-        async with self._expected_lock(expected_updated_at):
+        async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
             await guard(
@@ -782,7 +772,7 @@ class WritesCollaborator:
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> None:
         """Undo ``archive_item``."""
-        async with self._expected_lock(expected_updated_at):
+        async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
             merged = {**row, "archived": False, "updated_at": self._clock().isoformat()}
@@ -844,7 +834,7 @@ class WritesCollaborator:
             await self.update_item(item_id, **core)
         if "due_at" in diff:
             old = diff["due_at"][0]
-            await self.set_due(item_id, datetime.fromisoformat(old) if old else None)
+            await self.set_due(item_id, iso_to_dt(old))
         if "done" in diff:
             if diff["done"][0]:
                 await self.mark_done(item_id, force=True)
@@ -860,7 +850,7 @@ class WritesCollaborator:
             await self.set_project(item_id, ProjectId(old_project) if old_project else None)
         if "snoozed_until" in diff:
             old_snooze = diff["snoozed_until"][0]
-            restored = datetime.fromisoformat(old_snooze) if old_snooze else None
+            restored = iso_to_dt(old_snooze)
             # A snooze that has run out since is the same as none: it cannot be set again.
             if restored is not None and restored > self._clock():
                 await self.snooze(item_id, restored)
@@ -892,9 +882,13 @@ class WritesCollaborator:
         if bool(row["done"]):
             return await self._enrich(row_to_item(row))  # already done: keep its done time
         if not force:
+            blocker_ids = await self._cache.list_blockers(item_id=str(item_id))
+            blocker_rows = {
+                str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(list(blocker_ids))
+            }
             unresolved: list[ItemId] = []
-            for bid in await self._cache.list_blockers(item_id=str(item_id)):
-                blocker_row = await self._cache.get_item_row(bid)
+            for bid in blocker_ids:
+                blocker_row = blocker_rows.get(str(bid))
                 if (
                     blocker_row is not None
                     and bool(blocker_row["is_task"])
@@ -977,7 +971,7 @@ class WritesCollaborator:
     ) -> Item:
         if until <= self._clock():
             raise ValidationError(field="snoozed_until", reason="must be in the future")
-        async with self._expected_lock(expected_updated_at):
+        async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
             now = self._clock()
@@ -1000,7 +994,7 @@ class WritesCollaborator:
         self, item_id: ItemId | str, *, expected_updated_at: datetime | None = None
     ) -> Item:
         """Clear an item's snooze so default reads surface it again."""
-        async with self._expected_lock(expected_updated_at):
+        async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
             if row.get("snoozed_until") is None:
@@ -1206,18 +1200,19 @@ class WritesCollaborator:
     # --- organize -------------------------------------------------------
 
     async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
-        row = await self._require_local(str(item_id))
-        if project_id is not None:
-            proj = await self._cache.get_project_row(str(project_id))
-            if proj is None:
-                raise NotFoundError(f"project not found: {project_id}")
-        now = self._clock()
-        merged = {
-            **row,
-            "project_id": str(project_id) if project_id is not None else None,
-            "updated_at": now.isoformat(),
-        }
-        await self._write_local_row(merged)
+        async with self._lock(LOCAL_SOURCE):
+            row = await self._require_local(str(item_id))
+            if project_id is not None:
+                proj = await self._cache.get_project_row(str(project_id))
+                if proj is None:
+                    raise NotFoundError(f"project not found: {project_id}")
+            now = self._clock()
+            merged = {
+                **row,
+                "project_id": str(project_id) if project_id is not None else None,
+                "updated_at": now.isoformat(),
+            }
+            await self._write_local_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
             # Post-write invariant: the row just written must exist.
@@ -1234,7 +1229,7 @@ class WritesCollaborator:
         *,
         expected_updated_at: datetime | None = None,
     ) -> Item:
-        async with self._expected_lock(expected_updated_at):
+        async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
             for n in normalize_tag_names(names):
@@ -1259,7 +1254,7 @@ class WritesCollaborator:
         *,
         expected_updated_at: datetime | None = None,
     ) -> Item:
-        async with self._expected_lock(expected_updated_at):
+        async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
             for n in names:
@@ -1357,14 +1352,17 @@ class WritesCollaborator:
                 raise ValidationError(field="parent_id", reason="an item cannot be its own parent")
             if await self._cache.get_item_row(str(parent_id)) is None:
                 raise NotFoundError(f"item not found: {parent_id}")
-            rows, _ = await self._cache.load_relationship_rows()
-            graph = Graph.build(
-                (Node(id=str(r["id"]), parent_id=r["parent_item_id"]) for r in rows), []
-            )
-            if would_create_parent_cycle(graph, str(item_id), str(parent_id)):
-                raise ValidationError(
-                    field="parent_id", reason="parent would create a cycle in the hierarchy"
-                )
+            # A cycle exists when this item is already one of the new parent's ancestors.
+            ancestor: str | None = str(parent_id)
+            seen: set[str] = set()
+            while ancestor is not None and ancestor not in seen:
+                if ancestor == str(item_id):
+                    raise ValidationError(
+                        field="parent_id", reason="parent would create a cycle in the hierarchy"
+                    )
+                seen.add(ancestor)
+                row = await self._cache.get_item_row(ancestor)
+                ancestor = str(row["parent_item_id"]) if row and row["parent_item_id"] else None
 
     async def remove_dependency(
         self,
@@ -1427,9 +1425,12 @@ class WritesCollaborator:
             raise NotFoundError(f"item not found: {item_id}")
         outgoing_rows = await self._cache.list_links_from(item_id)
         incoming_rows = await self._cache.list_links_to(item_id)
+        ids = [str(r["to_item_id"]) for r in outgoing_rows]
+        ids += [str(r["from_item_id"]) for r in incoming_rows]
+        others = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
         outgoing: list[dict[str, Any]] = []
         for row in outgoing_rows:
-            other = await self._cache.get_item_row(row["to_item_id"])
+            other = others.get(str(row["to_item_id"]))
             outgoing.append(
                 {
                     "item_id": row["to_item_id"],
@@ -1441,7 +1442,7 @@ class WritesCollaborator:
             )
         incoming: list[dict[str, Any]] = []
         for row in incoming_rows:
-            other = await self._cache.get_item_row(row["from_item_id"])
+            other = others.get(str(row["from_item_id"]))
             incoming.append(
                 {
                     "item_id": row["from_item_id"],

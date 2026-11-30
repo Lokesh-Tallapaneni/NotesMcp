@@ -268,7 +268,7 @@ async def test_overdue_cap_keeps_oldest_due(svc) -> None:
 async def test_agent_context_partial_on_subcall_failure(svc, monkeypatch) -> None:
     """A single sub-call failure must not cascade — briefing returns with partial=True."""
 
-    async def boom(*, source=None):
+    async def boom(*, source=None, limit=None):
         raise RuntimeError("torn cache")
 
     # agent_context() lives on the views collaborator and calls

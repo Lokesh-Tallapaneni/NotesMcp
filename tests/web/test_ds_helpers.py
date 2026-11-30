@@ -724,3 +724,11 @@ def test_a_toast_reserves_room_under_the_page_while_it_shows() -> None:
         " NM.toast('Another'); return [none, one, read()]; })()"
     )
     assert room[0] is None and room[1] == "72px" and room[2] == "72px"
+
+
+def test_a_summary_event_counts_as_every_change_it_stands_for() -> None:
+    count = run_ds(
+        "(NM.live.refreshers.push(function () {}), NM.onServerChange(5), NM.onServerChange(), "
+        "NM.pendingChanges())"
+    )
+    assert count == 6

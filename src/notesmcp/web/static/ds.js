@@ -971,10 +971,11 @@
   NM.live.refreshers = [];
   var pendingChanges = 0, lastWriteAt = 0;
   NM.noteOwnWrite = function () { lastWriteAt = Date.now(); };
-  NM.onServerChange = function () {
+  /* ``count`` is how many changes one event stands for: a bulk operation sends one event, not one per item. */
+  NM.onServerChange = function (count) {
     if (Date.now() - lastWriteAt < NM.OWN_WRITE_QUIET_MS) return;
     if (!NM.live.refreshers.length) return;
-    pendingChanges += 1;
+    pendingChanges += count > 0 ? count : 1;
     paintChangeNote();
   };
   function paintChangeNote() {
@@ -1003,7 +1004,12 @@
     function stream(announce) {
       var s = new EventSource("/api/v1/events"), dropped = false;
       source = s;
-      s.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
+      s.addEventListener("item_changed", function (e) {
+        var count = 1;
+        try { count = Math.max(1, parseInt(JSON.parse(e.data).count, 10) || 1); } catch (_) { /* a plain event is one change */ }
+        NM.onServerChange(count);
+        announce("item_changed:" + count);
+      });
       s.onerror = function () { dropped = true; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
       s.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
@@ -1013,7 +1019,7 @@
       if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
       channel = channel || new BroadcastChannel("nm-live");
       channel.onmessage = function (e) {
-        if (e.data === "item_changed") NM.onServerChange();
+        if (String(e.data).indexOf("item_changed") === 0) NM.onServerChange(parseInt(String(e.data).split(":")[1], 10) || 1);
         else if (e.data === "catch_up") catchUp();
       };
       var askedAt = Date.now();

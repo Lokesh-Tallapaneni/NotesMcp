@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
 from notesmcp.core.errors import AdapterError
@@ -31,6 +31,7 @@ class EventBus:
 
     def __init__(self) -> None:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._folded: int | None = None
 
     def subscriber_count(self) -> int:
         return len(self._subscribers)
@@ -45,6 +46,9 @@ class EventBus:
         Non-blocking: a full subscriber queue logs a warning and drops the
         event for that subscriber so a slow client cannot stall the publisher.
         """
+        if self._folded is not None and event.get("type") == "item_changed":
+            self._folded += 1
+            return
         for q in list(self._subscribers):
             try:
                 q.put_nowait(event)
@@ -53,6 +57,24 @@ class EventBus:
                     "sse_subscriber_slow",
                     extra={"queue_size": q.qsize(), "dropped_event_type": event.get("type")},
                 )
+
+    @contextmanager
+    def coalesce_item_changes(self) -> Iterator[None]:
+        """Fold the ``item_changed`` events published inside the block into one with a ``count``.
+
+        A bulk operation changes up to a thousand items; one event each would fill a subscriber's
+        queue and drop the rest. Other event types pass through unchanged.
+        """
+        if self._folded is not None:  # already folding: the outer block publishes
+            yield
+            return
+        self._folded = 0
+        try:
+            yield
+        finally:
+            count, self._folded = self._folded, None
+            if count:
+                self.publish_nowait({"type": "item_changed", "op": "bulk", "count": count})
 
     def close(self) -> None:
         """Tell every subscriber the server is shutting down so its stream can end cleanly."""
