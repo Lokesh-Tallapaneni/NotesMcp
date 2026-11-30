@@ -48,6 +48,26 @@ def test_a_person_keys_writes_never_wait_for_review(setup) -> None:
     assert client.get("/api/v1/nav/counts", headers=H).json()["review"] == review["count"]
 
 
+def test_change_entries_say_whether_the_item_is_a_task_or_a_note(setup) -> None:
+    client, _svc, tokens = setup
+    task = _write(client, tokens["agent"], "A task")
+    note = client.post("/api/v1/items", json={"title": "A note"}, headers=_as(tokens["agent"]))
+    note_id = str(note.json()["id"])
+    review = client.get("/api/v1/inbox/changes", headers=H).json()["changes"]
+    feed = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    for entries in (review, feed):
+        kinds = {e["item_id"]: e["is_task"] for e in entries}
+        assert kinds[task] is True and kinds[note_id] is False
+    client.post(f"/api/v1/items/{note_id}/archive", json={}, headers=H)
+    client.delete(f"/api/v1/items/{note_id}", headers=H)
+    gone = [
+        e
+        for e in client.get("/api/v1/activity/feed", headers=H).json()["events"]
+        if e["item_id"] == note_id
+    ]
+    assert all(e["is_task"] in (None, False) for e in gone)
+
+
 def test_activity_and_history_name_the_kind_of_actor(setup) -> None:
     client, _svc, tokens = setup
     mine = _write(client, tokens["person"], "Mine")

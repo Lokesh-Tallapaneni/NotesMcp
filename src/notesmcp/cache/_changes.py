@@ -167,8 +167,8 @@ class ChangesMixin:
         """Changes made by agents that nobody has accepted or reverted."""
         conn = self._require_conn()
         async with conn.execute(
-            "SELECT c.*, i.title AS item_title, i.source AS item_source FROM item_changes c "
-            "LEFT JOIN items i ON i.id = c.item_id "
+            "SELECT c.*, i.title AS item_title, i.source AS item_source, i.is_task AS item_is_task "
+            "FROM item_changes c LEFT JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
             f"AND c.{_NOT_TAG} "
             "ORDER BY c.id DESC LIMIT ?",
@@ -246,7 +246,8 @@ class ChangesMixin:
             where, params = "WHERE c.at >= ?", [since.isoformat()]
         async with conn.execute(
             "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
-            "i.source AS item_source, i.id IS NOT NULL AS item_exists FROM item_changes c "
+            "i.source AS item_source, i.is_task AS item_is_task, i.id IS NOT NULL AS item_exists "
+            "FROM item_changes c "
             "LEFT JOIN items i ON i.id = c.item_id "
             f"LEFT JOIN tags t ON c.item_id = 'tag:' || t.id {where} "
             "ORDER BY c.id DESC LIMIT ? OFFSET ?",
