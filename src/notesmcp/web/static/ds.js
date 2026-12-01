@@ -954,6 +954,12 @@
     (background ? NM.live.background : NM.live.refreshers).push(refresh);
     return refresh;
   };
+  /* A page that lists things: refresh it on the timer, on a server change and on "nm:changed". Returns the refresh. */
+  NM.page = function (load, everyMs) {
+    var refresh = NM.live(load, everyMs || 60000);
+    document.addEventListener("nm:changed", refresh);
+    return refresh;
+  };
   NM.live.background = [];
   NM.live.streaming = false;
   NM.LIVE_BACKUP_EVERY = 5;

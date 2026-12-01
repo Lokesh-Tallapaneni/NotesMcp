@@ -358,6 +358,5 @@
     if (e.target.closest && e.target.closest("#map-panel")) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   load();
-  var refresh = NM.live(load, 60000);
-  document.addEventListener("nm:changed", refresh);
+  var refresh = NM.page(load);
 })();

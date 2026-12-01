@@ -277,8 +277,7 @@
     if (a && pane.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
     return Array.prototype.some.call(pane.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea"), function (el) { return el.value; });
   }
-  var refresh = NM.live(function () { if ((tab === "keys" || tab === "sources") && !busy()) VIEWS[tab]().catch(fail); }, 30000);
-  document.addEventListener("nm:changed", refresh);
+  var refresh = NM.page(function () { if ((tab === "keys" || tab === "sources") && !busy()) VIEWS[tab]().catch(fail); }, 30000);
 
   var wanted = new URLSearchParams(location.search).get("tab");
   show(VIEWS[wanted] ? wanted : "mcp");

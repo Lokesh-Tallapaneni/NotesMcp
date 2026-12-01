@@ -123,6 +123,5 @@
   });
   function everything() { return Promise.all([load(days), group(), loadWorkload(), loadWho()]); }
   everything();
-  var refresh = NM.live(everything, 60000);
-  document.addEventListener("nm:changed", refresh);
+  var refresh = NM.page(everything);
 })();

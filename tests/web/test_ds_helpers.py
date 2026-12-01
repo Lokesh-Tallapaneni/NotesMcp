@@ -1096,3 +1096,24 @@ def test_no_page_words_the_created_versus_done_sentence_by_itself() -> None:
         or ("More is coming in" in path.read_text(encoding="utf-8") and path.name != "ds.js")
     ]
     assert offenders == []
+
+
+def test_a_page_registers_its_refresh_once_for_live_changes_and_nm_changed() -> None:
+    out = run_ds(
+        "(function () { var n = 0; var refresh = NM.page(function () { n += 1; });"
+        " var before = NM.live.refreshers.length;"
+        " (listeners['nm:changed'] || []).forEach(function (f) { f(); });"
+        " return { refresh: typeof refresh, registered: before, ranOnChange: n }; })()"
+    )
+    assert out == {"refresh": "function", "registered": 1, "ranOnChange": 1}
+
+
+def test_no_page_wires_its_own_live_refresh_and_nm_changed_listener() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "ds.js"  # NM.page lives there
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'addEventListener("nm:changed"' in line
+    ]
+    assert offenders == []

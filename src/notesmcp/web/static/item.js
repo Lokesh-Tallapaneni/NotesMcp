@@ -459,6 +459,5 @@
     }
   });
   load();
-  var refresh = NM.live(function () { if ($("body-edit").hidden && document.activeElement !== $("title")) load(); }, 60000);
-  document.addEventListener("nm:changed", refresh);
+  var refresh = NM.page(function () { if ($("body-edit").hidden && document.activeElement !== $("title")) load(); });
 })();

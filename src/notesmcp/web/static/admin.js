@@ -323,6 +323,5 @@
 
   load();
   function projectName(button) { var row = button.closest("tr"), link = row && row.querySelector("a.link"); return link ? link.textContent : "project"; }
-  var refresh = NM.live(function () { if (!state.editing && !state.confirm && !state.moving) load(); }, 60000);
-  document.addEventListener("nm:changed", refresh);
+  var refresh = NM.page(function () { if (!state.editing && !state.confirm && !state.moving) load(); });
 })();

@@ -201,6 +201,5 @@
     return !row || !state.view || row.updated_at !== state.view.item.updated_at;
   }
   NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#note-list .note-row")); });
-  var refresh = NM.live(function () { return load().then(function () { if (state.sel && !state.editing && openNoteChanged()) return open(state.sel); }); }, 60000);
-  document.addEventListener("nm:changed", refresh);
+  var refresh = NM.page(function () { return load().then(function () { if (state.sel && !state.editing && openNoteChanged()) return open(state.sel); }); });
 })();
