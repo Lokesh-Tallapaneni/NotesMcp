@@ -68,3 +68,13 @@ def test_the_quick_start_lists_the_prerequisites_and_the_first_run_steps() -> No
         "Connect an AI tool",
     ):
         assert needle in quick, needle
+
+
+def test_the_readme_names_the_record_tools_and_their_response_cap() -> None:
+    from notesmcp.config import Settings
+
+    for tool in ("record_types", "find_records", "write_record", "link_record"):
+        assert f"`{tool}`" in README, f"the README does not name {tool}"
+    assert "NOTESMCP_RECORDS_MAX_RESPONSE_CHARS" in README
+    assert Settings().records_max_response_chars == 20_000
+    assert "20000" in README

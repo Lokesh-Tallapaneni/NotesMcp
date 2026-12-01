@@ -11,6 +11,7 @@ outward and the PEP 562 ``__getattr__`` circular-import workaround could be
 retired.
 """
 
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 
@@ -70,6 +71,17 @@ class ValidationError(NotesMCPError):
         self.field = field
         self.reason = reason
         super().__init__(f"{field}: {reason}")
+
+
+class RecordValidationError(ValidationError):
+    """A record or record type broke its rules; ``errors`` holds every problem found."""
+
+    def __init__(self, errors: Sequence[Mapping[str, Any]]) -> None:
+        self.errors: tuple[dict[str, Any], ...] = tuple(dict(e) for e in errors)
+        first = self.errors[0] if self.errors else {}
+        more = f" (and {len(self.errors) - 1} more)" if len(self.errors) > 1 else ""
+        reason = f"{first.get('rule', 'invalid')}: expected {first.get('expected')}{more}"
+        super().__init__(field=str(first.get("path", "record")), reason=reason)
 
 
 class CycleError(NotesMCPError):

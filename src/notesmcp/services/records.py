@@ -1,0 +1,282 @@
+"""Writing records: validation, reference checks, the unique key, upsert, deletes and links."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
+from notesmcp.core.errors import (
+    ConflictError,
+    NotFoundError,
+    RecordValidationError,
+    ValidationError,
+)
+from notesmcp.core.models import LinkType
+from notesmcp.core.record_model import validate_record
+from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
+from notesmcp.services._shared import require_item, require_project
+from notesmcp.services.record_types import TypeHandle, require_type
+
+MAX_DEPENDENTS_SHOWN = 10
+
+
+@dataclass(slots=True, frozen=True)
+class WriteResult:
+    """The stored record, whether this call created it, and any reported violations."""
+
+    record: dict[str, Any]
+    created: bool
+    violations: tuple[dict[str, Any], ...]
+
+
+def _encode(data: Mapping[str, Any], what: str) -> str:
+    try:
+        text = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(field="values", reason=f"{what} must be plain JSON") from exc
+    if len(text.encode()) > limits.MAX_RECORD_BYTES:
+        raise ValidationError(
+            field="values", reason=f"a record is at most {limits.MAX_RECORD_BYTES} bytes"
+        )
+    return text
+
+
+def _merge(existing: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, Any]:
+    """Overlay ``values`` on the stored data; a null clears the field."""
+    merged = {**existing, **values}
+    return {name: value for name, value in merged.items() if value is not None}
+
+
+def _reference_ids(
+    definition: RecordTypeDef, data: Mapping[str, Any]
+) -> list[tuple[FieldDef, str, str]]:
+    """Each reference value as (field, path, id); non-string values are left to the validator."""
+    found: list[tuple[FieldDef, str, str]] = []
+    for field in definition.fields:
+        value = data.get(field.name)
+        if field.kind is FieldKind.REFERENCE:
+            values = value if field.many and isinstance(value, list) else [value]
+            many = field.many and isinstance(value, list)
+        elif field.kind is FieldKind.LIST and field.item and field.item.kind is FieldKind.REFERENCE:
+            values, many = (value if isinstance(value, list) else []), True
+        else:
+            continue
+        for index, target in enumerate(values):
+            if isinstance(target, str) and target:
+                path = f"{field.name}[{index}]" if many else field.name
+                found.append((field, path, target))
+    return found
+
+
+async def _reference_errors(
+    agg: AggregatorService, project_id: str, definition: RecordTypeDef, data: Mapping[str, Any]
+) -> list[RecordError]:
+    errors: list[RecordError] = []
+    for field, path, target_id in _reference_ids(definition, data):
+        target = await agg.cache.get_record(target_id)
+        if target is None or target["project_id"] != project_id:
+            errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
+            continue
+        target_type = await agg.cache.get_record_type(target["type_id"])
+        name = target_type["name"] if target_type else ""
+        declared = field.item.target_type if field.kind is FieldKind.LIST and field.item else None
+        declared = declared or field.target_type
+        if declared is not None and name.lower() != declared.lower():
+            errors.append(RecordError(path, "reference_wrong_type", declared, name))
+    return errors
+
+
+async def _require_record(
+    agg: AggregatorService, record_id: str, handle: TypeHandle, project_id: str
+) -> dict[str, Any]:
+    record = await agg.cache.get_record(record_id)
+    if (
+        record is None
+        or record["type_id"] != handle.row["id"]
+        or record["project_id"] != project_id
+    ):
+        raise NotFoundError(f"record not found: {record_id}")
+    return record
+
+
+async def _locate(
+    agg: AggregatorService,
+    handle: TypeHandle,
+    project_id: str,
+    values: Mapping[str, Any],
+    record_id: str | None,
+    upsert: bool,
+) -> dict[str, Any] | None:
+    """The record this write targets: by id, by unique key for an upsert, or none to create."""
+    existing: dict[str, Any] | None
+    if record_id is not None:
+        existing = await _require_record(agg, record_id, handle, project_id)
+    elif upsert:
+        key = normalize_key(handle.definition, values)
+        if key is None:
+            raise ValidationError(
+                field="upsert", reason="an upsert needs a unique key and every key field set"
+            )
+        existing = await agg.cache.find_record_by_key(handle.row["id"], key)
+    else:
+        return None
+    if existing is not None and existing["archived"]:
+        raise ConflictError(f"record {existing['id']} is archived; restore it first")
+    return existing
+
+
+async def _persist(
+    agg: AggregatorService,
+    handle: TypeHandle,
+    project_id: str,
+    existing: dict[str, Any] | None,
+    stored: dict[str, Any],
+    key_norm: str | None,
+    author: str,
+) -> dict[str, Any]:
+    data_json = _encode(stored, "values")
+    version = int(handle.row["version"])
+    refs = sorted({(f.name, target) for f, _, target in _reference_ids(handle.definition, stored)})
+    if existing is not None:
+        record = await agg.cache.update_record(
+            existing["id"], data_json=data_json, key_norm=key_norm, validated_version=version
+        )
+    else:
+        record = await agg.cache.insert_record(
+            type_id=handle.row["id"],
+            project_id=project_id,
+            data_json=data_json,
+            key_norm=key_norm,
+            author=author,
+            validated_version=version,
+        )
+    await agg.cache.replace_record_refs(record["id"], refs)
+    return record
+
+
+async def _write_locked(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    values: Mapping[str, Any],
+    record_id: str | None,
+    upsert: bool,
+    author: str,
+) -> WriteResult:
+    handle = await require_type(agg, project_id, type_name)
+    definition = handle.definition
+    _encode(values, "values")
+    existing = await _locate(agg, handle, project_id, values, record_id, upsert)
+    if upsert and record_id is None and existing is not None:
+        # The key matched, so the stored spelling stays; only an update by id renames a key.
+        values = {k: v for k, v in values.items() if k not in definition.key_fields}
+    merged = _merge(existing["data"] if existing else {}, values)
+    result = validate_record(definition, merged, model=handle.model)
+    reference_errors = await _reference_errors(agg, project_id, definition, merged)
+    hard = [e for e in result.errors if e.rule == "unknown_field"]
+    reportable = [e for e in result.errors if e.rule != "unknown_field"]
+    blocking = [*hard, *reference_errors] + (reportable if definition.mode == "enforce" else [])
+    if blocking:
+        raise RecordValidationError([e.as_dict() for e in blocking])
+    violations = tuple(e.as_dict() for e in reportable)
+    stored = merged if reportable else result.values
+    key_norm = normalize_key(definition, stored)
+    if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
+        return WriteResult(existing, False, violations)
+    if existing is None and key_norm is not None:
+        clash = await agg.cache.find_record_by_key(handle.row["id"], key_norm)
+        if clash is not None:
+            raise ConflictError(
+                f"a {handle.row['name']} with this key already exists: {clash['id']}"
+            )
+    record = await _persist(agg, handle, project_id, existing, stored, key_norm, author)
+    return WriteResult(record, existing is None, violations)
+
+
+async def _write_once(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    values: Mapping[str, Any],
+    record_id: str | None,
+    upsert: bool,
+    author: str,
+) -> WriteResult:
+    """One write, read-check-store inside a single transaction so concurrent writes serialize."""
+    async with agg.cache.transaction():
+        return await _write_locked(agg, project_id, type_name, values, record_id, upsert, author)
+
+
+async def write_record(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    values: Mapping[str, Any],
+    *,
+    record_id: str | None = None,
+    upsert: bool = False,
+    author: str,
+) -> WriteResult:
+    """Create, update (by id) or upsert (by unique key) one record; ``values`` is a patch."""
+    await require_project(agg, project_id)
+    try:
+        return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
+    except ConflictError:
+        if not upsert or record_id is not None:
+            raise
+    # Another call took the key between our lookup and insert: join the record it made.
+    return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
+
+
+async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[str, Any]:
+    record = await agg.cache.get_record(record_id)
+    if record is None:
+        raise NotFoundError(f"record not found: {record_id}")
+    return record
+
+
+async def archive_record(agg: AggregatorService, record_id: str, archived: bool) -> None:
+    """Hide a record from default reads (or bring it back); references to it stay valid."""
+    await _require_any_record(agg, record_id)
+    await agg.cache.set_record_archived(record_id, archived)
+
+
+async def delete_record(agg: AggregatorService, record_id: str) -> None:
+    """Delete a record nothing points at; otherwise name the records that do."""
+    await _require_any_record(agg, record_id)
+    async with agg.cache.transaction():
+        rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
+        if total:
+            names: dict[str, str] = {}
+            parts = []
+            for row in rows:
+                if row["type_id"] not in names:
+                    found = await agg.cache.get_record_type(row["type_id"])
+                    names[row["type_id"]] = found["name"] if found else "record"
+                parts.append(f"{names[row['type_id']]} {row['record_id']} ({row['field']})")
+            more = f" and {total - len(rows)} more" if total > len(rows) else ""
+            raise ConflictError(
+                f"record is used by {total} record(s): {', '.join(parts)}{more}; remove those first"
+            )
+        await agg.cache.delete_record(record_id)
+
+
+async def link_record(
+    agg: AggregatorService, record_id: str, item_id: str, link_type: str, *, remove: bool = False
+) -> None:
+    """Link (or unlink) a record and an ordinary note or task."""
+    try:
+        kind = LinkType(link_type).value
+    except ValueError as exc:
+        allowed = ", ".join(t.value for t in LinkType)
+        raise ValidationError(field="link_type", reason=f"must be one of {allowed}") from exc
+    await _require_any_record(agg, record_id)
+    await require_item(agg, item_id)
+    if remove:
+        await agg.cache.unlink_record_item(record_id, item_id, kind)
+    else:
+        await agg.cache.link_record_item(record_id, item_id, kind)

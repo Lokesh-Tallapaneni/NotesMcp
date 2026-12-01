@@ -413,6 +413,16 @@ every tool the server instructions name; about a third smaller) or `search` (thr
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
+Structured records (record types a project defines, such as Company, Job and Contact, with typed
+fields, references between records and a unique key) add four tools to the `full` set:
+`record_types` (what types exist, then one type's fields), `find_records` (small pages of
+compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
+`link_record` (link a record to a note or task). A rule break is a `validation` error whose
+`details.errors` lists every problem as `{path, rule, expected, received, options}`.
+`NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger one comes back
+empty with `error.code` `too_large` and a hint naming the filter or limit to add. Types are
+defined and edited over HTTP (`/api/v1/record-types`). Design: `claudedocs/record-schemas-design.md`.
+
 Every error has one shape, `{"code", "message", "details"}`:
 
 | Code | HTTP | Meaning |

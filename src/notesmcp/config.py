@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     # How many MCP tools to publish: "full" (all), "core" (~20 daily-driver tools) or "search"
     # (three discovery tools). Smaller sets cost agents far less context per session.
     mcp_toolset: Literal["full", "core", "search"] = "full"
+    # The most characters one record read may return; a larger one comes back empty with a hint
+    # naming the filter or limit to add.
+    records_max_response_chars: int = 20_000
     # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
     # session is a write-scope agent with its own per-process prefix.
     api_key: str | None = None

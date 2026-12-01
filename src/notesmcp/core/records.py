@@ -1,0 +1,382 @@
+"""Record type definitions: typed fields, references, keys and the schema-save checks."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+from typing import Any, Final, Literal
+
+from pydantic import BaseModel
+
+from notesmcp.core import limits
+
+MISSING: Final[object] = object()
+KEY_SEPARATOR: Final[str] = "\x1f"
+
+_NAME_PATTERN: Final[str] = r"^[a-z][a-z0-9_]{0,63}$"
+_NAME_RE: Final[re.Pattern[str]] = re.compile(_NAME_PATTERN)
+# Names the record view adds beside a record's own fields, so a field cannot shadow them.
+_VIEW_NAMES: Final[frozenset[str]] = frozenset(
+    {"id", "archived", "created_at", "updated_at", "text_clipped", "related", "referenced_by"}
+)
+_RESERVED_NAMES: Final[frozenset[str]] = frozenset(dir(BaseModel)) | _VIEW_NAMES
+
+
+class FieldKind(StrEnum):
+    TEXT = "text"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+    DATE = "date"
+    ENUM = "enum"
+    LIST = "list"
+    OBJECT = "object"
+    REFERENCE = "reference"
+
+
+_KEY_KINDS: Final[frozenset[FieldKind]] = frozenset(
+    {FieldKind.TEXT, FieldKind.NUMBER, FieldKind.DATE, FieldKind.ENUM, FieldKind.REFERENCE}
+)
+
+_NUMBER_KEYS: Final[frozenset[str]] = frozenset({"minimum", "maximum"})
+_INTEGER_KEYS: Final[frozenset[str]] = frozenset(
+    {"min_length", "max_length", "min_items", "max_items"}
+)
+_OPTIONAL_ATTRIBUTES: Final[tuple[str, ...]] = (
+    "description",
+    "minimum",
+    "maximum",
+    "min_length",
+    "max_length",
+    "pattern",
+    "min_items",
+    "max_items",
+    "target_type",
+)
+
+
+def _need(ok: bool, key: str, expected: str) -> None:
+    if not ok:
+        raise ValueError(f"{key} must be {expected}")
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_texts(value: Any) -> bool:
+    return isinstance(value, list | tuple) and all(isinstance(v, str) for v in value)
+
+
+def _check_field_json(data: Any) -> None:
+    _need(isinstance(data, Mapping), "a field", "an object")
+    _need(isinstance(data.get("name"), str), "name", "text")
+    for key in ("required", "long", "many"):
+        _need(key not in data or isinstance(data[key], bool), key, "true or false")
+    for key in _OPTIONAL_ATTRIBUTES:
+        if key not in data:
+            continue
+        if key in _NUMBER_KEYS:
+            _need(_is_number(data[key]), key, "a number")
+        elif key in _INTEGER_KEYS:
+            _need(_is_int(data[key]), key, "a whole number")
+        else:
+            _need(isinstance(data[key], str), key, "text")
+    _need("options" not in data or _is_texts(data["options"]), "options", "a list of text")
+    _need("item" not in data or isinstance(data["item"], Mapping), "item", "an object")
+    _need("fields" not in data or isinstance(data["fields"], list), "fields", "a list")
+
+
+@dataclass(slots=True, frozen=True)
+class RecordError:
+    """One validation problem, in the shape every surface returns."""
+
+    path: str
+    rule: str
+    expected: Any
+    received: Any
+    options: tuple[Any, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "rule": self.rule,
+            "expected": self.expected,
+            "received": self.received,
+            "options": list(self.options),
+        }
+
+
+@dataclass(slots=True, frozen=True)
+class FieldDef:
+    """One field of a record type."""
+
+    name: str
+    kind: FieldKind
+    required: bool = False
+    default: Any = MISSING
+    description: str = ""
+    long: bool = False
+    minimum: float | None = None
+    maximum: float | None = None
+    min_length: int | None = None
+    max_length: int | None = None
+    pattern: str | None = None
+    min_items: int | None = None
+    max_items: int | None = None
+    options: tuple[str, ...] = ()
+    item: FieldDef | None = None
+    fields: tuple[FieldDef, ...] = ()
+    target_type: str | None = None
+    many: bool = False
+
+    def to_json(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"name": self.name, "kind": self.kind.value}
+        if self.required:
+            data["required"] = True
+        if self.default is not MISSING:
+            data["default"] = self.default
+        if self.long:
+            data["long"] = True
+        if self.many:
+            data["many"] = True
+        for attribute in _OPTIONAL_ATTRIBUTES:
+            value = getattr(self, attribute)
+            if value not in (None, ""):
+                data[attribute] = value
+        if self.options:
+            data["options"] = list(self.options)
+        if self.item is not None:
+            data["item"] = self.item.to_json()
+        if self.fields:
+            data["fields"] = [child.to_json() for child in self.fields]
+        return data
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> FieldDef:
+        _check_field_json(data)
+        values: dict[str, Any] = {
+            "name": data["name"],
+            "kind": FieldKind(data["kind"]),
+            "required": bool(data.get("required", False)),
+            "long": bool(data.get("long", False)),
+            "many": bool(data.get("many", False)),
+            "options": tuple(data.get("options", ())),
+            "fields": tuple(cls.from_json(child) for child in data.get("fields", ())),
+        }
+        if "default" in data:
+            values["default"] = data["default"]
+        if "item" in data:
+            values["item"] = cls.from_json(data["item"])
+        for attribute in _OPTIONAL_ATTRIBUTES:
+            if attribute in data:
+                values[attribute] = data[attribute]
+        return cls(**values)
+
+
+@dataclass(slots=True, frozen=True)
+class RecordTypeDef:
+    """A named record type: its fields, summary fields, unique key and enforcement mode."""
+
+    name: str
+    purpose: str
+    fields: tuple[FieldDef, ...]
+    summary_fields: tuple[str, ...] = ()
+    key_fields: tuple[str, ...] = ()
+    mode: Literal["report", "enforce"] = "report"
+
+    def field(self, name: str) -> FieldDef | None:
+        return next((f for f in self.fields if f.name == name), None)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "purpose": self.purpose,
+            "fields": [f.to_json() for f in self.fields],
+            "summary_fields": list(self.summary_fields),
+            "key_fields": list(self.key_fields),
+            "mode": self.mode,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> RecordTypeDef:
+        _need(isinstance(data, Mapping), "a record type", "an object")
+        _need(isinstance(data.get("name"), str), "name", "text")
+        _need(isinstance(data.get("purpose", ""), str), "purpose", "text")
+        _need(isinstance(data.get("fields"), list), "fields", "a list")
+        for key in ("summary_fields", "key_fields"):
+            _need(_is_texts(data.get(key, [])), key, "a list of text")
+        _need(data.get("mode", "report") in ("report", "enforce"), "mode", "report or enforce")
+        return cls(
+            name=data["name"],
+            purpose=data.get("purpose", ""),
+            fields=tuple(FieldDef.from_json(f) for f in data["fields"]),
+            summary_fields=tuple(data.get("summary_fields", ())),
+            key_fields=tuple(data.get("key_fields", ())),
+            mode=data.get("mode", "report"),
+        )
+
+
+def _error(path: str, rule: str, expected: Any, received: Any) -> RecordError:
+    return RecordError(path=path, rule=rule, expected=expected, received=received)
+
+
+def _contains_reference(field: FieldDef) -> bool:
+    if field.kind is FieldKind.REFERENCE:
+        return True
+    if field.item is not None and _contains_reference(field.item):
+        return True
+    return any(_contains_reference(child) for child in field.fields)
+
+
+def _no_match(pattern: str, value: str) -> bool:
+    """Whether ``value`` misses ``pattern``; a pattern Python cannot run is not judged here."""
+    try:
+        return re.search(pattern, value) is None
+    except re.error:
+        return False
+
+
+def _default_problem(field: FieldDef) -> str | None:
+    value = field.default
+    if value is MISSING:
+        return None
+    kind = field.kind
+    if kind is FieldKind.TEXT:
+        if not isinstance(value, str):
+            return "a text value"
+        if field.min_length is not None and len(value) < field.min_length:
+            return f"at least {field.min_length} characters"
+        if field.max_length is not None and len(value) > field.max_length:
+            return f"at most {field.max_length} characters"
+        if field.pattern is not None and _no_match(field.pattern, value):
+            return f"text matching {field.pattern}"
+    elif kind is FieldKind.NUMBER:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return "a number"
+        if field.minimum is not None and value < field.minimum:
+            return f"at least {field.minimum}"
+        if field.maximum is not None and value > field.maximum:
+            return f"at most {field.maximum}"
+    elif kind is FieldKind.BOOLEAN:
+        return None if isinstance(value, bool) else "true or false"
+    elif kind is FieldKind.DATE:
+        try:
+            date.fromisoformat(value)
+        except (TypeError, ValueError):
+            return "a date as YYYY-MM-DD"
+    elif kind is FieldKind.ENUM:
+        return None if value in field.options else f"one of {', '.join(field.options)}"
+    elif kind is FieldKind.LIST:
+        if not isinstance(value, list):
+            return "a list"
+        if field.min_items is not None and len(value) < field.min_items:
+            return f"at least {field.min_items} items"
+        if field.max_items is not None and len(value) > field.max_items:
+            return f"at most {field.max_items} items"
+    elif kind is FieldKind.OBJECT:
+        return None if isinstance(value, dict) else "an object"
+    else:
+        return "no default (a reference cannot have one)"
+    return None
+
+
+def _check_name(name: str, path: str, errors: list[RecordError]) -> None:
+    if not _NAME_RE.match(name) or name in _RESERVED_NAMES:
+        errors.append(_error(path, "invalid_field_name", _NAME_PATTERN, name))
+
+
+def _check_field(field: FieldDef, path: str, errors: list[RecordError]) -> None:
+    _check_name(field.name, path, errors)
+    kind = field.kind
+    if kind is FieldKind.ENUM and not field.options:
+        errors.append(_error(path, "options_required", "at least one option", None))
+    if kind is FieldKind.REFERENCE and not field.target_type:
+        errors.append(_error(path, "target_required", "a target record type", None))
+    if kind is FieldKind.LIST:
+        if field.item is None:
+            errors.append(_error(path, "item_required", "an item definition", None))
+        elif field.item.kind in (FieldKind.LIST, FieldKind.OBJECT):
+            errors.append(_error(path, "invalid_item_kind", "a scalar item", field.item.kind.value))
+        else:
+            _check_field(field.item, f"{path}[]", errors)
+    if kind is FieldKind.OBJECT:
+        _check_fields(field.fields, path, errors)
+        if any(_contains_reference(child) for child in field.fields):
+            errors.append(_error(path, "reference_in_object", "no references", "a reference"))
+    problem = _default_problem(field)
+    if problem is not None:
+        errors.append(_error(path, "default_invalid", problem, field.default))
+
+
+def _check_fields(fields: tuple[FieldDef, ...], prefix: str, errors: list[RecordError]) -> None:
+    if not fields:
+        errors.append(_error(prefix or "fields", "fields_required", "at least one field", None))
+    seen: set[str] = set()
+    for field in fields:
+        path = f"{prefix}.{field.name}" if prefix else field.name
+        if field.name in seen:
+            errors.append(_error(path, "duplicate_field", "a unique name", field.name))
+        seen.add(field.name)
+        _check_field(field, path, errors)
+
+
+def check_schema(type_def: RecordTypeDef) -> list[RecordError]:
+    """Every problem that stops this definition from being saved; empty when it is valid."""
+    errors: list[RecordError] = []
+    _check_fields(type_def.fields, "", errors)
+    if len(type_def.fields) > limits.MAX_FIELDS_PER_TYPE:
+        errors.append(
+            _error("fields", "too_many_fields", limits.MAX_FIELDS_PER_TYPE, len(type_def.fields))
+        )
+    for name in type_def.summary_fields:
+        field = type_def.field(name)
+        if field is None:
+            errors.append(_error(name, "unknown_summary_field", "a field of this type", name))
+        elif field.kind in (FieldKind.LIST, FieldKind.OBJECT) or (
+            field.kind is FieldKind.TEXT and field.long
+        ):
+            errors.append(_error(name, "invalid_summary_field", "a short scalar field", name))
+    for name in type_def.key_fields:
+        field = type_def.field(name)
+        if field is None:
+            errors.append(_error(name, "unknown_key_field", "a field of this type", name))
+        elif not field.required or field.kind not in _KEY_KINDS or field.many:
+            errors.append(_error(name, "invalid_key_field", "a required scalar field", name))
+    return errors
+
+
+def _normalize_part(field: FieldDef | None, value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return f"b:{value}"
+    if isinstance(value, int | float):
+        number = float(value)
+        return f"n:{int(number)}" if number.is_integer() else f"n:{number!r}"
+    if isinstance(value, str):
+        text = unicodedata.normalize("NFKC", value).strip()
+        if not text:
+            return None
+        return text if field is not None and field.kind is FieldKind.REFERENCE else text.casefold()
+    return repr(value)
+
+
+def normalize_key(type_def: RecordTypeDef, values: Mapping[str, Any]) -> str | None:
+    """The stored unique key, or ``None`` when the type has no key or a key part is blank."""
+    if not type_def.key_fields:
+        return None
+    parts: list[str] = []
+    for name in type_def.key_fields:
+        part = _normalize_part(type_def.field(name), values.get(name))
+        if part is None:
+            return None
+        parts.append(part)
+    return KEY_SEPARATOR.join(parts)
