@@ -65,23 +65,25 @@
       .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading.__loose = false; render(); });
   }
-  function loadTree(more) {
+  function fetchTree(more) {
     var offset = more && tree.top ? tree.top.next : 0, first = !tree.top;
-    return NM.api(treeUrl("&offset=" + offset)).then(function (d) {
-      tree.top = more ? addPage(tree.top, d) : addPage(null, d);
-      if (!more) {
-        if (first && d.total <= TREE_OPEN_ALL) {
-          tree.autoOpen = TREE_OPEN_ALL;
-          if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
-          d.nodes.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
-        }
-        // A refresh re-reads what was open, so the rows a person opened stay open.
-        tree.kids = {}; tree.loose = null;
-        Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
-        if (open.__loose) fetchLoose(false);
+    return NM.api(treeUrl("&offset=" + offset)).then(function (d) { return { d: d, more: more, first: first }; });
+  }
+  function paintTree(r) {
+    var d = r.d, more = r.more, first = r.first;
+    tree.top = more ? addPage(tree.top, d) : addPage(null, d);
+    if (!more) {
+      if (first && d.total <= TREE_OPEN_ALL) {
+        tree.autoOpen = TREE_OPEN_ALL;
+        if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
+        d.nodes.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
       }
-      render();
-    });
+      // A refresh re-reads what was open, so the rows a person opened stay open.
+      tree.kids = {}; tree.loose = null;
+      Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
+      if (open.__loose) fetchLoose(false);
+    }
+    render();
   }
   function relText(list, count, verb) {
     if (!count) return "";
@@ -265,11 +267,13 @@
   }
   var refresh = NM.page({
     host: function () { return document.getElementById("err"); },
-    load: function () { return kind === "tree" ? loadTree(false) : loadMap(); },
-    render: function () { document.getElementById("err").textContent = ""; },
+    load: function (more) { return kind === "tree" ? fetchTree(!!more) : loadMap(); },
+    render: function (r) { if (r) paintTree(r); document.getElementById("err").textContent = ""; },
     failed: function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; },
   });
   var load = refresh.load;
+  // "More" on the tree reloads through the wrapper too, so an older answer can never draw over a newer one.
+  function loadTree(more) { return load(more); }
 
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-toggle]");

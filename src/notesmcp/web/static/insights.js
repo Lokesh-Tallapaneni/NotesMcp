@@ -34,55 +34,59 @@
     return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; }));
   }
   var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
-  function loadWorkload() {
-    return NM.api("/api/v1/queries/summarize", { body: { group_by: ["source", "status"], is_task: true } }).then(function (d) {
-      var list = pivot(d.rows);
-      var max = list.length ? list[0].total : 1;
-      $("load-sec").hidden = !list.length;
-      $("open-sec").hidden = !list.length;
-      $("load").innerHTML = list.length ? list.map(function (m) {
-        return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
-      }).join("") : '<div class="empty">No open tasks yet.</div>';
-    }).catch(function (e) { NM.loadFailed($("load"), e, function () { refresh(); }); });
+  function fetchWorkload() {
+    return NM.api("/api/v1/queries/summarize", { body: { group_by: ["source", "status"], is_task: true } });
   }
-  function loadWho() {
-    return NM.api("/api/v1/activity/feed?limit=200").then(function (d) {
-      var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
-      d.events.forEach(function (e) {
-        if (e.refused || new Date(e.at).getTime() < since) return;
-        if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
-      });
-      var max = Math.max(a, y, 1);
-      var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
-      $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
-    }).catch(function (e) { NM.loadFailed($("who"), e, function () { refresh(); }); });
+  function paintWorkload(d) {
+    var list = pivot(d.rows);
+    var max = list.length ? list[0].total : 1;
+    $("load-sec").hidden = !list.length;
+    $("open-sec").hidden = !list.length;
+    $("load").innerHTML = list.length ? list.map(function (m) {
+      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
+    }).join("") : '<div class="empty">No open tasks yet.</div>';
+  }
+  function fetchWho() {
+    return NM.api("/api/v1/activity/feed?limit=200");
+  }
+  function paintWho(d) {
+    var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
+    d.events.forEach(function (e) {
+      if (e.refused || new Date(e.at).getTime() < since) return;
+      if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
+    });
+    var max = Math.max(a, y, 1);
+    var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
+    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
   }
 
-  function load(days) {
-    return Promise.all([NM.api("/api/v1/queries/stats?days=" + days), NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } })]).then(function (r) {
-      var s = r[0];
-      r[1].projects.forEach(function (p) { projects[p.id] = p.name; });
-      var flow = NM.flowSummary(s.created_per_day, s.done_per_day);
-      $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
-      NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });
-      var unreviewed = s.done_unreviewed ? " (" + s.done_unreviewed + " of the done by an agent, not yet reviewed)" : "";
-      $("flow-note").textContent = flow.text + unreviewed;
-    }).catch(function (e) { NM.loadFailed($("flow"), e, function () { refresh(); }); });
+  function fetchStats(days) {
+    return Promise.all([NM.api("/api/v1/queries/stats?days=" + days), NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } })]);
+  }
+  function paintStats(r) {
+    var s = r[0];
+    r[1].projects.forEach(function (p) { projects[p.id] = p.name; });
+    var flow = NM.flowSummary(s.created_per_day, s.done_per_day);
+    $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
+    NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });
+    var unreviewed = s.done_unreviewed ? " (" + s.done_unreviewed + " of the done by an agent, not yet reviewed)" : "";
+    $("flow-note").textContent = flow.text + unreviewed;
   }
 
   var LABELS = { project: "Project", assignee: "Assignee", source: "Source", tag: "Tag", due_week: "Due" };
-  function group() {
+  function fetchGroup() {
     var dim = $("g1").value;
     $("group-err").textContent = "";
-    return NM.api("/api/v1/queries/summarize", { body: { group_by: [dim, "status"], is_task: true } }).then(function (d) {
-      pivotRows = pivot(d.rows);
-      $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[dim]);
-      var total = pivotRows.reduce(function (n, m) { return n + m.total; }, 0);
-      $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
-    }).catch(function (e) { $("group-err").textContent = e.message; });
+    return NM.api("/api/v1/queries/summarize", { body: { group_by: [dim, "status"], is_task: true } }).then(function (d) { return { dim: dim, d: d }; });
+  }
+  function paintGroup(r) {
+    pivotRows = pivot(r.d.rows);
+    $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[r.dim]);
+    var total = pivotRows.reduce(function (n, m) { return n + m.total; }, 0);
+    $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
   }
   document.addEventListener("change", function (e) {
-    if (e.target.id === "g1") group();
+    if (e.target.id === "g1") pivotPage.load();
   });
 
   var days = 28;
@@ -95,10 +99,17 @@
     if (!b) return;
     days = parseInt(b.getAttribute("data-days"), 10);
     document.querySelectorAll("#range button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-    load(days);
+    statsPage.load();
   });
-  function everything() { return Promise.all([load(days), group(), loadWorkload(), loadWho()]); }
-  everything();
-  // Each panel draws itself and shows its own failure, so the wrapper only registers the refresh.
-  var refresh = NM.page({ host: function () { return $("load"); }, load: everything, render: function () {} });
+  // One page object per panel: each keeps only its newest answer and shows its own failure.
+  var statsPage = NM.page({ host: function () { return $("flow"); }, load: function () { return fetchStats(days); }, render: paintStats });
+  var pivotPage = NM.page({
+    host: function () { return $("pivot"); },
+    load: fetchGroup,
+    render: paintGroup,
+    failed: function (e) { $("group-err").textContent = e.message; },
+  });
+  var workloadPage = NM.page({ host: function () { return $("load"); }, load: fetchWorkload, render: paintWorkload });
+  var whoPage = NM.page({ host: function () { return $("who"); }, load: fetchWho, render: paintWho });
+  [statsPage, pivotPage, workloadPage, whoPage].forEach(function (page) { page.load(); });
 })();

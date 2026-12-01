@@ -14,67 +14,70 @@
   /* ---------------- mcp server ---------------- */
   var mcpMode = "http";
   var mcpData = null;
-  function mcp() {
+  function fetchMcp() {
     var load = mcpData ? Promise.resolve(mcpData) : NM.api("/api/v1/settings/mcp");
-    return load.then(function (d) {
-      mcpData = d;
-      var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search · 3 tools", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
-        var on = d.toolset === c[0];
-        // Fixed at server start, so these read as facts: no border or pressed look that invites a click.
-        return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
-      }).join("");
-      var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-      pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div class="hstack wrap" role="group" aria-label="AI tool">' +
-        [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
-        '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
-        '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
-        '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
-        '<div class="s-5c9f90e"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
-        '<pre class="panel mono s-6b7278c" id="mcp-json">' + NM.esc(json) + '</pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div>';
-    }).catch(fail);
+    return load;
+  }
+  function paintMcp(d) {
+    mcpData = d;
+    var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search · 3 tools", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
+      var on = d.toolset === c[0];
+      // Fixed at server start, so these read as facts: no border or pressed look that invites a click.
+      return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
+    }).join("");
+    var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
+    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div class="hstack wrap" role="group" aria-label="AI tool">' +
+      [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
+      '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
+      '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
+      '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
+      '<div class="s-5c9f90e"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
+      '<pre class="panel mono s-6b7278c" id="mcp-json">' + NM.esc(json) + '</pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div>';
   }
 
   /* ---------------- sources ---------------- */
   var STATE = { env: "set by environment", saved: "saved", unset: "not set" };
-  function sources() {
-    return NM.api("/api/v1/settings/sources").then(function (d) {
-      if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the NOTESMCP_MASTER_KEY setting or the master.key file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
-      else pane.innerHTML = "";
-      pane.innerHTML += d.sources.map(function (s) {
-        var editable = s.fields.length > 0;
-        return '<form class="panel s-ec21eec" data-source="' + NM.esc(s.name) + '"><h2 class="h2 s-da12f28">' + NM.esc(s.title) + "</h2>" +
-          (editable ? s.fields.map(function (f) {
-            var type = f.kind === "secret" ? "password" : "text";
-            var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
-            return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">", (f.help ? NM.esc(f.help) + " · " : "") + STATE[f.state]);
-          }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" : '<p class="muted">No credentials needed.</p>') + "</form>";
-      }).join("");
-    }).catch(fail);
+  function fetchSources() {
+    return NM.api("/api/v1/settings/sources");
+  }
+  function paintSources(d) {
+    if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the NOTESMCP_MASTER_KEY setting or the master.key file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
+    else pane.innerHTML = "";
+    pane.innerHTML += d.sources.map(function (s) {
+      var editable = s.fields.length > 0;
+      return '<form class="panel s-ec21eec" data-source="' + NM.esc(s.name) + '"><h2 class="h2 s-da12f28">' + NM.esc(s.title) + "</h2>" +
+        (editable ? s.fields.map(function (f) {
+          var type = f.kind === "secret" ? "password" : "text";
+          var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
+          return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">", (f.help ? NM.esc(f.help) + " · " : "") + STATE[f.state]);
+        }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" : '<p class="muted">No credentials needed.</p>') + "</form>";
+    }).join("");
   }
 
   /* ---------------- access ---------------- */
-  function access() {
-    return Promise.all([NM.api("/api/v1/settings/security"), NM.api("/api/v1/settings/sign-in-password")]).then(function (r) {
-      var c = r[0], pw = r[1];
-      var gated = c.require_master_key_for_dashboard;
-      pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
-        '<fieldset class="s-5c9d879"><legend class="s-80affcc">Who can open NotesMCP?</legend>' +
-        '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Everything asks for your password, also on this computer.</span></span></label>' +
-        '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
-        '<details class="s-87c136d"><summary class="s-ec5cc49">Advanced: limit by website or address</summary><div class="u-mt-12">' +
-        field("Websites allowed to use the API (one per line)", '<textarea class="field s-1b6873a" name="origins" rows="3">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Technical name: CORS origins. Leave empty to allow only pages served by NotesMCP itself.") +
-        field("Only these computers (one per line)", '<textarea class="field s-1b6873a" name="ips" rows="3">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Technical name: IP addresses or CIDR ranges. Leave empty to allow every address.") +
-        '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
-        '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
-        '<button class="btn primary" type="submit">Save</button></form>' +
-        '<div class="panel s-fa21ad4"><b>Signed-in browsers</b><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
-        '<form id="password-form" class="panel s-fa21ad4"><b>Sign-in password</b>' +
-        '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
-        (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
-        field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
-        field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
-        '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
-    }).catch(fail);
+  function fetchAccess() {
+    return Promise.all([NM.api("/api/v1/settings/security"), NM.api("/api/v1/settings/sign-in-password")]);
+  }
+  function paintAccess(r) {
+    var c = r[0], pw = r[1];
+    var gated = c.require_master_key_for_dashboard;
+    pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
+      '<fieldset class="s-5c9d879"><legend class="s-80affcc">Who can open NotesMCP?</legend>' +
+      '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Everything asks for your password, also on this computer.</span></span></label>' +
+      '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
+      '<details class="s-87c136d"><summary class="s-ec5cc49">Advanced: limit by website or address</summary><div class="u-mt-12">' +
+      field("Websites allowed to use the API (one per line)", '<textarea class="field s-1b6873a" name="origins" rows="3">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Technical name: CORS origins. Leave empty to allow only pages served by NotesMCP itself.") +
+      field("Only these computers (one per line)", '<textarea class="field s-1b6873a" name="ips" rows="3">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Technical name: IP addresses or CIDR ranges. Leave empty to allow every address.") +
+      '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
+      '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
+      '<button class="btn primary" type="submit">Save</button></form>' +
+      '<div class="panel s-fa21ad4"><b>Signed-in browsers</b><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
+      '<form id="password-form" class="panel s-fa21ad4"><b>Sign-in password</b>' +
+      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
+      (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
+      field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
+      field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
+      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
   }
 
   /* ---------------- keys ---------------- */
@@ -92,34 +95,36 @@
     ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Undo."],
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
-  function keys() {
-    return NM.api("/api/v1/settings/api-keys").then(function (d) {
-      var html = "";
-      if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
-      html += '<form id="mint-form" class="panel s-bfac220">' +
-        '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off"></label>' +
-        '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
-        '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
-        '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
-        KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
-        '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
-      html += d.keys.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
-        var dead = k.revoked_at || k.expired;
-        return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
-      }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
-      pane.innerHTML = html;
-    }).catch(fail);
+  function fetchKeys() {
+    return NM.api("/api/v1/settings/api-keys");
+  }
+  function paintKeys(d) {
+    var html = "";
+    if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
+    html += '<form id="mint-form" class="panel s-bfac220">' +
+      '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off"></label>' +
+      '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
+      '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
+      '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
+      KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
+      '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
+    html += d.keys.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
+      var dead = k.revoked_at || k.expired;
+      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
+    }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
+    pane.innerHTML = html;
   }
 
   /* ---------------- master key ---------------- */
-  function master() {
-    return NM.api("/api/v1/settings/master-key").then(function (m) {
-      pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
-        field("Current master key", '<input class="field" name="current" type="password" autocomplete="off">') +
-        field("New master key", '<input class="field" name="new_key" type="password" autocomplete="new-password">') +
-        field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs you out.") +
-        '<button class="btn primary" type="submit">Rotate</button></form>';
-    }).catch(fail);
+  function fetchMaster() {
+    return NM.api("/api/v1/settings/master-key");
+  }
+  function paintMaster(m) {
+    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
+      field("Current master key", '<input class="field" name="current" type="password" autocomplete="off">') +
+      field("New master key", '<input class="field" name="new_key" type="password" autocomplete="new-password">') +
+      field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs you out.") +
+      '<button class="btn primary" type="submit">Rotate</button></form>';
   }
 
   /* ---------------- appearance ---------------- */
@@ -132,14 +137,15 @@
   }
 
   var ZONE_SOURCE = { setting: "set with NOTESMCP_TIMEZONE", detected: "this computer's zone (set NOTESMCP_TIMEZONE to change it)", fallback: "UTC, because this computer's zone could not be found (set NOTESMCP_TIMEZONE)" };
-  function data() {
-    return Promise.all([NM.api("/api/v1/sources/sync-rules"), NM.api("/api/v1/nav/counts")]).then(function (both) {
-      var r = both[0], nav = both[1];
-      var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
-      pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
-        '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
-        '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
-    });
+  function fetchData() {
+    return Promise.all([NM.api("/api/v1/sources/sync-rules"), NM.api("/api/v1/nav/counts")]);
+  }
+  function paintData(both) {
+    var r = both[0], nav = both[1];
+    var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
+    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
+      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
+      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
   }
   function remindersTab() {
     var R = NM.reminders, s = R.settings(), perm = R.permission();
@@ -150,7 +156,17 @@
       '</div><p class="meta" id="rem-state" role="status" class="u-mt-12">' + NM.esc(state) + "</p></section>";
     return Promise.resolve();
   }
-  var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, data: data, reminders: remindersTab, appearance: appearance };
+  var refresh = NM.page({
+    host: function () { return $("err"); },
+    load: function () { return FETCH[tab] ? FETCH[tab]() : Promise.resolve(); },
+    render: function (r) { PAINT[tab](r); },
+    failed: fail,
+    when: function () { return (tab === "keys" || tab === "sources") && !busy(); },
+    every: 30000,
+  });
+  var load = refresh.load;
+  var FETCH = { mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData };
+  var PAINT = { mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance };
   function show(t) {
     tab = t; say("");
     document.querySelectorAll("#tabs .tab").forEach(function (b) {
@@ -160,8 +176,12 @@
       if (on) pane.setAttribute("aria-labelledby", b.id);
     });
     pane.innerHTML = '<div class="skeleton s-dc39b8f"></div>';
-    return VIEWS[t]();
+    return load();
   }
+  // The tab that is open reloads through the wrapper, so an answer for a tab you have left never draws over the one you are on.
+  function mcp() { return load(); }
+  function sources() { return load(); }
+  function keys() { return load(); }
 
   $("tabs").addEventListener("keydown", function (e) {
     var keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
@@ -277,15 +297,7 @@
     if (a && pane.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
     return Array.prototype.some.call(pane.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea"), function (el) { return el.value; });
   }
-  var refresh = NM.page({
-    host: function () { return $("err"); },
-    load: function () { return VIEWS[tab](); },
-    render: function () {},
-    failed: fail,
-    when: function () { return (tab === "keys" || tab === "sources") && !busy(); },
-    every: 30000,
-  });
 
   var wanted = new URLSearchParams(location.search).get("tab");
-  show(VIEWS[wanted] ? wanted : "mcp");
+  show(PAINT[wanted] ? wanted : "mcp");
 })();
