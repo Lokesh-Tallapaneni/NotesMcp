@@ -110,7 +110,7 @@ def test_forced_colours_are_handled() -> None:
 
 
 def test_status_mark_glyphs_follow_the_theme() -> None:
-    ds = _text(STATIC / "ds.js")
+    ds = _text(STATIC / "ds.js") + _text(STATIC / "ds.css")
     assert ds.count("var(--surface") >= 2
 
 

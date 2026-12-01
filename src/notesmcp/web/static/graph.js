@@ -96,10 +96,10 @@
       return '<tr><td colspan="' + cols + '" style="padding-left:' + (14 + depth * 22) + 'px"><div class="load-more"><button type="button" class="btn" ' + attr + '="' + NM.esc(value) + '">Show ' + Math.min(TREE_PAGE, left) + ' more</button><span class="meta"> ' + left + " not shown</span></div></td></tr>";
     }
     function row(n, depth) {
-      var toggle = n.children ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span style="display:inline-block;width:30px"></span>';
-      var prog = n.total_below ? '<div class="hstack center"><div class="bar" style="width:100px" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta" style="white-space:nowrap">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
+      var toggle = n.children ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span class="s-8526a24"></span>';
+      var prog = n.total_below ? '<div class="hstack center"><div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       var out = row(n, depth);
@@ -115,7 +115,7 @@
     if (tree.top.next != null) body += moreRow("data-more-top", "1", tree.top.total - tree.top.nodes.length, 0);
     var looseTotal = tree.top.loose_total || 0;
     if (looseTotal) {
-      body += '<tr><td colspan="' + cols + '" style="background:var(--sidebar)"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + looseTotal + " items</span></td></tr>";
+      body += '<tr><td colspan="' + cols + '" class="s-e167b7a"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + looseTotal + " items</span></td></tr>";
       // Thousands of rows at once freeze the page: the loose items come a page at a time.
       if (open.__loose) {
         if (!tree.loose) { fetchLoose(false); body += '<tr><td colspan="' + cols + '" class="meta">Loading…</td></tr>'; }
@@ -125,8 +125,8 @@
         }
       }
     }
-    var legend = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 14px">' + LEGEND.map(function (l) { return '<span style="display:inline-flex;gap:6px;align-items:center" class="meta">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
-    host.innerHTML = body ? legend + '<section class="panel" style="overflow:auto"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta" style="padding:12px 4px">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
+    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
+    host.innerHTML = body ? legend + '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta s-412dcce">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
     if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }
   }
@@ -204,7 +204,7 @@
         var chip = '<a class="btn" style="gap:6px;text-decoration:none" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(n.status) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
         return chip + (idx < chain.length - 1 ? '<span class="meta">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
       });
-      banner = '<div class="panel" style="padding:14px 16px;margin-bottom:16px;border-color:var(--signal)"><div style="color:var(--signal);font-weight:600;font-size:16px;margin-bottom:10px">Longest wait · ' + chain.length + ' steps</div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + pieces.join("") + "</div></div>";
+      banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="s-0e184ba">' + pieces.join("") + "</div></div>";
     }
     // A board of hundreds of cards is tens of thousands of pixels tall; draw the ones that matter most.
     var drawn = related;
@@ -246,9 +246,9 @@
     });
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
     var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
-    var key = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 4px" class="meta"><span style="display:inline-flex;gap:16px"><span>→ Must finish first</span><span style="color:var(--signal)">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
-    var zoomBar = '<div class="map-zoom" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:8px"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
-    host.innerHTML = back + banner + zoomBar + '<div class="panel" id="map-panel" tabindex="0" aria-label="Dependency map. Drag or scroll to move around; plus and minus zoom, 0 resets." style="overflow:auto;padding:8px;cursor:grab"><svg viewBox="0 0 ' + width + " " + height + '" data-w="' + width + '" data-h="' + height + '" width="' + Math.round(width * mapZoom) + '" height="' + Math.round(height * mapZoom) + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
+    var key = '<div class="meta s-483a008"><span class="s-9f45477"><span>→ Must finish first</span><span class="s-dd8612f">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
+    var zoomBar = '<div class="map-zoom s-dd0036b"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
+    host.innerHTML = back + banner + zoomBar + '<div class="panel s-c5e0e08" id="map-panel" tabindex="0" aria-label="Dependency map. Drag or scroll to move around; plus and minus zoom, 0 resets."><svg viewBox="0 0 ' + width + " " + height + '" data-w="' + width + '" data-h="' + height + '" width="' + Math.round(width * mapZoom) + '" height="' + Math.round(height * mapZoom) + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
   }
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }

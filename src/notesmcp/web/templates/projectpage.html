@@ -6,13 +6,13 @@
   <div class="hstack wrap"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
 {% endcall %}
 <div id="error" class="due-over" role="alert" hidden></div>
-<div class="panel" id="tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:hidden;margin:0 0 24px"></div>
+<div class="panel s-b7dc019" id="tiles"></div>
 <dialog id="update-dialog" class="panel dialog-box" aria-labelledby="ud-h" style="--dialog-w:520px">
   <form id="update-form" method="dialog">
     <h2 class="h2" id="ud-h" class="u-text-18">Post an update</h2>
-    <label class="meta" for="ud-body" style="display:block;margin:12px 0 4px">What changed</label>
-    <textarea class="field" id="ud-body" rows="4" maxlength="2000" style="width:100%" placeholder="Contract review slipped; wallets are queued behind it."></textarea>
-    <label class="meta" for="ud-health" style="display:block;margin:12px 0 4px">Mark the project</label>
+    <label class="meta s-9f45cd8" for="ud-body">What changed</label>
+    <textarea class="field s-0466783" id="ud-body" rows="4" maxlength="2000" placeholder="Contract review slipped; wallets are queued behind it."></textarea>
+    <label class="meta s-9f45cd8" for="ud-health">Mark the project</label>
     <select class="field" id="ud-health"><option value="">Leave as is</option><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="off_track">Off track</option></select>
     <p id="ud-err" class="due-over" role="alert"></p>
     <div class="dialog-actions"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
@@ -26,8 +26,8 @@
     </section>
     <section class="section" aria-labelledby="h-tasks">
       <div class="section-head u-mt-0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
-      <form id="add-task" style="display:flex;gap:8px;margin:8px 0" aria-label="Add a task to this project">
-        <input class="field" id="add-task-input" style="flex:1" placeholder="+ Add task  (Call Sam fri #payments)" autocomplete="off" aria-label="Add task to this project">
+      <form class="s-ebf8416" id="add-task" aria-label="Add a task to this project">
+        <input class="field s-97445a8" id="add-task-input" placeholder="+ Add task  (Call Sam fri #payments)" autocomplete="off" aria-label="Add task to this project">
         <button type="submit" class="btn">Add</button>
       </form>
       <p class="due-over" id="add-task-err" role="alert"></p>

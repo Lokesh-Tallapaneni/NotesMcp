@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
@@ -164,3 +165,17 @@ def test_the_most_repeated_single_declaration_styles_are_helper_classes() -> Non
         if f'style="{style}"' in p.read_text(encoding="utf-8")
     ]
     assert left == []
+
+
+STATIC_INLINE_STYLE = re.compile(r"\sstyle=\"([^\"'<>{}\+]*)\"")
+
+
+def test_a_new_plain_inline_style_is_a_class_not_an_attribute() -> None:
+    """Plain inline styles became classes; the few left sit in tags with a piecewise class list."""
+    found = [
+        f"{p.name}: {m.group(1)[:50]}"
+        for p in sorted([*STATIC.glob("*.js"), *(WEB / "templates").glob("*.html")])
+        for m in STATIC_INLINE_STYLE.finditer(p.read_text(encoding="utf-8"))
+        if "--" not in m.group(1)
+    ]
+    assert len(found) <= 18, found

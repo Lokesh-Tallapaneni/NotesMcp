@@ -497,9 +497,9 @@
     waiting:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/>',
     overdue:
-      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path d="M9 5v5" style="stroke:var(--surface,#fff)" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="12.4" r="1" style="fill:var(--surface,#fff)"/>',
+      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path class="s-707f1d0" d="M9 5v5" stroke-width="1.8" stroke-linecap="round"/><circle class="s-7957486" cx="9" cy="12.4" r="1"/>',
     done:
-      '<circle cx="9" cy="9" r="8" fill="currentColor"/><path d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" style="stroke:var(--surface,#fff)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<circle cx="9" cy="9" r="8" fill="currentColor"/><path class="s-707f1d0" d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     placeholder:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5"/>',
   };
@@ -954,12 +954,34 @@
     (background ? NM.live.background : NM.live.refreshers).push(refresh);
     return refresh;
   };
-  /* A page that lists things: refresh it on the timer, on a server change and on "nm:changed". Returns the refresh. */
+  /* A page that lists things. Two forms:
+       NM.page(load, everyMs)   refresh ``load`` on the timer, on server changes and on "nm:changed".
+       NM.page({host, load, render, what, every, onError})
+                                also owns what every list page repeated: only the newest answer paints, a failed
+                                load fills ``host()`` with the message and a Retry, and ``render`` gets the data.
+     Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
   NM.page = function (load, everyMs) {
+    if (typeof load !== "function") return pageWith(load);
     var refresh = NM.live(load, everyMs || 60000);
     document.addEventListener("nm:changed", refresh);
     return refresh;
   };
+  function pageWith(opts) {
+    var newest = 0;
+    function run() {
+      var mine = ++newest, args = arguments;
+      return Promise.resolve().then(function () { return opts.load.apply(null, args); }).then(function (data) {
+        if (mine === newest) return opts.render(data);
+      }).catch(function (err) {
+        if (mine !== newest) return;
+        if (opts.onError) opts.onError(err);
+        NM.loadFailed(opts.host(), err, function () { run(); }, opts.what);
+      });
+    }
+    var refresh = NM.page(function () { return run(); }, opts.every);
+    refresh.load = run;
+    return refresh;
+  }
   NM.live.background = [];
   NM.live.streaming = false;
   NM.LIVE_BACKUP_EVERY = 5;
@@ -1090,7 +1112,7 @@
       })
       .catch(function () {
         var s = document.getElementById("side-sources");
-        if (s && !s.children.length) s.innerHTML = '<p class="meta" style="padding:0 12px">Could not load sources.</p>';
+        if (s && !s.children.length) s.innerHTML = '<p class="meta s-594705a">Could not load sources.</p>';
       });
   };
 

@@ -26,7 +26,7 @@
       if (!has) return;
       var v = views[it.id];
       if (!v) {
-        preview.innerHTML = '<div class="skeleton" style="width:60%"></div>';
+        preview.innerHTML = '<div class="skeleton s-69a0fd5"></div>';
         NM.api("/api/v1/items/" + it.id + "/view").then(function (d) {
           views[it.id] = d;
           if (items[active] && items[active].id === it.id) showPreview(it);
@@ -35,8 +35,8 @@
       }
       var due = v.status === "overdue" ? '<span class="pill due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
       var body = NM.plainText(v.item.body, 180);
-      preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.title(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
-        '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
+      preview.innerHTML = '<div class="meta">Preview</div><div class="s-f1a3baf">' + (v.item.is_task ? NM.status(v.status) : "") + '<b class="s-1444c6e">' + NM.title(v.item.title) + "</b></div>" + due + (body ? '<p class="s-f4e719a">' + NM.esc(body) + "</p>" : "") +
+        '<dl class="meta s-c678d60"><dt>Source</dt><dd class="s-ff86846">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
     }
     function paint() {
       if (!items.length) { list.innerHTML = '<li class="empty">No matches.</li>'; showPreview(null); return; }
@@ -47,7 +47,7 @@
         if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
         var icon = it.kind === "item" ? NM.status(infos[it.id] ? infos[it.id].status : "open") : it.kind === "note" ? NM.noteIcon() : "";
         var sub = it.kind === "item" || it.kind === "note" ? NM.srcName(it.sub || "") : it.sub || "";
-        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (it.kind === "item" || it.kind === "note" ? NM.title(it.label) : NM.esc(it.label)) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
+        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span class="s-09ab059">' + (it.kind === "item" || it.kind === "note" ? NM.title(it.label) : NM.esc(it.label)) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
       }).join("");
       var cur = list.querySelector('[aria-selected="true"]');
       if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
@@ -153,9 +153,9 @@
       if (v.project_name) bits.push(NM.esc(v.project_name));
       bits.push(NM.srcTag(v.source, v.external_id || ""));
       var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
-      var waits = (r.waits_on || []).length ? '<div style="color:var(--wait)">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
+      var waits = (r.waits_on || []).length ? '<div class="s-132aa5b">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
       if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
-      card.innerHTML = '<div class="hstack center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.title(i.title) + '</b></div><div class="meta" style="margin:4px 0">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
+      card.innerHTML = '<div class="hstack center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.title(i.title) + '</b></div><div class="meta s-557d84c">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
       var rect = a.getBoundingClientRect();
       card.style.left = Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, rect.left)) + "px";
       card.style.top = Math.min(window.innerHeight - card.offsetHeight - 8, rect.bottom + 6) + "px";

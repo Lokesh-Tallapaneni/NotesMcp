@@ -82,7 +82,8 @@ def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
     # No local text filter left, and the "filters cover the loaded tasks" note is not about q.
     assert "indexOf(q) !== -1" not in js
     assert 'nextPage(state.tab !== "all" || state.mine || state.source !== "all")' in js
-    assert "if (mine !== loadSeq) return;" in js
+    # Only the newest answer paints: NM.page owns that guard (tested in test_ds_helpers).
+    assert "NM.page({" in js and "loadSeq" not in js
 
 
 def test_the_tree_keeps_keyboard_focus_on_the_toggle_after_redrawing() -> None:

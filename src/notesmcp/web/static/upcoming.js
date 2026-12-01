@@ -42,7 +42,7 @@
       render();
     });
   }
-  function load() {
+  function fetchAll() {
     return NM.serverZone().then(function (z) { zone = z; if (!state.anchor) state.anchor = today(); return fetchRange(); });
   }
   function fetchRange() {
@@ -58,9 +58,7 @@
       state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
       state.undated = res[2].total;
       NM.seedStatuses(res[1].statuses);
-      return withStatuses(res[0].items.concat(res[1].items));
-    }).catch(function (e) {
-      NM.loadFailed($("cal"), e, function () { load(); });
+      return res[0].items.concat(res[1].items);
     });
   }
 
@@ -112,19 +110,19 @@
   }
 
   function row(i) {
-    return '<div class="row" style="padding:8px 14px">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(dueKey(i) + "T12:00:00")) + "</span></div>";
+    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(dueKey(i) + "T12:00:00")) + "</span></div>";
   }
 
   function nextDays() {
     var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
     var list = state.tasks.filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
-    return '<aside class="panel" style="padding:16px;align-self:start"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
+    return '<aside class="panel s-c572271"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
       (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
   }
 
   function banner() {
     if (!state.overdue.length) return "";
-    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft);flex-wrap:wrap;align-items:center" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</div>";
+    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</div>";
   }
 
   function title() {
@@ -203,6 +201,7 @@
     if (input.showPicker) input.showPicker(); else input.focus();
   });
 
+  var refresh = NM.page({ host: function () { return $("cal"); }, load: fetchAll, render: withStatuses });
+  var load = refresh.load;
   load();
-  var refresh = NM.page(load);
 })();

@@ -211,7 +211,7 @@ def test_a_control_that_picks_which_part_of_a_list_you_see_is_a_tab_strip(
     """Tabs switch the subset being read; the segmented control is for how it is shown."""
     html = (WEB / "templates" / template).read_text(encoding="utf-8")
     tag = html[html.rindex("<", 0, html.index(marker)) : html.index(">", html.index(marker))]
-    assert re.search(r'class="tabs( ink)?"', tag) and 'role="tablist"' in tag
+    assert re.search(r'class="tabs( ink)?[ "]', tag) and 'role="tablist"' in tag
 
 
 MOTION = CSS[CSS.index("/* --- motion (claudedocs/motion-audit.md)") :]
@@ -239,5 +239,5 @@ def test_every_motion_in_the_block_is_switched_off_for_reduced_motion() -> None:
 def test_only_strips_that_opt_in_get_a_sliding_ink() -> None:
     tasks = (WEB / "templates" / "tasks.html").read_text(encoding="utf-8")
     settings = (WEB / "templates" / "settingspage.html").read_text(encoding="utf-8")
-    assert 'class="tabs ink"' in tasks
-    assert 'class="tabs ink"' not in settings  # Settings has vertical, highlighted tabs
+    assert 'class="tabs ink' in tasks
+    assert 'class="tabs ink' not in settings  # Settings has vertical, highlighted tabs

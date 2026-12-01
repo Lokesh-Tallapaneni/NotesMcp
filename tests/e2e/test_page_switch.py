@@ -97,6 +97,10 @@ def _statuses_shown(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/upcoming")
         page.wait_for_selector(".cal-chip")
+        # In the first days of a month "three days ago" is in the previous month's grid.
+        if page.locator(".cal-chip.over").count() == 0:
+            page.locator("[data-cal-step='-1']").click()
+            page.wait_for_selector(".cal-chip.over")
         # read at once: with the statuses in the list there is no second render to wait for
         out = {
             "overdue_count": page.locator(".cal-chip.over").count(),

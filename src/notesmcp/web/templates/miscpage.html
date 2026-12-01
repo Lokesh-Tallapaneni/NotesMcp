@@ -7,11 +7,11 @@
   {% if nav == 'review' %}<button type="button" class="btn primary" id="mark-all-read" hidden>Keep all</button>{% endif %}
 {% endcall %}
 {% if nav == 'search' %}
-<form id="search-form" role="search" style="display:flex;gap:8px;margin-bottom:16px">
+<form class="s-6c07a8a" id="search-form" role="search">
   <input class="field" id="q" name="q" type="search" value="{{ q }}" placeholder="Search" aria-label="Search" style="flex:1;height:40px" autocomplete="off" autofocus>
-  <button class="btn primary" type="submit" style="height:40px">Search</button>
+  <button class="btn primary s-3a40951" type="submit">Search</button>
 </form>
-<p id="q-hint" class="meta due-over" role="alert" style="margin:-8px 0 12px"></p>
+<p id="q-hint" class="meta due-over s-d12bcf8" role="alert"></p>
 {% endif %}
 <div id="top"></div>
 {% if nav == 'review' %}<p class="meta" id="inbox-keys" class="u-mb-12"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>{% endif %}

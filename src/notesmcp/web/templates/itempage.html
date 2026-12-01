@@ -80,33 +80,33 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
   </div>
 </div>
 {# The page is drawn once its data is in, so nothing on it moves while it loads (layout shift). #}
-<div id="page-loading" aria-busy="true" style="padding:16px 0"><div class="skeleton" style="width:45%;height:28px;margin-bottom:16px"></div><div class="skeleton" style="width:70%"></div></div>
+<div class="s-45b0af6" id="page-loading" aria-busy="true"><div class="skeleton s-779e6a4"></div><div class="skeleton s-50379a0"></div></div>
 <div class="cols" data-item="{{ item_id }}" id="page" class="u-mt-0" hidden>
   <article class="doc" aria-labelledby="title-h">
     <h1 class="sr-only" id="title-h"></h1>
-    <div id="author-chip" style="margin:0 0 4px"></div>
+    <div class="s-58d955e" id="author-chip"></div>
     <div class="titlebar"><span id="title-st"></span><textarea class="title-in" id="title" dir="auto" rows="1" aria-label="Title" autocomplete="off" spellcheck="true" disabled></textarea></div>
     <div id="archived-note" class="note-banner" role="status" hidden></div>
     <div id="sync-note" class="note-banner warn" role="status" hidden></div>
-    <section id="no-access" class="panel" hidden style="padding:16px;margin:0 0 16px" aria-labelledby="na-h"></section>
+    <section id="no-access" class="panel s-8fcdd72" hidden aria-labelledby="na-h"></section>
     <div id="err" class="due-over" role="alert"></div>
     <dl class="panel metacard" id="meta"></dl>
     <div id="body-view" class="body md"></div>
     <div id="body-edit" hidden>
-      <div id="conflict" class="panel" hidden style="padding:12px;margin:0 0 8px">
-        <p class="meta" style="margin:0 0 6px">Their saved version (copy anything you want to keep):</p>
-        <pre class="mono" id="conflict-theirs" style="white-space:pre-wrap;margin:0;max-height:240px;overflow:auto"></pre>
+      <div id="conflict" class="panel s-dacbc70" hidden>
+        <p class="meta s-ad7f18b">Their saved version (copy anything you want to keep):</p>
+        <pre class="mono s-6c4c5e5" id="conflict-theirs"></pre>
       </div>
       <div id="body-tools"></div>
       <textarea class="edit" id="body-text" aria-label="Body (Markdown)"></textarea>
-      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>
+      <div class="s-a7d4afc"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>
     </div>
     <div class="u-mt-12"><button class="btn" id="edit-body" type="button">Edit body</button></div>
 
     <section class="section" id="attachments" aria-labelledby="h-att">
       <div class="section-head"><h2 class="h2" id="h-att">Attachments</h2><span class="meta" id="att-count"></span><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
-      <div id="att-progress" class="panel" role="status" hidden style="padding:8px 12px;margin:8px 0;display:flex;gap:12px;align-items:center"><progress id="att-bar" max="100" value="0" aria-labelledby="att-progress-label" style="flex:1"></progress><span class="meta" id="att-progress-label"></span><button type="button" class="btn quiet" id="att-cancel">Cancel</button></div>
-      <div id="att-list" aria-live="polite"><div class="skeleton" style="width:40%"></div></div>
+      <div id="att-progress" class="panel s-ac9949e" role="status" hidden><progress class="s-97445a8" id="att-bar" max="100" value="0" aria-labelledby="att-progress-label"></progress><span class="meta" id="att-progress-label"></span><button type="button" class="btn quiet" id="att-cancel">Cancel</button></div>
+      <div id="att-list" aria-live="polite"><div class="skeleton s-dc39b8f"></div></div>
       <div id="remote-att" hidden></div>
     </section>
 
@@ -119,13 +119,13 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
       <div id="cm-list"></div>
       <form id="cm-form" class="u-mt-12">
         <label class="sr-only" for="cm-text">Comment</label>
-        <textarea class="field" id="cm-text" rows="3" style="width:100%" placeholder="Reply…"></textarea>
-        <div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button type="submit" class="btn primary" id="cm-send">Comment</button><span class="meta" id="cm-note"></span></div>
+        <textarea class="field s-0466783" id="cm-text" rows="3" placeholder="Reply…"></textarea>
+        <div class="s-71abb05"><button type="submit" class="btn primary" id="cm-send">Comment</button><span class="meta" id="cm-note"></span></div>
         <p id="cm-err" class="due-over" role="alert"></p>
       </form>
     </section>
     <section class="section" aria-labelledby="h-hist">
-      <div class="section-head"><h2 class="h2" id="h-hist">History</h2><div class="tabs" id="hist-tabs" role="tablist" aria-label="Who" style="margin:0"><button type="button" class="tab" role="tab" data-hist="all" aria-selected="true">All</button><button type="button" class="tab" role="tab" data-hist="people" aria-selected="false">People</button><button type="button" class="tab" role="tab" data-hist="agents" aria-selected="false">Agents</button><button type="button" class="tab" role="tab" data-hist="syncs" aria-selected="false">Syncs</button></div></div>
+      <div class="section-head"><h2 class="h2" id="h-hist">History</h2><div class="tabs s-1169661" id="hist-tabs" role="tablist" aria-label="Who"><button type="button" class="tab" role="tab" data-hist="all" aria-selected="true">All</button><button type="button" class="tab" role="tab" data-hist="people" aria-selected="false">People</button><button type="button" class="tab" role="tab" data-hist="agents" aria-selected="false">Agents</button><button type="button" class="tab" role="tab" data-hist="syncs" aria-selected="false">Syncs</button></div></div>
       <div id="hist"></div>
     </section>
   </article>
@@ -137,9 +137,9 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
     <div class="sidegroup" id="sg-in" hidden><h3>Linked from</h3><div id="linked-in"></div></div>
     <div class="sidegroup" id="sg-ment" hidden><h3>Mentioned in</h3><div id="mentioned"></div></div>
     <div class="sidegroup" id="sg-out" hidden><h3>Links to</h3><div id="linked-out"></div></div>
-    <div class="sidegroup" id="sg-place" hidden><h3>Place it</h3><div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px"><button type="button" class="btn quiet" id="place-parent" data-pal="parent">Put under another item</button><button type="button" class="btn quiet" id="place-blocker" data-pal="blocker">Add what it waits on</button></div></div>
+    <div class="sidegroup" id="sg-place" hidden><h3>Place it</h3><div class="s-fa2d73d"><button type="button" class="btn quiet" id="place-parent" data-pal="parent">Put under another item</button><button type="button" class="btn quiet" id="place-blocker" data-pal="blocker">Add what it waits on</button></div></div>
     <div class="sidegroup"><h3>Tags</h3><div class="chips" id="tags" aria-label="Tags"></div>
-      <form id="tag-form" style="display:flex;gap:6px;margin-top:8px"><input class="field" name="tag" placeholder="Add tag" aria-label="Add tag" style="flex:1"><button class="btn" type="submit">Add</button></form></div>
+      <form class="s-1a6be0e" id="tag-form"><input class="field s-97445a8" name="tag" placeholder="Add tag" aria-label="Add tag"><button class="btn" type="submit">Add</button></form></div>
   </aside>
 </div>
 {% endblock %}

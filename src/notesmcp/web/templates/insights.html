@@ -16,28 +16,28 @@
     <button type="button" class="btn" id="export-csv">Export CSV</button>
   </div>
 {% endcall %}
-<section class="panel" style="padding:16px 20px;margin:0 0 20px" aria-labelledby="h-open" id="open-sec">
+<section class="panel s-f63ff09" aria-labelledby="h-open" id="open-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-open">Open work</h2>
     <label class="meta hstack center">Rows
       <select class="field" id="g1" aria-label="Rows"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
   </div>
   <div id="pivot" class="insights-pivot"></div>
-  <p class="meta" id="pivot-note" style="margin:12px 0 0">Shading shows count, not urgency.</p>
+  <p class="meta s-d870e82" id="pivot-note">Shading shows count, not urgency.</p>
   <p id="group-err" class="due-over" role="alert"></p>
 </section>
-<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-  <section class="panel" style="padding:16px 20px" aria-labelledby="h-flow">
-    <div class="section-head" style="margin:0 0 8px"><h2 class="h2" id="h-flow">Created vs done</h2>
-      <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
+<div class="cols s-25fc3b8">
+  <section class="panel s-01b9273" aria-labelledby="h-flow">
+    <div class="section-head s-df67184"><h2 class="h2" id="h-flow">Created vs done</h2>
+      <div class="legend meta"><span><i class="sw s-b74debe"></i>Created <b id="lg-c"></b></span><span><i class="sw s-0e8de29"></i>Done <b id="lg-d"></b></span></div></div>
     <div id="flow" class="insights-flow"></div>
     <p class="meta" id="flow-note"></p>
   </section>
-  <section class="panel" style="padding:16px 20px" aria-labelledby="h-who">
+  <section class="panel s-01b9273" aria-labelledby="h-who">
     <div class="section-head u-mb-12"><h2 class="h2" id="h-who">Who changed things this week</h2></div>
     <div id="who" class="insights-who"></div>
   </section>
 </div>
-<section class="panel" style="padding:16px 20px;margin-top:20px" aria-labelledby="h-load" id="load-sec">
+<section class="panel s-22aa4dc" aria-labelledby="h-load" id="load-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-load">Workload by source</h2><a class="link meta" href="/sources">Source health</a></div>
   <div id="load"></div>
 </section>

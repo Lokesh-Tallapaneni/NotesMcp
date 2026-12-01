@@ -1,18 +1,18 @@
 {% extends "shell.html" %}
 {% from "_macros.html" import page_head with context %}
 {% block content %}
-{% set eyebrow %}<div class="eyebrow" id="eyebrow" style="min-height:1.2em">&nbsp;</div>{% endset %}
+{% set eyebrow %}<div class="eyebrow s-7c4705b" id="eyebrow">&nbsp;</div>{% endset %}
 {% call page_head("Today", sub=none, before=eyebrow) %}
-  <form id="capture" style="flex:1;max-width:460px" aria-label="Quick capture">
-    <input class="field" id="capture-input" style="width:100%;height:40px" placeholder='Capture: "Call Sam fri #payments"' autocomplete="off" aria-label="Quick capture">
+  <form class="s-1c92652" id="capture" aria-label="Quick capture">
+    <input class="field s-d764135" id="capture-input" placeholder='Capture: "Call Sam fri #payments"' autocomplete="off" aria-label="Quick capture">
     <div id="capture-chips" class="chips capture-chips" aria-live="polite" hidden></div>
   </form>
 {% endcall %}
 
-<section id="getstarted" class="panel" aria-labelledby="h-start" hidden style="padding:24px;margin:16px 0">
-  <h2 class="h2" id="h-start" style="margin:0 0 4px">Get started</h2>
-  <p class="meta" style="margin:0 0 16px">Nothing here yet. Three small steps make this useful:</p>
-  <ol style="margin:0;padding-left:20px;display:grid;gap:10px">
+<section id="getstarted" class="panel s-becd1ce" aria-labelledby="h-start" hidden>
+  <h2 class="h2 s-58d955e" id="h-start">Get started</h2>
+  <p class="meta s-7d0b01b">Nothing here yet. Three small steps make this useful:</p>
+  <ol class="s-7a826f8">
     <li><b>Write your first task</b> in the box at the top: <span class="mono">Call Sam fri #payments</span> sets the date and tag for you.</li>
     <li><b>Let an AI tool in.</b> <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes appear here for you to Keep or Undo.</li>
     <li><b>Bring your other lists.</b> <a class="link" href="/settings?tab=sources">Connect GitHub, Todoist or Notion</a>, or take the <a class="link" href="/welcome">short tour</a>.</li>
@@ -22,8 +22,8 @@
 <div class="cols awaiting" id="today-cols">
   <div>
     <section aria-labelledby="h-act">
-      <div class="section-head u-mt-0"><h2 class="h2" id="h-act">Act now</h2><span style="display:flex;gap:12px;align-items:center"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
-      <div id="act" style="min-height:220px;display:flow-root"><div class="skeleton" style="margin:16px 0;width:70%"></div></div>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-act">Act now</h2><span class="s-022dbad"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
+      <div class="s-25228a5" id="act"><div class="skeleton s-830720b"></div></div>
     </section>
 
     <section class="section" aria-labelledby="h-planned" id="planned-sec" hidden>
@@ -42,18 +42,18 @@
 
     <p class="see-upcoming"><a class="link" href="/upcoming" id="see-upcoming">See upcoming</a></p>
 
-    <details class="fold" id="more-today" style="margin-top:24px">
-    <summary class="h2" style="cursor:pointer">Projects and the 14-day chart</summary>
+    <details class="fold s-49fcd85" id="more-today">
+    <summary class="h2 s-3b6a3a6">Projects and the 14-day chart</summary>
     <section class="section" aria-labelledby="h-proj" id="proj-sec">
       <div class="section-head"><h2 class="h2" id="h-proj">Open work by project</h2><span class="meta" id="proj-n"></span></div>
-      <div id="proj" style="overflow-x:auto;min-height:150px"></div>
+      <div class="s-193f0c0" id="proj"></div>
       <p class="meta u-mt-8">Progress = done ÷ (done + open) in each project.</p>
     </section>
 
     <section class="section" aria-labelledby="h-chart">
       <div class="section-head"><h2 class="h2" id="h-chart">Created vs done · last 14 days</h2>
-        <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
-      <div id="chart" style="padding-top:12px;min-height:180px"></div>
+        <div class="legend meta"><span><i class="sw s-b74debe"></i>Created <b id="lg-c"></b></span><span><i class="sw s-0e8de29"></i>Done <b id="lg-d"></b></span></div></div>
+      <div class="s-359b9c8" id="chart"></div>
     </section>
     </details>
   </div>
@@ -61,7 +61,7 @@
   <aside aria-label="Summary">
     <section aria-labelledby="h-this">
       <div class="section-head u-mt-0"><h2 class="h2" id="h-this">This week</h2></div>
-      <div class="stat-grid" id="stats" style="min-height:130px"></div>
+      <div class="stat-grid s-258d5b2" id="stats"></div>
     </section>
     <section class="section" aria-labelledby="h-recent" id="recent-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-recent">Recent changes</h2><a class="link meta" href="/activity">All</a></div>
@@ -77,7 +77,7 @@
     </section>
   </aside>
 </div>
-<dialog id="close-dialog" aria-labelledby="h-close" style="max-width:560px;width:calc(100% - 32px)">
+<dialog class="s-dda8ed7" id="close-dialog" aria-labelledby="h-close">
   <h2 class="h2" id="h-close" class="u-mt-0">Close the day</h2>
   <div id="close-body" aria-live="polite"></div>
   <div class="dialog-actions">

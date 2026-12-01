@@ -2,24 +2,24 @@
 {% from "_macros.html" import page_head with context %}
 {% block content %}
 {% call page_head(view_title) %}
-  <div id="head-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  <div class="s-06307df" id="head-actions">
     {% if nav == 'projects' %}
     <div class="seg" id="proj-group" role="group" aria-label="Grouping"><button type="button" data-group="none" aria-pressed="true">No grouping</button><button type="button" data-group="source" aria-pressed="false">By source</button></div>
-    <div class="tabs" id="proj-seg" role="tablist" aria-label="Show" style="margin:0"></div>
-    <form id="create" class="hstack wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field" name="parent" aria-label="Inside project" style="max-width:220px"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
+    <div class="tabs s-1169661" id="proj-seg" role="tablist" aria-label="Show"></div>
+    <form id="create" class="hstack wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field s-27af898" name="parent" aria-label="Inside project"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
     {% elif nav == 'tags' %}
-    <input class="field" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags" style="width:220px"><form id="new-tag" class="hstack"><input class="field" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off" style="width:160px"><button class="btn" type="submit">New tag</button></form>
+    <input class="field s-0fac918" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags"><form id="new-tag" class="hstack"><input class="field s-28c0f6e" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off"><button class="btn" type="submit">New tag</button></form>
     {% elif nav == 'sources' %}
     <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/connect">Connect or edit</a>
     {% endif %}
   </div>
 {% endcall %}
 {% if nav == 'activity' %}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who"></div><div class="filter-row" id="act-filters"></div>{% endif %}
-{% if nav == 'projects' %}<p class="meta" style="max-width:640px;margin:0 0 16px">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
+{% if nav == 'projects' %}<p class="meta s-0af5b98">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
 <div id="err" class="due-over" role="alert" class="u-mb-8"></div>
 <dialog id="merge-dialog" class="panel dialog-box" aria-label="Merge tags" style="--dialog-w:460px"></dialog>
 <section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} class="u-scroll-x" aria-live="polite">
-  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton" style="width:50%"></div></div></div>
+  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton s-fd38678"></div></div></div>
 </section>
 <div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
 {% endblock %}

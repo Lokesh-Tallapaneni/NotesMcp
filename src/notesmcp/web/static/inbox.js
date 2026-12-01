@@ -13,18 +13,18 @@
     var bits = [p.is_task ? "Task" : "Note"];
     if (p.project) bits.push("in " + p.project);
     if (p.due_at) bits.push("due " + NM.day(p.due_at));
-    return '<div class="panel preview-card" style="padding:8px 12px;margin-top:6px"><b>' + NM.title(p.title, "(untitled)") + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta" style="margin-top:4px;white-space:normal">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
+    return '<div class="panel preview-card s-540e226"><b>' + NM.title(p.title, "(untitled)") + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta s-c7c8679">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
   }
   function diffHtml(diff, preview) {
     if (diff.__created__ && preview) return previewCard(preview);
     var lines = NM.diff(diff, names);
-    return lines.length ? '<ul class="diff-lines" style="list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px">' + lines.map(function (l) { return "<li>" + NM.esc(l) + "</li>"; }).join("") + "</ul>" : "";
+    return lines.length ? '<ul class="diff-lines s-2e5c366">' + lines.map(function (l) { return "<li>" + NM.esc(l) + "</li>"; }).join("") + "</ul>" : "";
   }
 
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row" tabindex="-1" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
+    return '<div class="row s-c8a0128" tabindex="-1"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -87,7 +87,7 @@
     return NM.api(query).then(function (r) {
       var items = r.items, more = r.has_more;
       $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
-      NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
+      NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
     }).catch(fail);
   }
   if (kind === "inbox") {

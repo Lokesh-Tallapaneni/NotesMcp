@@ -511,7 +511,7 @@ def test_a_capture_into_a_project_names_the_project() -> None:
 
 def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_one() -> None:
     shell = (DS.parents[1] / "templates" / "shell.html").read_text(encoding="utf-8")
-    assert '<select class="field" name="project"' in shell
+    assert re.search(r'<select class="field[^"]*" name="project"', shell)
     assert "projectId: projectId || null" in shared_client.text()
 
 
@@ -654,7 +654,7 @@ def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() 
 def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:
     page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
     admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
-    assert '<select class="field" name="parent" aria-label="Inside project"' in page
+    assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
     # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
     assert '<form id="create" class="hstack wrap">' in page
     assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
@@ -1117,3 +1117,93 @@ def test_no_page_wires_its_own_live_refresh_and_nm_changed_listener() -> None:
         if 'addEventListener("nm:changed"' in line
     ]
     assert offenders == []
+
+
+FLOW = json.loads(
+    (Path(__file__).with_name("fixtures") / "flow_charts.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("width", [340, 700])
+def test_the_daily_flow_chart_draws_exactly_what_it_drew_before_the_merge(width: int) -> None:
+    out = run_ds(
+        f"(function () {{ NM.recentDays = function () {{ return {json.dumps(FLOW['today_days'])}; }};"
+        f" return NM.flowChartDays({json.dumps(FLOW['today_created'])}, {json.dumps(FLOW['today_done'])}, {width}); }})()"
+    )
+    assert out == FLOW["expected"][f"today_{width}"]
+
+
+@pytest.mark.parametrize("days", [28, 90])
+@pytest.mark.parametrize("width", [340, 700])
+def test_the_weekly_flow_chart_draws_exactly_what_it_drew_before_the_merge(
+    days: int, width: int
+) -> None:
+    out = run_ds(
+        "(function () { NM.todayKey = function () { return '2026-11-30'; };"
+        f" return NM.flowChartWeeks({json.dumps(FLOW['wk_created'])}, {json.dumps(FLOW['wk_done'])}, {days}, {width}); }})()"
+    )
+    assert out == FLOW["expected"][f"insights_{days}_{width}"]
+
+
+def test_the_pages_no_longer_carry_their_own_flow_chart_drawing() -> None:
+    for name in ("today.js", "insights.js"):
+        text = (DS.parent / name).read_text(encoding="utf-8")
+        assert "function chart(" not in text, name
+
+
+_PAGE_BOOT = (
+    "(function () { var host = { innerHTML: '', querySelector: function () { return host.block || null; } };"
+    " var painted = []; var gates = [];"
+    " function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }"
+    " function load() { return new Promise(function (resolve, reject) { gates.push({ resolve: resolve, reject: reject }); }); }"
+)
+
+
+def test_a_page_paints_only_the_newest_answer() -> None:
+    out = run_ds(
+        _PAGE_BOOT + " var page = NM.page({ host: function () { return host; }, load: load,"
+        " render: function (d) { painted.push(d); } });"
+        " page.load(); page.load();"
+        " return tick().then(function () { gates[1].resolve('new'); return tick(); })"
+        ".then(function () { gates[0].resolve('old'); return tick(); }).then(function () { return painted; }); })()"
+    )
+    assert out == ["new"]
+
+
+def test_a_failed_load_fills_the_host_with_a_retry_that_loads_again() -> None:
+    out = run_ds(
+        _PAGE_BOOT
+        + " var page = NM.page({ host: function () { return host; }, load: load, what: 'things',"
+        " render: function (d) { painted.push(d); } });"
+        " page.load();"
+        " return tick().then(function () { gates[0].reject(new Error('down')); return tick(); }).then(function () {"
+        "   var shown = host.innerHTML; page.load();"
+        "   return tick().then(function () { gates[1].resolve('ok'); return tick(); })"
+        "     .then(function () { return [shown, painted, gates.length]; }); }); })()"
+    )
+    shown, painted, loads = out
+    assert "Could not load things: down" in shown and "data-load-retry" in shown
+    assert painted == ["ok"] and loads == 2
+
+
+def test_the_object_form_registers_one_refresh_for_live_changes() -> None:
+    out = run_ds(
+        "(function () { var n = 0; var host = { innerHTML: '' };"
+        " var refresh = NM.page({ host: function () { return host; }, load: function () { n += 1; return Promise.resolve(n); },"
+        " render: function () {} });"
+        " var registered = NM.live.refreshers.length; refresh();"
+        " return new Promise(function (r) { setTimeout(r, 0); }).then(function () { return [registered, n, typeof refresh.load]; }); })()"
+    )
+    assert out == [1, 1, "function"]
+
+
+def test_a_page_can_react_to_a_failed_load_before_the_message_is_shown() -> None:
+    out = run_ds(
+        _PAGE_BOOT + " var seen = [];"
+        " var page = NM.page({ host: function () { return host; }, load: load, render: function () {},"
+        " onError: function (e) { seen.push(e.message + ':' + host.innerHTML.length); } });"
+        " page.load();"
+        " return tick().then(function () { gates[0].reject(new Error('down')); return tick(); })"
+        ".then(function () { return seen; }); })()"
+    )
+    assert out == ["down:0"]
