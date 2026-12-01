@@ -188,7 +188,7 @@
       var wait = $("page-loading");
       if (wait) wait.remove();
       $("page").hidden = true;
-      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b style="display:block;font-size:16px;color:var(--ink)">This item no longer exists</b><p style="margin:8px 0 12px">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
+      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p style="margin:8px 0 12px">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
     });
   }
 

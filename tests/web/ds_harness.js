@@ -27,6 +27,13 @@ const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, 
 ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.env.DS_PATH, "utf8"), ctx);
+// ds.js is split across files that load after it, in the order the shell loads them.
+if (process.env.DS_PATH.endsWith("ds.js")) {
+  for (const name of ["live", "pickers", "capture", "palette", "chrome"]) {
+    const file = process.env.DS_PATH.replace(/ds\.js$/, name + ".js");
+    if (fs.existsSync(file)) vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
+  }
+}
 for (const extra of (process.env.DS_EXTRA || "").split("|").filter(Boolean)) vm.runInContext(fs.readFileSync(extra, "utf8"), ctx);
 const NM = window.NM;
 const run = vm.runInContext("(function (NM) { return (" + process.env.DS_EXPR + "); })", ctx);

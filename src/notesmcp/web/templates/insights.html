@@ -8,7 +8,7 @@
 {% block content %}
 <header class="page-head">
   <div><h1 class="page-title">Insights</h1><p class="page-sub" id="sub">Group open work any way you like. Every number comes from the same open tasks.</p></div>
-  <div style="display:flex;gap:8px;align-items:center">
+  <div class="hstack center">
     <div class="seg" id="range" role="group" aria-label="Range">
       <button type="button" data-days="28" aria-pressed="true">4 weeks</button>
       <button type="button" data-days="90" aria-pressed="false">Quarter</button>
@@ -18,7 +18,7 @@
 </header>
 <section class="panel" style="padding:16px 20px;margin:0 0 20px" aria-labelledby="h-open" id="open-sec">
   <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-open">Open work</h2>
-    <label class="meta" style="display:flex;gap:8px;align-items:center">Rows
+    <label class="meta hstack center">Rows
       <select class="field" id="g1" aria-label="Rows"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
   </div>
   <div id="pivot" class="insights-pivot"></div>

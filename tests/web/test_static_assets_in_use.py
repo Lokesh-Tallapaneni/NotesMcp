@@ -94,3 +94,66 @@ def test_the_connect_kind_card_is_styled_in_the_stylesheet() -> None:
     js = (STATIC / "settings.js").read_text(encoding="utf-8")
     assert ".kind-card {" in css
     assert "display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer" not in js
+
+
+def test_a_page_header_is_written_through_the_macro() -> None:
+    templates = WEB / "templates"
+    macro = (templates / "_macros.html").read_text(encoding="utf-8")
+    assert "macro page_head(" in macro
+    literal = [
+        p.name
+        for p in sorted(templates.glob("*.html"))
+        if p.name != "_macros.html"
+        and '<header class="page-head">' in p.read_text(encoding="utf-8")
+    ]
+    # Pages whose header holds more than a title, a subtitle and actions keep their own markup.
+    assert sorted(literal) == [
+        "insights.html",
+        "itemgone.html",
+        "miscpage.html",
+        "projectpage.html",
+        "settingspage.html",
+        "today.html",
+    ]
+
+
+def test_ds_js_does_not_hide_a_missing_script_behind_a_guard() -> None:
+    shell = (WEB / "templates" / "shell.html").read_text(encoding="utf-8")
+    for script in ("paletteactions.js", "quickadd.js", "itemactions.js"):
+        assert f"/static/{script}" in shell, f"the shell must load {script}"
+    guards = [
+        n
+        for n, line in enumerate((STATIC / "ds.js").read_text(encoding="utf-8").splitlines(), 1)
+        if "NM.paletteActions ?" in line
+    ]
+    assert guards == [], f"ds.js guards a script the shell always loads, at {guards}"
+
+
+def test_no_script_is_larger_than_twelve_hundred_lines() -> None:
+    sizes = {
+        p.name: len(p.read_text(encoding="utf-8").splitlines()) for p in sorted(STATIC.glob("*.js"))
+    }
+    assert {n: s for n, s in sizes.items() if s > 1200} == {}
+
+
+REPEATED_INLINE = (
+    "display:flex;gap:8px;justify-content:flex-end;margin-top:16px",
+    "display:block;font-size:16px;color:var(--ink)",
+    "display:flex;gap:8px;align-items:center",
+    "display:flex;gap:8px;flex-wrap:wrap",
+    "display:flex;gap:8px",
+)
+
+
+def test_the_repeated_inline_layouts_are_classes() -> None:
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    for selector in (".dialog-actions {", ".empty-title {", ".hstack {", ".hstack.wrap {"):
+        assert selector in css, selector
+    files = [*STATIC.glob("*.js"), *(WEB / "templates").glob("*.html")]
+    left = [
+        f"{p.name}: {style}"
+        for p in sorted(files)
+        for style in REPEATED_INLINE
+        if f'style="{style}"' in p.read_text(encoding="utf-8")
+    ]
+    assert left == []

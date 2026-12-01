@@ -74,9 +74,9 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 {% block content %}
 <div class="topbar">
   <div class="meta" id="crumbs"></div>
-  <div style="display:flex;gap:8px;align-items:center">
+  <div class="hstack center">
     <span class="meta" id="saved" aria-live="polite"></span>
-    <span id="actions" style="display:flex;gap:8px;align-items:center"></span>
+    <span id="actions" class="hstack center"></span>
   </div>
 </div>
 {# The page is drawn once its data is in, so nothing on it moves while it loads (layout shift). #}

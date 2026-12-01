@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 .notes-wrap{display:grid;grid-template-columns:320px minmax(0,1fr);height:calc(100vh - 170px);min-height:420px;overflow:hidden}
 .notes-side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -21,14 +22,10 @@
 @media (max-width:900px){.notes-wrap{grid-template-columns:minmax(0,1fr);height:auto}.notes-side{border-right:0}#note-pane .doc{padding:16px}.notes-wrap:not(.reading) #note-pane{display:none}.notes-wrap.reading .notes-side{display:none}.note-back{display:inline-flex}.note-bar{padding:10px 16px}}
 </style>{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">Notes</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div style="display:flex;gap:8px"><button type="button" class="btn" id="todays-note">Today's note</button>
+{% call page_head("Notes") %}
+  <div class="hstack"><button type="button" class="btn" id="todays-note">Today's note</button>
   <button type="button" class="btn primary" data-new-item>New note</button></div>
-</header>
+{% endcall %}
 <section class="panel notes-wrap">
   <div class="notes-side">
     <div class="filter"><input class="field" id="filter" type="search" placeholder="Filter notes" aria-label="Filter notes" style="width:100%"></div>

@@ -1,0 +1,10 @@
+{#- The header every page opens with: a title, a one-line subtitle that a script fills in, and optional actions. -#}
+{% macro page_head(title, sub="Loading…") -%}
+<header class="page-head">
+  <div>
+    <h1 class="page-title">{{ title }}</h1>
+    <p class="page-sub" id="sub">{{ sub }}</p>
+  </div>
+{{ caller() if caller }}
+</header>
+{%- endmacro %}

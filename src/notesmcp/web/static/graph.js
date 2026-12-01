@@ -97,7 +97,7 @@
     }
     function row(n, depth) {
       var toggle = n.children ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span style="display:inline-block;width:30px"></span>';
-      var prog = n.total_below ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta" style="white-space:nowrap">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
+      var prog = n.total_below ? '<div class="hstack center"><div class="bar" style="width:100px" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta" style="white-space:nowrap">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
       return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }

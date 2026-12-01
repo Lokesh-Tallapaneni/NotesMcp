@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -19,15 +18,16 @@ from notesmcp.aggregator._row import (
     row_to_item,
     row_to_tag,
 )
-from notesmcp.aggregator.agent_rules import ensure_may_review, guard
+from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.catalog_writes import CatalogWrites
+from notesmcp.aggregator.link_writes import LinkWrites
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
+from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
-    AlreadyReviewedError,
     BlockedByDependenciesError,
     ConflictError,
     NotFoundError,
@@ -43,9 +43,7 @@ from notesmcp.core.ids import (
     new_tag_id,
 )
 from notesmcp.core.models import (
-    DEFAULT_LINK_TYPE,
     Item,
-    LinkType,
     Tag,
     first_line,
     normalize_tag_name,
@@ -55,7 +53,6 @@ from notesmcp.core.models import (
     validate_title,
 )
 from notesmcp.core.recurrence import next_due, parse_rule
-from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.security.scope import (
     ScopeError,
     current_actor,
@@ -68,19 +65,7 @@ if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
     from notesmcp.cache.unified import UnifiedCache
 
-WIKILINK_ORIGIN = "wikilink"
-
 logger = logging.getLogger(__name__)
-
-
-def _coerce_link_type(value: LinkType | str) -> LinkType:
-    """Accept either a LinkType member or its string value; raise ValidationError on miss."""
-    if isinstance(value, LinkType):
-        return value
-    try:
-        return LinkType(value)
-    except ValueError as e:
-        raise ValidationError(field="link_type", reason=f"unknown link_type: {value!r}") from e
 
 
 def _instant(value: datetime | None) -> str | None:
@@ -212,7 +197,7 @@ def _logged_item_id(op: str, args: tuple[Any, ...], kwargs: dict[str, Any], resu
     return str(raw or "")
 
 
-async def _item_state(self: WritesCollaborator, item_id: str) -> dict[str, Any] | None:
+async def _item_state(self: ReviewWrites, item_id: str) -> dict[str, Any] | None:
     row = await self._cache.get_item_row(item_id)
     if row is None:
         return None
@@ -304,7 +289,7 @@ async def _record_change(
     before=_snapshot_before,
     on_refused=_record_refusal,
 )
-class WritesCollaborator(CatalogWrites):
+class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
     """All item / project / tag / link / dependency mutations plus row writers."""
 
     def __init__(
@@ -739,91 +724,6 @@ class WritesCollaborator(CatalogWrites):
 
         await self._edit_local(item_id, expected_updated_at, build)
 
-    async def revert_change(self, change_id: int) -> None:
-        """Undo one logged change; reviews run one at a time so a change is never applied twice."""
-        async with self._review_lock:
-            await self._revert_change(change_id)
-
-    async def accept_change(self, change_id: int) -> None:
-        """Mark an agent's change as seen and kept."""
-        async with self._review_lock:
-            await self._accept_change(change_id)
-
-    async def _revert_change(self, change_id: int) -> None:
-        """Undo one logged change by restoring the values it replaced.
-
-        Refused when the item no longer holds the values the change produced (someone edited it
-        since), so a revert can never clobber later work.
-        """
-        change = await self._cache.get_change(change_id)
-        if change is None:
-            raise NotFoundError(f"change not found: {change_id}")
-        ensure_may_review(change)
-        if change["reviewed_at"] is not None:
-            raise AlreadyReviewedError("this change was already reviewed")
-        diff = json.loads(change["diff"]) if change["diff"] else None
-        if not diff:
-            raise ValidationError(field="change", reason="this change cannot be reverted")
-        item_id = ItemId(str(change["item_id"]))
-        if "__created__" in diff:
-            await self.archive_item(item_id)
-        else:
-            current = await _item_state(self, str(item_id))
-            if current is None:
-                raise NotFoundError(f"item not found: {item_id}")
-            for field, (_, new) in diff.items():
-                if current.get(field) != new:
-                    raise ConflictError(f"{field} changed since this edit; revert it by hand")
-            await self._apply_inverse(item_id, diff)
-        await self._cache.mark_change_reviewed(change_id, "reverted")
-
-    async def _accept_change(self, change_id: int) -> None:
-        change = await self._cache.get_change(change_id)
-        if change is None:
-            raise NotFoundError(f"change not found: {change_id}")
-        ensure_may_review(change)
-        if str(change["op"]).startswith("refused:") or not change["diff"]:
-            raise ConflictError(
-                "this entry records a refused request, not a queued change; nothing to accept"
-            )
-        if not await self._cache.mark_change_reviewed(change_id, "accepted"):
-            raise AlreadyReviewedError("this change was already reviewed")
-
-    async def _apply_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
-        core = {k: diff[k][0] for k in ("title", "body", "is_task") if k in diff}
-        if core:
-            await self.update_item(item_id, **core)
-        if "due_at" in diff:
-            old = diff["due_at"][0]
-            await self.set_due(item_id, iso_to_dt(old))
-        if "done" in diff:
-            if diff["done"][0]:
-                await self.mark_done(item_id, force=True)
-            else:
-                await self.mark_undone(item_id)
-        if "archived" in diff:
-            if diff["archived"][0]:
-                await self.archive_item(item_id)
-            else:
-                await self.restore_item(item_id)
-        if "project_id" in diff:
-            old_project = diff["project_id"][0]
-            await self.set_project(item_id, ProjectId(old_project) if old_project else None)
-        if "snoozed_until" in diff:
-            old_snooze = diff["snoozed_until"][0]
-            restored = iso_to_dt(old_snooze)
-            # A snooze that has run out since is the same as none: it cannot be set again.
-            if restored is not None and restored > self._clock():
-                await self.snooze(item_id, restored)
-            else:
-                await self.unsnooze(item_id)
-        if "tags" in diff:
-            old_tags, new_tags = set(diff["tags"][0]), set(diff["tags"][1])
-            if old_tags - new_tags:
-                await self.add_tags(item_id, sorted(old_tags - new_tags))
-            if new_tags - old_tags:
-                await self.remove_tags(item_id, sorted(new_tags - old_tags))
-
     async def mark_done(
         self,
         item_id: ItemId,
@@ -1213,41 +1113,6 @@ class WritesCollaborator(CatalogWrites):
             blocker_id=str(blocker_id), blocked_id=str(blocked_id)
         )
 
-    async def _wikilink_titles(self, body: str) -> list[str]:
-        # Markdown parsing is CPU-bound and grows with the note, so it runs off the event loop.
-        return await asyncio.to_thread(extract_wikilink_titles, body)
-
-    async def _wikilink_matches(self, body: str) -> dict[str, list[str]]:
-        titles = await self._wikilink_titles(body)
-        return await self._cache.find_item_ids_by_title(titles) if titles else {}
-
-    async def refresh_wikilinks(self, item_id: str, body: str) -> None:
-        """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin."""
-        matches = await self._wikilink_matches(body)
-        targets = frozenset(
-            (ids[0], LinkType.REFERENCES)
-            for ids in matches.values()
-            if len(ids) == 1 and ids[0] != item_id
-        )
-        await self._cache.replace_origin_links(
-            from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
-        )
-
-    async def wikilink_warnings(self, body: str) -> list[str]:
-        """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""
-        matches = await self._wikilink_matches(body)
-        warnings: list[str] = []
-        for title in await self._wikilink_titles(body):
-            found = matches.get(title.casefold(), [])
-            if not found:
-                warnings.append(f"[[{title}]] was not linked: no item has that title")
-            elif len(found) > 1:
-                warnings.append(
-                    f"[[{title}]] was not linked: {len(found)} items have that title "
-                    "(rename one, or link by id with link_items)"
-                )
-        return warnings
-
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
         await self.check_parent(item_id, parent_id)
@@ -1290,81 +1155,6 @@ class WritesCollaborator(CatalogWrites):
         )
 
     # --- cross-source links --------------------------------------------
-
-    async def link_items(
-        self,
-        *,
-        from_item_id: str,
-        to_item_id: str,
-        link_type: LinkType | str = DEFAULT_LINK_TYPE,
-    ) -> None:
-        """Create a semantic link between two items in any source.
-
-        Self-links raise ValidationError. Both items must exist. Idempotent.
-        """
-        if from_item_id == to_item_id:
-            raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
-        kind = _coerce_link_type(link_type)
-        if await self._cache.get_item_row(from_item_id) is None:
-            raise NotFoundError(f"item not found: {from_item_id}")
-        if await self._cache.get_item_row(to_item_id) is None:
-            raise NotFoundError(f"item not found: {to_item_id}")
-        await self._cache.add_link(
-            from_item_id=from_item_id,
-            to_item_id=to_item_id,
-            link_type=kind,
-            now=self._clock(),
-        )
-
-    async def unlink_items(
-        self,
-        *,
-        from_item_id: str,
-        to_item_id: str,
-        link_type: LinkType | str,
-    ) -> bool:
-        """Remove a link. Returns True if a row was deleted, False otherwise."""
-        kind = _coerce_link_type(link_type)
-        return await self._cache.remove_link(
-            from_item_id=from_item_id,
-            to_item_id=to_item_id,
-            link_type=kind,
-        )
-
-    async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
-        """All links touching `item_id`, enriched with the other item's title and source."""
-        if await self._cache.get_item_row(item_id) is None:
-            raise NotFoundError(f"item not found: {item_id}")
-        outgoing_rows = await self._cache.list_links_from(item_id)
-        incoming_rows = await self._cache.list_links_to(item_id)
-        ids = [str(r["to_item_id"]) for r in outgoing_rows]
-        ids += [str(r["from_item_id"]) for r in incoming_rows]
-        others = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
-        outgoing: list[dict[str, Any]] = []
-        for row in outgoing_rows:
-            other = others.get(str(row["to_item_id"]))
-            outgoing.append(
-                {
-                    "item_id": row["to_item_id"],
-                    "link_type": row["link_type"],
-                    "created_at": row["created_at"],
-                    "item_title": other["title"] if other else None,
-                    "item_source": other["source"] if other else None,
-                }
-            )
-        incoming: list[dict[str, Any]] = []
-        for row in incoming_rows:
-            other = others.get(str(row["from_item_id"]))
-            incoming.append(
-                {
-                    "item_id": row["from_item_id"],
-                    "link_type": row["link_type"],
-                    "created_at": row["created_at"],
-                    "item_title": other["title"] if other else None,
-                    "item_source": other["source"] if other else None,
-                }
-            )
-        return {"outgoing": outgoing, "incoming": incoming}
 
     # --- tag helpers ----------------------------------------------------
 

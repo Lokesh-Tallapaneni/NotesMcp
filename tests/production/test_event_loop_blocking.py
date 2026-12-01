@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator import writes as writes_module
+from notesmcp.aggregator import link_writes as writes_module
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 

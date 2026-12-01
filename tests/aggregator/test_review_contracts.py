@@ -196,7 +196,7 @@ def test_c1_local_item_edits_share_one_lock_read_check_write_sequence() -> None:
 
 def test_c1_writes_py_is_split_along_its_sections() -> None:
     lines = inspect.getsource(writes).count("\n")
-    assert lines <= 1500, f"writes.py is {lines} lines"
+    assert lines <= 1250, f"writes.py is {lines} lines"
 
 
 async def test_c1_the_moved_project_writes_are_still_guarded_by_scope() -> None:
@@ -206,3 +206,19 @@ async def test_c1_the_moved_project_writes_are_still_guarded_by_scope() -> None:
     reader = Actor(prefix="nmcp_r", label="reader", scope="read", kind="agent")
     with acting_as(reader), pytest.raises(ScopeError):
         await svc._writes.create_project("Nope")
+
+
+@pytest.mark.parametrize(
+    ("method", "args"),
+    [("revert_change", (1,)), ("accept_change", (1,)), ("link_items", ()), ("unlink_items", ())],
+)
+async def test_c1_the_review_and_link_writes_are_guarded_after_the_move(
+    method: str, args: tuple[object, ...]
+) -> None:
+    from notesmcp.security.scope import Actor, ScopeError, acting_as
+
+    svc = await _build_aggregator()
+    reader = Actor(prefix="nmcp_r", label="reader", scope="read", kind="agent")
+    kwargs = {"from_item_id": "a", "to_item_id": "b"} if "link" in method else {}
+    with acting_as(reader), pytest.raises(ScopeError):
+        await getattr(svc._writes, method)(*args, **kwargs)

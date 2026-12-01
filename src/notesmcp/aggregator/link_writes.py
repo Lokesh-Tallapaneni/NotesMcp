@@ -1,0 +1,148 @@
+"""Cross-source links and wikilinks."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
+from notesmcp.core.wikilinks import extract_wikilink_titles
+
+logger = logging.getLogger(__name__)
+
+WIKILINK_ORIGIN = "wikilink"
+
+
+def _coerce_link_type(value: LinkType | str) -> LinkType:
+    """Accept either a LinkType member or its string value; raise ValidationError on miss."""
+    if isinstance(value, LinkType):
+        return value
+    try:
+        return LinkType(value)
+    except ValueError as e:
+        raise ValidationError(field="link_type", reason=f"unknown link_type: {value!r}") from e
+
+
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
+
+
+class LinkWrites:
+    """Links and wikilinks, mixed into ``WritesCollaborator`` (its cache, clock and locks)."""
+
+    _cache: UnifiedCache
+    _clock: Callable[[], datetime]
+
+    async def _wikilink_titles(self, body: str) -> list[str]:
+        # Markdown parsing is CPU-bound and grows with the note, so it runs off the event loop.
+        return await asyncio.to_thread(extract_wikilink_titles, body)
+
+    async def _wikilink_matches(self, body: str) -> dict[str, list[str]]:
+        titles = await self._wikilink_titles(body)
+        return await self._cache.find_item_ids_by_title(titles) if titles else {}
+
+    async def refresh_wikilinks(self, item_id: str, body: str) -> None:
+        """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin."""
+        matches = await self._wikilink_matches(body)
+        targets = frozenset(
+            (ids[0], LinkType.REFERENCES)
+            for ids in matches.values()
+            if len(ids) == 1 and ids[0] != item_id
+        )
+        await self._cache.replace_origin_links(
+            from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
+        )
+
+    async def wikilink_warnings(self, body: str) -> list[str]:
+        """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""
+        matches = await self._wikilink_matches(body)
+        warnings: list[str] = []
+        for title in await self._wikilink_titles(body):
+            found = matches.get(title.casefold(), [])
+            if not found:
+                warnings.append(f"[[{title}]] was not linked: no item has that title")
+            elif len(found) > 1:
+                warnings.append(
+                    f"[[{title}]] was not linked: {len(found)} items have that title "
+                    "(rename one, or link by id with link_items)"
+                )
+        return warnings
+
+    async def link_items(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: LinkType | str = DEFAULT_LINK_TYPE,
+    ) -> None:
+        """Create a semantic link between two items in any source.
+
+        Self-links raise ValidationError. Both items must exist. Idempotent.
+        """
+        if from_item_id == to_item_id:
+            raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
+        kind = _coerce_link_type(link_type)
+        if await self._cache.get_item_row(from_item_id) is None:
+            raise NotFoundError(f"item not found: {from_item_id}")
+        if await self._cache.get_item_row(to_item_id) is None:
+            raise NotFoundError(f"item not found: {to_item_id}")
+        await self._cache.add_link(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=kind,
+            now=self._clock(),
+        )
+
+    async def unlink_items(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: LinkType | str,
+    ) -> bool:
+        """Remove a link. Returns True if a row was deleted, False otherwise."""
+        kind = _coerce_link_type(link_type)
+        return await self._cache.remove_link(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=kind,
+        )
+
+    async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
+        """All links touching `item_id`, enriched with the other item's title and source."""
+        if await self._cache.get_item_row(item_id) is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        outgoing_rows = await self._cache.list_links_from(item_id)
+        incoming_rows = await self._cache.list_links_to(item_id)
+        ids = [str(r["to_item_id"]) for r in outgoing_rows]
+        ids += [str(r["from_item_id"]) for r in incoming_rows]
+        others = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
+        outgoing: list[dict[str, Any]] = []
+        for row in outgoing_rows:
+            other = others.get(str(row["to_item_id"]))
+            outgoing.append(
+                {
+                    "item_id": row["to_item_id"],
+                    "link_type": row["link_type"],
+                    "created_at": row["created_at"],
+                    "item_title": other["title"] if other else None,
+                    "item_source": other["source"] if other else None,
+                }
+            )
+        incoming: list[dict[str, Any]] = []
+        for row in incoming_rows:
+            other = others.get(str(row["from_item_id"]))
+            incoming.append(
+                {
+                    "item_id": row["from_item_id"],
+                    "link_type": row["link_type"],
+                    "created_at": row["created_at"],
+                    "item_title": other["title"] if other else None,
+                    "item_source": other["source"] if other else None,
+                }
+            )
+        return {"outgoing": outgoing, "incoming": incoming}

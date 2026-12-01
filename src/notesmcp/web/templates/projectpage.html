@@ -6,7 +6,7 @@
     <h1 class="page-title" id="title">Project</h1>
     <p class="page-sub" id="sub">Loading…</p>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
+  <div class="hstack wrap"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
 </header>
 <div id="error" class="due-over" role="alert" hidden></div>
 <div class="panel" id="tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:hidden;margin:0 0 24px"></div>
@@ -18,7 +18,7 @@
     <label class="meta" for="ud-health" style="display:block;margin:12px 0 4px">Mark the project</label>
     <select class="field" id="ud-health"><option value="">Leave as is</option><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="off_track">Off track</option></select>
     <p id="ud-err" class="due-over" role="alert"></p>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
   </form>
 </dialog>
 <div class="cols">

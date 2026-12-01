@@ -233,3 +233,43 @@ async def test_a_failed_list_offers_retry_that_loads_it(seeded: Seeded) -> None:
     await _tasks(seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _retry_after_a_failed_load(seeded))
     assert "Could not load tasks" in out["message"] and out["rows"] >= 6, out
+
+
+J_K_PAGES = {
+    "/today": ".row",
+    "/archive": "tbody tr",
+    "/notes": ".note-row",
+}
+
+
+def _walk_with_j_and_k(seeded: Seeded, path: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        page = _page(pw, f"{seeded.base_url}{path}")
+        page.wait_for_timeout(1200)
+        rows = page.locator(f"#main {J_K_PAGES[path]}")
+        total = rows.count()
+        where = (
+            "(() => { var a = document.activeElement; var rs = Array.from(document.querySelectorAll("
+            f"'#main {J_K_PAGES[path]}')); return rs.findIndex(function (r) {{ return r === a || r.contains(a); }}); }})()"
+        )
+        page.locator("body").press("j")
+        first = page.evaluate(where)
+        page.locator("body").press("j")
+        second = page.evaluate(where)
+        page.locator("body").press("k")
+        back = page.evaluate(where)
+        return {"rows": total, "first": first, "second": second, "back": back}
+
+
+@pytest.mark.parametrize("path", list(J_K_PAGES))
+async def test_j_and_k_move_between_rows_on_every_list_page(seeded: Seeded, path: str) -> None:
+    for n in range(4):
+        due = datetime.now(UTC) - timedelta(hours=1) if path == "/today" else None
+        item = await seeded.svc.add_item(title=f"walk {n}", is_task=True, due_at=due)
+        if path == "/archive":
+            await seeded.svc.archive_item(item.id)
+    for n in range(4):
+        await seeded.svc.add_item(title=f"a note {n}", is_task=False, body="x")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _walk_with_j_and_k(seeded, path))
+    assert out["rows"] >= 2, out
+    assert (out["first"], out["second"], out["back"]) == (0, 1, 0), out

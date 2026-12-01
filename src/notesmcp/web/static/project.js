@@ -102,6 +102,7 @@
       return load();
     }).catch(function (err) { $("add-task-err").textContent = err.message; }).then(function () { NM.quickAdd.busyUi(form, input, false); input.focus(); });
   });
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main .row")); });
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

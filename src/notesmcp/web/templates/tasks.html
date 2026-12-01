@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 .filter-btn{display:none}
 dialog.sheet{border:0;padding:8px 16px 24px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
@@ -22,13 +23,9 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 @media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
 </style>{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">Tasks</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
-</header>
+{% call page_head("Tasks") %}
+  <div class="hstack"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
+{% endcall %}
 
 <div class="tabs ink" role="tablist" aria-label="Task views" id="tabs" style="min-height:44px"></div>
 
@@ -75,7 +72,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
     <label class="meta" for="vd-name" style="display:block;margin-bottom:4px">Name</label>
     <input class="field" id="vd-name" maxlength="60" autocomplete="off" style="width:100%" placeholder="Checkout this sprint">
     <p id="vd-err" class="due-over" role="alert"></p>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
   </form>
 </dialog>
 <dialog id="sheet" class="sheet" aria-label="Filter and display">

@@ -8,7 +8,7 @@
   var minted = null;
 
   function say(msg) { $("err").textContent = ""; $("ok").textContent = msg || ""; }
-  function fail(e) { $("ok").textContent = ""; $("err").textContent = e.message || String(e); }
+  var fail = NM.showError;
   function field(label, html, help) { return '<label style="display:grid;gap:4px;margin-bottom:12px"><span style="font-weight:500">' + label + "</span>" + html + (help ? '<span class="meta">' + help + "</span>" : "") + "</label>"; }
 
   /* ---------------- mcp server ---------------- */
@@ -24,7 +24,7 @@
         return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta" style="margin:4px 0 0">' + c[2] + "</dd></div>";
       }).join("");
       var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-      pane.innerHTML = '<section class="panel" id="connect-ai" style="padding:16px;margin-bottom:20px" aria-labelledby="h-connect"><h2 class="h2" id="h-connect" style="margin-bottom:4px">Connect an AI tool</h2><p class="meta" style="margin:0 0 12px">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div style="display:flex;gap:8px;flex-wrap:wrap" role="group" aria-label="AI tool">' +
+      pane.innerHTML = '<section class="panel" id="connect-ai" style="padding:16px;margin-bottom:20px" aria-labelledby="h-connect"><h2 class="h2" id="h-connect" style="margin-bottom:4px">Connect an AI tool</h2><p class="meta" style="margin:0 0 12px">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div class="hstack wrap" role="group" aria-label="AI tool">' +
         [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
         '</div><div id="connect-out" aria-live="polite" style="margin-top:12px"></div></section>' +
         '<section class="panel" id="connect-phone" style="padding:16px;margin-bottom:20px" aria-labelledby="h-phone"><h2 class="h2" id="h-phone" style="margin-bottom:4px">Connect a phone</h2><p class="meta" style="margin:0 0 12px">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" style="margin-top:12px"></div></section>' +
@@ -126,7 +126,7 @@
   function appearance() {
     var cur = document.documentElement.getAttribute("data-theme");
     pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>' +
-      '<form class="panel" id="me-form" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:4px"><label for="me-name">Your name</label></h2><p class="meta" style="margin:0 0 12px">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="field" id="me-name" maxlength="100" autocomplete="name" style="width:min(280px,100%)"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
+      '<form class="panel" id="me-form" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:4px"><label for="me-name">Your name</label></h2><p class="meta" style="margin:0 0 12px">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field" id="me-name" maxlength="100" autocomplete="name" style="width:min(280px,100%)"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
     NM.api("/api/v1/settings/me").then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
     NM.ink.sync(pane, true);
   }

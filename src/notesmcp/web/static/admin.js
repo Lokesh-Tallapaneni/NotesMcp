@@ -8,7 +8,7 @@
   var kind = host.getAttribute("data-kind");
   var state = { editing: null, confirm: null, offset: 0, events: [] };
 
-  function fail(e) { $("err").textContent = e.message || String(e); }
+  var fail = NM.showError;
   function clear() { $("err").textContent = ""; }
   function emptyMsg(m) { host.innerHTML = '<div class="empty">' + m + "</div>"; }
 
@@ -62,7 +62,7 @@
             : '<button class="btn quiet" data-edit="' + NM.esc(p.id) + '">Rename</button><button class="btn quiet" data-move="' + NM.esc(p.id) + '">Move</button><button class="btn quiet" data-archive-ask="' + NM.esc(p.id) + '">Archive</button>';
           var groupRow = "";
           if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
-          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? NM.title(next.title) + ' <span class="meta">· ' + NM.esc(NM.day(next.due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
+          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div class="hstack center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? NM.title(next.title) + ' <span class="meta">· ' + NM.esc(NM.day(next.due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
   }

@@ -10,12 +10,10 @@
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return startOfDay(x); }
-  function key(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-  function fromKey(k) { var p = k.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
-  function today() { return fromKey(NM.ymdIn(zone, new Date())); }
+  function today() { return NM.fromYmd(NM.ymdIn(zone, new Date())); }
   function dueKey(i) { return NM.ymdIn(zone, new Date(i.due_at)); }
   /* Midnight (or another time) of a day, without an offset: the server reads it in its own zone. */
-  function serverTime(d, hhmm) { return key(d) + "T" + hhmm + ":00"; }
+  function serverTime(d, hhmm) { return NM.ymd(d) + "T" + hhmm + ":00"; }
   function mondayOf(d) { return addDays(d, -((d.getDay() + 6) % 7)); }
 
   function range() {
@@ -96,12 +94,12 @@
   }
 
   function grid() {
-    var r = range(), days = byDay(), now = key(today()), n = state.mode === "week" ? 7 : 42, out = "";
+    var r = range(), days = byDay(), now = NM.ymd(today()), n = state.mode === "week" ? 7 : 42, out = "";
     WEEKDAYS.forEach(function (d) { out += '<div class="cal-head">' + d + "</div>"; });
     for (var i = 0; i < n; i++) {
       var d = addDays(r[0], i), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
-      var items = days[key(d)] || [];
-      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (key(d) === now ? " today" : "") + '">' + d.getDate() + "</span>" + items.slice(0, 3).map(chip).join("") + (items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
+      var items = days[NM.ymd(d)] || [];
+      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (NM.ymd(d) === now ? " today" : "") + '">' + d.getDate() + "</span>" + items.slice(0, 3).map(chip).join("") + (items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
     }
     return '<div class="cal-grid" role="grid" aria-label="Due dates">' + out + "</div>";
   }
@@ -118,7 +116,7 @@
   }
 
   function nextDays() {
-    var from = key(today()), end = key(addDays(today(), 14));
+    var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
     var list = state.tasks.filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     return '<aside class="panel" style="padding:16px;align-self:start"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
       (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta" style="margin-top:12px">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';

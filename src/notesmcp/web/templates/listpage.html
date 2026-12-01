@@ -1,15 +1,12 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">{{ view_title }}</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div style="display:flex;gap:8px">
+{% call page_head(view_title) %}
+  <div class="hstack">
     {% if nav == 'notes' %}<button type="button" class="btn primary" data-new-item>New note</button>{% endif %}
     {% if nav == 'archive' %}<button type="button" class="btn" id="empty-archive" style="color:var(--signal)">Empty archive…</button>{% endif %}
   </div>
-</header>
+{% endcall %}
 <div style="display:flex;gap:12px;margin-bottom:14px">
   <input class="field" id="filter" type="search" placeholder="{{ 'Search archive' if nav == 'archive' else 'Filter by title or #tag' }}" style="width:min(320px,100%)" aria-label="Filter">
 </div>
@@ -21,7 +18,7 @@
     <label class="meta" for="pg-confirm" id="pg-label" style="display:block;margin-bottom:4px"></label>
     <input class="field" id="pg-confirm" autocomplete="off" style="width:100%">
     <p id="pg-err" class="due-over" role="alert"></p>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="pg-cancel">Cancel</button><button type="submit" class="btn primary" id="pg-go" style="background:var(--signal);border-color:var(--signal)">Delete for good</button></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="pg-cancel">Cancel</button><button type="submit" class="btn primary" id="pg-go" style="background:var(--signal);border-color:var(--signal)">Delete for good</button></div>
   </form>
 </dialog>{% endif %}
 <section class="panel" aria-live="polite" style="overflow:hidden">

@@ -30,8 +30,7 @@
   }
 
   function chart(created, done, W) {
-    var days = [];
-    days = NM.recentDays(14);
+    var days = NM.recentDays(14);
     var max = Math.max(1, Math.max.apply(null, days.map(function (k) { return Math.max(created[k] || 0, done[k] || 0); })));
     var H = 170, pad = 28, bw = (W - pad) / days.length, step = Math.max(1, Math.ceil(30 / bw));
     var bars = days.map(function (k, idx) {
@@ -256,6 +255,7 @@
   });
 
   load();
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main .row")); });
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

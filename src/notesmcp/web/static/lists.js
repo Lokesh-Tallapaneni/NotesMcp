@@ -147,6 +147,7 @@
     });
   });
   load();
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main tbody tr, #main .row")); });
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

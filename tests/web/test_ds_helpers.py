@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from tests.web import shared_client
+
 DS = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "ds.js"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -510,7 +512,7 @@ def test_a_capture_into_a_project_names_the_project() -> None:
 def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_one() -> None:
     shell = (DS.parents[1] / "templates" / "shell.html").read_text(encoding="utf-8")
     assert '<select class="field" name="project"' in shell
-    assert "projectId: projectId || null" in DS.read_text(encoding="utf-8")
+    assert "projectId: projectId || null" in shared_client.text()
 
 
 def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
@@ -654,7 +656,7 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
     assert '<select class="field" name="parent" aria-label="Inside project"' in page
     # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
-    assert '<form id="create" style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert '<form id="create" class="hstack wrap">' in page
     assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
@@ -1029,5 +1031,41 @@ def test_the_failed_load_block_is_not_hand_written_per_page() -> None:
         if path.name != "ds.js"
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if 'id="retry"' in line or 'class="empty due-over" role="alert">Could not load' in line
+    ]
+    assert offenders == []
+
+
+def test_a_page_error_goes_into_err_and_clears_ok() -> None:
+    out = run_ds(
+        "(function () { var els = { err: { textContent: '' }, ok: { textContent: 'Saved' } };"
+        " document.getElementById = function (id) { return els[id] || null; };"
+        " NM.showError(new Error('nope')); var a = [els.err.textContent, els.ok.textContent];"
+        " NM.showError('plain'); return a.concat([els.err.textContent]); })()"
+    )
+    assert out == ["nope", "", "plain"]
+
+
+def test_no_page_defines_its_own_fail_into_err() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "function fail(e)" in line
+    ]
+    assert offenders == []
+
+
+def test_local_date_keys_round_trip_through_one_pair_of_helpers() -> None:
+    out = run_ds("[NM.ymd(new Date(2026, 0, 5)), NM.ymd(NM.fromYmd('2026-12-31'))]")
+    assert out == ["2026-01-05", "2026-12-31"]
+
+
+def test_only_ds_js_builds_a_date_key_by_hand() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name not in ("ds.js", "pickers.js")  # NM.ymd lives in pickers.js
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'String(d.getMonth() + 1).padStart(2, "0")' in line
     ]
     assert offenders == []

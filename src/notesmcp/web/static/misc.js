@@ -5,7 +5,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = $("list");
   var kind = host.getAttribute("data-kind");
-  function fail(e) { $("err").textContent = e.message || String(e); }
+  var fail = NM.showError;
 
   /* ---------------- search ---------------- */
   var found = null, searchIn = "all";
@@ -107,7 +107,7 @@
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row" tabindex="-1" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
+    return '<div class="row" tabindex="-1" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -117,7 +117,7 @@
       var rows = NM.groupRuns(r.changes).map(function (run) {
         if (run.changes.length < 2) return changeRow(run.changes[0]);
         var ids = run.changes.map(function (c) { return c.id; }).join(","), n = run.changes.length;
-        return '<div class="group-head" data-key="run:' + run.changes[0].id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span style="display:flex;gap:8px"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
+        return '<div class="group-head" data-key="run:' + run.changes[0].id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
       });
       $("sub").textContent = rows.length ? rows.length + (rows.length === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
       NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
@@ -170,7 +170,7 @@
     return NM.api(query).then(function (r) {
       var items = r.items, more = r.has_more;
       $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
-      NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
+      NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
     }).catch(fail);
   }
   if (kind === "inbox") {
@@ -288,7 +288,7 @@
         return;
       }
       if (stage === "check") {
-        host.innerHTML = head + '<div class="panel" style="padding:20px;margin-top:24px;max-width:760px"><div style="display:flex;gap:10px;align-items:center">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta" style="margin:8px 0 16px">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p><div style="display:flex;gap:8px"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
+        host.innerHTML = head + '<div class="panel" style="padding:20px;margin-top:24px;max-width:760px"><div style="display:flex;gap:10px;align-items:center">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta" style="margin:8px 0 16px">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p><div class="hstack"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
         return;
       }
       var r = synced || {};

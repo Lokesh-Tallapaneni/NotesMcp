@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.web import shared_client
+
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
 STATIC = WEB / "static"
 SCRIPTS = sorted(STATIC.glob("*.js"))
@@ -14,6 +16,8 @@ OWN_SCRIPTS = [p for p in SCRIPTS if "min" not in p.name]
 
 
 def _text(path: Path) -> str:
+    if path.name == "ds.js":
+        return shared_client.text()
     return path.read_text(encoding="utf-8")
 
 
@@ -117,7 +121,7 @@ def test_status_marks_have_no_hard_coded_white() -> None:
 
 def test_graph_page_controls_wrap_on_narrow_screens() -> None:
     page = _text(STATIC.parent / "templates" / "graphpage.html")
-    assert '<div style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert '<div class="hstack wrap">' in page
     assert '<div style="display:flex;gap:8px">' not in page
 
 
@@ -256,7 +260,7 @@ def test_the_retired_legacy_shell_is_gone_and_nothing_points_at_it() -> None:
 
 
 def test_source_tags_have_no_native_tooltip_but_keep_their_name_for_screen_readers() -> None:
-    text = (STATIC / "ds.js").read_text(encoding="utf-8")
+    text = shared_client.text()
     start = text.index("NM.srcTag = function")
     body = text[start : text.index("};", start)]
     assert 'title="' not in body and 'aria-label="' in body and 'data-tip="' in body
@@ -266,7 +270,7 @@ def test_shortcut_labels_are_not_hard_coded_per_platform() -> None:
     """C6: the command key is written once (NM.keyLabel or data-mod), never as a literal."""
     offenders = []
     for path in [*sorted(STATIC.glob("*.js")), *sorted((WEB / "templates").rglob("*.html"))]:
-        if path.name == "ds.js":
+        if path.name in shared_client.NAMES:
             continue
         text = path.read_text(encoding="utf-8")
         if "⌘" in text or "<kbd>Ctrl</kbd>" in text:

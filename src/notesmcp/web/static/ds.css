@@ -2407,3 +2407,26 @@ dialog.closing::backdrop {
   padding: 12px;
   cursor: pointer;
 }
+
+/* Small layout classes that replace repeated inline styles. */
+.hstack {
+  display: flex;
+  gap: 8px;
+}
+.hstack.center {
+  align-items: center;
+}
+.hstack.wrap {
+  flex-wrap: wrap;
+}
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.empty-title {
+  display: block;
+  font-size: var(--fs-read);
+  color: var(--ink);
+}
