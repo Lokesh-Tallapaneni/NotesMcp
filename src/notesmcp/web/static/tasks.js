@@ -54,14 +54,14 @@
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" +
-      '<div class="sheet-sec"><label style="display:flex;justify-content:space-between;align-items:center"><span>Assigned to me</span><input type="checkbox" role="switch" data-sheet-mine' + (state.mine ? " checked" : "") + '></label></div>' +
-      '<div class="sheet-sec"><label style="display:flex;justify-content:space-between;align-items:center"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
-      '<div class="sheet-sec"><button type="button" class="btn" id="sheet-save-view" style="width:100%">Save as view</button></div>';
+      '<div class="sheet-sec"><label class="s-13313b1"><span>Assigned to me</span><input type="checkbox" role="switch" data-sheet-mine' + (state.mine ? " checked" : "") + '></label></div>' +
+      '<div class="sheet-sec"><label class="s-13313b1"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
+      '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
   }
   function renderDisplay() {
     var sources = [["all", "All"]].concat(Array.from(new Set(state.data.tasks.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
     document.getElementById("display-pop").innerHTML =
-      '<div class="sheet-sec" style="border-top:0;padding-top:0"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
+      '<div class="sheet-sec s-772c600"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
   }
   function closeDisplay() {
@@ -95,7 +95,7 @@
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
-      return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + v.id + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + v.id + '" aria-hidden="true" tabindex="-1" style="min-width:28px;padding:0 6px">×</button></span>';
+      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet s-ca0e247" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
     }).join("");
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -134,10 +134,10 @@
 
   function row(t) {
     return (
-      '<div class="task" tabindex="0" data-id="' + t.id + '" aria-current="' + (state.focus === t.id) + '">' +
+      '<div class="task" tabindex="0" data-id="' + NM.esc(t.id) + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       NM.status(t.status) +
-      '<div style="min-width:0"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
+      '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
       '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
@@ -162,8 +162,8 @@
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
       host.innerHTML = (!total && state.data.next_offset == null && !searched)
-        ? '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">No tasks yet</b><p style="margin:8px 0 12px">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
-        : '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Nothing matches</b><p class="meta" style="margin:8px 0 12px">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
+        ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
+        : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
       return;
     }
     var total = rows.length;
@@ -231,13 +231,13 @@
     var host = document.getElementById("peek");
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
     host.innerHTML =
-      '<div style="display:flex;justify-content:space-between"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
-      '<h2 class="h2" style="display:flex;gap:8px;align-items:center;margin-top:10px">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
-      "<dl><dt>Status</dt><dd>" + ({ overdue: t.days_overdue + " days overdue", waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
+      '<div class="s-a3d12b9"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
+      '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
+      "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
       (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
-      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>';
+      '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
     clearTimeout(peekTimer);
     peekTimer = setTimeout(function () { if (state.focus === id) peekRelationships(id); }, PEEK_FETCH_DELAY_MS);
@@ -250,7 +250,7 @@
       function list(title, nodes) {
         if (!nodes.length) return "";
         return "<h3 style='margin:12px 0 4px;font-size:13px;color:var(--ink)'>" + title + "</h3>" + nodes.map(function (n) {
-          return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>";
+          return '<div class="s-b6b1bab">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>";
         }).join("");
       }
       el.innerHTML = list("Waits on", r.waits_on) + list("Holds up", r.holds_up) || "No dependencies.";
@@ -294,32 +294,21 @@
   function loadViews() {
     return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
   }
-  /* A refresh reads as many pages as were loaded, so rows the person already paged in stay. */
-  function readPages(want, d) {
-    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
-    return NM.api(pageUrl(d.next_offset)).then(function (more) {
-      d.tasks = d.tasks.concat(more.tasks); d.next_offset = more.next_offset; d.total = more.total; d.truncated = more.truncated;
-      return readPages(want, d);
-    });
-  }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
-     Only the newest request may paint, so a slow answer to an old search never wins. */
-  var loadSeq = 0;
-  function load(fresh) {
-    var want = state.data && fresh !== true ? state.data.tasks.length : 0, mine = ++loadSeq;
-    return NM.api(pageUrl(0)).then(function (first) { return readPages(want, first); }).then(function (d) {
-      if (mine !== loadSeq) return;
-      state.data = d;
-      state.loadedAt = Date.now();
-      state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
-      paint();
-      if (state.focus) peek(state.focus);
-    }).catch(function (e) {
-      document.getElementById("list").innerHTML = '<div class="empty due-over" role="alert">Could not load tasks: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = document.getElementById("retry");
-      if (r) r.addEventListener("click", load);
-    });
+     NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
+  function fetchTasks(fresh) {
+    var want = state.data && fresh !== true ? state.data.tasks.length : 0;
+    return NM.api(pageUrl(0)).then(function (first) { return NM.readPages(want, first, pageUrl); });
   }
+  function paintTasks(d) {
+    state.data = d;
+    state.loadedAt = Date.now();
+    state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
+    paint();
+    if (state.focus) peek(state.focus);
+  }
+  var refresh = NM.page({ host: function () { return document.getElementById("list"); }, what: "tasks", load: fetchTasks, render: paintTasks });
+  var load = refresh.load;
 
   /* The title of the one task an action is for, so its toast can name it ("" for several). */
   function titleFor(ids) {
@@ -425,7 +414,7 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }
     var t = e.target;
-    if (t && (t.tagName === "INPUT" && t.type !== "checkbox" || t.tagName === "TEXTAREA")) return;
+    if (NM.isTyping(e)) return;
     if (!state.data || e.metaKey || e.ctrlKey || e.altKey) return;
     var rows = Array.from(document.querySelectorAll(".task[data-id]"));
     var i = rows.findIndex(function (x) { return x.getAttribute("data-id") === state.focus; });
@@ -457,26 +446,12 @@
     m.innerHTML = ROW_ACTIONS.map(function (a) {
       return '<button type="button" role="menuitem" class="menu-item" data-row-act="' + a[0] + '"><span>' + a[1] + '</span><kbd>' + a[2] + "</kbd></button>";
     }).join("");
-    document.body.appendChild(m);
-    m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, x)) + "px";
-    m.style.top = Math.max(8, Math.min(window.innerHeight - m.offsetHeight - 8, y)) + "px";
-    var items = Array.prototype.slice.call(m.querySelectorAll("button"));
-    items[0].focus();
-    function away(e) { if (!m.contains(e.target)) stop(); }
-    function keys(e) {
-      var k = items.indexOf(document.activeElement);
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(); if (anchor && anchor.focus) anchor.focus(); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); items[(k + 1) % items.length].focus(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); items[(k - 1 + items.length) % items.length].focus(); }
-    }
-    function stop() { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); m.remove(); }
-    document.addEventListener("mousedown", away, true);
-    document.addEventListener("keydown", keys, true);
+    var stop = NM.popover(m, { anchor: anchor, at: function () { return { left: x, top: y }; } });
     m.addEventListener("click", function (e) {
       var b = e.target.closest("[data-row-act]");
       if (!b) return;
       var kind = b.getAttribute("data-row-act");
-      stop();
+      stop(false);
       if (kind === "open") location.href = "/item/" + id;
       else if (kind === "snooze") NM.pickSnooze(anchor || document.body).then(function (c) { if (c) act("snooze", [id], c.until); });
       else if (kind === "link") {
@@ -491,9 +466,8 @@
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
   });
   document.addEventListener("keydown", function (e) {
-    var t = e.target;
     if (e.key.toLowerCase() !== "h" || e.metaKey || e.ctrlKey || e.altKey || !state.focus) return;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+    if (NM.isTyping(e)) return;
     var row = document.querySelector('.task[data-id="' + state.focus + '"]');
     if (!row) return;
     e.preventDefault();
@@ -528,6 +502,4 @@
   load();
   /* Ctrl+K acts on the selected rows, or the row you are on. */
   NM.paletteSelection = function () { return state.sel.size ? Array.from(state.sel) : state.focus ? [state.focus] : []; };
-  var refresh = NM.live(load, 60000);
-  document.addEventListener("nm:changed", refresh);
 })();

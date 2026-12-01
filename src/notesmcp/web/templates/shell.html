@@ -17,20 +17,8 @@
 <link rel="stylesheet" href="/static/ds.css?v={{ asset_v }}">
 <meta name="csrf" content="{{ csrf_token }}">
 <meta name="server-zone" content="{{ server_zone }}">
+<meta name="release" content="{{ release }}">
 {% block head %}{% endblock %}
-<style>
-.pal{width:min(620px,94vw)}
-.pal.has-preview{width:min(900px,94vw)}
-.pal.has-preview[open]{display:grid;grid-template-columns:minmax(0,1fr) 300px}
-.pal-preview{padding:16px;border-left:1px solid var(--line);background:var(--sidebar);overflow:auto;max-height:70vh}
-.pal-group{padding:10px 10px 4px;font-size:12px;color:var(--ink-2);font-weight:500}
-.pal-row{padding:8px 10px;border-radius:6px;cursor:pointer;display:flex;gap:10px;align-items:center}
-.pal-row[aria-selected="true"]{background:var(--selected)}
-@media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
-</style>
-<style>
-.note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
-</style>
 </head>
 {#- The + button only where adding is the natural action; a page without a nav is a settings result. #}
 {%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'agents', 'activity', 'archive', 'notes') %}
@@ -72,8 +60,8 @@
 <div class="app">
   <aside class="side" id="side" aria-label="Main">
     <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span>NotesMCP</a>
-    <button type="button" class="btn primary" data-new-item><span style="display:inline-flex;gap:8px;align-items:center">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
-    <a class="btn wide" id="search-jump" href="/search"><span style="display:inline-flex;gap:8px;align-items:center">{{ icon('search') }}Search or jump</span><kbd data-mod="K">Ctrl K</kbd></a>
+    <button type="button" class="btn primary" data-new-item><span class="s-870125b">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
+    <a class="btn wide" id="search-jump" href="/search"><span class="s-870125b">{{ icon('search') }}Search or jump</span><kbd data-mod="K">Ctrl K</kbd></a>
     <nav aria-label="Primary">
       {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
       {{ link('/review', 'review', 'Review', 'review') }}
@@ -98,7 +86,7 @@
       <h2>Sources</h2>
       <div id="side-sources"></div>
       <div class="side-foot"><button type="button" class="btn quiet" id="theme-toggle" aria-label="Toggle theme">Theme</button>
-        <form method="post" action="/settings/logout" id="account" hidden style="display:inline"><button type="submit" class="btn quiet">Sign out</button></form></div>
+        <form class="s-cccfa45" method="post" action="/settings/logout" id="account" hidden><button type="submit" class="btn quiet">Sign out</button></form></div>
     </section>
   </aside>
   <div class="scrim" id="scrim"></div>
@@ -115,7 +103,7 @@
   {% block fab %}{% if show_fab %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endblock %}
   <main class="main" id="main" tabindex="-1">
     <a class="phone-search" href="/search" aria-label="Search">{{ icon('search') }}</a>
-    <div id="whats-new" class="note-banner" role="status" hidden><span><b>Updated.</b> <span data-whats-release></span> <button type="button" class="link" data-whats-toggle aria-expanded="false">What's new</button><ul data-whats-list hidden style="margin:8px 0 0;padding-left:18px"></ul></span><button type="button" class="btn" data-whats-dismiss>Got it</button></div>
+    <div id="whats-new" class="note-banner" role="status" hidden><span><b>Updated.</b> <span data-whats-release></span> <button type="button" class="link" data-whats-toggle aria-expanded="false">What's new</button><ul class="s-623b208" data-whats-list hidden></ul></span><button type="button" class="btn" data-whats-dismiss>Got it</button></div>
     <div id="live-note" class="note-banner" role="status" hidden><span data-live-text></span><button type="button" class="btn" data-live-show>Show</button></div>
     <div id="offline" class="status-chip" role="status" hidden><span><b>You're offline.</b> <span id="offline-since"></span>Editing is paused.</span><button type="button" class="btn quiet" id="offline-retry">Retry</button></div>
     {% include "_auto_key_banner.html" %}
@@ -123,36 +111,36 @@
   </main>
 </div>
 
-<dialog id="new-item" aria-labelledby="ni-h" class="panel" style="padding:20px;width:min(440px,92vw);color:var(--ink)">
-  <form method="dialog" style="display:grid;gap:12px">
+<dialog id="new-item" aria-labelledby="ni-h" class="panel dialog-box" style="--dialog-w:440px">
+  <form class="s-6788b49" method="dialog">
     <h2 class="h2" id="ni-h">New item</h2>
-    <label>Title<input class="field" name="title" style="width:100%" autocomplete="off" maxlength="200"></label>
-    <label>Notes<textarea class="field" name="body" rows="3" style="width:100%;height:auto;padding:8px 10px"></textarea></label>
-    <fieldset style="border:0;padding:0;display:flex;gap:16px;margin:0">
+    <label>Title<input class="field s-0466783" name="title" autocomplete="off" maxlength="200"></label>
+    <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
+    <fieldset class="s-c8db4b4">
       <label><input type="radio" name="kind" value="task" checked> Task</label>
       <label><input type="radio" name="kind" value="note"> Note</label>
     </fieldset>
-    <label>Project<select class="field" name="project" style="width:100%;max-width:none"><option value="">No project</option></select></label>
+    <label>Project<select class="field s-f5f02e3" name="project"><option value="">No project</option></select></label>
     <div id="ni-chips" class="chips" aria-live="polite"></div>
     <div data-err class="due-over" role="alert"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end">
+    <div class="s-309cf47">
       <button type="button" class="btn" data-cancel>Cancel</button>
       <button type="submit" class="btn primary">Create</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="palette" data-instant aria-label="Command palette" class="panel pal" style="padding:0;color:var(--ink);margin-top:12vh">
+<dialog id="palette" data-instant aria-label="Command palette" class="panel pal s-dece4b3">
   <div class="pal-main">
-    <input class="field" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search items, jump to a page, #tag, project:name" autocomplete="off" style="width:100%;height:48px;border:0;border-bottom:1px solid var(--line);border-radius:0">
-    <div class="meta" style="padding:6px 14px 0;display:flex;justify-content:flex-end"><span class="pill" id="palette-scope">Everything</span></div>
-    <ul id="palette-list" role="listbox" style="list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto"></ul>
-    <div class="meta" style="padding:8px 14px;border-top:1px solid var(--line)"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open · <kbd data-mod="↵">Ctrl ↵</kbd> new tab · <kbd>Esc</kbd> close</div>
+    <input class="field s-cf26da4" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search items, jump to a page, #tag, project:name" autocomplete="off">
+    <div class="meta s-ada43a2"><span class="pill" id="palette-scope">Everything</span></div>
+    <ul class="s-36cec89" id="palette-list" role="listbox"></ul>
+    <div class="meta s-bbf7d8a"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open · <kbd data-mod="↵">Ctrl ↵</kbd> new tab · <kbd>Esc</kbd> close</div>
   </div>
   <aside class="pal-preview" id="palette-preview" aria-label="Preview" hidden></aside>
 </dialog>
-<dialog id="keymap" class="panel" aria-label="Keyboard shortcuts" style="padding:20px;width:min(620px,94vw);color:var(--ink)">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 class="h2" style="font-size:18px">Keyboard shortcuts</h2><button type="button" class="btn quiet" data-close-keymap>Close</button></div>
+<dialog id="keymap" class="panel dialog-box" aria-label="Keyboard shortcuts" style="--dialog-w:620px">
+  <div class="s-02dd147"><h2 class="h2 u-text-18">Keyboard shortcuts</h2><button type="button" class="btn quiet" data-close-keymap>Close</button></div>
   <table class="grid" id="keymap-table"><thead><tr><th>Key</th><th>Action</th><th>Where</th></tr></thead><tbody>
     <tr><td><kbd data-mod="K">Ctrl K</kbd></td><td>Search or jump</td><td>Every page</td></tr>
     <tr><td><kbd>C</kbd></td><td>Capture a new task or note</td><td>Every page</td></tr>
@@ -167,14 +155,19 @@
     <tr><td><kbd>D</kbd></td><td>Set the due date of the focused task</td><td>Upcoming</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Close a dialog or the palette</td><td>Every page</td></tr>
   </tbody></table>
-  <p class="meta" style="margin-top:12px">Shortcuts only fire when focus is not in a text field. Every action is also a visible button.</p>
+  <p class="meta u-mt-12">Shortcuts only fire when focus is not in a text field. Every action is also a visible button.</p>
 </dialog>
 <script src="/static/ds.js?v={{ asset_v }}"></script>
+<script src="/static/live.js?v={{ asset_v }}"></script>
+<script src="/static/charts.js?v={{ asset_v }}"></script>
+<script src="/static/pickers.js?v={{ asset_v }}"></script>
+<script src="/static/capture.js?v={{ asset_v }}"></script>
+<script src="/static/palette.js?v={{ asset_v }}"></script>
+<script src="/static/chrome.js?v={{ asset_v }}"></script>
 <script src="/static/quickadd.js?v={{ asset_v }}"></script>
 <script src="/static/itemactions.js?v={{ asset_v }}"></script>
 <script src="/static/reminders.js?v={{ asset_v }}"></script>
 <script src="/static/paletteactions.js?v={{ asset_v }}"></script>
-<script src="/static/bodyeditor.js?v={{ asset_v }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

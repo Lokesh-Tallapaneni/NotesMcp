@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
@@ -19,7 +19,6 @@ from notesmcp.aggregator.provider import (
     WebhookResult,
     is_local,
 )
-from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import RateLimitFloorReached
 
@@ -73,15 +72,22 @@ class SyncCollaborator:
         self._last_on_access_kick: dict[str, datetime] = {}
         self._kick_pending: set[str] = set()
         self._on_access_tasks: set[asyncio.Task[Any]] = set()
+        # The sync running now for each source, with the source object it runs on.
+        self._syncs_in_flight: dict[str, tuple[Any, asyncio.Future[SyncResult]]] = {}
 
     def is_configured(self, name: str) -> bool:
         src = self._sources.get(name)
-        return src is not None and not isinstance(src, UnconfiguredSource)
+        return src is not None and not is_unconfigured(src)
 
-    async def sync_source(self, name: str) -> SyncResult:
+    async def sync_source(self, name: str, *, join_running: bool = False) -> SyncResult:
+        """Sync ``name``. ``join_running`` shares a sync already under way instead of queueing one.
+
+        Automatic triggers (the background tick, on-access kicks) join; a person's "Sync now"
+        always runs its own, so it sees changes made upstream since the earlier one began.
+        """
         if name not in self._sources:
             raise KeyError(f"unknown source: {name!r}")
-        return await self._run_sync(name)
+        return await self._run_sync(name, join_running=join_running)
 
     async def sync_all(self) -> dict[str, SyncResult]:
         targets = [n for n, s in self._sources.items() if s.is_remote]
@@ -119,7 +125,7 @@ class SyncCollaborator:
             )
             old = self._sources[name]
             await self._cache.clear_sync_checkpoints(name)
-            await _safe_close(old)
+            await safe_close(old)
             self._sources[name] = new[name]
             # New credentials passed their check, so the old error no longer describes the source.
             last_sync_at, _error = await self._cache.get_source_sync_state(name)
@@ -211,7 +217,7 @@ class SyncCollaborator:
     async def _on_access_sync(self, name: str) -> None:
         """Run `sync_source` for an on-access kick, swallowing failures."""
         try:
-            await self.sync_source(name)
+            await self.sync_source(name, join_running=True)
         except RateLimitFloorReached as e:
             logger.info(
                 "on_access_sync_skipped_ratelimit",
@@ -235,9 +241,25 @@ class SyncCollaborator:
         self._on_access_tasks.add(task)
         task.add_done_callback(self._on_access_tasks.discard)
 
-    async def _run_sync(self, name: str) -> SyncResult:
+    async def _run_sync(self, name: str, *, join_running: bool = False) -> SyncResult:
+        """Run a sync of ``name``; with ``join_running``, share one already running for it."""
         source = self._sources[name]
-        if isinstance(source, UnconfiguredSource):
+        running = self._syncs_in_flight.get(name)
+        if not join_running or running is None or running[0] is not source:
+            future = asyncio.ensure_future(self._run_sync_once(name))
+            running = (source, future)
+            self._syncs_in_flight[name] = running
+            future.add_done_callback(lambda done: self._forget_sync(name, done))
+        return await asyncio.shield(running[1])
+
+    def _forget_sync(self, name: str, done: asyncio.Future[SyncResult]) -> None:
+        entry = self._syncs_in_flight.get(name)
+        if entry is not None and entry[1] is done:
+            del self._syncs_in_flight[name]
+
+    async def _run_sync_once(self, name: str) -> SyncResult:
+        source = self._sources[name]
+        if is_unconfigured(source):
             logger.debug("source_skipped_unconfigured", extra={"source": name})
             return SyncResult(
                 items_upserted=0,
@@ -246,7 +268,7 @@ class SyncCollaborator:
                 outcome="not_configured",
                 error="source is not configured",
             )
-        floor = int(getattr(self._settings, f"{name}_ratelimit_floor", 0) or 0)
+        floor = self._settings.ratelimit_floor(name)
         if floor > 0:
             status = await source.sync_status()
             remaining = status.ratelimit_remaining
@@ -320,14 +342,7 @@ class SyncCollaborator:
         those buckets after a webhook still counts as "still assigned" rather
         than a phantom delta.
         """
-        rows = await self._cache.find_item_rows(
-            source=name,
-            assigned_to_me=True,
-            include_archived=True,
-            include_snoozed=True,
-            limit=NO_LIMIT,
-        )
-        return {str(r["external_id"]) for r in rows if r.get("external_id")}
+        return await self._cache.assigned_external_ids(name)
 
     async def _emit_assigned_delta(self, name: str, prior: set[str]) -> None:
         """Diff assigned IDs against `prior`; publish if anything new appeared."""
@@ -348,8 +363,8 @@ class SyncCollaborator:
     ) -> WebhookResult:
         """Resolve the webhook secret and dispatch to the named provider.
 
-        Sources without a webhook inherit ``BaseSource.handle_webhook`` and reject the
-        delivery, so callers need no provider-aware branching.
+        Registered sources inherit ``BaseSource.handle_webhook`` and reject a delivery they
+        do not take, so callers need no provider-aware branching.
         """
         src = self._sources.get(source)
         if src is None:
@@ -359,7 +374,7 @@ class SyncCollaborator:
                 changed_item_ids=[],
                 detail=f"unknown source: {source}",
             )
-        # A source without handle_webhook is not a WebhookAcceptingSource: report
+        # Only a provider that is not a BaseSource can lack handle_webhook: report
         # accepted=False rather than probing for the method.
         if not isinstance(src, WebhookAcceptingSource):
             return WebhookResult(
@@ -385,7 +400,7 @@ def below_ratelimit_floor(status: SourceStatus, floor: int, *, now: datetime) ->
     return resets_at is None or now < resets_at
 
 
-async def _safe_close(source: object) -> None:
+async def safe_close(source: object) -> None:
     close = getattr(source, "close", None)
     if close is None:
         return
@@ -395,4 +410,9 @@ async def _safe_close(source: object) -> None:
         logger.exception("error closing source during rebuild")
 
 
-__all__ = ["ON_ACCESS_KICK_THROTTLE_SECS", "SyncCollaborator", "below_ratelimit_floor"]
+__all__ = [
+    "ON_ACCESS_KICK_THROTTLE_SECS",
+    "SyncCollaborator",
+    "below_ratelimit_floor",
+    "safe_close",
+]

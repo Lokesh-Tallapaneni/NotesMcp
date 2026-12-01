@@ -108,8 +108,11 @@ class SqliteCacheBase:
     _MIGRATIONS_DIR: ClassVar[Path] = Path()
     _NOT_OPEN_MESSAGE: ClassVar[str] = "cache not opened"
 
-    def __init__(self, *, path: Path) -> None:
+    def __init__(
+        self, *, path: Path, keep_migration_backups: int = _KEEP_PRE_MIGRATE_BACKUPS
+    ) -> None:
         self._path = path
+        self._keep_migration_backups = keep_migration_backups
         self._conn: aiosqlite.Connection | None = None
         self._tx_lock = asyncio.Lock()
 
@@ -187,8 +190,12 @@ class SqliteCacheBase:
         dest = Path(f"{self._path}.pre-migrate-v{target_version}-{stamp}.bak")
         await self.backup_to(dest)
         logger.info("pre_migrate_backup", extra={"path": str(dest), "target": target_version})
-        old = sorted(self._path.parent.glob(f"{self._path.name}.pre-migrate-*.bak"))
-        for stale in old[:-_KEEP_PRE_MIGRATE_BACKUPS]:
+        # Newest last by the timestamp in the name; "v10" would sort before "v9" by name alone.
+        old = sorted(
+            self._path.parent.glob(f"{self._path.name}.pre-migrate-*.bak"),
+            key=lambda p: p.name.removesuffix(".bak").rsplit("-", 1)[-1],
+        )
+        for stale in old[: -self._keep_migration_backups]:
             stale.unlink(missing_ok=True)
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:

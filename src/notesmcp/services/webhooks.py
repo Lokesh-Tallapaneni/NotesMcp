@@ -8,11 +8,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
 from notesmcp.services.guards import require_source
 
 # Real issue/PR events sit well under 100 KB; 1 MiB bounds the work one sender can push through
 # HMAC verification.
-WEBHOOK_MAX_BODY_BYTES: Final[int] = 1_048_576
+WEBHOOK_MAX_BODY_BYTES: Final[int] = limits.MAX_WEBHOOK_BODY_BYTES
 
 # How long an accepted delivery id is remembered (in the database, so a restart keeps it).
 # Providers redeliver within hours to a few days; a replay older than this is processed again.

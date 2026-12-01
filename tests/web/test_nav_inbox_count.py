@@ -14,7 +14,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _page_entries(client: TestClient) -> int:  # noqa: F811
-    """What misc.js lists: agent changes + source problems + act-now + back-from-snooze."""
+    """What the inbox page lists: agent changes + source problems + act-now + back-from-snooze."""
     today = client.get("/api/v1/today/view", headers=H).json()
     nav = client.get("/api/v1/nav/counts", headers=H).json()
     changes = client.get("/api/v1/inbox/changes", headers=H).json()["changes"]

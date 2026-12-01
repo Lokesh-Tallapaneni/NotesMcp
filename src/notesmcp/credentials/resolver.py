@@ -6,12 +6,17 @@ env values that arrive after Settings was instantiated still resolve.
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import TYPE_CHECKING
+
+from notesmcp.core.errors import CredentialsUnreadableError
 
 if TYPE_CHECKING:
     from notesmcp.credentials.schema import CredentialField, CredentialSchema
     from notesmcp.credentials.store import CredentialStore
+
+logger = logging.getLogger(__name__)
 
 
 async def resolve(
@@ -25,7 +30,11 @@ async def resolve(
         return env_val
     if store.is_locked:
         return None
-    return await store.get(source, field.key)
+    try:
+        return await store.get(source, field.key)
+    except CredentialsUnreadableError:
+        logger.warning("saved_credential_unreadable", extra={"source": source, "field": field.key})
+        return None
 
 
 async def resolve_all(

@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 .cal-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card,12px);overflow:hidden}
@@ -22,18 +23,14 @@
 @media (max-width:640px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font-size:12px;padding:0 3px}}
 </style>{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">Upcoming</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+{% call page_head("Upcoming") %}
+  <div class="s-06307df">
     <div class="seg" role="group" aria-label="View"><button type="button" data-cal-mode="week" aria-pressed="false">Week</button><button type="button" data-cal-mode="month" aria-pressed="true">Month</button><button type="button" data-cal-mode="agenda" aria-pressed="false">Agenda</button></div>
-    <div id="cal-nav" style="display:flex;gap:8px;align-items:center"><button class="btn quiet" type="button" data-cal-step="-1" aria-label="Previous">‹</button><b id="cal-title" style="min-width:130px;text-align:center"></b><button class="btn quiet" type="button" data-cal-step="1" aria-label="Next">›</button><button class="btn" type="button" data-cal-today>Today</button></div>
+    <div id="cal-nav" class="hstack center"><button class="btn quiet" type="button" data-cal-step="-1" aria-label="Previous">‹</button><b class="s-261ea5c" id="cal-title"></b><button class="btn quiet" type="button" data-cal-step="1" aria-label="Next">›</button><button class="btn" type="button" data-cal-today>Today</button></div>
   </div>
-</header>
-<input type="date" id="date-pick" aria-label="Pick a new due date" tabindex="-1" style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px">
-<p class="meta" style="margin:0 0 12px">Drag a task onto a day to move it, or focus it and press <kbd>D</kbd> to pick a date. Synced tasks change date at their source.</p>
-<div id="cal" aria-live="polite"><div class="skeleton" style="width:55%"></div></div>
+{% endcall %}
+<input class="s-c88f2d2" type="date" id="date-pick" aria-label="Pick a new due date" tabindex="-1">
+<p class="meta u-mb-12">Drag a task onto a day to move it, or focus it and press <kbd>D</kbd> to pick a date. Synced tasks change date at their source.</p>
+<div id="cal" aria-live="polite"><div class="skeleton s-aa550ac"></div></div>
 {% endblock %}
 {% block scripts %}<script src="/static/upcoming.js?v={{ asset_v }}"></script>{% endblock %}

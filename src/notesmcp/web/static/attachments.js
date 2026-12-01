@@ -8,7 +8,6 @@
   var list = [], view = null, opener = null, confirming = null;
   var TEXT_LIMIT = 512 * 1024;
 
-  function size(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B"; }
   function isImage(a) { return a.mime_type.indexOf("image/") === 0; }
   function kind(a) { return NM.fileKind(a.file_name, a.mime_type); }
 
@@ -18,9 +17,9 @@
       var thumb = isImage(a) ? '<img src="' + a.url + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
       // Removing deletes the stored file, so it takes a second, named confirmation.
       var del = confirming === a.id
-        ? '<button type="button" class="link due-over" data-att-del="' + a.id + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
-        : '<button type="button" class="link" data-att-ask="' + a.id + '" aria-label="Remove ' + NM.esc(a.file_name) + '">Remove</button>';
-      return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + size(a.size_bytes) + " · " + del + "</div></div>";
+        ? '<button type="button" class="link due-over" data-att-del="' + NM.esc(a.id) + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
+        : '<button type="button" class="link" data-att-ask="' + NM.esc(a.id) + '" aria-label="Remove ' + NM.esc(a.file_name) + '">Remove</button>';
+      return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + NM.bytes(a.size_bytes) + " · " + del + "</div></div>";
     }).join("") + "</div>" : '<p class="muted">No files attached. Drop, paste or add a screenshot, a PDF or any file up to 5 MB.</p>';
   }
 
@@ -102,7 +101,7 @@
     var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
     el.innerHTML = '<header class="v-bar"><div><b>' + NM.esc(a.file_name) + '</b> <span class="v-dim">' + (view.i + 1) + " of " + list.length + '</span></div><div class="v-actions">' + zoomBtns +
       '<a class="vbtn" href="' + a.url + '" download="' + NM.esc(a.file_name) + '">Download</a><button type="button" class="vbtn" data-v-copy>Copy link</button><button type="button" class="vbtn" id="v-close" aria-label="Close viewer">✕</button></div></header>' +
-      '<div class="v-body"><div class="v-stage"' + (anim ? ' data-anim="' + anim + '"' : "") + '>' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + size(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : a.source) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim"><kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
+      '<div class="v-body"><div class="v-stage"' + (anim ? ' data-anim="' + anim + '"' : "") + '>' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + NM.bytes(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : a.source) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim"><kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
     var c = $("v-close");
     if (c && document.activeElement === document.body) c.focus();
     if (textual) showText(a);
@@ -187,8 +186,7 @@
     uploadAll(e.dataTransfer.files);
   });
   document.addEventListener("paste", function (e) {
-    var target = e.target, typing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-    if (typing || view || !e.clipboardData || !e.clipboardData.files.length) return;
+    if (NM.isTyping(e) || view || !e.clipboardData || !e.clipboardData.files.length) return;
     e.preventDefault();
     uploadAll(e.clipboardData.files);
   });

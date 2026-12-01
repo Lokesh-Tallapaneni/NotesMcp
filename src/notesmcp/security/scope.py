@@ -121,6 +121,9 @@ def requires_scope(needed: str) -> Callable[[F], F]:
     return decorate
 
 
+_GUARDED_MARK = "__nm_scope_guarded__"
+
+
 def _guarded(
     fn: F,
     needed: str,
@@ -142,6 +145,7 @@ def _guarded(
             await after(self, fn.__name__, args, kwargs, result, snapshot)
         return result
 
+    setattr(wrapper, _GUARDED_MARK, True)
     return wrapper  # type: ignore[return-value]
 
 
@@ -163,11 +167,17 @@ def guard_methods(
     """
 
     def decorate(cls: type) -> type:
-        for name, fn in list(vars(cls).items()):
-            if name.startswith("_") or name in read_only or name in skip:
-                continue
-            if inspect.iscoroutinefunction(fn):
-                setattr(cls, name, _guarded(fn, needed, after, before, on_refused))
+        seen: set[str] = set()
+        for klass in cls.__mro__[:-1]:
+            for name, fn in list(vars(klass).items()):
+                if name in seen:
+                    continue
+                seen.add(name)
+                if name.startswith("_") or name in read_only or name in skip:
+                    continue
+                # A method already wrapped by a guarded base class is not wrapped a second time.
+                if inspect.iscoroutinefunction(fn) and not getattr(fn, _GUARDED_MARK, False):
+                    setattr(cls, name, _guarded(fn, needed, after, before, on_refused))
         return cls
 
     return decorate

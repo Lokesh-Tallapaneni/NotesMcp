@@ -10,12 +10,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._delegate import Delegate
-from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkResult, BulkSkip
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
@@ -31,7 +31,7 @@ from notesmcp.aggregator.provider import (
     SourceStatus,
 )
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
-from notesmcp.aggregator.sync import SyncCollaborator
+from notesmcp.aggregator.sync import SyncCollaborator, safe_close
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
@@ -108,6 +108,7 @@ class AggregatorService:
             clock=clock,
             views=self._views,
             writes=self._writes,
+            events=self._events,
         )
 
     @property
@@ -143,8 +144,7 @@ class AggregatorService:
 
     def is_configured(self, name: str) -> bool:
         """True if `name` is registered with real credentials, not a stub."""
-        src = self._sources.get(name)
-        return src is not None and not isinstance(src, UnconfiguredSource)
+        return self._sync.is_configured(name)
 
     def get_source(self, name: str) -> SourceProvider | None:
         """Lookup a registered provider by name; None if unknown."""
@@ -159,7 +159,7 @@ class AggregatorService:
     async def close_adapter(self) -> None:
         """Close every registered source provider that exposes ``close``."""
         for src in self._sources.values():
-            await _safe_close(src)
+            await safe_close(src)
 
     def start_background_sync(self) -> None:
         """Start the periodic background sync ticker. Idempotent."""
@@ -207,6 +207,10 @@ class AggregatorService:
         """End every open SSE stream (called when the server begins shutting down)."""
         self._events.close()
 
+    def coalesce_item_changes(self) -> AbstractContextManager[None]:
+        """Announce the item changes made inside the block as one live-update event."""
+        return self._events.coalesce_item_changes()
+
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
@@ -224,10 +228,18 @@ class AggregatorService:
     async def list_sources(self, *, with_counts: bool = True) -> list[SourceCard]:
         """One card per source; ``with_counts=False`` skips the per-source assigned-to-me count."""
         cards: list[SourceCard] = []
+        totals = await self._cache.count_items_by_source(include_archived=False)
+        assigned = (
+            await self._cache.count_items_by_source(
+                assigned_to_me=True, done=False, include_archived=False
+            )
+            if with_counts
+            else {}
+        )
         for name, source in self._sources.items():
             status = await source.sync_status()
             identity = self._identity_for(name)
-            unconfigured = isinstance(source, UnconfiguredSource)
+            unconfigured = is_unconfigured(source)
             cards.append(
                 SourceCard(
                     name=name,
@@ -235,12 +247,8 @@ class AggregatorService:
                     is_remote=source.is_remote,
                     # Counted from the shared cache, so a source that is not connected (no live
                     # provider status) still reports the items it synced before.
-                    items_total=await self._cache.count_items(source=name, include_archived=False),
-                    assigned_to_me=await self._cache.count_items(
-                        source=name, assigned_to_me=True, done=False, include_archived=False
-                    )
-                    if with_counts
-                    else 0,
+                    items_total=totals.get(name, 0),
+                    assigned_to_me=assigned.get(name, 0),
                     last_sync_at=status.last_sync_at,
                     last_sync_age_secs=self._age_secs(status.last_sync_at),
                     health="amber" if unconfigured else self._health_light(status),
@@ -388,7 +396,7 @@ class AggregatorService:
         if is_local(source):
             return []
         provider = self._sources.get(source)
-        if provider is None or isinstance(provider, UnconfiguredSource):
+        if provider is None or is_unconfigured(provider):
             raise NotConfiguredError(source)
         if not isinstance(provider, CommentReadableSource):
             raise ValidationError(field="source", reason=f"{source} does not support comments")
@@ -566,7 +574,7 @@ class AggregatorService:
         # is old" chip with an active Sync Now button that has nothing to sync.
         # That reads to the user as a persistent sync failure.
         configured_remote = any(
-            s.is_remote and not isinstance(s, UnconfiguredSource) for s in self._sources.values()
+            s.is_remote and not is_unconfigured(s) for s in self._sources.values()
         )
         return {
             "backend": ",".join(names),
@@ -580,11 +588,7 @@ class AggregatorService:
 
     async def sync_status(self) -> dict[str, Any]:
         """Aggregated status across all sources for DashboardService."""
-        remotes = [
-            s
-            for s in self._sources.values()
-            if s.is_remote and not isinstance(s, UnconfiguredSource)
-        ]
+        remotes = [s for s in self._sources.values() if s.is_remote and not is_unconfigured(s)]
         if not remotes:
             return {"last_sync_at": None, "ratelimit_remaining": None}
         statuses = await asyncio.gather(*(s.sync_status() for s in remotes))
@@ -597,16 +601,6 @@ class AggregatorService:
             "last_sync_at": last.isoformat() if last else None,
             "ratelimit_remaining": min(remaining) if remaining else None,
         }
-
-
-async def _safe_close(source: object) -> None:
-    close = getattr(source, "close", None)
-    if close is None:
-        return
-    try:
-        await close()
-    except Exception:
-        logger.exception("error closing source during rebuild")
 
 
 __all__ = [

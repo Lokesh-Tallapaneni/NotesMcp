@@ -88,7 +88,7 @@ async def settings_source_post(
     }
 
     # Empty submitted field falls back to stored value so operators can update one at a time.
-    stored = await store.list_for(source_name)
+    stored = await store.readable_for(source_name)
     merged: dict[str, str | None] = {}
     for f in schema.fields:
         v = submitted.get(f.key)

@@ -1,29 +1,26 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">{{ view_title }}</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div id="head-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+{% call page_head(view_title) %}
+  <div class="s-06307df" id="head-actions">
     {% if nav == 'projects' %}
     <div class="seg" id="proj-group" role="group" aria-label="Grouping"><button type="button" data-group="none" aria-pressed="true">No grouping</button><button type="button" data-group="source" aria-pressed="false">By source</button></div>
-    <div class="tabs" id="proj-seg" role="tablist" aria-label="Show" style="margin:0"></div>
-    <form id="create" style="display:flex;gap:8px;flex-wrap:wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field" name="parent" aria-label="Inside project" style="max-width:220px"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
+    <div class="tabs s-1169661" id="proj-seg" role="tablist" aria-label="Show"></div>
+    <form id="create" class="hstack wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field s-27af898" name="parent" aria-label="Inside project"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
     {% elif nav == 'tags' %}
-    <input class="field" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags" style="width:220px"><form id="new-tag" style="display:flex;gap:8px"><input class="field" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off" style="width:160px"><button class="btn" type="submit">New tag</button></form>
+    <input class="field s-0fac918" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags"><form id="new-tag" class="hstack"><input class="field s-28c0f6e" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off"><button class="btn" type="submit">New tag</button></form>
     {% elif nav == 'sources' %}
     <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/connect">Connect or edit</a>
     {% endif %}
   </div>
-</header>
+{% endcall %}
 {% if nav == 'activity' %}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who"></div><div class="filter-row" id="act-filters"></div>{% endif %}
-{% if nav == 'projects' %}<p class="meta" style="max-width:640px;margin:0 0 16px">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
-<div id="err" class="due-over" role="alert" style="margin-bottom:8px"></div>
-<dialog id="merge-dialog" class="panel" aria-label="Merge tags" style="padding:20px;width:min(460px,94vw);color:var(--ink)"></dialog>
-<section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} style="overflow-x:auto" aria-live="polite">
-  <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
+{% if nav == 'projects' %}<p class="meta s-0af5b98">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
+<div id="err" class="due-over u-mb-8" role="alert"></div>
+<dialog id="merge-dialog" class="panel dialog-box" aria-label="Merge tags" style="--dialog-w:460px"></dialog>
+<section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x" aria-live="polite">
+  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton s-fd38678"></div></div></div>
 </section>
-<div id="more-wrap" style="margin-top:12px" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
+<div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
 {% endblock %}
 {% block scripts %}<script src="/static/admin.js?v={{ asset_v }}"></script>{% endblock %}

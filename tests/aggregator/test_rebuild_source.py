@@ -77,8 +77,8 @@ async def test_rebuild_closes_old_notion_source(svc: AggregatorService, tmp_path
     svc._sources["notion"] = notion
     svc._locks["notion"] = asyncio.Lock()
     # Rebuilding via the public path tries credentials/registry — drive
-    # _safe_close directly to assert the close() method is wired.
-    from notesmcp.aggregator.service import _safe_close
+    # safe_close directly to assert the close() method is wired.
+    from notesmcp.aggregator.service import safe_close
 
-    await _safe_close(notion)
+    await safe_close(notion)
     assert closed is True

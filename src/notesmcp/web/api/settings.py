@@ -62,7 +62,7 @@ async def settings_sources(svc: _Agg) -> dict[str, Any]:
         schema = _schema_for(name, src)
         if schema is None:
             continue
-        saved: dict[str, str] = {} if locked else await store.list_for(schema.source)
+        saved: dict[str, str] = {} if locked else await store.readable_for(schema.source)
         fields = []
         for f in schema.fields:
             state = "env" if os.environ.get(f.env_var) else "saved" if saved.get(f.key) else "unset"
@@ -97,7 +97,7 @@ async def settings_save_source(
     store = svc.credential_store
     to_clear = _fields_to_clear(schema, values, clear or [])
     submitted = {f.key: (values.get(f.key) or "").strip() or None for f in schema.fields}
-    stored = await store.list_for(name)
+    stored = await store.readable_for(name)
     merged = {
         f.key: None if f.key in to_clear else submitted[f.key] or stored.get(f.key)
         for f in schema.fields

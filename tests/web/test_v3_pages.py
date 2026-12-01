@@ -236,7 +236,10 @@ def test_recent_activity_pages_and_reports_truncation(client) -> None:  # noqa: 
 def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  # noqa: F811
     r = client.get(path)
     assert r.status_code == 200
-    assert f'<h1 class="page-title">{heading}</h1>' in r.text and "/static/misc.js?v=" in r.text
+    script = {"Search": "search", "Inbox": "inbox", "Agents": "agents"}[heading]
+    assert (
+        f'<h1 class="page-title">{heading}</h1>' in r.text and f"/static/{script}.js?v=" in r.text
+    )
 
 
 def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811

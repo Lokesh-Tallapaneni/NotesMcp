@@ -91,3 +91,30 @@ def test_s06_off_by_default_and_unsupported_browsers_say_so() -> None:
         "return [NM.reminders.settings(), NM.reminders.supported(), NM.reminders.permission()];"
     )
     assert out == [{"on": False, "lead": 10}, False, "unsupported"]
+
+
+_ON = """
+globalThis.localStorage = { getItem: function () { return JSON.stringify({ on: true, lead: 10 }); }, setItem: function () {} };
+window.Notification = function () {}; window.Notification.permission = "granted";
+var calls = 0; NM.api = function () { calls += 1; return Promise.resolve({ items: [] }); };
+var granted = [];
+"""
+
+
+def test_a_tab_without_the_reminder_lock_does_not_poll() -> None:
+    out = run(
+        _ON
+        + """
+globalThis.navigator = { locks: { request: function (name, cb) { granted.push(cb); return new Promise(function () {}); } } };
+NM.reminders.start();
+var before = calls;
+granted[0]();
+return [before, calls, granted.length];
+"""
+    )
+    assert out == [0, 1, 1]
+
+
+def test_without_the_locks_api_every_tab_still_polls() -> None:
+    out = run(_ON + "globalThis.navigator = {}; NM.reminders.start(); return calls;")
+    assert out == 1

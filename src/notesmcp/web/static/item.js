@@ -27,33 +27,31 @@
     host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
   }
 
-  var SRC_TITLE = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
   var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;
     document.querySelectorAll("#edit-body, #meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
     if (!on) return;
-    var name = SRC_TITLE[view.source] || view.source;
+    var name = NM.SOURCE_NAMES[view.source] || view.source;
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
-    box.innerHTML = '<h2 class="h2" id="na-h">' + NM.title(view.item.title) + ' <span class="meta">not synced</span></h2><p style="margin:8px 0 12px">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (NM.safeUrl(view.external_url) ? '<a class="btn" href="' + NM.esc(NM.safeUrl(view.external_url)) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
+    box.innerHTML = '<h2 class="h2" id="na-h">' + NM.title(view.item.title) + ' <span class="meta">not synced</span></h2><p class="u-my-8-12">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
+      '<div class="s-58703f1">' + (NM.safeUrl(view.external_url) ? '<a class="btn" href="' + NM.esc(NM.safeUrl(view.external_url)) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
     box.setAttribute("data-request", "Please give me access to " + view.item.title + " (" + name + (view.external_id ? " " + view.external_id : "") + ").");
   }
   function remoteFiles(view) {
     var box = $("remote-att"), files = view.remote_attachments || [];
     box.hidden = !files.length;
     if (!files.length) { box.innerHTML = ""; return; }
-    var kb = function (n) { return n == null ? "" : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB"; };
-    box.innerHTML = '<h3 class="meta" style="margin:16px 0 6px">From ' + NM.esc(SRC_TITLE[view.source] || view.source) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
-      return '<div class="row" style="padding:8px 0"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(kb(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(SRC_TITLE[f.from] || f.from) + "</div></div></div>";
-    }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(SRC_TITLE[view.source] || view.source) + " sign-in never reaches the browser.</p>";
+    box.innerHTML = '<h3 class="meta s-cafd282">From ' + NM.esc(NM.SOURCE_NAMES[view.source] || view.source) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
+      return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.SOURCE_NAMES[f.from] || f.from) + "</div></div></div>";
+    }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(NM.SOURCE_NAMES[view.source] || view.source) + " sign-in never reaches the browser.</p>";
   }
   var sourceState = null;
   /* An item from a source that is not connected cannot be changed: say so on the control instead of failing on click. */
   function applySourceState() {
     var off = sourceState === "setup" && v && v.source !== "local";
-    var why = "Connect " + (SRC_TITLE[v && v.source] || (v && v.source)) + " to change this.";
+    var why = "Connect " + (NM.SOURCE_NAMES[v && v.source] || (v && v.source)) + " to change this.";
     document.querySelectorAll("#actions [data-do], #cm-send").forEach(function (el) {
       if (off) { if (!el.disabled) { el.disabled = true; el.setAttribute("data-source-off", ""); el.title = why; } }
       else if (el.hasAttribute("data-source-off")) { el.disabled = false; el.removeAttribute("data-source-off"); el.removeAttribute("title"); }
@@ -62,12 +60,12 @@
   function syncNote(view) {
     var box = $("sync-note");
     if (view.source === "local") { box.hidden = true; return; }
-    NM.api("/api/v1/nav/counts").then(function (d) {
+    NM.navCounts().then(function (d) {
       var s = d.sources.filter(function (x) { return x.name === view.source; })[0];
       sourceState = s ? s.state : null;
       applySourceState();
       if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
-      var name = SRC_TITLE[s.name] || s.name;
+      var name = NM.SOURCE_NAMES[s.name] || s.name;
       var age = s.age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.age_secs * 1000).toISOString());
       box.hidden = false;
       box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "setup" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
@@ -101,18 +99,18 @@
     // The project is a link back to its page, like the ancestors after it.
     var project = v.project_name ? (it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name)) : "";
     $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
-    var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
+    var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
     $("meta").innerHTML = (it.is_task ? "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
-      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (local && !it.archived ? ' <button type="button" class="btn" data-do="mktask" style="height:28px">Make it a task</button>' : "")) + "</dd></div>" +
-      (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
-      (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
-      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
+      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (local && !it.archived ? ' <button type="button" class="btn s-3a8bc58" data-do="mktask">Make it a task</button>' : "")) + "</dd></div>" +
+      (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field s-30e741d" id="plan-sel">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
+      (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field s-30e741d" id="repeat-sel"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
+      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field s-30e741d" id="prio-sel"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
       // Local items take any name (suggestions are names used lately); a synced item shows its source's.
-      (it.is_task && local && !it.archived ? '<div><dt><label for="assignee-in">Assignee</label></dt><dd><input class="field" id="assignee-in" list="assignee-list" maxlength="100" autocomplete="off" placeholder="Nobody" value="' + NM.esc(it.assignee || "") + '" style="width:min(220px,100%)"><datalist id="assignee-list"></datalist></dd></div>'
+      (it.is_task && local && !it.archived ? '<div><dt><label for="assignee-in">Assignee</label></dt><dd><input class="field s-9858dc4" id="assignee-in" list="assignee-list" maxlength="100" autocomplete="off" placeholder="Nobody" value="' + NM.esc(it.assignee || "") + '"><datalist id="assignee-list"></datalist></dd></div>'
         : it.assignee ? "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>" : "") +
       // Project is set here, in the open; Source only shows when there is more than one.
-      (local || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (local && !it.archived ? ' <button type="button" class="btn quiet" data-pal="move" style="height:28px">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
+      (local || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (local && !it.archived ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
       (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
@@ -120,7 +118,7 @@
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
-    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(SRC_TITLE[v.source] || v.source) + " ↗</a>";
+    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(NM.SOURCE_NAMES[v.source] || v.source) + " ↗</a>";
     if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
     if (it.is_task) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
@@ -160,9 +158,9 @@
     if (v.source === "local") { $("comments").hidden = true; return; }
     NM.api("/api/v1/items/" + id + "/comments").then(function (c) {
       $("comments").hidden = false;
-      $("cm-note").textContent = "Posts to " + (SRC_TITLE[v.source] || v.source) + " as you";
+      $("cm-note").textContent = "Posts to " + (NM.SOURCE_NAMES[v.source] || v.source) + " as you";
       $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
-        return '<div class="row" style="align-items:flex-start;padding:10px 0"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div style="white-space:pre-wrap">' + NM.esc(m.body) + "</div></div></div>";
+        return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';
     }).catch(function (e) {
       $("comments").hidden = false;
@@ -182,15 +180,28 @@
     NM.api("/api/v1/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
   });
 
-  function load() {
-    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) {
+  var refresh = NM.page({
+    host: function () { return $("err"); },
+    // History starts with the view, not after it; the view request reports a failure.
+    load: function () {
+      var history = NM.api("/api/v1/items/" + id + "/history?limit=20");
+      history.catch(function () {});
+      return NM.api("/api/v1/items/" + id + "/view").then(function (d) { return { view: d, history: history }; });
+    },
+    render: function (r) {
+      v = r.view; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments();
+      r.history.then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {});
+    },
+    failed: function (e) {
       if (e.status !== 404) { shown(); $("err").textContent = "Could not load: " + e.message; return; }
       var wait = $("page-loading");
       if (wait) wait.remove();
       $("page").hidden = true;
-      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b style="display:block;font-size:16px;color:var(--ink)">This item no longer exists</b><p style="margin:8px 0 12px">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
-    });
-  }
+      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p class="u-my-8-12">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
+    },
+    when: function () { return $("body-edit").hidden && document.activeElement !== $("title"); },
+  });
+  var load = refresh.load;
 
   var changes = [], histFilter = "all";
   function paintHistory() {
@@ -341,9 +352,9 @@
   });
   function planChoice() {
     if (!v.plan) return "none";
-    var today = new Date(), iso = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    var iso = NM.todayKey();
     if (v.plan.day <= iso) return v.plan.evening && v.plan.day === iso ? "evening" : "today";
-    var t = new Date(today.getTime() + 86400000), tomorrow = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+    var tomorrow = NM.addDays(iso, 1);
     return v.plan.day === tomorrow ? "tomorrow" : "later";
   }
   document.addEventListener("change", function (e) {
@@ -459,6 +470,4 @@
     }
   });
   load();
-  var refresh = NM.live(function () { if ($("body-edit").hidden && document.activeElement !== $("title")) load(); }, 60000);
-  document.addEventListener("nm:changed", refresh);
 })();

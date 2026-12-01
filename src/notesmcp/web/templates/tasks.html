@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 .filter-btn{display:none}
 dialog.sheet{border:0;padding:8px 16px 24px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
@@ -22,28 +23,24 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 @media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
 </style>{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">Tasks</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
-</header>
+{% call page_head("Tasks") %}
+  <div class="hstack"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
+{% endcall %}
 
-<div class="tabs ink" role="tablist" aria-label="Task views" id="tabs" style="min-height:44px"></div>
+<div class="tabs ink s-99fb937" role="tablist" aria-label="Task views" id="tabs"></div>
 
-<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0">
-  <input class="field" id="filter" type="search" placeholder="Search title, #tag, project or assignee" style="width:min(320px,100%)" aria-label="Search tasks">
-  <label class="muted filter-row" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="assigned-me"> Assigned to me</label>
-  <label class="muted filter-row" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="show-done"> Show done</label>
-  <span class="muted group-ctl" style="margin-left:auto">Group by</span>
+<div class="s-aed5bfb">
+  <input class="field s-3d7a598" id="filter" type="search" placeholder="Search title, #tag, project or assignee" aria-label="Search tasks">
+  <label class="muted filter-row s-25b5288"><input type="checkbox" id="assigned-me"> Assigned to me</label>
+  <label class="muted filter-row s-25b5288"><input type="checkbox" id="show-done"> Show done</label>
+  <span class="muted group-ctl s-6d00061">Group by</span>
   <div class="seg group-ctl" id="group" role="group" aria-label="Group by">
     <button type="button" data-g="project" aria-pressed="true">Project</button>
     <button type="button" data-g="status" aria-pressed="false">Status</button>
     <button type="button" data-g="due" aria-pressed="false">Due</button>
     <button type="button" data-g="none" aria-pressed="false">None</button>
   </div>
-  <div class="group-ctl" style="position:relative"><button type="button" class="btn" id="open-display" aria-haspopup="true" aria-expanded="false" aria-controls="display-pop">Display</button><div id="display-pop" class="menu" role="dialog" aria-label="Display" hidden style="position:absolute;right:0;left:auto;top:calc(100% + 6px);min-width:260px;padding:14px"></div></div>
+  <div class="group-ctl s-d461c96"><button type="button" class="btn" id="open-display" aria-haspopup="true" aria-expanded="false" aria-controls="display-pop">Display</button><div id="display-pop" class="menu" role="dialog" aria-label="Display" hidden style="position:absolute;right:0;left:auto;top:calc(100% + 6px);min-width:260px;padding:14px"></div></div>
 </div>
 
 <div class="bulkbar" id="bulk" hidden>
@@ -55,27 +52,27 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <button type="button" class="btn" data-pal="tag">Tag…</button>
   <button type="button" class="btn" data-pal="assign">Assign…</button>
   <button type="button" class="btn" data-bulk="archive">Archive</button>
-  <button type="button" class="btn" data-bulk="clear" style="margin-left:auto">Clear</button>
+  <button type="button" class="btn s-6d00061" data-bulk="clear">Clear</button>
 </div>
 
 <div class="cols no-peek" id="task-cols">
-  <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %}" aria-label="Task list" style="overflow:hidden">
-    <div class="task task-head" style="cursor:default;min-height:34px;color:var(--ink-2);font-size:12px;font-weight:500" aria-hidden="true">
+  <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %}" aria-label="Task list" class="u-clip">
+    <div class="task task-head s-010f5b3" aria-hidden="true">
       <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span class="t-due">Due</span><span class="t-src">Source</span>
     </div>
-    <div id="list" aria-live="polite"><div style="padding:16px"><div class="skeleton" style="width:60%"></div></div></div>
+    <div id="list" aria-live="polite"><div class="u-pad-16"><div class="skeleton s-69a0fd5"></div></div></div>
   </section>
   <aside class="panel peek" id="peek" aria-label="Peek"><p class="muted">Select a task to peek. <kbd>Space</kbd></p></aside>
 </div>
 
-<dialog id="view-dialog" class="panel" aria-labelledby="vd-h" style="padding:20px;width:min(420px,94vw);color:var(--ink)">
+<dialog id="view-dialog" class="panel dialog-box" aria-labelledby="vd-h" style="--dialog-w:420px">
   <form id="view-form" method="dialog">
-    <h2 class="h2" id="vd-h" style="font-size:18px">Save this view</h2>
-    <p class="meta" style="margin:6px 0 12px">Keeps the current tab, filters, grouping and order under a name.</p>
-    <label class="meta" for="vd-name" style="display:block;margin-bottom:4px">Name</label>
-    <input class="field" id="vd-name" maxlength="60" autocomplete="off" style="width:100%" placeholder="Checkout this sprint">
+    <h2 class="h2 u-text-18" id="vd-h">Save this view</h2>
+    <p class="meta s-c8ccf97">Keeps the current tab, filters, grouping and order under a name.</p>
+    <label class="meta s-95eb79a" for="vd-name">Name</label>
+    <input class="field s-0466783" id="vd-name" maxlength="60" autocomplete="off" placeholder="Checkout this sprint">
     <p id="vd-err" class="due-over" role="alert"></p>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
   </form>
 </dialog>
 <dialog id="sheet" class="sheet" aria-label="Filter and display">

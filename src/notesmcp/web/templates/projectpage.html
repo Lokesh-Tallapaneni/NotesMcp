@@ -1,36 +1,33 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>
-    <h1 class="page-title" id="title">Project</h1>
-    <p class="page-sub" id="sub">Loading…</p>
-  </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
-</header>
+{% set crumbs %}<nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>{% endset %}
+{% call page_head("Project", title_id="title", before=crumbs) %}
+  <div class="hstack wrap"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
+{% endcall %}
 <div id="error" class="due-over" role="alert" hidden></div>
-<div class="panel" id="tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:hidden;margin:0 0 24px"></div>
-<dialog id="update-dialog" class="panel" aria-labelledby="ud-h" style="padding:20px;width:min(520px,94vw);color:var(--ink)">
+<div class="panel s-b7dc019" id="tiles"></div>
+<dialog id="update-dialog" class="panel dialog-box" aria-labelledby="ud-h" style="--dialog-w:520px">
   <form id="update-form" method="dialog">
-    <h2 class="h2" id="ud-h" style="font-size:18px">Post an update</h2>
-    <label class="meta" for="ud-body" style="display:block;margin:12px 0 4px">What changed</label>
-    <textarea class="field" id="ud-body" rows="4" maxlength="2000" style="width:100%" placeholder="Contract review slipped; wallets are queued behind it."></textarea>
-    <label class="meta" for="ud-health" style="display:block;margin:12px 0 4px">Mark the project</label>
+    <h2 class="h2 u-text-18" id="ud-h">Post an update</h2>
+    <label class="meta s-9f45cd8" for="ud-body">What changed</label>
+    <textarea class="field s-0466783" id="ud-body" rows="4" maxlength="2000" placeholder="Contract review slipped; wallets are queued behind it."></textarea>
+    <label class="meta s-9f45cd8" for="ud-health">Mark the project</label>
     <select class="field" id="ud-health"><option value="">Leave as is</option><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="off_track">Off track</option></select>
     <p id="ud-err" class="due-over" role="alert"></p>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
   </form>
 </dialog>
 <div class="cols">
   <div>
     <section aria-labelledby="h-burn">
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-burn">Burn-up</h2><span class="meta">Weekly · last 4 weeks</span></div>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-burn">Burn-up</h2><span class="meta">Weekly · last 4 weeks</span></div>
       <div id="burn"></div>
     </section>
     <section class="section" aria-labelledby="h-tasks">
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
-      <form id="add-task" style="display:flex;gap:8px;margin:8px 0" aria-label="Add a task to this project">
-        <input class="field" id="add-task-input" style="flex:1" placeholder="+ Add task  (Call Sam fri #payments)" autocomplete="off" aria-label="Add task to this project">
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
+      <form class="s-ebf8416" id="add-task" aria-label="Add a task to this project">
+        <input class="field s-97445a8" id="add-task-input" placeholder="+ Add task  (Call Sam fri #payments)" autocomplete="off" aria-label="Add task to this project">
         <button type="submit" class="btn">Add</button>
       </form>
       <p class="due-over" id="add-task-err" role="alert"></p>
@@ -43,11 +40,11 @@
   </div>
   <aside>
     <section aria-labelledby="h-sub" id="sub-sec" hidden>
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-sub">Sub-projects</h2><span class="meta" id="sub-n"></span></div>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-sub">Sub-projects</h2><span class="meta" id="sub-n"></span></div>
       <div id="subprojects"></div>
     </section>
     <section aria-labelledby="h-block" id="blocking-sec" hidden>
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-block">Blocking the most</h2></div>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-block">Blocking the most</h2></div>
       <div id="blocking"></div>
     </section>
     <section class="section" aria-labelledby="h-next" id="next-sec" hidden>

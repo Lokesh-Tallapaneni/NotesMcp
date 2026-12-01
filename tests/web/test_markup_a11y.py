@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
-_BAR = re.compile(r'<div class="bar"[^>]*>')
+_BAR = re.compile(r'<div class="bar(?: s-[0-9a-f]{7})?"[^>]*>')
 
 
 def _bars() -> list[tuple[str, str]]:
@@ -41,5 +41,9 @@ def test_the_saved_view_delete_button_is_not_a_child_of_the_tablist_for_assistiv
     assert button is not None
     assert 'aria-hidden="true"' in button.group(0)
     assert 'tabindex="-1"' in button.group(0)
-    assert "min-width:28px" in button.group(0)
+    # The 28 px minimum width is a class now: the button carries it and the stylesheet defines it.
+    cls = re.search(r"class=\"[^\"]*(s-[0-9a-f]{7})", button.group(0))
+    assert cls
+    css = (WEB / "static" / "ds.css").read_text("utf-8")
+    assert "min-width: 28px" in css[css.index(f".{cls.group(1)} {{") :][:120]
     assert 'e.key === "Delete"' in js

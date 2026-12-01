@@ -192,6 +192,24 @@ class CatalogMixin:
                     grouped.setdefault(str(row["item_id"]), set()).add(str(row["tag_id"]))
         return {k: frozenset(v) for k, v in grouped.items()}
 
+    async def get_tag_names_for_items(self, item_ids: list[str]) -> dict[str, list[str]]:
+        """``{item_id: sorted tag names}`` for the given items; items without tags are omitted."""
+        if not item_ids:
+            return {}
+        conn = self._require_conn()
+        grouped: dict[str, list[str]] = {}
+        for start in range(0, len(item_ids), 500):
+            chunk = item_ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                "SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id "
+                f"WHERE it.item_id IN ({placeholders}) ORDER BY t.name",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    grouped.setdefault(str(row["item_id"]), []).append(str(row["name"]))
+        return grouped
+
     async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
         """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
 

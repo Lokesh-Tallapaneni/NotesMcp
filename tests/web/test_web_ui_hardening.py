@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.web import shared_client
+
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
 STATIC = WEB / "static"
 SCRIPTS = sorted(STATIC.glob("*.js"))
@@ -14,6 +16,8 @@ OWN_SCRIPTS = [p for p in SCRIPTS if "min" not in p.name]
 
 
 def _text(path: Path) -> str:
+    if path.name == "ds.js":
+        return shared_client.text()
     return path.read_text(encoding="utf-8")
 
 
@@ -87,7 +91,7 @@ def test_settings_tabs_are_complete_aria_tabs() -> None:
 
 
 def test_the_agents_page_explains_a_missing_admin_key() -> None:
-    misc = _text(STATIC / "misc.js")
+    misc = _text(STATIC / "agents.js")
     assert "needs an admin key" in misc and "e.status !== 403" in misc
 
 
@@ -106,7 +110,7 @@ def test_forced_colours_are_handled() -> None:
 
 
 def test_status_mark_glyphs_follow_the_theme() -> None:
-    ds = _text(STATIC / "ds.js")
+    ds = _text(STATIC / "ds.js") + _text(STATIC / "ds.css")
     assert ds.count("var(--surface") >= 2
 
 
@@ -117,12 +121,12 @@ def test_status_marks_have_no_hard_coded_white() -> None:
 
 def test_graph_page_controls_wrap_on_narrow_screens() -> None:
     page = _text(STATIC.parent / "templates" / "graphpage.html")
-    assert '<div style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert '<div class="hstack wrap">' in page
     assert '<div style="display:flex;gap:8px">' not in page
 
 
 def test_agents_forbidden_state_replaces_the_loading_subtitle() -> None:
-    misc = _text(STATIC / "misc.js")
+    misc = _text(STATIC / "agents.js")
     forbidden = misc[misc.index("e.status !== 403") :]
     assert '$("sub").textContent = "Managing agents needs an admin key."' in forbidden
 
@@ -203,7 +207,7 @@ def test_titles_are_isolated_from_the_text_around_them() -> None:
 
 def test_the_api_keys_table_scrolls_inside_its_panel_on_a_narrow_screen() -> None:
     settings = _text(STATIC / "settings.js")
-    wrapped = '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key'
+    wrapped = '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key'
     assert wrapped in settings
 
 
@@ -256,7 +260,7 @@ def test_the_retired_legacy_shell_is_gone_and_nothing_points_at_it() -> None:
 
 
 def test_source_tags_have_no_native_tooltip_but_keep_their_name_for_screen_readers() -> None:
-    text = (STATIC / "ds.js").read_text(encoding="utf-8")
+    text = shared_client.text()
     start = text.index("NM.srcTag = function")
     body = text[start : text.index("};", start)]
     assert 'title="' not in body and 'aria-label="' in body and 'data-tip="' in body
@@ -266,7 +270,7 @@ def test_shortcut_labels_are_not_hard_coded_per_platform() -> None:
     """C6: the command key is written once (NM.keyLabel or data-mod), never as a literal."""
     offenders = []
     for path in [*sorted(STATIC.glob("*.js")), *sorted((WEB / "templates").rglob("*.html"))]:
-        if path.name in {"ds.js", "htmx.min.js"}:
+        if path.name in shared_client.NAMES:
             continue
         text = path.read_text(encoding="utf-8")
         if "⌘" in text or "<kbd>Ctrl</kbd>" in text:

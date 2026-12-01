@@ -8,10 +8,10 @@
   var view = null;
 
   function tile(label, value, sub, cls) {
-    return '<div style="padding:14px 18px;border-right:1px solid var(--line)"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + '" style="font-size:28px;line-height:36px;font-weight:600">' + value + (sub ? ' <span class="meta" style="font-size:13px;font-weight:400">' + sub + "</span>" : "") + "</div></div>";
+    return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + ' s-4bdfdaa">' + value + (sub ? ' <span class="meta s-57a3141">' + sub + "</span>" : "") + "</div></div>";
   }
   function line(t, detail) {
-    return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
+    return '<div class="row s-fdd09d8">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
   }
   function burnup(points, width) {
     // Drawn at the real width, so text keeps the type scale instead of scaling with the SVG; the right pad keeps the last date inside.
@@ -27,7 +27,7 @@
     view = d;
     var c = d.counts, health = d.health;
     document.title = d.project.name + " · NotesMCP";
-    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + '" style="font-size:13px;vertical-align:middle">' + HEALTH[health][0] + "</span>";
+    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + ' s-0e09fe0">' + HEALTH[health][0] + "</span>";
     $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
@@ -35,11 +35,11 @@
     $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
       var mine = u.author === "web" || u.author === "local";
       var h = u.health ? ' <span class="pill ' + HEALTH[u.health][1] + '">' + HEALTH[u.health][0] + "</span>" : "";
-      return '<div class="row" style="align-items:flex-start;padding:12px 0"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div style="white-space:pre-wrap">' + NM.esc(u.body) + "</div></div></div>";
+      return '<div class="row s-b168b8b"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div class="s-a548ea7">' + NM.esc(u.body) + "</div></div></div>";
     }).join("") : '<div class="empty">No updates yet. Post one when the plan changes.</div>';
     $("tasks-n").textContent = d.tasks.length + " open";
     $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
-      var due = t.status === "overdue" ? '<span class="due-over">' + t.days_overdue + " days overdue</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
+      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
       return line(t, due + (t.waiting_on ? " · waits on " + t.waiting_on : ""));
     }).join("") : '<div class="empty">Nothing open in this project.</div>';
     // The side sections are drawn only when they have something in them.
@@ -47,8 +47,8 @@
     $("next-sec").hidden = !d.next_due.length;
     $("notes-sec").hidden = !d.notes.length;
     $("blocking").innerHTML = d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("");
-    $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
-    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
+    $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row s-9efc871"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
+    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
   /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
   function place(projects) {
@@ -60,14 +60,18 @@
     var kids = tree.filter(function (e) { return e.project.parent_id === pid; });
     $("sub-sec").hidden = !kids.length;
     $("sub-n").textContent = kids.length ? String(kids.length) : "";
-    $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
+    $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row s-9efc871"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
   }
-  function load() {
-    NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
-    return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view")).then(function (d) { $("error").hidden = true; render(d); }).catch(function (e) {
-      $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = "";
-    });
-  }
+  var refresh = NM.page({
+    host: function () { return $("error"); },
+    load: function () {
+      NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
+      return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view"));
+    },
+    render: function (d) { $("error").hidden = true; render(d); },
+    failed: function (e) { $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = ""; },
+  });
+  var load = refresh.load;
   var dlg = $("update-dialog");
   document.addEventListener("click", function (e) {
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
@@ -102,6 +106,5 @@
       return load();
     }).catch(function (err) { $("add-task-err").textContent = err.message; }).then(function () { NM.quickAdd.busyUi(form, input, false); input.focus(); });
   });
-  var refresh = NM.live(load, 60000);
-  document.addEventListener("nm:changed", refresh);
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main .row")); });
 })();

@@ -67,6 +67,7 @@ class BackgroundSync:
     async def _tick(self) -> None:
         now = datetime.now(UTC)
         await purge_expired(self._service, now=now)
+        due: list[str] = []
         for name, source in list(self._service.sources.items()):
             if is_local(name):
                 continue
@@ -84,11 +85,13 @@ class BackgroundSync:
                 continue
             if not self._service.is_stale_at(name, status, now=now):
                 continue
-            await self._sync_one(name)
+            due.append(name)
+        # Sources are independent, so their network syncs overlap, as sync_all does.
+        await asyncio.gather(*(self._sync_one(name) for name in due))
 
     async def _sync_one(self, name: str) -> None:
         try:
-            await self._service.sync_source(name)
+            await self._service.sync_source(name, join_running=True)
         except RateLimitFloorReached as e:
             logger.info(
                 "background_sync_skipped_ratelimit",

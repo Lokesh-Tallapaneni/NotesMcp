@@ -87,6 +87,46 @@ class AggregatesMixin:
             row = await cur.fetchone()
         return int(row["n"]) if row else 0
 
+    async def count_items_by_source(
+        self,
+        *,
+        assigned_to_me: bool | None = None,
+        done: bool | None = None,
+        include_archived: bool = True,
+    ) -> dict[str, int]:
+        """``count_items`` for every source at once, in one grouped query."""
+        conn = self._require_conn()
+        wheres = ["is_placeholder = 0"]
+        params: list[Any] = []
+        if assigned_to_me is not None:
+            wheres.append("assigned_to_me = ?")
+            params.append(int(assigned_to_me))
+        if done is not None:
+            wheres.append("done = ?")
+            params.append(int(done))
+        if not include_archived:
+            wheres.append("archived = 0")
+        async with conn.execute(
+            "SELECT source, COUNT(*) AS n FROM items WHERE "
+            + " AND ".join(wheres)
+            + " GROUP BY source",
+            params,
+        ) as cur:
+            return {str(row["source"]): int(row["n"]) async for row in cur}
+
+    async def assigned_external_ids(self, source: str) -> set[str]:
+        """The ``external_id`` of every real item of ``source`` flagged assigned to me.
+
+        Archived and snoozed items are included; only the ids are read, never the rows.
+        """
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT external_id FROM items WHERE is_placeholder = 0 AND source = ? "
+            "AND assigned_to_me = 1 AND external_id IS NOT NULL AND external_id != ''",
+            (source,),
+        ) as cur:
+            return {str(row["external_id"]) async for row in cur}
+
     async def tally_by(
         self, column: str, *, source: str | None = None, include_archived: bool = False
     ) -> dict[str, ItemTally]:

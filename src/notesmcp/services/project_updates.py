@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.services._shared import require_project
 
 HEALTHS = ("on_track", "at_risk", "off_track")
-MAX_UPDATE_CHARS = 2000
+MAX_UPDATE_CHARS = limits.MAX_PROJECT_UPDATE_CHARS
 MAX_LIST = 200
 
 

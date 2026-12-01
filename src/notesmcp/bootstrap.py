@@ -27,7 +27,7 @@ import os
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
-from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
@@ -127,7 +127,11 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
             "NOTESMCP_POSTGRES_URL (see README 'Data store'). `notesmcp --doctor` still checks a "
             "Postgres schema."
         )
-    cache = UnifiedCache(path=str(settings.sqlite_path), attachments_path=settings.attachments_path)
+    cache = UnifiedCache(
+        path=str(settings.sqlite_path),
+        attachments_path=settings.attachments_path,
+        keep_migration_backups=settings.migration_backups_keep,
+    )
     await cache.open()
     await cache.migrate()
     master_key = load_or_generate()
@@ -139,8 +143,8 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
     logger.info(
         "opened aggregator",
         extra={
-            "sources": [n for n in names if not isinstance(sources.get(n), UnconfiguredSource)],
-            "needs_setup": [n for n in names if isinstance(sources.get(n), UnconfiguredSource)],
+            "sources": [n for n in names if not is_unconfigured(sources.get(n))],
+            "needs_setup": [n for n in names if is_unconfigured(sources.get(n))],
             "credential_store_locked": credential_store.is_locked,
             "master_key_source": master_key.source,
         },

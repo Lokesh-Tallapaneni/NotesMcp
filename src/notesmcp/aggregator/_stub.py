@@ -132,4 +132,9 @@ class UnconfiguredSource:
         )
 
 
+def is_unconfigured(source: object) -> bool:
+    """True for the placeholder standing in for a source with no saved credentials."""
+    return isinstance(source, UnconfiguredSource)
+
+
 __all__ = ["UnconfiguredSource"]

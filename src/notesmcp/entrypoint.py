@@ -131,6 +131,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.backup:
         _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
         print(f"backup written to {args.backup}")
+        print(
+            "master.key is not in this backup: keep a copy of it separately, or the credentials "
+            "saved for sources cannot be read from a restored copy."
+        )
     elif args.reset_password:
         _run_with_cache(_clear_password)
         print("sign-in password cleared; the master key signs in again")
@@ -301,7 +305,10 @@ def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
     from notesmcp.cache.unified import UnifiedCache
 
     async def _go() -> None:
-        cache = UnifiedCache(path=str(Settings().sqlite_path))
+        settings = Settings()
+        cache = UnifiedCache(
+            path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
+        )
         await cache.open()
         try:
             await cache.migrate()
@@ -349,7 +356,10 @@ def _run_mint_key(
     from notesmcp.security import api_keys
 
     async def _mint() -> str:
-        cache = UnifiedCache(path=str(Settings().sqlite_path))
+        settings = Settings()
+        cache = UnifiedCache(
+            path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
+        )
         await cache.open()
         await cache.migrate()
         try:

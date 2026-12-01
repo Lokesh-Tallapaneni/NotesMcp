@@ -271,16 +271,16 @@ class RelationshipsMixin:
         async with conn.execute("SELECT from_item_id, to_item_id FROM item_links") as cur:
             return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
 
-    async def change_stamp(self) -> tuple[int, int]:
-        """A value that changes whenever the database does, from this process or another.
+    async def change_stamp(self) -> int:
+        """A number that moves only when the graph's inputs change: item columns it reads, edges.
 
-        ``total_changes`` counts every row this connection wrote (trigger writes and rolled-back
-        ones too); ``PRAGMA data_version`` moves when another connection commits to the file.
+        Kept by triggers in the database (see migration 0035), so a write from another connection
+        or process moves it too, and unrelated writes (a key's last use, a plan) do not.
         """
         conn = self._require_conn()
-        async with conn.execute("PRAGMA data_version") as cur:
+        async with conn.execute("SELECT n FROM graph_version WHERE id = 1") as cur:
             row = await cur.fetchone()
-        return conn.total_changes, int(row[0]) if row else 0
+        return int(row[0]) if row else 0
 
     async def load_relationship_rows(
         self,

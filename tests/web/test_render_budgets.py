@@ -25,7 +25,7 @@ def test_the_tree_draws_items_without_a_parent_a_page_at_a_time() -> None:
     assert "fetchKids(n.id, false)" in js
 
 
-@pytest.mark.parametrize("name", ["upcoming.js", "reminders.js", "misc.js"])
+@pytest.mark.parametrize("name", ["upcoming.js", "reminders.js", "inbox.js"])
 def test_lists_that_never_show_a_body_ask_for_compact_rows(name: str) -> None:
     js = (STATIC / name).read_text(encoding="utf-8")
     calls = re.findall(r'"(?:/api/v1/queries/(?:find-items|search)\?|is_task=)[^"]*"', js)
@@ -82,7 +82,8 @@ def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
     # No local text filter left, and the "filters cover the loaded tasks" note is not about q.
     assert "indexOf(q) !== -1" not in js
     assert 'nextPage(state.tab !== "all" || state.mine || state.source !== "all")' in js
-    assert "if (mine !== loadSeq) return;" in js
+    # Only the newest answer paints: NM.page owns that guard (tested in test_ds_helpers).
+    assert "NM.page({" in js and "loadSeq" not in js
 
 
 def test_the_tree_keeps_keyboard_focus_on_the_toggle_after_redrawing() -> None:

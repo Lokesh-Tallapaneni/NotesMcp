@@ -16,7 +16,7 @@ ERRORS = json.loads((WORDING / "errors.json").read_text(encoding="utf-8"))
 
 
 def _readable_files() -> list[Path]:
-    files = [p for p in (WEB / "static").glob("*.js") if p.name != "htmx.min.js"]
+    files = list((WEB / "static").glob("*.js"))
     files += list((WEB / "templates").rglob("*.html"))
     files += [ROOT / "README.md"]
     return sorted(files)

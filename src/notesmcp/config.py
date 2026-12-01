@@ -213,12 +213,23 @@ class Settings(BaseSettings):
     azure_ratelimit_floor: int = 50
     todoist_ratelimit_floor: int = 50
 
+    def ratelimit_floor(self, source: str) -> int:
+        """Requests to keep in reserve for ``source``; 0 for a source that reports no limit."""
+        value = type(self).model_fields.get(f"{source}_ratelimit_floor") and getattr(
+            self, f"{source}_ratelimit_floor"
+        )
+        return int(value or 0)
+
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.
     archive_retention_days: int = 90
     # How long a create's idempotency_key keeps returning the first result; offline clients
     # replay queued creates, so this must outlast their longest time without a connection.
     idempotency_ttl_days: int = 30
+
+    # An upgrade that changes the database schema first copies the database aside; this many of
+    # the newest copies are kept and older ones are deleted.
+    migration_backups_keep: int = 3
 
     @field_validator("web_port")
     @classmethod
@@ -238,6 +249,13 @@ class Settings(BaseSettings):
     def _idempotency_ttl_in_range(cls, v: int) -> int:
         if not 1 <= v <= 365:
             raise ValueError(f"idempotency_ttl_days must be 1..365, got {v}")
+        return v
+
+    @field_validator("migration_backups_keep")
+    @classmethod
+    def _migration_backups_keep_in_range(cls, v: int) -> int:
+        if not 1 <= v <= 50:
+            raise ValueError(f"migration_backups_keep must be 1..50, got {v}")
         return v
 
     @model_validator(mode="after")

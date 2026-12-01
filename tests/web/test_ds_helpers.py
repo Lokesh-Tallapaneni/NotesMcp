@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from tests.web import shared_client
+
 DS = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "ds.js"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -378,7 +380,7 @@ def test_an_empty_bulk_selection_does_nothing() -> None:
     assert run_ds("NM.eachLimited([], () => { throw new Error('x'); })") == {"ok": [], "failed": []}
 
 
-@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "misc.js"])
+@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "inbox.js"])
 def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.itemActions." in text and "allSettled" not in text
@@ -509,13 +511,13 @@ def test_a_capture_into_a_project_names_the_project() -> None:
 
 def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_one() -> None:
     shell = (DS.parents[1] / "templates" / "shell.html").read_text(encoding="utf-8")
-    assert '<select class="field" name="project"' in shell
-    assert "projectId: projectId || null" in DS.read_text(encoding="utf-8")
+    assert re.search(r'<select class="field[^"]*" name="project"', shell)
+    assert "projectId: projectId || null" in shared_client.text()
 
 
 def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
     static = DS.parent
-    for name in ("admin.js", "misc.js"):
+    for name in ("admin.js", "inbox.js"):
         text = (static / name).read_text(encoding="utf-8")
         assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name
 
@@ -644,7 +646,7 @@ def test_every_project_picker_names_projects_by_path(name: str) -> None:
 
 
 def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() -> None:
-    source = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    source = (DS.parent / "inbox.js").read_text(encoding="utf-8")
     assert "data-move-open" in source and 'runPaletteAction("move")' in source
     assert "data-move=" not in source
 
@@ -652,9 +654,9 @@ def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() 
 def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:
     page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
     admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
-    assert '<select class="field" name="parent" aria-label="Inside project"' in page
+    assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
     # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
-    assert '<form id="create" style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert '<form id="create" class="hstack wrap">' in page
     assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
@@ -678,7 +680,7 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
 
 
 def test_search_snippets_drop_link_targets_and_table_rules() -> None:
-    script = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    script = (DS.parent / "search.js").read_text(encoding="utf-8")
     body = script[script.index("function unlinked(s)") :]
     body = body[: body.index("\n  }")]
     out = subprocess.run(
@@ -724,3 +726,589 @@ def test_a_toast_reserves_room_under_the_page_while_it_shows() -> None:
         " NM.toast('Another'); return [none, one, read()]; })()"
     )
     assert room[0] is None and room[1] == "72px" and room[2] == "72px"
+
+
+def test_a_summary_event_counts_as_every_change_it_stands_for() -> None:
+    count = run_ds(
+        "(NM.live.refreshers.push(function () {}), NM.onServerChange(5), NM.onServerChange(), "
+        "NM.pendingChanges())"
+    )
+    assert count == 6
+
+
+_BOOT = (
+    "(globalThis.EventSource = function () { this.addEventListener = function () {}; this.close = function () {}; }, "
+    "globalThis.MutationObserver = function () { this.observe = function () {}; }, "
+    "globalThis.fetch = function () { return new Promise(function () {}); }, "
+    "listeners.DOMContentLoaded.forEach(function (f) { f(); }), "
+)
+
+
+def test_a_page_with_no_list_does_not_count_changes() -> None:
+    refreshers = run_ds(_BOOT + "NM.live.refreshers.length)")
+    assert refreshers == 0, "only a page that lists things registers a refresher"
+
+
+def test_a_page_restored_from_the_back_forward_cache_refreshes_once() -> None:
+    calls = run_ds(
+        _BOOT + "(function () { var n = 0; NM.live.refreshers.push(function () { n += 1; }); "
+        "listeners.pageshow.forEach(function (f) { f({ persisted: true }); }); return n; })())"
+    )
+    assert calls == 1
+
+
+def test_overdue_text_is_built_in_one_place() -> None:
+    static = DS.parent
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(static.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "days overdue" in line and "overdueLabel" not in line and "days === 1" not in line
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    ("target", "typing"),
+    [
+        ("{tagName: 'SELECT'}", True),
+        ("{tagName: 'TEXTAREA'}", True),
+        ("{tagName: 'INPUT', type: 'text'}", True),
+        ("{tagName: 'DIV', isContentEditable: true}", True),
+        ("{tagName: 'INPUT', type: 'checkbox'}", False),
+        ("{tagName: 'BUTTON'}", False),
+    ],
+)
+def test_is_typing_knows_every_kind_of_field(target: str, typing: bool) -> None:
+    assert run_ds(f"NM.isTyping({{ target: {target} }})") is typing
+
+
+def test_no_page_hand_writes_its_own_typing_check() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "settings.js"  # its check is "is a field focused", not a key handler
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'tagName === "TEXTAREA"' in line or "INPUT|TEXTAREA|SELECT" in line
+    ]
+    assert offenders == ["ds.js:" + offenders[0].split(":")[1]], offenders
+
+
+@pytest.mark.parametrize(
+    ("source", "label", "code"),
+    [
+        ("gdrive", "Google Drive", "GD"),
+        ("dropbox", "Dropbox", "DB"),
+        ("s3", "Amazon S3", "S3"),
+        ("github", "GitHub", "GH"),
+        ("local", "Local notes", "MD"),
+    ],
+)
+def test_every_source_has_one_name_and_one_short_code(source: str, label: str, code: str) -> None:
+    assert run_ds(f"[NM.srcName('{source}'), NM.SOURCE_NAMES['{source}'] || 'Local notes']") == [
+        label,
+        label,
+    ]
+    assert run_ds(f"NM.srcCode('{source}')") == code
+
+
+def test_item_page_uses_the_shared_source_names() -> None:
+    assert "SRC_TITLE" not in (DS.parent / "item.js").read_text(encoding="utf-8")
+
+
+def test_no_script_reads_a_source_name_table_that_no_longer_exists() -> None:
+    text = "".join(path.read_text(encoding="utf-8") for path in DS.parent.glob("*.js"))
+    assert "SRC_NAMES" not in text and "SRC_TITLE" not in text
+
+
+SERVER_ZONE = (
+    "(document.querySelector = function (s) { return s.indexOf('server-zone') >= 0 "
+    "? { content: 'Pacific/Auckland' } : null; }, "
+)
+
+
+@pytest.fixture
+def browser_in_los_angeles(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+
+
+def test_a_day_label_uses_the_servers_zone_not_the_browsers(browser_in_los_angeles: None) -> None:
+    label = run_ds(SERVER_ZONE + "NM.day('2027-03-10T11:30:00Z'))")  # 00:30 on 11 Mar in Auckland
+    assert label == "Thu 11 Mar"
+
+
+def test_the_last_chart_day_is_today_in_the_servers_zone(browser_in_los_angeles: None) -> None:
+    days = run_ds(SERVER_ZONE + "[NM.recentDays(14), NM.ymdIn('Pacific/Auckland', new Date())])")
+    keys, today = days
+    assert len(keys) == 14 and len(set(keys)) == 14 and keys == sorted(keys)
+    assert keys[-1] == today
+
+
+def test_snooze_choices_are_times_on_the_servers_clock(browser_in_los_angeles: None) -> None:
+    out = run_ds(
+        SERVER_ZONE
+        + "NM.snoozeChoices(new Date('2026-12-01T00:00:00Z')).map(function (c) { return "
+        "[c.label, new Intl.DateTimeFormat('en-GB', { timeZone: 'Pacific/Auckland', hour: '2-digit', "
+        "minute: '2-digit', hour12: false }).format(c.until), NM.ymdIn('Pacific/Auckland', c.until)]; }))"
+    )
+    # 00:00Z is 13:00 on 1 Dec in Auckland: later today 17:00, tomorrow and next Monday at 08:30
+    assert out == [
+        ["Later today", "17:00", "2026-12-01"],
+        ["Tomorrow", "08:30", "2026-12-02"],
+        ["Next week", "08:30", "2026-12-07"],
+    ]
+
+
+_STREAM = (
+    "(globalThis.__timers = [], globalThis.setInterval = function (f) { __timers.push(f); return 0; }, "
+    "globalThis.EventSource = function () { globalThis.__es = this; this.addEventListener = function () {}; "
+    "this.close = function () {}; }, "
+    "globalThis.MutationObserver = function () { this.observe = function () {}; }, "
+    "globalThis.fetch = function () { return new Promise(function () {}); }, "
+    "listeners.DOMContentLoaded.forEach(function (f) { f(); }), "
+)
+
+_POLL = (
+    "(function () { var n = 0, real = Date.now(), shift = 0; NM.live(function () { n += 1; }, 60000); "
+    "Date.now = function () { return real + shift; }; "
+    "for (var i = 0; i < 5; i++) { shift += 61000; __timers.forEach(function (f) { f(); }); } return n; })()"
+)
+
+
+def test_a_list_polls_every_minute_when_there_is_no_live_stream() -> None:
+    assert run_ds(_STREAM + _POLL + ")") == 5
+
+
+def test_a_list_polls_rarely_while_the_live_stream_is_connected() -> None:
+    polls = run_ds(_STREAM + "(__es.onopen(), " + _POLL + "))")
+    assert polls == 1
+
+
+def test_polling_resumes_when_the_live_stream_drops() -> None:
+    polls = run_ds(_STREAM + "(__es.onopen(), __es.onerror(), " + _POLL + "))")
+    assert polls == 5
+
+
+@pytest.mark.parametrize(
+    ("stored", "release", "needs"),
+    [("v2", "v2", False), ("v1", "v2", True), (None, "v2", True), ("v2", "", True)],
+)
+def test_the_whats_new_request_is_skipped_when_the_release_was_already_seen(
+    stored: str | None, release: str, needs: bool
+) -> None:
+    value = "null" if stored is None else f"'{stored}'"
+    assert (
+        run_ds(
+            f"NM.whatsNewNeedsFetch('{release}', {{ getItem: function () {{ return {value}; }} }})"
+        )
+        is needs
+    )
+
+
+def test_a_day_key_does_not_build_a_new_formatter_each_time() -> None:
+    built = run_ds(
+        "(function () { var n = 0, Real = Intl.DateTimeFormat; "
+        "Intl.DateTimeFormat = function () { n += 1; return Real.apply(this, arguments); }; "
+        "for (var i = 0; i < 50; i++) NM.ymdIn('UTC', new Date(i * 86400000)); "
+        "Intl.DateTimeFormat = Real; return n; })()"
+    )
+    assert built <= 1
+
+
+def _on_screen(row_ids: list[str]) -> str:
+    rows = json.dumps(row_ids)
+    return (
+        "(NM.live.refreshers.push(function () {}), "
+        f"document.querySelectorAll = function () {{ return {rows}.map(function (i) {{ return i; }}); }}, "
+        f"document.querySelector = function (s) {{ return {rows}.some(function (i) {{ return s.indexOf('\"' + i + '\"') >= 0; }}) ? {{}} : null; }}, "
+    )
+
+
+@pytest.mark.parametrize(
+    ("event", "counted"),
+    [
+        ("{ item_id: 'other', op: 'update_item' }", 0),
+        ("{ item_id: 'a', op: 'update_item' }", 1),
+        ("{ item_id: 'other', op: 'add_item' }", 1),
+        ("{ item_id: 'other', op: 'bulk', count: 4 }", 4),
+    ],
+)
+def test_a_change_to_an_item_that_is_not_on_screen_is_not_news(event: str, counted: int) -> None:
+    out = run_ds(_on_screen(["a"]) + f"NM.onServerChange(undefined, {event}), NM.pendingChanges())")
+    assert out == counted
+
+
+def test_while_offline_only_the_added_nodes_are_scanned_for_write_controls() -> None:
+    out = run_ds(
+        "(function () { var callback = null, documentScans = 0, nodeScans = 0;"
+        " globalThis.MutationObserver = function (cb) { callback = cb; this.observe = function () {}; this.disconnect = function () {}; };"
+        " document.querySelectorAll = function () { documentScans += 1; return []; };"
+        " NM.setWritesPaused(true);"
+        " var afterPause = documentScans;"
+        " var added = { nodeType: 1, matches: function () { return false; },"
+        "   querySelectorAll: function () { nodeScans += 1; return []; } };"
+        " for (var i = 0; i < 20; i++) callback([{ addedNodes: [added] }]);"
+        " return { documentScans: documentScans - afterPause, nodeScans: nodeScans }; })()"
+    )
+    assert out == {"documentScans": 0, "nodeScans": 20}
+
+
+def test_an_item_id_is_escaped_where_it_is_put_into_an_attribute() -> None:
+    import re
+
+    pattern = re.compile(r"=\"' \+ ([A-Za-z_]\w*(?:\.\w+)*\.id) \+ '\"")
+    sites = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if pattern.search(line)
+    ]
+    assert sites == []
+
+
+@pytest.mark.parametrize(
+    ("n", "text"),
+    [
+        (0, "0 B"),
+        (100, "100 B"),
+        (1536, "2 KB"),
+        (1048576, "1.0 MB"),
+        (5 * 1048576, "5.0 MB"),
+        (None, ""),
+    ],
+)
+def test_one_formatter_writes_every_file_size(n: int | None, text: str) -> None:
+    assert run_ds(f"NM.bytes({'null' if n is None else n})") == text
+
+
+def test_no_page_formats_a_file_size_by_itself() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "ds.js"  # NM.bytes lives there
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "1048576" in line
+    ]
+    assert offenders == []
+
+
+def test_the_clipboard_is_written_in_one_place() -> None:
+    sites = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "navigator.clipboard" in line
+    ]
+    assert sites == ["itemactions.js:110"], sites
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "```js\nlet a = 1;\n```\nAfter",
+        "See [[Plan|the plan]] and [[Other]]",
+        "- [ ] **bold** `code`\n# Title",
+    ],
+)
+def test_there_is_one_markdown_stripper_for_previews(markdown: str) -> None:
+    both = run_ds(
+        f"[NM.plainText({json.dumps(markdown)}, 180), NM.plainPreview({json.dumps(markdown)}, 180)]"
+    )
+    assert both[0] == both[1]
+
+
+def test_a_failed_load_says_what_failed_and_always_offers_retry() -> None:
+    html = run_ds("NM.loadFailedHtml(new Error('<b>boom</b>'), 'tasks')")
+    assert 'role="alert"' in html and "Could not load tasks:" in html
+    assert "&lt;b&gt;boom&lt;/b&gt;" in html and "<b>boom</b>" not in html
+    assert "data-load-retry" in html and 'id="retry"' not in html
+
+
+def test_the_failed_load_block_is_not_hand_written_per_page() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "ds.js"
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'id="retry"' in line or 'class="empty due-over" role="alert">Could not load' in line
+    ]
+    assert offenders == []
+
+
+def test_a_page_error_goes_into_err_and_clears_ok() -> None:
+    out = run_ds(
+        "(function () { var els = { err: { textContent: '' }, ok: { textContent: 'Saved' } };"
+        " document.getElementById = function (id) { return els[id] || null; };"
+        " NM.showError(new Error('nope')); var a = [els.err.textContent, els.ok.textContent];"
+        " NM.showError('plain'); return a.concat([els.err.textContent]); })()"
+    )
+    assert out == ["nope", "", "plain"]
+
+
+def test_no_page_defines_its_own_fail_into_err() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "function fail(e)" in line
+    ]
+    assert offenders == []
+
+
+def test_local_date_keys_round_trip_through_one_pair_of_helpers() -> None:
+    out = run_ds("[NM.ymd(new Date(2026, 0, 5)), NM.ymd(NM.fromYmd('2026-12-31'))]")
+    assert out == ["2026-01-05", "2026-12-31"]
+
+
+def test_only_ds_js_builds_a_date_key_by_hand() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name not in ("ds.js", "pickers.js")  # NM.ymd lives in pickers.js
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'String(d.getMonth() + 1).padStart(2, "0")' in line
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    ("created", "done", "text"),
+    [
+        ({"a": 5, "b": 2}, {"a": 3}, "More is coming in than going out: 7 created and 3 done."),
+        ({"a": 2}, {"a": 4, "b": 1}, "2 created and 5 done."),
+        ({}, {}, "0 created and 0 done."),
+    ],
+)
+def test_the_created_versus_done_sentence_is_written_once(
+    created: dict[str, int], done: dict[str, int], text: str
+) -> None:
+    out = run_ds(f"NM.flowSummary({json.dumps(created)}, {json.dumps(done)})")
+    assert out["text"] == text and out["created"] + out["done"] == sum(created.values()) + sum(
+        done.values()
+    )
+
+
+def test_no_page_words_the_created_versus_done_sentence_by_itself() -> None:
+    offenders = [
+        path.name
+        for path in sorted(DS.parent.glob("*.js"))
+        if "More is arriving" in path.read_text(encoding="utf-8")
+        or ("More is coming in" in path.read_text(encoding="utf-8") and path.name != "ds.js")
+    ]
+    assert offenders == []
+
+
+def test_a_page_registers_its_refresh_once_for_live_changes_and_nm_changed() -> None:
+    out = run_ds(
+        "(function () { var n = 0; var refresh = NM.page(function () { n += 1; });"
+        " var before = NM.live.refreshers.length;"
+        " (listeners['nm:changed'] || []).forEach(function (f) { f(); });"
+        " return { refresh: typeof refresh, registered: before, ranOnChange: n }; })()"
+    )
+    assert out == {"refresh": "function", "registered": 1, "ranOnChange": 1}
+
+
+def test_no_page_wires_its_own_live_refresh_and_nm_changed_listener() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name != "ds.js"  # NM.page lives there
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'addEventListener("nm:changed"' in line
+    ]
+    assert offenders == []
+
+
+FLOW = json.loads(
+    (Path(__file__).with_name("fixtures") / "flow_charts.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("width", [340, 700])
+def test_the_daily_flow_chart_draws_exactly_what_it_drew_before_the_merge(width: int) -> None:
+    out = run_ds(
+        f"(function () {{ NM.recentDays = function () {{ return {json.dumps(FLOW['today_days'])}; }};"
+        f" return NM.flowChartDays({json.dumps(FLOW['today_created'])}, {json.dumps(FLOW['today_done'])}, {width}); }})()"
+    )
+    assert out == FLOW["expected"][f"today_{width}"]
+
+
+@pytest.mark.parametrize("days", [28, 90])
+@pytest.mark.parametrize("width", [340, 700])
+def test_the_weekly_flow_chart_draws_exactly_what_it_drew_before_the_merge(
+    days: int, width: int
+) -> None:
+    out = run_ds(
+        "(function () { NM.todayKey = function () { return '2026-11-30'; };"
+        f" return NM.flowChartWeeks({json.dumps(FLOW['wk_created'])}, {json.dumps(FLOW['wk_done'])}, {days}, {width}); }})()"
+    )
+    assert out == FLOW["expected"][f"insights_{days}_{width}"]
+
+
+def test_the_pages_no_longer_carry_their_own_flow_chart_drawing() -> None:
+    for name in ("today.js", "insights.js"):
+        text = (DS.parent / name).read_text(encoding="utf-8")
+        assert "function chart(" not in text, name
+
+
+_PAGE_BOOT = (
+    "(function () { var host = { innerHTML: '', querySelector: function () { return host.block || null; } };"
+    " var painted = []; var gates = [];"
+    " function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }"
+    " function load() { return new Promise(function (resolve, reject) { gates.push({ resolve: resolve, reject: reject }); }); }"
+)
+
+
+def test_a_page_paints_only_the_newest_answer() -> None:
+    out = run_ds(
+        _PAGE_BOOT + " var page = NM.page({ host: function () { return host; }, load: load,"
+        " render: function (d) { painted.push(d); } });"
+        " page.load(); page.load();"
+        " return tick().then(function () { gates[1].resolve('new'); return tick(); })"
+        ".then(function () { gates[0].resolve('old'); return tick(); }).then(function () { return painted; }); })()"
+    )
+    assert out == ["new"]
+
+
+def test_a_failed_load_fills_the_host_with_a_retry_that_loads_again() -> None:
+    out = run_ds(
+        _PAGE_BOOT
+        + " var page = NM.page({ host: function () { return host; }, load: load, what: 'things',"
+        " render: function (d) { painted.push(d); } });"
+        " page.load();"
+        " return tick().then(function () { gates[0].reject(new Error('down')); return tick(); }).then(function () {"
+        "   var shown = host.innerHTML; page.load();"
+        "   return tick().then(function () { gates[1].resolve('ok'); return tick(); })"
+        "     .then(function () { return [shown, painted, gates.length]; }); }); })()"
+    )
+    shown, painted, loads = out
+    assert "Could not load things: down" in shown and "data-load-retry" in shown
+    assert painted == ["ok"] and loads == 2
+
+
+def test_the_object_form_registers_one_refresh_for_live_changes() -> None:
+    out = run_ds(
+        "(function () { var n = 0; var host = { innerHTML: '' };"
+        " var refresh = NM.page({ host: function () { return host; }, load: function () { n += 1; return Promise.resolve(n); },"
+        " render: function () {} });"
+        " var registered = NM.live.refreshers.length; refresh();"
+        " return new Promise(function (r) { setTimeout(r, 0); }).then(function () { return [registered, n, typeof refresh.load]; }); })()"
+    )
+    assert out == [1, 1, "function"]
+
+
+def test_a_page_can_react_to_a_failed_load_before_the_message_is_shown() -> None:
+    out = run_ds(
+        _PAGE_BOOT + " var seen = [];"
+        " var page = NM.page({ host: function () { return host; }, load: load, render: function () {},"
+        " onError: function (e) { seen.push(e.message + ':' + host.innerHTML.length); } });"
+        " page.load();"
+        " return tick().then(function () { gates[0].reject(new Error('down')); return tick(); })"
+        ".then(function () { return seen; }); })()"
+    )
+    assert out == ["down:0"]
+
+
+def test_a_page_can_show_its_own_error_instead_of_the_shared_block() -> None:
+    out = run_ds(
+        _PAGE_BOOT + " var shown = [];"
+        " var page = NM.page({ host: function () { return host; }, load: load, render: function () {},"
+        " failed: function (e, retry) { shown.push([e.message, typeof retry]); } });"
+        " page.load();"
+        " return tick().then(function () { gates[0].reject(new Error('down')); return tick(); })"
+        ".then(function () { return [shown, host.innerHTML]; }); })()"
+    )
+    assert out == [[["down", "function"]], ""]
+
+
+def test_an_automatic_refresh_can_be_held_back_but_an_explicit_load_never_is() -> None:
+    out = run_ds(
+        "(function () { var editing = true, n = 0; var host = { innerHTML: '' };"
+        " var page = NM.page({ host: function () { return host; },"
+        " load: function () { n += 1; return Promise.resolve(n); }, render: function () {},"
+        " when: function () { return !editing; } });"
+        " page(); page();"
+        " return new Promise(function (r) { setTimeout(r, 0); }).then(function () {"
+        "   var heldBack = n; page.load(); editing = false; page();"
+        "   return new Promise(function (r) { setTimeout(r, 0); }).then(function () { return [heldBack, n]; }); }); })()"
+    )
+    assert out == [0, 2]
+
+
+def test_every_list_page_uses_the_full_page_wrapper() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name not in shared_client.NAMES
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "NM.page(" in line and "NM.page({" not in line
+    ]
+    assert offenders == []
+
+
+def test_nav_counts_is_asked_once_while_a_request_is_in_flight() -> None:
+    out = run_ds(
+        "(function () { var calls = 0, finish;"
+        " NM.api = function () { calls += 1; return new Promise(function (resolve) { finish = resolve; }); };"
+        " var a = NM.navCounts(), b = NM.navCounts(); var sameWhileWaiting = a === b, during = calls;"
+        " finish({ n: 1 });"
+        " return a.then(function () { return new Promise(function (r) { setTimeout(r, 0); }); }).then(function () {"
+        "   NM.navCounts(); return [sameWhileWaiting, during, calls]; }); })()"
+    )
+    assert out == [True, 1, 2]
+
+
+def test_no_page_script_asks_for_nav_counts_by_itself() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'NM.api("/api/v1/nav/counts")' in line
+    ]
+    assert len(offenders) == 1 and offenders[0].startswith("ds.js:"), (
+        offenders
+    )  # NM.navCounts itself
+
+
+_PAGES_BOOT = (
+    "(function () { var pending = 0, peak = 0, urls = [];"
+    " NM.api = function (u) { urls.push(u); pending += 1; peak = Math.max(peak, pending);"
+    "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=')[1];"
+    "     r({ tasks: [o, o + 1], next_offset: o + 2 < 8 ? o + 2 : null, total: 8, truncated: false }); }, 5); }); };"
+    " function urlFor(o) { return '/p?offset=' + o; }"
+)
+
+
+def test_the_other_pages_of_a_refresh_are_read_together() -> None:
+    out = run_ds(
+        _PAGES_BOOT
+        + " return NM.readPages(8, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
+        ".then(function (d) { return { peak: peak, urls: urls, tasks: d.tasks, next: d.next_offset, total: d.total }; }); })()"
+    )
+    assert out["peak"] == 3 and sorted(out["urls"]) == ["/p?offset=2", "/p?offset=4", "/p?offset=6"]
+    assert out["tasks"] == [0, 1, 2, 3, 4, 5, 6, 7] and out["next"] is None and out["total"] == 8
+
+
+def test_a_refresh_reads_no_more_pages_than_were_loaded() -> None:
+    out = run_ds(
+        _PAGES_BOOT
+        + " return NM.readPages(4, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
+        ".then(function (d) { return { urls: urls, tasks: d.tasks.length, next: d.next_offset }; }); })()"
+    )
+    assert out == {"urls": ["/p?offset=2"], "tasks": 4, "next": 4}
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "{ tasks: [0, 1, 2, 3], next_offset: null, total: 4 }",
+        "{ tasks: [0, 1], next_offset: 2, total: 8 }",
+    ],
+)
+def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:
+    want = 4 if "null" in first else 2
+    out = run_ds(
+        _PAGES_BOOT
+        + f" return NM.readPages({want}, {first}, urlFor).then(function () {{ return urls; }}); }})()"
+    )
+    assert out == []

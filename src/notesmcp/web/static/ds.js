@@ -94,6 +94,29 @@
 
   /* The rule for a failed one-click action: a toast, with Retry when trying again can help.
      (Forms show their error inline, next to the field.) */
+  /* The block a list shows when it could not load: what failed, why, and a Retry that runs ``retry``. */
+  NM.loadFailedHtml = function (err, what) {
+    return '<div class="empty due-over load-failed" role="alert">Could not load' + (what ? " " + NM.esc(what) : "") + ": " +
+      NM.esc(err && err.message ? err.message : String(err)) + ' <button type="button" class="btn" data-load-retry>Retry</button></div>';
+  };
+  NM.loadFailed = function (host, err, retry, what) {
+    host.innerHTML = NM.loadFailedHtml(err, what);
+    var block = host.querySelector(".load-failed");
+    if (block) block.__nmRetry = retry;
+  };
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-load-retry]");
+    var block = b && b.closest(".load-failed");
+    if (block && block.__nmRetry) block.__nmRetry();
+  });
+
+  /* An error beside the page's own controls: into #err, and out of #ok. */
+  NM.showError = function (err) {
+    var ok = document.getElementById("ok"), box = document.getElementById("err");
+    if (ok) ok.textContent = "";
+    if (box) box.textContent = (err && err.message) || String(err);
+  };
+
   NM.reportError = function (err, retry) {
     NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");
   };
@@ -203,14 +226,51 @@
     var meta = document.querySelector('meta[name="server-zone"]');
     // The shell renders it, so a page starts its own requests at once; only a page without the shell asks.
     if (meta && meta.content) { zone = Promise.resolve(meta.content); return zone; }
-    zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
+    zone = NM.navCounts().then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
     return zone;
   };
   /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
+  var dayFormats = {};
   NM.ymdIn = function (tz, date) {
     var parts = {};
-    new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date).forEach(function (x) { parts[x.type] = x.value; });
+    var format = dayFormats[tz] || (dayFormats[tz] = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }));
+    format.formatToParts(date).forEach(function (x) { parts[x.type] = x.value; });
     return parts.year + "-" + parts.month + "-" + parts.day;
+  };
+
+  /* Synchronous helpers on the server's calendar. The shell renders the zone into a meta tag. */
+  NM.zoneId = function () {
+    var meta = document.querySelector('meta[name="server-zone"]');
+    return (meta && meta.content) || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  };
+  NM.dayKey = function (date) { return NM.ymdIn(NM.zoneId(), date); };
+  NM.todayKey = function () { return NM.dayKey(new Date()); };
+  function keyDate(key) { var p = key.split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+  NM.addDays = function (key, n) { var d = keyDate(key); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  NM.daysBetween = function (fromKey, toKey) { return Math.round((keyDate(toKey) - keyDate(fromKey)) / 86400000); };
+  NM.weekdayOf = function (key) { return keyDate(key).getUTCDay(); };
+  /* The last ``count`` days, oldest first, ending ``endAgo`` days before today. */
+  NM.recentDays = function (count, endAgo) {
+    var today = NM.todayKey(), out = [];
+    for (var i = count - 1; i >= 0; i--) out.push(NM.addDays(today, -(i + (endAgo || 0))));
+    return out;
+  };
+  /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
+  NM.atInZone = function (key, hour, minute) {
+    var zoneId = NM.zoneId(), wall = Date.parse(key + "T00:00:00Z") + (hour * 60 + (minute || 0)) * 60000;
+    var guess = wall;
+    for (var i = 0; i < 2; i++) {
+      var p = {};
+      new Intl.DateTimeFormat("en-US", { timeZone: zoneId, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        .formatToParts(new Date(guess)).forEach(function (x) { p[x.type] = x.value; });
+      var shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+      guess += wall - shown;
+    }
+    return new Date(guess);
+  };
+  /* "HH:MM" of an instant on the server's clock. */
+  NM.clockIn = function (date) {
+    return new Intl.DateTimeFormat("en-GB", { timeZone: NM.zoneId(), hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
   };
 
   NM.needsKey = function (data) {
@@ -271,8 +331,7 @@
   /* "body: must be <= 262144 bytes (got 300000)" as a sentence a person can act on. */
   var LIMITED = { body: "The notes are", title: "The title is", name: "The name is", comment: "The comment is" };
   NM.tooLong = function (field, limit, got) {
-    var kb = function (n) { return n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes"; };
-    return (LIMITED[field] || "That is") + " too long: up to " + kb(limit) + " are allowed, and this is " + kb(got) + ". Shorten it and try again.";
+    return (LIMITED[field] || "That is") + " too long: up to " + NM.bytes(limit) + " are allowed, and this is " + NM.bytes(got) + ". Shorten it and try again.";
   };
 
   /* A button that is working: after 300 ms it shows a busy mark (a quick action never flickers). The promise
@@ -326,7 +385,13 @@
     return { promise: promise, cancel: function () { cancelled = true; xhr.abort(); }, wasCancelled: function () { return cancelled; } };
   };
 
-  NM.SOURCE_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
+  /* The one table of sources: display name and the two-letter code shown in a row. */
+  var SOURCES = {
+    azure: ["Azure DevOps", "AZ"], github: ["GitHub", "GH"], todoist: ["Todoist", "TD"], notion: ["Notion", "NT"],
+    dropbox: ["Dropbox", "DB"], s3: ["Amazon S3", "S3"], gdrive: ["Google Drive", "GD"], local: ["Local notes", "MD"]
+  };
+  NM.SOURCE_NAMES = {};
+  Object.keys(SOURCES).forEach(function (k) { if (k !== "local") NM.SOURCE_NAMES[k] = SOURCES[k][0]; });
 
   /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
@@ -399,6 +464,30 @@
   /* What a refused write tried to do, by op ("refused:<op>:<scope>" in the change log). */
   NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
 
+  /* True while a key press belongs to a field or an open dialog, so page shortcuts must leave it alone. */
+  NM.isTyping = function (e) {
+    var t = e && e.target;
+    if (document.querySelector("dialog[open]")) return true;
+    if (!t) return false;
+    if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return true;
+    return t.tagName === "INPUT" && t.type !== "checkbox" && t.type !== "radio" && t.type !== "button";
+  };
+
+  /* A file size for people: "512 B", "12 KB", "3.4 MB"; "" when unknown. */
+  NM.bytes = function (n) {
+    if (n == null) return "";
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+  };
+
+  /* Totals and the one sentence for created versus done, shared by Today and Insights. */
+  NM.flowSummary = function (createdPerDay, donePerDay) {
+    var created = 0, done = 0;
+    Object.keys(createdPerDay).forEach(function (k) { created += createdPerDay[k]; });
+    Object.keys(donePerDay).forEach(function (k) { done += donePerDay[k]; });
+    var text = (created > done ? "More is coming in than going out: " : "") + created + " created and " + done + " done.";
+    return { created: created, done: done, text: text };
+  };
+
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
   };
@@ -408,9 +497,9 @@
     waiting:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/>',
     overdue:
-      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path d="M9 5v5" style="stroke:var(--surface,#fff)" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="12.4" r="1" style="fill:var(--surface,#fff)"/>',
+      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path class="s-707f1d0" d="M9 5v5" stroke-width="1.8" stroke-linecap="round"/><circle class="s-7957486" cx="9" cy="12.4" r="1"/>',
     done:
-      '<circle cx="9" cy="9" r="8" fill="currentColor"/><path d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" style="stroke:var(--surface,#fff)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<circle cx="9" cy="9" r="8" fill="currentColor"/><path class="s-707f1d0" d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     placeholder:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5"/>',
   };
@@ -422,8 +511,7 @@
     );
   };
 
-  var SRC_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
-  NM.srcName = function (name) { return SRC_NAMES[name] || name; };
+  NM.srcName = function (name) { return SOURCES[name] ? SOURCES[name][0] : name; };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   };
@@ -461,12 +549,7 @@
       return out;
     });
   };
-  NM.plainText = function (markdown, max) {
-    var text = String(markdown || "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[[ xX]\]\s*/g, "")
-      .replace(/^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)/gm, "").replace(/\*\*|__|~~|`/g, "").replace(/[\[\]]/g, "")
-      .replace(/\s+/g, " ").trim();
-    return max ? NM.clip(text, max) : text;
-  };
+  NM.plainText = function (markdown, max) { return NM.plainPreview(markdown, max || Infinity); };
 
   /* Projects in tree order: parents before children, siblings by name. Each entry has its depth
      and its full path ("Payments › API › Q1"), so projects with the same name can be told apart.
@@ -515,20 +598,16 @@
   /* Files the attachment viewer shows as plain text (never as markup). */
   NM.isTextFile = function (name) { return TEXT_FILES.indexOf(extension(name)) !== -1; };
 
-  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var MONTHS = (NM.MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
+  var DAYS = (NM.DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
   NM.day = function (iso) {
     if (!iso) return "";
-    var d = new Date(iso);
-    var today = new Date();
-    today.setHours(0, 0, 0, 0);
-    var that = new Date(d);
-    that.setHours(0, 0, 0, 0);
-    var diff = Math.round((that - today) / 86400000);
+    var key = NM.dayKey(new Date(iso));
+    var diff = NM.daysBetween(NM.todayKey(), key);
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
     if (diff === -1) return "Yesterday";
-    return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+    return DAYS[NM.weekdayOf(key)] + " " + parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1];
   };
   var FIELD_LABELS = { due_at: "Due date", snoozed_until: "Snoozed until", done_at: "Completed", is_task: "Type", done: "Done", archived: "Archived", project_id: "Project", parent_id: "Parent", title: "Title", body: "Notes", tags: "Tags", assignee: "Assignee" };
   NM.fieldLabel = function (key) {
@@ -629,7 +708,7 @@
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
   };
   NM.srcCode = function (name) {
-    return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();
+    return SOURCES[name] ? SOURCES[name][1] : String(name || "").slice(0, 2).toUpperCase();
   };
   /* Which sources exist: rendered into <body data-sources> by the server, so the first paint already
      knows; refreshNav keeps it current. With only one, a chip says nothing, so it is left out. */
@@ -681,7 +760,7 @@
     return /^(Today|Tomorrow|Yesterday)$/.test(d) ? d.toLowerCase() : d;
   }
   function listOf(v) { return Array.isArray(v) ? v : v ? [v] : []; }
-  function empty(v) { return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length); }
+  var empty = NM.isEmpty = function (v) { return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length); };
   var DIFF = {
     __created__: function () { return ["Created"]; },
     due_at: function (b, a) { return [empty(a) ? "Due date removed" : (empty(b) ? "Due set to " : "Due changed to ") + dayWords(a)]; },
@@ -851,10 +930,12 @@
   });
 
   /* Debounced live refresh: on tab focus and on a timer, never faster than every 20 s. */
-  NM.live = function (fn, everyMs) {
-    var last = 0;
-    function tick(force) {
+  NM.live = function (fn, everyMs, background) {
+    var last = 0, quiet = 0;
+    function tick(force, timer) {
       if (document.hidden && !force) return;
+      // The live stream announces item changes, so the timer only backs it up: every fifth tick.
+      if (timer && NM.live.streaming && ++quiet % NM.LIVE_BACKUP_EVERY) return;
       if (!force && Date.now() - last < 20000) return;
       last = Date.now();
       fn();
@@ -863,14 +944,66 @@
       if (!document.hidden) tick(false);
     });
     setInterval(function () {
-      tick(false);
+      tick(false, true);
     }, everyMs || 45000);
     last = Date.now();
     var refresh = function () {
       tick(true);
     };
-    NM.live.refreshers.push(refresh);
+    // A refresher that is not a list (the navigation counts) must not make "N new changes" appear.
+    (background ? NM.live.background : NM.live.refreshers).push(refresh);
     return refresh;
+  };
+  /* A page that lists things. Two forms:
+       NM.page(load, everyMs)   refresh ``load`` on the timer, on server changes and on "nm:changed".
+       NM.page({host, load, render, what, every, onError, failed, when})
+                                also owns what every list page repeated: only the newest answer paints, a failed
+                                load fills ``host()`` with the message and a Retry (or calls ``failed(err, retry)`` for a page with its own
+                                error display), and ``render`` gets the data.
+     Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
+  /* Pages already read stay: a refresh reads up to ``want`` tasks. Once the first page says how many exist, the
+     offsets of the others are known, so they are asked for together, not one after another. */
+  NM.readPages = function (want, d, urlFor) {
+    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
+    var size = d.next_offset, stop = Math.min(want, d.total), offsets = [];
+    for (var o = d.next_offset; o < stop; o += size) offsets.push(o);
+    return Promise.all(offsets.map(function (offset) { return NM.api(urlFor(offset)); })).then(function (pages) {
+      pages.forEach(function (p) { d.tasks = d.tasks.concat(p.tasks); });
+      var last = pages[pages.length - 1];
+      d.next_offset = last.next_offset; d.total = last.total; d.truncated = last.truncated;
+      return d;
+    });
+  };
+
+  NM.page = function (load, everyMs) {
+    if (typeof load !== "function") return pageWith(load);
+    var refresh = NM.live(load, everyMs || 60000);
+    document.addEventListener("nm:changed", refresh);
+    return refresh;
+  };
+  function pageWith(opts) {
+    var newest = 0;
+    function run() {
+      var mine = ++newest, args = arguments;
+      return Promise.resolve().then(function () { return opts.load.apply(null, args); }).then(function (data) {
+        if (mine === newest) return opts.render(data);
+      }).catch(function (err) {
+        if (mine !== newest) return;
+        if (opts.onError) opts.onError(err);
+        var retry = function () { run(); };
+        if (opts.failed) opts.failed(err, retry); else NM.loadFailed(opts.host(), err, retry, opts.what);
+      });
+    }
+    // ``when`` holds back the automatic refreshes (timer, server change) while the person is mid-edit.
+    var refresh = NM.page(function () { if (!opts.when || opts.when()) return run(); }, opts.every);
+    refresh.load = run;
+    return refresh;
+  }
+  NM.live.background = [];
+  NM.live.streaming = false;
+  NM.LIVE_BACKUP_EVERY = 5;
+  NM.live.refreshAll = function () {
+    NM.live.refreshers.concat(NM.live.background).forEach(function (fn) { fn(); });
   };
 
   /* --- lists that update by id ----------------------------------------------------------------- */
@@ -908,8 +1041,15 @@
     var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
     if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
+    // An unchanged heading or footer is reused, not replaced: replacing it would move every row after it,
+    // and a moved row loses keyboard focus.
+    var spare = current.filter(function (n) { return !rowKey(n); }), reused = [];
     fresh.forEach(function (next) {
       var k = rowKey(next), existing = k ? byKey[k] : null, node = next;
+      if (!k) {
+        var at = spare.findIndex(function (n) { return n.isEqualNode(next); });
+        if (at !== -1) { node = spare.splice(at, 1)[0]; reused.push(node); }
+      }
       if (existing) {
         kept[k] = true;
         if (existing.isEqualNode(next)) node = existing;
@@ -924,6 +1064,7 @@
     current.forEach(function (n) {
       var k = rowKey(n);
       if (k && kept[k]) return;
+      if (!k && reused.indexOf(n) !== -1) return;
       if (!k || !n.parentNode) { if (n.parentNode) n.parentNode.removeChild(n); return; }
       // A leaving row is no longer a row of the list: it keeps only its look for the fade.
       n.removeAttribute("data-id");
@@ -934,231 +1075,20 @@
     });
   };
 
-  /* --- "Updated" notice: once per release, per browser ----------------------------------------- */
-  NM.WHATS_NEW_KEY = "nm-seen-release";
-  NM.whatsNew = function (about, storage) {
-    var seen = null;
-    try { seen = storage.getItem(NM.WHATS_NEW_KEY); } catch (_) { return false; }
-    if (!about || !about.release || !about.notes || !about.notes.length) return false;
-    // A first visit just records the release: nothing was "updated" for a new person.
-    if (seen === null) { try { storage.setItem(NM.WHATS_NEW_KEY, about.release); } catch (_) { /* nothing to keep it in */ } return false; }
-    return seen !== about.release;
-  };
-  function wireWhatsNew() {
-    var box = document.getElementById("whats-new");
-    if (!box) return;
-    NM.api("/api/v1/nav/about").then(function (about) {
-      if (!NM.whatsNew(about, window.localStorage)) return;
-      box.querySelector("[data-whats-release]").textContent = about.release;
-      box.querySelector("[data-whats-list]").innerHTML = about.notes.map(function (n) { return "<li>" + NM.esc(n) + "</li>"; }).join("");
-      box.hidden = false;
-      box.querySelector("[data-whats-toggle]").addEventListener("click", function () {
-        var list = box.querySelector("[data-whats-list]"), open = list.hidden;
-        list.hidden = !open;
-        this.setAttribute("aria-expanded", String(open));
-      });
-      box.querySelector("[data-whats-dismiss]").addEventListener("click", function () {
-        try { window.localStorage.setItem(NM.WHATS_NEW_KEY, about.release); } catch (_) { /* nothing to keep it in */ }
-        box.hidden = true;
-      });
-    }).catch(function () { /* the notice is a courtesy; a failure is silent */ });
-  }
-
-  /* --- live changes: "2 new changes · Show" instead of a list that rearranges itself ------------ */
-  /* The server pushes one event per recorded change (/api/v1/events). A page that lists things registers its
-     refresh through NM.live; a change made by this tab itself (a write finished moments ago) is not news. */
-  NM.OWN_WRITE_QUIET_MS = 2500;
-  NM.live.refreshers = [];
-  var pendingChanges = 0, lastWriteAt = 0;
-  NM.noteOwnWrite = function () { lastWriteAt = Date.now(); };
-  NM.onServerChange = function () {
-    if (Date.now() - lastWriteAt < NM.OWN_WRITE_QUIET_MS) return;
-    if (!NM.live.refreshers.length) return;
-    pendingChanges += 1;
-    paintChangeNote();
-  };
-  function paintChangeNote() {
-    var el = document.getElementById("live-note");
-    if (!el) return;
-    el.hidden = pendingChanges === 0;
-    if (!pendingChanges) return;
-    el.querySelector("[data-live-text]").textContent = pendingChanges + " new change" + (pendingChanges === 1 ? "" : "s");
-  }
-  NM.showChanges = function () {
-    pendingChanges = 0;
-    paintChangeNote();
-    NM.live.refreshers.forEach(function (fn) { fn(); });
-  };
-  NM.pendingChanges = function () { return pendingChanges; };
-  /* One live connection serves every tab. A browser allows only 6 open connections per server on HTTP/1.1, so a
-     stream per tab left the 7th tab hanging. The tab holding the "nm-live-leader" lock owns the single
-     EventSource and relays what it hears to the other tabs over a BroadcastChannel; when that tab closes, the
-     lock passes to the next tab, which catches up quietly. A browser without these two APIs keeps a stream per tab. */
-  function wireChanges() {
-    var el = document.getElementById("live-note");
-    if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
-    if (typeof EventSource === "undefined") return;
-    function catchUp() { NM.live.refreshers.forEach(function (fn) { fn(); }); }
-    var source = null, release = null, channel = null, gone = false;
-    function stream(announce) {
-      var s = new EventSource("/api/v1/events"), dropped = false;
-      source = s;
-      s.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
-      s.onerror = function () { dropped = true; };
-      // Coming back after a gap: anything could have changed, so catch up quietly.
-      s.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
-    }
-    function start() {
-      gone = false;
-      if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
-      channel = channel || new BroadcastChannel("nm-live");
-      channel.onmessage = function (e) {
-        if (e.data === "item_changed") NM.onServerChange();
-        else if (e.data === "catch_up") catchUp();
-      };
-      var askedAt = Date.now();
-      navigator.locks.request("nm-live-leader", function () {
-        if (gone) return undefined; // left the page while waiting for the lock
-        // Leader: held until this page is left. A wait means the previous leader left, so events may have been missed.
-        if (Date.now() - askedAt > 500) { catchUp(); channel.postMessage("catch_up"); }
-        stream(function (message) { channel.postMessage(message); });
-        return new Promise(function (resolve) { release = resolve; });
-      });
-    }
-    /* Leaving the page must free its stream at once: a page the browser keeps frozen (back/forward cache) would
-       otherwise hold a socket for a minute, and six of them left every new page waiting behind the 6-connection limit. */
-    function stop() {
-      gone = true;
-      if (source) { source.close(); source = null; }
-      if (release) { release(); release = null; }
-    }
-    window.addEventListener("pagehide", stop);
-    window.addEventListener("pageshow", function (e) { if (e.persisted) { start(); catchUp(); } });
-    start();
-  }
-
-  /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
-  function at(d, h, m) { var x = new Date(d); x.setHours(h, m || 0, 0, 0); return x; }
-  NM.snoozeChoices = function (now) {
-    now = now || new Date();
-    var out = [];
-    var later = at(now, 17, 0);
-    if (later - now > 30 * 60000) out.push({ label: "Later today", detail: "17:00", until: later });
-    var tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
-    out.push({ label: "Tomorrow", detail: DAYS[tomorrow.getDay()] + " 08:30", until: at(tomorrow, 8, 30) });
-    var monday = new Date(now); monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
-    out.push({ label: "Next week", detail: DAYS[monday.getDay()] + " " + monday.getDate() + " " + MONTHS[monday.getMonth()], until: at(monday, 8, 30) });
-    return out;
-  };
-  NM.snoozeLabel = function (until) { return NM.day(until.toISOString()) + " " + String(until.getHours()).padStart(2, "0") + ":" + String(until.getMinutes()).padStart(2, "0"); };
-  /* Open the menu under ``anchor``; resolves with {until: Date} or null when dismissed. */
-  NM.pickSnooze = function (anchor) {
-    return new Promise(function (resolve) {
-      var old = document.getElementById("snooze-menu");
-      if (old) old.remove();
-      var menu = document.createElement("div");
-      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Snooze until");
-      menu.innerHTML = '<div class="menu-head">Snooze until</div>' + NM.snoozeChoices().map(function (c, i) {
-        return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
-      }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + new Date().toISOString().slice(0, 10) + '"></label>';
-      document.body.appendChild(menu);
-      var r = anchor.getBoundingClientRect();
-      menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 6) + "px";
-      menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left)) + "px";
-      var choices = NM.snoozeChoices();
-      function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); menu.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
-      function away(e) { if (!menu.contains(e.target)) done(null); }
-      function keys(e) {
-        var items = Array.prototype.slice.call(menu.querySelectorAll("button.menu-item"));
-        var i = items.indexOf(document.activeElement);
-        if (e.key === "Escape") { e.preventDefault(); done(null); }
-        else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-      }
-      menu.addEventListener("click", function (e) {
-        var b = e.target.closest("button.menu-item");
-        if (b) done({ until: choices[parseInt(b.getAttribute("data-i"), 10)].until });
-      });
-      menu.querySelector("#snooze-date").addEventListener("change", function () {
-        if (!this.value) return;
-        var p = this.value.split("-");
-        done({ until: new Date(+p[0], +p[1] - 1, +p[2], 8, 30) });
-      });
-      document.addEventListener("mousedown", away, true);
-      document.addEventListener("keydown", keys, true);
-      menu.querySelector("button.menu-item").focus();
-    });
-  };
-
-  /* --- date picker: type "next thu" or pick from the calendar ------------------------------ */
-  var LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-  function fromYmd(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
-  /* opts: {value: "YYYY-MM-DD" | "", writesTo: "Azure DevOps" | ""}; resolves {date} | {clear: true} | null. */
-  NM.pickDate = function (anchor, opts) {
-    opts = opts || {};
-    return new Promise(function (resolve) {
-      var old = document.getElementById("date-menu");
-      if (old) old.remove();
-      var selected = opts.value || "";
-      var view = selected ? fromYmd(selected) : new Date();
-      view = new Date(view.getFullYear(), view.getMonth(), 1);
-      var typed = null, timer = null, seq = 0;
-      var box = document.createElement("div");
-      box.id = "date-menu"; box.className = "menu date-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Due date");
-      document.body.appendChild(box);
-      function place() {
-        var r = anchor.getBoundingClientRect();
-        box.style.top = Math.max(8, Math.min(window.innerHeight - box.offsetHeight - 8, r.bottom + 6)) + "px";
-        box.style.left = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, r.left)) + "px";
-      }
-      function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); box.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
-      function away(e) { if (!box.contains(e.target)) done(null); }
-      function keys(e) { if (e.key === "Escape") { e.preventDefault(); done(null); } }
-      function calendar() {
-        var first = new Date(view.getFullYear(), view.getMonth(), 1);
-        var start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
-        var today = ymd(new Date()), cells = "";
-        ["M", "T", "W", "T", "F", "S", "S"].forEach(function (d) { cells += '<span class="dp-dow" aria-hidden="true">' + d + "</span>"; });
-        for (var i = 0; i < 42; i++) {
-          var d = new Date(start); d.setDate(start.getDate() + i);
-          var key = ymd(d), out = d.getMonth() !== view.getMonth();
-          cells += '<button type="button" class="dp-day' + (out ? " out" : "") + (key === today ? " today" : "") + '" data-day="' + key + '" aria-pressed="' + (key === selected) + '" aria-label="' + d.getDate() + " " + LONG_MONTHS[d.getMonth()] + '">' + d.getDate() + "</button>";
-        }
-        return '<div class="dp-head"><b>' + LONG_MONTHS[view.getMonth()] + " " + view.getFullYear() + '</b><span><button type="button" class="btn quiet" data-dp-step="-1" aria-label="Previous month">\u2039</button><button type="button" class="btn quiet" data-dp-step="1" aria-label="Next month">\u203a</button></span></div><div class="dp-grid">' + cells + "</div>";
-      }
-      function paint(keepInput) {
-        var val = keepInput ? box.querySelector("#dp-text").value : "";
-        box.innerHTML = '<input class="field" id="dp-text" placeholder="Type a date, e.g. next thu" aria-label="Type a date" autocomplete="off"><div class="dp-preview meta" id="dp-preview" role="status"></div>' + calendar() +
-          '<div class="dp-foot"><button type="button" class="btn quiet" data-dp-clear>No date</button><span class="meta">' + (opts.writesTo ? "Writes to " + NM.esc(opts.writesTo) : "") + "</span></div>";
-        var input = box.querySelector("#dp-text");
-        input.value = val;
-        input.addEventListener("input", function () {
-          clearTimeout(timer);
-          var mine = ++seq, text = input.value;
-          timer = setTimeout(function () {
-            if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
-            NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(text)).then(function (r) {
-              if (mine !== seq) return;
-              typed = r.ok ? r : null;
-              box.querySelector("#dp-preview").innerHTML = r.ok ? NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>" : '<span class="due-over">' + NM.esc(r.reason) + "</span>";
-            });
-          }, 200);
-        });
-        input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (typed) done({ date: typed.date }); } });
-        place();
-      }
-      box.addEventListener("click", function (e) {
-        var day = e.target.closest("[data-day]");
-        if (day) { done({ date: day.getAttribute("data-day") }); return; }
-        var step = e.target.closest("[data-dp-step]");
-        if (step) { view = new Date(view.getFullYear(), view.getMonth() + parseInt(step.getAttribute("data-dp-step"), 10), 1); paint(true); return; }
-        if (e.target.closest("[data-dp-clear]")) done({ clear: true });
-      });
-      document.addEventListener("mousedown", away, true);
-      document.addEventListener("keydown", keys, true);
-      paint(false);
-      box.querySelector("#dp-text").focus();
+  /* J and K move focus between the rows of a list page: the first control inside the next or previous row.
+     ``rows()`` returns the current row elements. Pages with their own cursor (Tasks, Inbox, Review) do not use this. */
+  NM.listKeys = function (rows) {
+    document.addEventListener("keydown", function (e) {
+      if ((e.key !== "j" && e.key !== "k") || e.metaKey || e.ctrlKey || e.altKey || NM.isTyping(e)) return;
+      var list = rows();
+      if (!list.length) return;
+      var at = list.findIndex(function (r) { return r === document.activeElement || r.contains(document.activeElement); });
+      var next = list[Math.max(0, Math.min(list.length - 1, at === -1 ? 0 : at + (e.key === "j" ? 1 : -1)))];
+      var target = next.matches("a,button,input,[tabindex]") ? next : next.querySelector("a,button,input");
+      if (!target) return;
+      e.preventDefault();
+      target.focus();
+      if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
     });
   };
 
@@ -1181,13 +1111,24 @@
         var note = SRC_NOTE[s.state] || (s.age_secs != null ? Math.max(1, Math.round(s.age_secs / 60)) + " min" : s.remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
-          '<span class="src-name">' + NM.esc(SRC_NAMES[s.name] || s.name) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
+          '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
         );
       })
       .join("");
   }
+  /* The sidebar counts, asked once while a request is already on its way: the sidebar and a page that shows the
+     same numbers (Welcome, an item, Settings) share it. */
+  var countsInFlight = null;
+  NM.navCounts = function () {
+    if (!countsInFlight) {
+      countsInFlight = NM.api("/api/v1/nav/counts");
+      var done = function () { countsInFlight = null; };
+      countsInFlight.then(done, done);
+    }
+    return countsInFlight;
+  };
   NM.refreshNav = function () {
-    return NM.api("/api/v1/nav/counts")
+    return NM.navCounts()
       .then(function (d) {
         setCount("unsorted", d.unsorted);
         setCount("review", d.review);
@@ -1199,171 +1140,9 @@
       })
       .catch(function () {
         var s = document.getElementById("side-sources");
-        if (s && !s.children.length) s.innerHTML = '<p class="meta" style="padding:0 12px">Could not load sources.</p>';
+        if (s && !s.children.length) s.innerHTML = '<p class="meta s-594705a">Could not load sources.</p>';
       });
   };
-
-  /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
-  /* The date phrases a capture box lifts out of a title: the same table as the server's
-     CAPTURE_DATE_PHRASE (core/dates.py) and claudedocs/round4-contract.md section 4. The phrase
-     is sent to /api/v1/dates/parse, which decides the day. Longer forms come first. */
-  var MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-  var DAY_NUMBER = "(?:[12]\\d|3[01]|0?[1-9])(?:st|nd|rd|th)?";
-  var WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
-  NM.DATE_PHRASE = "(?:today|tomorrow|(?:next|this)\\s+" + WEEKDAY + "|in\\s+\\d{1,3}\\s+(?:days?|weeks?)|" +
-    MONTH + "\\s+" + DAY_NUMBER + "(?:,?\\s+\\d{4})?|" + DAY_NUMBER + "\\s+(?:of\\s+)?" + MONTH + "(?:,?\\s+\\d{4})?|" + WEEKDAY + ")";
-  var DATE_WORD = new RegExp("(?:^|\\s)(" + NM.DATE_PHRASE + ")(?=\\s|$)", "i");
-  var PRIORITY_WORD = /(?:^|\s)!(urgent|high|medium|low)(?=\s|$)/i;
-  NM.REPEATS = [["days:1", "Daily"], ["weekdays:1", "Every weekday"], ["weeks:1", "Weekly"], ["weeks:2", "Every other week"], ["months:1", "Monthly"], ["years:1", "Yearly"]];
-  NM.PLANS = [["none", "Not planned"], ["today", "Today"], ["evening", "This evening"], ["tomorrow", "Tomorrow"]];
-  NM.PRIORITIES = [["urgent", "Urgent"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
-  NM.priorityChip = function (level) {
-    return level ? '<span class="prio prio-' + level + '">' + level.charAt(0).toUpperCase() + level.slice(1) + "</span>" : "";
-  };
-  /* "every day", "every 2 weeks", "every other month", "every weekday": a repeat phrase in the capture text. */
-  var REPEAT_PHRASE = /(?:^|\s)(every\s+(?:other\s+(?:day|week|month|year)|\d+\s+(?:days|weeks|months|years)|(?:day|week|weekday|month|year)))(?=\s|$)/i;
-  /* "!14:00", "!2pm", "!9:30am": the time of day for the due date (today, or the next time it comes round). */
-  var TIME_TOKEN = /(?:^|\s)!((?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s?(?:am|pm)|(?:[01]?\d|2[0-3]):[0-5]\d)(?=\s|$)/i;
-  NM.parseCapture = function (raw, ignored) {
-    ignored = ignored || [];
-    var tags = [], title = raw, dateWord = null, priority = null, repeat = null, timeWord = null;
-    (raw.match(/#[\w-]+/g) || []).forEach(function (t) {
-      var name = t.slice(1).toLowerCase();
-      if (ignored.indexOf("#" + name) === -1 && tags.indexOf(name) === -1) tags.push(name);
-    });
-    tags.forEach(function (t) { title = title.replace(new RegExp("\\s*#" + t + "(?![\\w-])", "i"), ""); });
-    var pm = title.match(PRIORITY_WORD);
-    if (pm && ignored.indexOf("!" + pm[1].toLowerCase()) === -1) { priority = pm[1].toLowerCase(); title = title.replace(PRIORITY_WORD, " "); }
-    var tm = title.match(TIME_TOKEN);
-    if (tm && ignored.indexOf("!" + tm[1].toLowerCase()) === -1) { timeWord = tm[1].toLowerCase().replace(/\s+/g, ""); title = title.replace(TIME_TOKEN, " "); }
-    var rm = title.match(REPEAT_PHRASE);
-    if (rm && ignored.indexOf(rm[1].toLowerCase()) === -1) { repeat = rm[1].toLowerCase().replace(/\s+/g, " "); title = title.replace(REPEAT_PHRASE, " "); }
-    var m = title.match(DATE_WORD);
-    if (m && ignored.indexOf(m[1].toLowerCase()) === -1) { dateWord = m[1].toLowerCase(); title = title.replace(DATE_WORD, " "); }
-    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority, repeat: repeat, timeWord: timeWord };
-  };
-  NM.dateFor = function (word, timeWord) {
-    function ask(text) { return NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(text)).then(function (r) { return r.ok ? r : null; }); }
-    if (!timeWord) return ask(word);
-    // A time with no day means today, or tomorrow when that time has already passed.
-    return ask((word || "today") + " " + timeWord).then(function (r) {
-      if (r && !word && new Date(r.iso).getTime() < Date.now()) return ask("tomorrow " + timeWord);
-      return r;
-    });
-  };
-
-  /* Live feedback for a capture box: chips for the date, time, tags, priority and repeat read from the text.
-   * Clicking a chip keeps that part as plain text (it is remembered in ignored()). */
-  NM.captureChips = function (input, chipsEl) {
-    var ignored = [], seq = 0;
-    function chip(token, label, aria, what) {
-      return '<button type="button" class="chip" data-ignore="' + NM.esc(token) + '" aria-label="Undo ' + aria + " " + NM.esc(what === undefined ? token : what) + '">' + label + " ×</button>";
-    }
-    function paint() {
-      var mine = ++seq, p = NM.parseCapture(input.value, ignored);
-      var chips = [];
-      if (p.repeat) chips.push(chip(p.repeat, "Repeats " + NM.esc(p.repeat), "repeat"));
-      if (p.priority) chips.push(chip("!" + p.priority, "Priority " + p.priority, "priority", p.priority));
-      p.tags.forEach(function (t) { chips.push(chip("#" + t, "Tag " + NM.esc(t), "tag", t)); });
-      if (!p.dateWord && !p.timeWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
-      var undo = p.timeWord && !p.dateWord ? "!" + p.timeWord : p.dateWord;
-      NM.dateFor(p.dateWord, p.timeWord).then(function (r) {
-        if (mine !== seq) return;
-        if (r) {
-          var at = p.timeWord ? " " + new Date(r.iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-          chips.unshift(chip(undo, "Due " + NM.esc(NM.day(r.iso)) + NM.esc(at), "date"));
-        }
-        chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length;
-      });
-    }
-    input.addEventListener("input", paint);
-    chipsEl.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-ignore]");
-      if (!b) return;
-      ignored.push(b.getAttribute("data-ignore"));
-      paint();
-      input.focus();
-    });
-    return {
-      ignored: function () { return ignored; },
-      reset: function () { ignored = []; seq++; chipsEl.innerHTML = ""; chipsEl.hidden = true; },
-    };
-  };
-
-  /* --- new item dialog -------------------------------------------------------------------- */
-  function wireNewItem() {
-    var dlg = document.getElementById("new-item");
-    if (!dlg || typeof dlg.showModal !== "function") return;
-    var form = dlg.querySelector("form");
-    var err = dlg.querySelector("[data-err]");
-    var chipsEl = document.getElementById("ni-chips");
-    var chips = NM.captureChips(form.elements.title, chipsEl);
-    // One shared session per opening: a double click or a retry after a lost answer returns the first item.
-    var qa = NM.quickAdd.session();
-    // On a project's page a new item starts in that project; anywhere else in none.
-    var here = (/^\/projects\/([0-9A-Z]{26})/.exec(location.pathname) || [])[1] || "";
-    var projectsLoaded = null;
-    function fillProjects() {
-      var pick = form.elements.project;
-      if (!pick) return;
-      projectsLoaded = projectsLoaded || NM.api("/api/v1/projects/list", { body: { limit: 500 } }).then(function (r) { return r.projects; });
-      projectsLoaded.then(function (list) {
-        pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
-      }).catch(function () { projectsLoaded = null; });
-    }
-    function open() {
-      err.textContent = "";
-      form.reset();
-      chips.reset();
-      qa = NM.quickAdd.session();
-      NM.quickAdd.busyUi(form, form.elements.title, false);
-      fillProjects();
-      dlg.showModal();
-      form.elements.title.focus();
-    }
-    // One listener for the page, so a button drawn after load (an empty-state "New task") works too.
-    document.addEventListener("click", function (e) {
-      var b = e.target.closest && e.target.closest("[data-new-item]");
-      if (b) open(e);
-    });
-    dlg.querySelector("[data-cancel]").addEventListener("click", function () {
-      dlg.close();
-    });
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      if (qa.busy()) return;
-      var title = form.elements.title.value.trim();
-      if (!title) {
-        err.textContent = "Give it a title.";
-        return;
-      }
-      err.textContent = "";
-      NM.quickAdd.busyUi(form, form.elements.title, true);
-      var pick = form.elements.project, projectId = pick ? pick.value : "";
-      var projectName = projectId ? pick.options[pick.selectedIndex].textContent : "";
-      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task", projectId: projectId || null })
-        .then(function (item) {
-          dlg.close();
-          NM.toast(NM.addedText(item, projectName), function () {
-            NM.itemActions.run("archive", [item.id]).then(NM.refreshNav);
-          });
-          NM.refreshNav();
-          document.dispatchEvent(new CustomEvent("nm:changed"));
-        })
-        .catch(function (e2) {
-          err.textContent = e2.message;
-        })
-        .then(function () { NM.quickAdd.busyUi(form, form.elements.title, false); });
-    });
-    document.addEventListener("keydown", function (e) {
-      var t = e.target;
-      var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === "c") {
-        e.preventDefault();
-        open();
-      }
-    });
-  }
 
   /* --- one shortcut label per platform: Cmd on a Mac, Ctrl elsewhere ------------------------- */
   NM.isMac = function (nav) {
@@ -1386,427 +1165,4 @@
     if (jump) jump.click();
   });
 
-  /* --- command palette (⌘K / Ctrl+K and the sidebar button) ----------------------------- */
-  function wirePalette() {
-    var dlg = document.getElementById("palette");
-    if (!dlg || typeof dlg.showModal !== "function") return;
-    var input = document.getElementById("palette-input");
-    var list = document.getElementById("palette-list");
-    var preview = document.getElementById("palette-preview");
-    var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
-    var ctx = { ids: [] }, ctxView = null, mode = null;
-    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
-    function ordered(list) {
-      var order = ["action", "choice", "recent", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
-      return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
-    }
-    function showPreview(it) {
-      var has = !!(it && it.id);
-      dlg.classList.toggle("has-preview", has);
-      preview.hidden = !has;
-      if (!has) return;
-      var v = views[it.id];
-      if (!v) {
-        preview.innerHTML = '<div class="skeleton" style="width:60%"></div>';
-        NM.api("/api/v1/items/" + it.id + "/view").then(function (d) {
-          views[it.id] = d;
-          if (items[active] && items[active].id === it.id) showPreview(it);
-        }).catch(function () { preview.innerHTML = '<p class="muted">No preview.</p>'; });
-        return;
-      }
-      var due = v.status === "overdue" ? '<span class="pill due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
-      var body = NM.plainText(v.item.body, 180);
-      preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.title(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
-        '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
-    }
-    function paint() {
-      if (!items.length) { list.innerHTML = '<li class="empty">No matches.</li>'; showPreview(null); return; }
-      var last = null;
-      list.innerHTML = items.map(function (it, i) {
-        var head = "";
-        var grp = it.group || it.kind;
-        if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
-        var icon = it.kind === "item" ? NM.status(infos[it.id] ? infos[it.id].status : "open") : it.kind === "note" ? NM.noteIcon() : "";
-        var sub = it.kind === "item" || it.kind === "note" ? NM.srcName(it.sub || "") : it.sub || "";
-        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (it.kind === "item" || it.kind === "note" ? NM.title(it.label) : NM.esc(it.label)) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
-      }).join("");
-      var cur = list.querySelector('[aria-selected="true"]');
-      if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
-      // Tells a screen reader which option is highlighted while focus stays in the box.
-      if (cur) input.setAttribute("aria-activedescendant", cur.id); else input.removeAttribute("aria-activedescendant");
-      showPreview(items[active]);
-    }
-    function query() {
-      var mine = ++seq;
-      if (mode) {
-        mode.choices(input.value).then(function (choices) {
-          if (mine !== seq) return;
-          items = choices.map(function (c) { return { kind: "choice", group: "choice", label: c.label, sub: c.sub, value: c.value, href: "#" }; });
-          active = 0; paint();
-        }).catch(function () { items = []; paint(); });
-        return;
-      }
-      NM.api("/api/v1/palette?q=" + encodeURIComponent(input.value)).then(function (d) {
-        if (mine !== seq) return;
-        var found = d.items, firstHit = -1;
-        if (input.value.trim() && !/^[>@#]/.test(input.value.trim())) {
-          for (var k = 0; k < found.length; k++) { if (found[k].kind === "item" || found[k].kind === "note") { firstHit = k; break; } }
-          if (firstHit !== -1) found[firstHit] = Object.assign({}, found[firstHit], { top: true });
-        }
-        var acts = NM.paletteActions ? NM.paletteActions.entries(ctx, ctxView, input.value) : [];
-        // Before anything is typed: the items opened lately, then the screens the server lists.
-        if (!input.value.trim()) acts = acts.concat(NM.recentItems(window.localStorage).list().map(function (r) { return { kind: r.is_task ? "item" : "note", group: "recent", id: r.id, label: r.title, sub: "", href: "/item/" + encodeURIComponent(r.id) }; }));
-        items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }))); active = 0; paint();
-        var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
-        if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
-      }).catch(function () { items = []; paint(); });
-    }
-    function open() {
-      input.value = ""; mode = null; input.placeholder = PLACEHOLDER;
-      ctx = NM.paletteActions ? NM.paletteActions.context() : { ids: [] }; ctxView = null;
-      // With one item in scope, its view decides whether to offer Complete or Reopen, Pin or Unpin.
-      if (ctx.ids.length === 1) {
-        var asked = ctx.ids[0];
-        Promise.all([NM.api("/api/v1/items/" + asked + "/view"), NM.api("/api/v1/pins")]).then(function (r) {
-          if (ctx.ids[0] !== asked) return;
-          ctxView = Object.assign({}, r[0], { pinned: r[1].ids.indexOf(asked) !== -1 });
-          ctx.title = r[0].item.title;
-          if (!mode) query();
-        }).catch(function () { /* the actions still show, without the state-specific wording */ });
-      }
-      dlg.showModal(); query(); input.focus();
-    }
-    var ui = { close: function () { dlg.close(); }, mode: function (spec) { mode = spec; input.value = ""; input.placeholder = spec.placeholder; input.focus(); query(); } };
-    /* Opens the palette straight into one action (the item page's "Set" buttons use it). */
-    NM.runPaletteAction = function (id) { open(); NM.paletteActions.run(id, ctx, ui); };
-    function runCommand(id) {
-      dlg.close();
-      if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
-      else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
-      else if (id === "create-key") location.href = "/settings?tab=keys";
-      else if (id === "sync-all") NM.api("/api/v1/sources/sync-all/wait", { body: {} }).then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
-    }
-    function go(i, newTab) {
-      if (!items[i]) return;
-      if (items[i].kind === "choice") { if (mode) mode.apply(items[i].value); return; }
-      if (items[i].paletteAction) { NM.paletteActions.run(items[i].paletteAction, ctx, ui); return; }
-      if (items[i].action) { runCommand(items[i].action); return; }
-      if (newTab) window.open(items[i].href, "_blank", "noopener");
-      else location.href = items[i].href;
-    }
-    var PLACEHOLDER = input.getAttribute("placeholder") || "";
-    var btn = document.getElementById("search-jump");
-    if (btn) btn.addEventListener("click", function (e) { e.preventDefault(); open(); });
-    document.addEventListener("keydown", function (e) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (dlg.open) dlg.close(); else open(); }
-    });
-    input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(query, 120); });
-    input.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(items.length - 1, active + 1); paint(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
-      else if (e.key === "Enter") { e.preventDefault(); go(active, e.ctrlKey || e.metaKey); }
-      else if (e.key === "Backspace" && mode && !input.value) { mode = null; input.placeholder = PLACEHOLDER; query(); }
-    });
-    list.addEventListener("click", function (e) { var li = e.target.closest("[data-i]"); if (li) go(parseInt(li.getAttribute("data-i"), 10)); });
-    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
-  }
-
-  /* --- hover card: preview a linked item without leaving the page ------------------------------ */
-  function wireHoverCard() {
-    var cache = {}, timer = null, card = null, over = false, current = null;
-    function hide() { clearTimeout(timer); if (card) { card.remove(); card = null; } current = null; }
-    function linkOf(t) { return t.closest && t.closest('.body a[href^="/item/"]:not(.unresolved)'); }
-    function render(a, v) {
-      if (current !== a) return;
-      var i = v.item, r = v.relationships || {}, bits = [];
-      if (v.project_name) bits.push(NM.esc(v.project_name));
-      bits.push(NM.srcTag(v.source, v.external_id || ""));
-      var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
-      var waits = (r.waits_on || []).length ? '<div style="color:var(--wait)">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
-      if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
-      card.innerHTML = '<div style="display:flex;gap:8px;align-items:center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.title(i.title) + '</b></div><div class="meta" style="margin:4px 0">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
-      var rect = a.getBoundingClientRect();
-      card.style.left = Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, rect.left)) + "px";
-      card.style.top = Math.min(window.innerHeight - card.offsetHeight - 8, rect.bottom + 6) + "px";
-    }
-    function show(a) {
-      current = a;
-      var id = a.getAttribute("href").split("/")[2];
-      if (cache[id]) { render(a, cache[id]); return; }
-      NM.api("/api/v1/items/" + id + "/view").then(function (v) { cache[id] = v; render(a, v); }).catch(function () { hide(); });
-    }
-    document.addEventListener("mouseover", function (e) {
-      var a = linkOf(e.target);
-      if (!a || a === current) return;
-      hide(); current = a;
-      timer = setTimeout(function () { show(a); }, 400);
-    });
-    document.addEventListener("mouseout", function (e) {
-      var a = linkOf(e.target);
-      if (!a) return;
-      clearTimeout(timer);
-      setTimeout(function () { if (!over) hide(); }, 120);
-    });
-    document.addEventListener("keydown", function (e) {
-      var a = linkOf(document.activeElement);
-      if (e.key === " " && a) { e.preventDefault(); show(a); }
-      else if (e.key === "Escape" && card) hide();
-    });
-    document.addEventListener("focusout", function () { if (!over) hide(); });
-  }
-
-  /* --- keyboard map: ? lists every shortcut ---------------------------------------------- */
-  function wireKeymap() {
-    var dlg = document.getElementById("keymap");
-    if (!dlg || typeof dlg.showModal !== "function") return;
-    document.addEventListener("keydown", function (e) {
-      var t = e.target;
-      var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-      if (e.key === "?" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("dialog[open]")) {
-        e.preventDefault();
-        dlg.showModal();
-      }
-    });
-    dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-keymap]")) dlg.close(); });
-  }
-
-  /* --- write controls while offline: disabled, with the reason, and restored exactly ------- */
-  NM.WRITE_SELECTOR = "[data-act],[data-do],[data-bulk],[data-write],button[type=submit]";
-  var OFFLINE_WHY = "You're offline. Editing is paused until you are back.";
-  var pausedObserver = null;
-  function pauseControls(root) {
-    if (!root.querySelectorAll) return;
-    Array.prototype.forEach.call(root.querySelectorAll(NM.WRITE_SELECTOR), function (el) {
-      if (el.disabled || el.hasAttribute("data-offline-off")) return; // disabled for another reason: leave it
-      el.disabled = true;
-      el.setAttribute("data-offline-off", "");
-      el.setAttribute("aria-disabled", "true");
-      el.setAttribute("data-title-before", el.getAttribute("title") || "");
-      el.setAttribute("title", OFFLINE_WHY);
-    });
-  }
-  NM.setWritesPaused = function (paused) {
-    if (paused) {
-      pauseControls(document);
-      if (!pausedObserver && typeof MutationObserver !== "undefined") {
-        pausedObserver = new MutationObserver(function () { pauseControls(document); });
-        pausedObserver.observe(document.body, { childList: true, subtree: true });
-      }
-      return;
-    }
-    if (pausedObserver) { pausedObserver.disconnect(); pausedObserver = null; }
-    Array.prototype.forEach.call(document.querySelectorAll("[data-offline-off]"), function (el) {
-      el.disabled = false;
-      el.removeAttribute("data-offline-off");
-      el.removeAttribute("aria-disabled");
-      var before = el.getAttribute("data-title-before");
-      if (before) el.setAttribute("title", before); else el.removeAttribute("title");
-      el.removeAttribute("data-title-before");
-    });
-  };
-
-  /* --- offline banner: say what happened, what still works, and offer a retry ------------- */
-  function wireOffline() {
-    var bar = document.getElementById("offline");
-    if (!bar) return;
-    var loaded = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    function show(offline) {
-      bar.hidden = !offline;
-      document.getElementById("offline-since").textContent = offline ? "Showing what was loaded at " + loaded + ". " : "";
-    }
-    window.addEventListener("offline", function () { show(true); NM.setWritesPaused(true); });
-    window.addEventListener("online", function () { show(false); NM.setWritesPaused(false); document.dispatchEvent(new CustomEvent("nm:changed")); });
-    document.getElementById("offline-retry").addEventListener("click", function () {
-      if (navigator.onLine) { show(false); NM.setWritesPaused(false); document.dispatchEvent(new CustomEvent("nm:changed")); }
-    });
-    if (!navigator.onLine) { show(true); NM.setWritesPaused(true); }
-  }
-
-  /* --- theme + mobile menu ---------------------------------------------------------------- */
-  function wireChrome() {
-    var side = document.getElementById("side");
-    var scrim = document.getElementById("scrim");
-    var menu = document.getElementById("tab-menu");
-    var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
-    // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
-    function syncInert() {
-      if (side) side.inert = narrow.matches && !side.classList.contains("open");
-    }
-    function toggle(open) {
-      side.classList.toggle("open", open);
-      scrim.classList.toggle("open", open);
-      menu.setAttribute("aria-expanded", open ? "true" : "false");
-      syncInert();
-      if (open) {
-        var first = side.querySelector("a, button");
-        if (first) first.focus();
-      } else if (document.activeElement && side.contains(document.activeElement)) {
-        menu.focus();
-      }
-    }
-    syncInert();
-    if (narrow.addEventListener) narrow.addEventListener("change", syncInert);
-    if (menu) {
-      menu.addEventListener("click", function () {
-        toggle(!side.classList.contains("open"));
-      });
-      scrim.addEventListener("click", function () {
-        toggle(false);
-      });
-      document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") toggle(false);
-      });
-    }
-    var t = document.getElementById("theme-toggle");
-    if (t) {
-      t.addEventListener("click", function () {
-        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-          localStorage.setItem("nm-theme", next);
-        } catch (e) {}
-      });
-    }
-    wirePalette();
-  }
-
-  /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; this file only decides when ---------- */
-  NM.reduceMotion = function () {
-    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  };
-
-  /* A tab strip or segmented control gets one persistent element that slides to the chosen button:
-     an underline for ".tabs", a thumb for ".seg". The strip may be rebuilt with innerHTML (Tasks does),
-     so the last geometry is kept on the host and a new element starts from it. Only transform moves
-     (the thumb also eases its width, out of flow, so nothing around it reflows). */
-  NM.ink = (function () {
-    function geometry(host, on) {
-      var seg = host.classList.contains("seg");
-      return seg
-        ? { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }
-        : { x: on.offsetLeft + 8, y: on.offsetTop + on.offsetHeight - 1, w: Math.max(on.offsetWidth - 16, 1), h: 2 };
-    }
-    function apply(el, seg, g) {
-      el.style.transform = "translate(" + g.x + "px," + g.y + "px)" + (seg ? "" : " scaleX(" + g.w + ")");
-      if (seg) { el.style.width = g.w + "px"; el.style.height = g.h + "px"; }
-    }
-    function place(host, instant) {
-      var seg = host.classList.contains("seg");
-      var cls = seg ? "seg-thumb" : "tab-ink";
-      var on = host.querySelector(seg ? '[aria-pressed="true"]' : '[aria-selected="true"]');
-      var el = host.querySelector(":scope > ." + cls);
-      if (!on || !on.offsetWidth) { if (el) el.remove(); host.classList.remove("has-ink"); host.__ink = null; return; }
-      var target = geometry(host, on), prev = host.__ink;
-      if (!el) {
-        el = document.createElement("span");
-        el.className = cls;
-        el.setAttribute("aria-hidden", "true");
-        host.insertBefore(el, host.firstChild);
-        el.style.transition = "none";
-        apply(el, seg, prev || target);
-        host.classList.add("has-ink");
-        void el.offsetWidth;
-      }
-      var animate = !instant && prev && !NM.reduceMotion();
-      el.style.transition = animate ? "" : "none";
-      apply(el, seg, target);
-      host.__ink = target;
-    }
-    function sync(root, instant) {
-      var hosts = [];
-      if (root.matches && root.matches(".tabs.ink, .seg")) hosts.push(root);
-      Array.prototype.push.apply(hosts, root.querySelectorAll(".tabs.ink, .seg"));
-      hosts.forEach(function (h) { place(h, instant); });
-    }
-    var queued = new Set();
-    function later(host) {
-      if (!queued.size) requestAnimationFrame(function () { queued.forEach(function (h) { place(h, false); }); queued.clear(); });
-      queued.add(host);
-    }
-    document.addEventListener("DOMContentLoaded", function () {
-      sync(document, true);
-      new MutationObserver(function (records) {
-        records.forEach(function (r) {
-          var host = r.target.closest && r.target.closest(".tabs.ink, .seg");
-          if (host) later(host);
-        });
-      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-selected", "aria-pressed"] });
-      var settle;
-      window.addEventListener("resize", function () { clearTimeout(settle); settle = setTimeout(function () { sync(document, true); }, 100); });
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { sync(document, true); });
-    });
-    return { sync: sync };
-  })();
-
-  /* A list that changes because the user picked another tab enters from that tab's side. Never used
-     for reloads or typing in a filter: those must not move the page. */
-  NM.swapIn = function (el, direction) {
-    if (!el || NM.reduceMotion()) return;
-    el.classList.remove("swap-l", "swap-r");
-    void el.offsetWidth;
-    el.classList.add(direction < 0 ? "swap-l" : "swap-r");
-    clearTimeout(el.__swap);
-    el.__swap = setTimeout(function () { el.classList.remove("swap-l", "swap-r"); }, 260);
-  };
-
-  /* Every <dialog> leaves with a short exit instead of vanishing, through the one place they all call:
-     close(). Escape takes the same path. A dialog marked data-instant (the command palette, used many
-     times a day) opens and closes at once. A timer finishes the close if the animation event never fires,
-     and showModal() during an exit simply cancels it. */
-  (function dialogExit() {
-    var proto = window.HTMLDialogElement && window.HTMLDialogElement.prototype;
-    if (!proto || proto.__nmExit) return;
-    proto.__nmExit = true;
-    var nativeClose = proto.close, nativeShow = proto.showModal;
-    function finish(dlg, value) {
-      clearTimeout(dlg.__exit);
-      dlg.__exit = null;
-      dlg.classList.remove("closing");
-      if (dlg.open) nativeClose.call(dlg, value);
-    }
-    proto.close = function (value) {
-      var dlg = this;
-      if (!dlg.open || dlg.hasAttribute("data-instant") || NM.reduceMotion()) { dlg.classList.remove("closing"); return nativeClose.call(dlg, value); }
-      if (dlg.__exit) return;
-      dlg.classList.add("closing");
-      dlg.__exit = setTimeout(function () { finish(dlg, value); }, 160);
-      dlg.addEventListener("animationend", function done(e) {
-        if (e.target !== dlg) return;
-        dlg.removeEventListener("animationend", done);
-        if (dlg.__exit) finish(dlg, value);
-      });
-    };
-    proto.showModal = function () {
-      if (this.open && this.classList.contains("closing")) {
-        clearTimeout(this.__exit);
-        this.__exit = null;
-        this.classList.remove("closing");
-        return undefined;
-      }
-      return nativeShow.apply(this, arguments);
-    };
-    document.addEventListener("cancel", function (e) {
-      if (e.target instanceof window.HTMLDialogElement && !e.target.hasAttribute("data-instant") && !NM.reduceMotion()) { e.preventDefault(); e.target.close(); }
-    }, true);
-  })();
-
-  /* A page restored from the back/forward cache shows what it showed when it was left: refresh it. */
-  window.addEventListener("pageshow", function (e) {
-    if (e.persisted && NM.live && NM.live.refreshers) NM.live.refreshers.forEach(function (fn) { fn(); });
-  });
-
-  document.addEventListener("DOMContentLoaded", function () {
-    wireChrome();
-    wireOffline();
-    wireChanges();
-    wireWhatsNew();
-    NM.labelShortcuts();
-    var account = document.getElementById("account");
-    if (account && /(?:^|; )nm_signed_in=1/.test(document.cookie)) account.hidden = false;
-    wireKeymap();
-    wireHoverCard();
-    wireNewItem();
-    NM.refreshNav();
-    NM.live(NM.refreshNav, 60000);
-  });
 })();

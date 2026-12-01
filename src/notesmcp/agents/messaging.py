@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agents.ulid import new_ulid
+from notesmcp.core import limits
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.security.scope import requires_scope
 
@@ -41,7 +42,7 @@ AGENT_MESSAGE_EVENT_TYPE: Final[str] = "agent_message"
 
 logger = logging.getLogger(__name__)
 
-MAX_BODY_BYTES: Final[int] = 64 * 1024
+MAX_BODY_BYTES: Final[int] = limits.MAX_MESSAGE_BYTES
 # Tuned for production-grade reliability behind common reverse proxies
 # (Cloudflare 120s, ALB 60s, nginx 60s defaults). 60s keeps held responses
 # under the ALB ceiling while still useful for batched RPC-style replies.

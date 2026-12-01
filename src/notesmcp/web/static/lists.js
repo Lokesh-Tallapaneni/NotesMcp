@@ -22,10 +22,10 @@
 
   function row(i) {
     var right = "";
-    if (kind === "archive") right = '<button class="btn" data-restore="' + i.id + '">Restore</button>';
+    if (kind === "archive") right = '<button class="btn" data-restore="' + NM.esc(i.id) + '">Restore</button>';
     else right = '<span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span>";
     var lead = NM.status(i.done ? "done" : "open");
-    return '<div class="row" style="padding:8px 14px">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    return '<div class="row s-3877ff1">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
 
   function render() {
@@ -48,12 +48,17 @@
     if (!bar) return;
     // The bar lies over the top of the page like the Tasks one, so selecting never moves the list.
     bar.hidden = !n;
-    bar.innerHTML = n ? "<b>" + n + ' selected</b><button class="btn" data-restore-picked>Restore</button><button class="btn" data-delete-picked>Delete for good…</button><button class="btn" data-clear-picked style="margin-left:auto">Clear</button>' : "";
+    bar.innerHTML = n ? "<b>" + n + ' selected</b><button class="btn" data-restore-picked>Restore</button><button class="btn" data-delete-picked>Delete for good…</button><button class="btn s-6d00061" data-clear-picked>Clear</button>' : "";
   }
   function renderArchive(list) {
-    host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody>' + list.map(function (i) {
-      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
-    }).join("") + "</tbody></table>" + pager.footer();
+    // The table is built once and its rows are reconciled, so a refresh does not take focus from a row.
+    if (!host.querySelector('table.grid tbody')) {
+      host.innerHTML = '<table class="grid"><thead><tr><th class="s-3872989"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody></tbody></table><div id="archive-foot"></div>';
+    }
+    NM.reconcile(host.querySelector('table.grid tbody'), list.map(function (i) {
+      return '<tr data-key="' + NM.esc(i.id) + '"><td><input type="checkbox" data-pick="' + NM.esc(i.id) + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td class="s-54c2afb"><button class="btn quiet" data-restore="' + NM.esc(i.id) + '">Restore</button></td></tr>';
+    }).join(""));
+    document.getElementById('archive-foot').innerHTML = pager.footer();
     renderBar();
   }
 
@@ -81,22 +86,22 @@
   function who(id) {
     var a = archivedBy[id];
     if (!a) return '<span class="meta">—</span>';
-    return '<span style="display:inline-flex;gap:8px;align-items:center">' + NM.actorBadge(a) + NM.esc(NM.actorName(a)) + "</span>";
+    return '<span class="s-870125b">' + NM.actorBadge(a) + NM.esc(NM.actorName(a)) + "</span>";
   }
 
-  function load() {
+  function fetchList() {
     var rules = kind === "archive" ? NM.api("/api/v1/sources/sync-rules").catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
     var feed = kind === "archive" ? NM.api("/api/v1/activity/feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
-    return Promise.all([pager.load(), feed, rules]).then(function (r) {
-      archivedBy = {};
-      retentionDays = r[2].archive_retention_days;
-      r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
-      state.items = r[0].items; render();
-    }).catch(function (e) {
-      host.innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = document.getElementById("retry"); if (r) r.addEventListener("click", load);
-    });
+    return Promise.all([pager.load(), feed, rules]);
   }
+  function paint(r) {
+    archivedBy = {};
+    retentionDays = r[2].archive_retention_days;
+    r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
+    state.items = r[0].items; render();
+  }
+  var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint });
+  var load = refresh.load;
 
   document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; render(); } });
   document.addEventListener("change", function (e) {
@@ -143,6 +148,5 @@
     });
   });
   load();
-  var refresh = NM.live(load, 60000);
-  document.addEventListener("nm:changed", refresh);
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main tbody tr, #main .row")); });
 })();

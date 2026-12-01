@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
 <style>
 .settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
@@ -10,9 +11,7 @@
   .settings-layout .tab[aria-selected="true"]{background:var(--selected);box-shadow:none}
 }
 </style>
-<header class="page-head">
-  <div><h1 class="page-title">Settings</h1><p class="page-sub">Changes save as you make them.</p></div>
-</header>
+{{ page_head("Settings", sub="Changes save as you make them.", sub_id=none) }}
 <div class="settings-layout">
 <div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
   <button type="button" class="tab" role="tab" id="tab-mcp" data-tab="mcp" aria-selected="true" aria-controls="pane" tabindex="0">MCP server</button>
@@ -25,10 +24,10 @@
   <button type="button" class="tab" role="tab" id="tab-appearance" data-tab="appearance" aria-selected="false" aria-controls="pane" tabindex="-1">Appearance</button>
 </div>
 <div class="settings-main">
-<dialog id="revoke-dialog" class="panel" aria-label="Revoke key" style="padding:20px;width:min(460px,94vw);color:var(--ink)"></dialog>
-<div id="err" class="due-over" role="alert" style="margin:12px 0 0"></div>
-<div id="ok" class="meta" role="status" style="margin:8px 0;color:var(--positive)"></div>
-<section id="pane" role="tabpanel" aria-labelledby="tab-mcp" style="margin-top:16px;max-width:760px"></section>
+<dialog id="revoke-dialog" class="panel dialog-box" aria-label="Revoke key" style="--dialog-w:460px"></dialog>
+<div id="err" class="due-over s-d870e82" role="alert"></div>
+<div id="ok" class="meta s-afff922" role="status"></div>
+<section class="s-78ae078" id="pane" role="tabpanel" aria-labelledby="tab-mcp"></section>
 </div>
 </div>
 {% endblock %}

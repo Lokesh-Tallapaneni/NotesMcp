@@ -5,16 +5,22 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [], authors: {} };
 
-  function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function bucket(iso) {
-    var age = (startOfDay(new Date()) - startOfDay(iso)) / 86400000;
+    var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
     return age < 7 ? "This week" : "Older";
   }
   function snippet(b) { return NM.plainPreview(b, 110); }
 
+  /* A note's lowercased title and body, worked out once: a filter reads every note on every pass. */
+  function haystack(i) {
+    if (i.__hay === undefined) i.__hay = (i.title + " " + i.body).toLowerCase();
+    return i.__hay;
+  }
+  var FILTER_PAUSE_MS = 120, filterTimer = null;
+
   function renderList() {
     var q = state.q.toLowerCase();
-    var list = state.items.filter(function (i) { return !q || (i.title + " " + i.body).toLowerCase().indexOf(q) !== -1; });
+    var list = state.items.filter(function (i) { return !q || haystack(i).indexOf(q) !== -1; });
     $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
     // A filter only reads the loaded notes; when more exist it says so and offers the full search.
     var widen = q && pager.next
@@ -25,21 +31,21 @@
     var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
     list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
     var last = null;
-    $("note-list").innerHTML = list.map(function (i) {
+    NM.reconcile($("note-list"), list.map(function (i) {
       var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
-    }).join("") + widen + pager.footer();
+      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+    }).join("") + widen + pager.footer());
   }
 
   function links(label, arr) {
-    return arr.length ? '<h3 class="meta" style="margin:16px 0 6px">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill" style="margin:0 6px 6px 0" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a>"; }).join("") : "";
+    return arr.length ? '<h3 class="meta s-cafd282">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill s-45dc8a5" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a>"; }).join("") : "";
   }
 
   function bar(v, id) {
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
     var local = v.source === "local";
-    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span style="display:flex;gap:8px">' +
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
       '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + (state.pinned.indexOf(id) !== -1) + '">' + (state.pinned.indexOf(id) !== -1 ? "Unpin" : "Pin") + "</button>" +
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
@@ -51,8 +57,8 @@
     state.base = draft ? draft.base : i.updated_at;
     $("note-pane").innerHTML = bar(v, i.id).replace('<button type="button" class="btn" data-note-edit>Edit</button>', "") +
 
-      (draft ? '<p class="meta" role="status" style="margin:8px 0 0">Restored your unsaved draft from this tab.</p>' : "") +
-      '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" dir="auto" value="' + NM.esc(draft ? draft.title : i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" dir="auto" spellcheck="true">' + NM.esc(draft ? draft.body : i.body || "") + '</textarea>' + NM.bodyEditor.toolsHtml("note-body") + '<div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
+      (draft ? '<p class="meta s-c94d43e" role="status">Restored your unsaved draft from this tab.</p>' : "") +
+      '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" dir="auto" value="' + NM.esc(draft ? draft.title : i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" dir="auto" spellcheck="true">' + NM.esc(draft ? draft.body : i.body || "") + '</textarea>' + NM.bodyEditor.toolsHtml("note-body") + '<div id="note-err" class="due-over" role="alert"></div><div class="s-a7d4afc"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
     $("note-body").focus();
     NM.bodyEditor.attach($("note-body"), { onCreated: load });
   }
@@ -90,9 +96,9 @@
   function conflict(v, mineTitle, mineBody) {
     return NM.api("/api/v1/items/" + v.item.id + "/view").then(function (theirs) {
       var t = theirs.item;
-      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2" style="font-size:18px">' + NM.title(t.title) + " changed while you were editing.</h2>" +
-        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0"><div class="panel" style="padding:12px;border-color:var(--ink)"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel" style="padding:12px"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
-        '<div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
+      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-text-18">' + NM.title(t.title) + " changed while you were editing.</h2>" +
+        '<div class="s-de3b1c6"><div class="panel s-cc79f7e"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel s-cc781ba"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
+        '<div id="note-err" class="due-over" role="alert"></div><div class="hstack wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
       state.conflict = { id: t.id, updated_at: t.updated_at, theirBody: t.body || "", mineTitle: mineTitle, mineBody: mineBody };
     }).catch(function (e) { $("note-err").textContent = e.message; });
   }
@@ -118,12 +124,12 @@
     history.replaceState(null, "", "/notes?note=" + id);
     document.querySelector(".notes-wrap").classList.add("reading");
     renderList();
-    $("note-pane").innerHTML = '<div class="skeleton" style="width:50%;margin:24px"></div>';
+    $("note-pane").innerHTML = '<div class="skeleton s-9d3f963"></div>';
     return NM.api("/api/v1/items/" + id + "/view").then(function (v) {
       var i = v.item;
       state.view = v;
       if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
-      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p style="margin:8px 0 0">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
+      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p class="s-c94d43e">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
       $("note-pane").innerHTML = '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
@@ -142,25 +148,34 @@
       renderList();
     }).catch(function () { /* the chip is a hint; the list still works without it */ });
   }
-  function load() {
-    return Promise.all([pager.load(), NM.api("/api/v1/pins")]).then(function (r) {
-      var d = r[0];
-      state.pinned = r[1].ids;
-      state.items = d.items;
-      // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
-      if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
-      renderList();
-      fetchAuthors(d.items);
-      if (state.sel && !state.view) return open(state.sel);
-      if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
-      if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';
-    }).catch(function (e) {
-      $("note-list").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
-      var r = $("retry"); if (r) r.addEventListener("click", load);
-    });
+  function fetchNotes() { return Promise.all([pager.load(), NM.api("/api/v1/pins")]); }
+  function paintNotes(r) {
+    var d = r[0];
+    state.pinned = r[1].ids;
+    state.items = d.items;
+    // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
+    if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
+    renderList();
+    fetchAuthors(d.items);
+    // Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top.
+    if (state.sel && !state.editing && openNoteChanged()) return open(state.sel);
+    if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
+    if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';
   }
+  function openNoteChanged() {
+    var row = state.items.filter(function (i) { return i.id === state.sel; })[0];
+    return !row || !state.view || row.updated_at !== state.view.item.updated_at;
+  }
+  var refresh = NM.page({ host: function () { return $("note-list"); }, load: fetchNotes, render: paintNotes });
+  var load = refresh.load;
 
-  document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; renderList(); } });
+  // Typing redraws once, a moment after the last key, not once per key.
+  document.addEventListener("input", function (e) {
+    if (e.target.id !== "filter") return;
+    state.q = e.target.value;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(renderList, FILTER_PAUSE_MS);
+  });
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-note-back]")) {
       state.sel = null; state.view = null; state.editing = false;
@@ -190,13 +205,12 @@
   });
   document.addEventListener("click", function (e) {
     if (e.target.id !== "todays-note") return;
-    var today = new Date(), title = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    var title = NM.todayKey();
     var have = state.items.filter(function (i) { return i.title === title; })[0];
     var go = function (id) { state.sel = id; state.view = null; history.replaceState(null, "", "/notes?note=" + id); return load(); };
     if (have) { go(have.id); return; }
     NM.api("/api/v1/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
   });
   load();
-  var refresh = NM.live(function () { return load().then(function () { if (state.sel && !state.editing) return open(state.sel); }); }, 60000);
-  document.addEventListener("nm:changed", refresh);
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#note-list .note-row")); });
 })();

@@ -21,6 +21,7 @@ from notesmcp.core.models import Item, ItemQuery
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.events import EventBus
     from notesmcp.aggregator.views import ViewsCollaborator
     from notesmcp.aggregator.writes import WritesCollaborator
 
@@ -65,7 +66,9 @@ class BulkCollaborator:
         clock: Clock,
         views: ViewsCollaborator,
         writes: WritesCollaborator,
+        events: EventBus,
     ) -> None:
+        self._events = events
         self._clock = clock
         self._views = views
         self._writes = writes
@@ -212,35 +215,36 @@ class BulkCollaborator:
         applied_ids: list[str] = []
         skipped = 0
         skipped_items: list[BulkSkip] = []
-        for item in matches:
-            reason = ineligible(item) if ineligible is not None else None
-            if reason is not None:
-                skipped += 1
-                if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
-                    skipped_items.append(
-                        BulkSkip(item_id=str(item.id), source=item.source, reason=reason)
-                    )
-                continue
-            try:
-                await op(item.id)
-            except (
-                ReadOnlyError,
-                BlockedByDependenciesError,
-                HeldByRuleError,
-                NotFoundError,
-                ConflictError,
-            ) as e:
-                skipped += 1
-                if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
-                    skipped_items.append(
-                        BulkSkip(
-                            item_id=str(item.id),
-                            source=e.source if isinstance(e, ReadOnlyError) else item.source,
-                            reason=_SKIP_REASONS.get(type(e), e.code),
+        with self._events.coalesce_item_changes():
+            for item in matches:
+                reason = ineligible(item) if ineligible is not None else None
+                if reason is not None:
+                    skipped += 1
+                    if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                        skipped_items.append(
+                            BulkSkip(item_id=str(item.id), source=item.source, reason=reason)
                         )
-                    )
-                continue
-            applied_ids.append(str(item.id))
+                    continue
+                try:
+                    await op(item.id)
+                except (
+                    ReadOnlyError,
+                    BlockedByDependenciesError,
+                    HeldByRuleError,
+                    NotFoundError,
+                    ConflictError,
+                ) as e:
+                    skipped += 1
+                    if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                        skipped_items.append(
+                            BulkSkip(
+                                item_id=str(item.id),
+                                source=e.source if isinstance(e, ReadOnlyError) else item.source,
+                                reason=_SKIP_REASONS.get(type(e), e.code),
+                            )
+                        )
+                    continue
+                applied_ids.append(str(item.id))
         duration_ms = int((self._clock() - t0).total_seconds() * 1000)
         return BulkResult(
             matched=len(matches),

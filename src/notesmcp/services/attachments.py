@@ -16,11 +16,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.services._shared import require_item
 
-MAX_ATTACHMENT_BYTES: Final[int] = 5 * 1024 * 1024
+MAX_ATTACHMENT_BYTES: Final[int] = limits.MAX_ATTACHMENT_BYTES
 _MAX_NAME_LEN: Final[int] = 120
 INLINE_TYPES: Final[frozenset[str]] = frozenset(
     {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"}

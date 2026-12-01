@@ -195,3 +195,80 @@ async def test_s10_the_doctor_as_a_real_process_leaves_a_database_the_server_can
         assert await cache.count_items() == 1
     finally:
         await cache.close()
+
+
+async def test_s06_credentials_saved_under_a_lost_master_key_are_reported_not_a_crash(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.credentials.store import CredentialStore
+    from notesmcp.sources._registry import get_source
+
+    db = tmp_path / "lost.db"
+    cache = UnifiedCache(path=str(db))
+    await cache.open()
+    await cache.migrate()
+    old = CredentialStore(cache=cache, master_key="the-key-that-was-lost")
+    for field in get_source("github").cls.CREDENTIAL_SCHEMA.required_fields():  # type: ignore[union-attr]
+        await old.set("github", field.key, "old-secret")
+    await cache.close()
+
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(db))
+    monkeypatch.setenv("NOTESMCP_SOURCES", "local,github")
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "the-key-made-after-losing-it")
+    assert await run_doctor() == 1
+    out = capsys.readouterr().out
+    assert "github: FAIL" in out and "master key" in out and "enter them again" in out
+
+
+def _doctor_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    config = tmp_path / "config"
+    config.mkdir()
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "doctor.db"))
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(config))
+    monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    return config
+
+
+async def test_s07_the_doctor_says_where_the_master_key_is_and_to_keep_a_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _doctor_env(tmp_path, monkeypatch)
+    (config / "master.key").write_text("a-secret-value-that-must-not-be-printed", encoding="utf-8")
+    assert await run_doctor() == 0
+    out = capsys.readouterr().out
+    assert "== Master key ==" in out
+    assert str(config / "master.key") in out
+    assert "copy" in out and "cannot be read" in out
+    assert "a-secret-value-that-must-not-be-printed" not in out
+
+
+async def test_s08_the_doctor_names_the_environment_variable_when_it_holds_the_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _doctor_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "another-secret-value")
+    assert await run_doctor() == 0
+    out = capsys.readouterr().out
+    assert "NOTESMCP_MASTER_KEY" in out and "another-secret-value" not in out
+
+
+async def test_s09_the_doctor_never_creates_a_master_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _doctor_env(tmp_path, monkeypatch)
+    assert await run_doctor() == 0
+    assert "created the first time the server starts" in capsys.readouterr().out
+    assert list(config.iterdir()) == []
+
+
+def test_s10_a_backup_says_it_does_not_contain_the_master_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.entrypoint import main
+
+    _doctor_env(tmp_path, monkeypatch)
+    main(["--backup", str(tmp_path / "copy.db")])
+    out = capsys.readouterr().out
+    assert "backup written to" in out and "master.key" in out and "not in this backup" in out

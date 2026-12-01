@@ -1,12 +1,8 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1 class="page-title">This item no longer exists</h1>
-    <p class="page-sub">It may have been deleted for good, or removed at its source. Links to it stop working once it is gone.</p>
-  </div>
-</header>
-<div style="display:flex;gap:8px;flex-wrap:wrap">
+{{ page_head("This item no longer exists", sub="It may have been deleted for good, or removed at its source. Links to it stop working once it is gone.", sub_id=none) }}
+<div class="hstack wrap">
   <a class="btn primary" href="/tasks">Back to Tasks</a>
   <a class="btn" href="/notes">Notes</a>
   <a class="btn quiet" href="/archive">Archive</a>
