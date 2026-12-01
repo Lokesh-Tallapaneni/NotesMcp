@@ -179,3 +179,48 @@ async def test_a_slow_answer_for_the_previous_settings_tab_does_not_overwrite_th
     out = await asyncio.to_thread(_in_browser_thread, lambda: _settings_tab_switch(locked))
     assert out["held"] and out["data_drawn"], out
     assert out["unchanged_after_old"], out
+
+
+def _search_twice(seeded: Seeded) -> dict[str, Any]:
+    """Search "alpha" (answer held back), then "beta" (answered at once), then release the alpha answer."""
+    held: dict[str, Any] = {"calls": 0}
+
+    def handler(route: Any) -> None:
+        held["calls"] += 1
+        if held["calls"] == 1:
+            held["route"], held["old"] = route, route.fetch()
+        else:
+            route.continue_()
+
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route("**/api/v1/queries/search*", handler)
+        page.goto(seeded.base_url + "/search?q=alpha")
+        page.wait_for_timeout(600)
+        page.fill("#q", "beta")
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => document.getElementById('main').innerText.includes('beta note')", timeout=6000
+        )
+        before = page.inner_text("#main")
+        if "route" in held:
+            held["route"].fulfill(response=held["old"])
+        page.wait_for_timeout(1200)
+        after = page.inner_text("#main")
+        out = {
+            "calls": held["calls"],
+            "box": page.input_value("#q"),
+            "unchanged_after_old": before == after,
+        }
+        out["shows_alpha"] = "alpha note" in after
+        browser.close()
+    return out
+
+
+async def test_a_slow_earlier_search_does_not_overwrite_the_newer_one(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="alpha note", is_task=False, body="first word")
+    await seeded.svc.add_item(title="beta note", is_task=False, body="second word")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _search_twice(seeded))
+    assert out["calls"] >= 2 and out["box"] == "beta", out
+    assert out["unchanged_after_old"] and not out["shows_alpha"], out

@@ -72,16 +72,21 @@
     if (found.did_you_mean) none += ' <p class="u-mt-8">Did you mean <a class="link" href="/search?q=' + encodeURIComponent(found.did_you_mean) + '" data-suggest="' + NM.esc(found.did_you_mean) + '">' + NM.esc(found.did_you_mean) + "</a>? " + found.did_you_mean_count + " result" + (found.did_you_mean_count === 1 ? "" : "s") + ".</p>";
     host.innerHTML = head + (body || '<div class="panel"><div class="empty s-6be0d8b">' + none + "</div></div>");
   }
+  /* Only the newest query may draw: an older, slower answer must not replace the results of the one you typed last. */
+  var newest = 0;
   function doSearch(q) {
+    var mine = ++newest;
     $("err").textContent = "";
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div class="u-pad-16"><div class="skeleton s-a9c5e7e"></div></div>';
     return NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true", { method: "POST", body: {} }).then(function (d) {
+      if (mine !== newest) return;
       d.query = q; found = d; searchIn = "all"; renderSearch();
       var ids = d.items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; });
       if (ids.length) NM.statuses(ids).then(function (infos) { if (found === d) { d.statuses = infos; renderSearch(); } });
     }).catch(function (e) {
+      if (mine !== newest) return;
       host.innerHTML = "";
       if (e.status === 422) { var box = $("q"); box.setAttribute("aria-invalid", "true"); $("q-hint").textContent = e.message; $("sub").textContent = ""; }
       else fail(e);
