@@ -263,10 +263,13 @@
       return NM.api("/api/v1/graph?view=map").then(function (d) { data = d; render(); });
     });
   }
-  function load() {
-    if (kind === "tree") return loadTree(false).then(function () { document.getElementById("err").textContent = ""; }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
-    return loadMap().then(function () { document.getElementById("err").textContent = ""; }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
-  }
+  var refresh = NM.page({
+    host: function () { return document.getElementById("err"); },
+    load: function () { return kind === "tree" ? loadTree(false) : loadMap(); },
+    render: function () { document.getElementById("err").textContent = ""; },
+    failed: function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; },
+  });
+  var load = refresh.load;
 
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-toggle]");
@@ -358,5 +361,4 @@
     if (e.target.closest && e.target.closest("#map-panel")) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   load();
-  var refresh = NM.page(load);
 })();

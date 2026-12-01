@@ -180,17 +180,28 @@
     NM.api("/api/v1/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
   });
 
-  function load() {
-    var history = NM.api("/api/v1/items/" + id + "/history?limit=20");
-    history.catch(function () { /* the view request reports the failure */ });
-    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments(); history.then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) {
+  var refresh = NM.page({
+    host: function () { return $("err"); },
+    // History starts with the view, not after it; the view request reports a failure.
+    load: function () {
+      var history = NM.api("/api/v1/items/" + id + "/history?limit=20");
+      history.catch(function () {});
+      return NM.api("/api/v1/items/" + id + "/view").then(function (d) { return { view: d, history: history }; });
+    },
+    render: function (r) {
+      v = r.view; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments();
+      r.history.then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {});
+    },
+    failed: function (e) {
       if (e.status !== 404) { shown(); $("err").textContent = "Could not load: " + e.message; return; }
       var wait = $("page-loading");
       if (wait) wait.remove();
       $("page").hidden = true;
       if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p class="u-my-8-12">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
-    });
-  }
+    },
+    when: function () { return $("body-edit").hidden && document.activeElement !== $("title"); },
+  });
+  var load = refresh.load;
 
   var changes = [], histFilter = "all";
   function paintHistory() {
@@ -459,5 +470,4 @@
     }
   });
   load();
-  var refresh = NM.page(function () { if ($("body-edit").hidden && document.activeElement !== $("title")) load(); });
 })();

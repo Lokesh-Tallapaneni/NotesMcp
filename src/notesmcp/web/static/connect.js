@@ -107,7 +107,8 @@
     }).catch(function (err) { goBtn.disabled = false; goBtn.textContent = "Test connection"; fail(err); });
   });
 
-  var load = kind === "welcome" ? loadWelcome : loadConnect;
+  // These loaders draw their own page and report their own errors, so the wrapper registers the refresh.
+  var refresh = NM.page({ host: function () { return host; }, load: kind === "welcome" ? loadWelcome : loadConnect, render: function () {}, failed: fail });
+  var load = refresh.load;
   load();
-  var refresh = NM.page(load);
 })();

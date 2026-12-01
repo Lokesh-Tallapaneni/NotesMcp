@@ -1207,3 +1207,40 @@ def test_a_page_can_react_to_a_failed_load_before_the_message_is_shown() -> None
         ".then(function () { return seen; }); })()"
     )
     assert out == ["down:0"]
+
+
+def test_a_page_can_show_its_own_error_instead_of_the_shared_block() -> None:
+    out = run_ds(
+        _PAGE_BOOT + " var shown = [];"
+        " var page = NM.page({ host: function () { return host; }, load: load, render: function () {},"
+        " failed: function (e, retry) { shown.push([e.message, typeof retry]); } });"
+        " page.load();"
+        " return tick().then(function () { gates[0].reject(new Error('down')); return tick(); })"
+        ".then(function () { return [shown, host.innerHTML]; }); })()"
+    )
+    assert out == [[["down", "function"]], ""]
+
+
+def test_an_automatic_refresh_can_be_held_back_but_an_explicit_load_never_is() -> None:
+    out = run_ds(
+        "(function () { var editing = true, n = 0; var host = { innerHTML: '' };"
+        " var page = NM.page({ host: function () { return host; },"
+        " load: function () { n += 1; return Promise.resolve(n); }, render: function () {},"
+        " when: function () { return !editing; } });"
+        " page(); page();"
+        " return new Promise(function (r) { setTimeout(r, 0); }).then(function () {"
+        "   var heldBack = n; page.load(); editing = false; page();"
+        "   return new Promise(function (r) { setTimeout(r, 0); }).then(function () { return [heldBack, n]; }); }); })()"
+    )
+    assert out == [0, 2]
+
+
+def test_every_list_page_uses_the_full_page_wrapper() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        if path.name not in shared_client.NAMES
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "NM.page(" in line and "NM.page({" not in line
+    ]
+    assert offenders == []

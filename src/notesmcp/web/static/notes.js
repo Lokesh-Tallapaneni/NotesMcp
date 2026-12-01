@@ -141,22 +141,26 @@
       renderList();
     }).catch(function () { /* the chip is a hint; the list still works without it */ });
   }
-  function load() {
-    return Promise.all([pager.load(), NM.api("/api/v1/pins")]).then(function (r) {
-      var d = r[0];
-      state.pinned = r[1].ids;
-      state.items = d.items;
-      // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
-      if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
-      renderList();
-      fetchAuthors(d.items);
-      if (state.sel && !state.view) return open(state.sel);
-      if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
-      if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';
-    }).catch(function (e) {
-      NM.loadFailed($("note-list"), e, function () { load(); });
-    });
+  function fetchNotes() { return Promise.all([pager.load(), NM.api("/api/v1/pins")]); }
+  function paintNotes(r) {
+    var d = r[0];
+    state.pinned = r[1].ids;
+    state.items = d.items;
+    // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
+    if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
+    renderList();
+    fetchAuthors(d.items);
+    // Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top.
+    if (state.sel && !state.editing && openNoteChanged()) return open(state.sel);
+    if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
+    if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';
   }
+  function openNoteChanged() {
+    var row = state.items.filter(function (i) { return i.id === state.sel; })[0];
+    return !row || !state.view || row.updated_at !== state.view.item.updated_at;
+  }
+  var refresh = NM.page({ host: function () { return $("note-list"); }, load: fetchNotes, render: paintNotes });
+  var load = refresh.load;
 
   document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; renderList(); } });
   document.addEventListener("click", function (e) {
@@ -195,11 +199,5 @@
     NM.api("/api/v1/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
   });
   load();
-  /* Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top. */
-  function openNoteChanged() {
-    var row = state.items.filter(function (i) { return i.id === state.sel; })[0];
-    return !row || !state.view || row.updated_at !== state.view.item.updated_at;
-  }
   NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#note-list .note-row")); });
-  var refresh = NM.page(function () { return load().then(function () { if (state.sel && !state.editing && openNoteChanged()) return open(state.sel); }); });
 })();

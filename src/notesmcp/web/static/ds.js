@@ -956,9 +956,10 @@
   };
   /* A page that lists things. Two forms:
        NM.page(load, everyMs)   refresh ``load`` on the timer, on server changes and on "nm:changed".
-       NM.page({host, load, render, what, every, onError})
+       NM.page({host, load, render, what, every, onError, failed, when})
                                 also owns what every list page repeated: only the newest answer paints, a failed
-                                load fills ``host()`` with the message and a Retry, and ``render`` gets the data.
+                                load fills ``host()`` with the message and a Retry (or calls ``failed(err, retry)`` for a page with its own
+                                error display), and ``render`` gets the data.
      Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
   NM.page = function (load, everyMs) {
     if (typeof load !== "function") return pageWith(load);
@@ -975,10 +976,12 @@
       }).catch(function (err) {
         if (mine !== newest) return;
         if (opts.onError) opts.onError(err);
-        NM.loadFailed(opts.host(), err, function () { run(); }, opts.what);
+        var retry = function () { run(); };
+        if (opts.failed) opts.failed(err, retry); else NM.loadFailed(opts.host(), err, retry, opts.what);
       });
     }
-    var refresh = NM.page(function () { return run(); }, opts.every);
+    // ``when`` holds back the automatic refreshes (timer, server change) while the person is mid-edit.
+    var refresh = NM.page(function () { if (!opts.when || opts.when()) return run(); }, opts.every);
     refresh.load = run;
     return refresh;
   }

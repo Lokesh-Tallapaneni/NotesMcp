@@ -99,5 +99,6 @@
   });
   function everything() { return Promise.all([load(days), group(), loadWorkload(), loadWho()]); }
   everything();
-  var refresh = NM.page(everything);
+  // Each panel draws itself and shows its own failure, so the wrapper only registers the refresh.
+  var refresh = NM.page({ host: function () { return $("load"); }, load: everything, render: function () {} });
 })();

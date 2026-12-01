@@ -66,7 +66,8 @@
     }).catch(function (err) { $("thread-err").textContent = err.message; });
   });
 
-  var load = loadAgents;
+  // These loaders draw their own page and report their own errors, so the wrapper registers the refresh.
+  var refresh = NM.page({ host: function () { return host; }, load: loadAgents, render: function () {}, failed: fail });
+  var load = refresh.load;
   load();
-  var refresh = NM.page(load);
 })();

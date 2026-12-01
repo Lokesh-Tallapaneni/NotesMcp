@@ -62,12 +62,16 @@
     $("sub-n").textContent = kids.length ? String(kids.length) : "";
     $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row s-9efc871"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
   }
-  function load() {
-    NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
-    return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view")).then(function (d) { $("error").hidden = true; render(d); }).catch(function (e) {
-      $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = "";
-    });
-  }
+  var refresh = NM.page({
+    host: function () { return $("error"); },
+    load: function () {
+      NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
+      return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view"));
+    },
+    render: function (d) { $("error").hidden = true; render(d); },
+    failed: function (e) { $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = ""; },
+  });
+  var load = refresh.load;
   var dlg = $("update-dialog");
   document.addEventListener("click", function (e) {
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
@@ -103,5 +107,4 @@
     }).catch(function (err) { $("add-task-err").textContent = err.message; }).then(function () { NM.quickAdd.busyUi(form, input, false); input.focus(); });
   });
   NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main .row")); });
-  var refresh = NM.page(load);
 })();

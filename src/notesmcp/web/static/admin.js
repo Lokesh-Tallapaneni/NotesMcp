@@ -211,7 +211,15 @@
   }
 
   var LOADERS = { projects: loadProjects, tags: loadTags, activity: loadActivity, sources: loadSources };
-  function load() { return LOADERS[kind]().catch(fail); }
+  // Each loader draws its own page, so the wrapper only owns the error display and the held-back refresh.
+  var refresh = NM.page({
+    host: function () { return $("err"); },
+    load: function () { return LOADERS[kind](); },
+    render: function () {},
+    failed: fail,
+    when: function () { return !state.editing && !state.confirm && !state.moving; },
+  });
+  var load = refresh.load;
 
   function run(call, ok) {
     clear();
@@ -323,5 +331,4 @@
 
   load();
   function projectName(button) { var row = button.closest("tr"), link = row && row.querySelector("a.link"); return link ? link.textContent : "project"; }
-  var refresh = NM.page(function () { if (!state.editing && !state.confirm && !state.moving) load(); });
 })();
