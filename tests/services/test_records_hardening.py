@@ -177,9 +177,7 @@ async def test_a_large_record_can_be_read_back_by_id(agg: AggregatorService) -> 
     await _define(agg, project, job_types()["Company"])
     big = "n" * 30_000
     made = await _write(agg, project, "Company", {"name": "Google", "notes": big})
-    found = await record_reads.find_records(
-        agg, project, "Company", record_id=made.record["id"]
-    )
+    found = await record_reads.find_records(agg, project, "Company", record_id=made.record["id"])
     assert "error" not in found and found["rows"][0]["notes"] == big
 
 
