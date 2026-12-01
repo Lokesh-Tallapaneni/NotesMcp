@@ -2376,18 +2376,24 @@ bdi {
   color: var(--ink-2);
 }
 .skeleton {
+  position: relative;
+  overflow: hidden;
   height: 14px;
   border-radius: 4px;
-  background: linear-gradient(90deg, var(--selected), var(--surface), var(--selected));
-  background-size: 300% 100%;
+  background: var(--selected);
+}
+/* A highlight sweeps across; only transform moves, so nothing is repainted each frame. */
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface), transparent);
+  transform: translateX(-100%);
   animation: sk var(--t-loop) var(--ease) infinite;
 }
 @keyframes sk {
-  from {
-    background-position: 100% 0;
-  }
   to {
-    background-position: -100% 0;
+    transform: translateX(100%);
   }
 }
 .agent-note {
@@ -2829,9 +2835,9 @@ bdi {
     scroll-behavior: auto !important;
     transition-property: opacity, color, background-color, border-color, box-shadow, outline-color !important;
   }
-  .skeleton {
+  .skeleton::after {
     animation: none;
-    background: var(--selected);
+    display: none;
   }
   .toast {
     transform: none;

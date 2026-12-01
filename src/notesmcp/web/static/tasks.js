@@ -294,19 +294,11 @@
   function loadViews() {
     return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
   }
-  /* A refresh reads as many pages as were loaded, so rows the person already paged in stay. */
-  function readPages(want, d) {
-    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
-    return NM.api(pageUrl(d.next_offset)).then(function (more) {
-      d.tasks = d.tasks.concat(more.tasks); d.next_offset = more.next_offset; d.total = more.total; d.truncated = more.truncated;
-      return readPages(want, d);
-    });
-  }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
   function fetchTasks(fresh) {
     var want = state.data && fresh !== true ? state.data.tasks.length : 0;
-    return NM.api(pageUrl(0)).then(function (first) { return readPages(want, first); });
+    return NM.api(pageUrl(0)).then(function (first) { return NM.readPages(want, first, pageUrl); });
   }
   function paintTasks(d) {
     state.data = d;

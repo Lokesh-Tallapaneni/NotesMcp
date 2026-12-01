@@ -138,7 +138,7 @@
 
   var ZONE_SOURCE = { setting: "set with NOTESMCP_TIMEZONE", detected: "this computer's zone (set NOTESMCP_TIMEZONE to change it)", fallback: "UTC, because this computer's zone could not be found (set NOTESMCP_TIMEZONE)" };
   function fetchData() {
-    return Promise.all([NM.api("/api/v1/sources/sync-rules"), NM.api("/api/v1/nav/counts")]);
+    return Promise.all([NM.api("/api/v1/sources/sync-rules"), NM.navCounts()]);
   }
   function paintData(both) {
     var r = both[0], nav = both[1];

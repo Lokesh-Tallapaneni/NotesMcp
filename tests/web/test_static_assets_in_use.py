@@ -188,3 +188,26 @@ def test_only_the_active_picker_option_is_highlighted() -> None:
     assert match, "the highlight class must depend on the active option"
     rule = css[css.index(f".{match.group(1)} {{") :][:120]
     assert "background: var(--selected) !important" in rule
+
+
+def test_the_loading_skeleton_moves_only_transform() -> None:
+    """Animating background-position repaints every frame; motion moves transform and opacity."""
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    start = css.index("@keyframes sk {")
+    block = css[start : css.index("\n}\n", start)]
+    props = set(re.findall(r"([a-z-]+)\s*:", block.split("{", 1)[1]))
+    assert props <= {"transform", "opacity"}, props
+    assert ".skeleton::after" in css
+    assert ".skeleton::after {\n    animation: none;" in css, "reduced motion stops the sweep"
+
+
+def test_the_body_editor_loads_only_on_the_pages_that_use_it() -> None:
+    templates = WEB / "templates"
+    assert "bodyeditor.js" not in (templates / "shell.html").read_text(encoding="utf-8")
+    for page, script in (("itempage.html", "item.js"), ("notespage.html", "notes.js")):
+        text = (templates / page).read_text(encoding="utf-8")
+        assert text.index("/static/bodyeditor.js") < text.index(f"/static/{script}"), page
+    users = sorted(
+        p.name for p in STATIC.glob("*.js") if "NM.bodyEditor" in p.read_text(encoding="utf-8")
+    )
+    assert users == ["bodyeditor.js", "item.js", "notes.js"]

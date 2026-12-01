@@ -1244,3 +1244,71 @@ def test_every_list_page_uses_the_full_page_wrapper() -> None:
         if "NM.page(" in line and "NM.page({" not in line
     ]
     assert offenders == []
+
+
+def test_nav_counts_is_asked_once_while_a_request_is_in_flight() -> None:
+    out = run_ds(
+        "(function () { var calls = 0, finish;"
+        " NM.api = function () { calls += 1; return new Promise(function (resolve) { finish = resolve; }); };"
+        " var a = NM.navCounts(), b = NM.navCounts(); var sameWhileWaiting = a === b, during = calls;"
+        " finish({ n: 1 });"
+        " return a.then(function () { return new Promise(function (r) { setTimeout(r, 0); }); }).then(function () {"
+        "   NM.navCounts(); return [sameWhileWaiting, during, calls]; }); })()"
+    )
+    assert out == [True, 1, 2]
+
+
+def test_no_page_script_asks_for_nav_counts_by_itself() -> None:
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(DS.parent.glob("*.js"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if 'NM.api("/api/v1/nav/counts")' in line
+    ]
+    assert len(offenders) == 1 and offenders[0].startswith("ds.js:"), (
+        offenders
+    )  # NM.navCounts itself
+
+
+_PAGES_BOOT = (
+    "(function () { var pending = 0, peak = 0, urls = [];"
+    " NM.api = function (u) { urls.push(u); pending += 1; peak = Math.max(peak, pending);"
+    "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=')[1];"
+    "     r({ tasks: [o, o + 1], next_offset: o + 2 < 8 ? o + 2 : null, total: 8, truncated: false }); }, 5); }); };"
+    " function urlFor(o) { return '/p?offset=' + o; }"
+)
+
+
+def test_the_other_pages_of_a_refresh_are_read_together() -> None:
+    out = run_ds(
+        _PAGES_BOOT
+        + " return NM.readPages(8, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
+        ".then(function (d) { return { peak: peak, urls: urls, tasks: d.tasks, next: d.next_offset, total: d.total }; }); })()"
+    )
+    assert out["peak"] == 3 and sorted(out["urls"]) == ["/p?offset=2", "/p?offset=4", "/p?offset=6"]
+    assert out["tasks"] == [0, 1, 2, 3, 4, 5, 6, 7] and out["next"] is None and out["total"] == 8
+
+
+def test_a_refresh_reads_no_more_pages_than_were_loaded() -> None:
+    out = run_ds(
+        _PAGES_BOOT
+        + " return NM.readPages(4, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
+        ".then(function (d) { return { urls: urls, tasks: d.tasks.length, next: d.next_offset }; }); })()"
+    )
+    assert out == {"urls": ["/p?offset=2"], "tasks": 4, "next": 4}
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "{ tasks: [0, 1, 2, 3], next_offset: null, total: 4 }",
+        "{ tasks: [0, 1], next_offset: 2, total: 8 }",
+    ],
+)
+def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:
+    want = 4 if "null" in first else 2
+    out = run_ds(
+        _PAGES_BOOT
+        + f" return NM.readPages({want}, {first}, urlFor).then(function () {{ return urls; }}); }})()"
+    )
+    assert out == []

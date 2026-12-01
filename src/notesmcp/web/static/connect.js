@@ -8,7 +8,7 @@
   var fail = NM.showError;
 
   function fetchWelcome() {
-    return Promise.all([NM.api("/api/v1/nav/counts"), NM.api("/api/v1/agents/connected-keys")]);
+    return Promise.all([NM.navCounts(), NM.api("/api/v1/agents/connected-keys")]);
   }
   function paintWelcome(r) {
     var n = r[0], keys = r[1].keys;

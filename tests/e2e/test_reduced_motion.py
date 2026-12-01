@@ -25,7 +25,7 @@ PROBE = """() => {
   const cs = (el) => getComputedStyle(el);
   return {
     toastProps: cs(toast).transitionProperty, toastDuration: cs(toast).transitionDuration, toastTransform: cs(toast).transform,
-    btnProps: cs(btn).transitionProperty, skeletonAnimation: cs(skeleton).animationName, dialogAnimation: cs(dlg).animationName,
+    btnProps: cs(btn).transitionProperty, skeletonAnimation: getComputedStyle(skeleton, '::after').animationName, dialogAnimation: cs(dlg).animationName,
     side: cs(document.getElementById('side')).transitionProperty,
   };
 }"""

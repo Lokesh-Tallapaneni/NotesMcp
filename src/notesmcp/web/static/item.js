@@ -60,7 +60,7 @@
   function syncNote(view) {
     var box = $("sync-note");
     if (view.source === "local") { box.hidden = true; return; }
-    NM.api("/api/v1/nav/counts").then(function (d) {
+    NM.navCounts().then(function (d) {
       var s = d.sources.filter(function (x) { return x.name === view.source; })[0];
       sourceState = s ? s.state : null;
       applySourceState();

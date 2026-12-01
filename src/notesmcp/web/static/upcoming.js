@@ -50,15 +50,20 @@
     var q = "&limit=500&order_by=due&order=asc&compact=true&with_status=true";
     var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(r[0], "00:00")) + "&due_before=" + encodeURIComponent(serverTime(r[1], "00:00")) + "&order_by=due&order=asc&compact=true&with_status=true";
     if (rangeQuery !== pagerRange) { pager = NM.findItemsPager(rangeQuery, 500); pagerRange = rangeQuery; }
+    // "Next 14 days" is always counted from today: reuse the loaded range when it covers them, else ask for them.
+    var soon = addDays(today(), 14), covered = r[0] <= today() && r[1] >= soon;
     return Promise.all([
       pager.load(),
       NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(serverTime(today(), "00:00")) + q),
       NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
+      covered ? Promise.resolve(null) : NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(today(), "00:00")) + "&due_before=" + encodeURIComponent(serverTime(soon, "00:00")) + "&limit=100&order_by=due&order=asc&compact=true&with_status=true"),
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
       state.undated = res[2].total;
+      state.upNext = res[3] ? res[3].items : null;
       NM.seedStatuses(res[1].statuses);
-      return res[0].items.concat(res[1].items);
+      if (res[3]) NM.seedStatuses(res[3].statuses);
+      return res[0].items.concat(res[1].items, state.upNext || []);
     });
   }
 
@@ -115,7 +120,7 @@
 
   function nextDays() {
     var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
-    var list = state.tasks.filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
+    var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     return '<aside class="panel s-c572271"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
       (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
   }

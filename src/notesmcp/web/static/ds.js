@@ -226,7 +226,7 @@
     var meta = document.querySelector('meta[name="server-zone"]');
     // The shell renders it, so a page starts its own requests at once; only a page without the shell asks.
     if (meta && meta.content) { zone = Promise.resolve(meta.content); return zone; }
-    zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
+    zone = NM.navCounts().then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
     return zone;
   };
   /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
@@ -961,6 +961,20 @@
                                 load fills ``host()`` with the message and a Retry (or calls ``failed(err, retry)`` for a page with its own
                                 error display), and ``render`` gets the data.
      Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
+  /* Pages already read stay: a refresh reads up to ``want`` tasks. Once the first page says how many exist, the
+     offsets of the others are known, so they are asked for together, not one after another. */
+  NM.readPages = function (want, d, urlFor) {
+    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
+    var size = d.next_offset, stop = Math.min(want, d.total), offsets = [];
+    for (var o = d.next_offset; o < stop; o += size) offsets.push(o);
+    return Promise.all(offsets.map(function (offset) { return NM.api(urlFor(offset)); })).then(function (pages) {
+      pages.forEach(function (p) { d.tasks = d.tasks.concat(p.tasks); });
+      var last = pages[pages.length - 1];
+      d.next_offset = last.next_offset; d.total = last.total; d.truncated = last.truncated;
+      return d;
+    });
+  };
+
   NM.page = function (load, everyMs) {
     if (typeof load !== "function") return pageWith(load);
     var refresh = NM.live(load, everyMs || 60000);
@@ -1102,8 +1116,19 @@
       })
       .join("");
   }
+  /* The sidebar counts, asked once while a request is already on its way: the sidebar and a page that shows the
+     same numbers (Welcome, an item, Settings) share it. */
+  var countsInFlight = null;
+  NM.navCounts = function () {
+    if (!countsInFlight) {
+      countsInFlight = NM.api("/api/v1/nav/counts");
+      var done = function () { countsInFlight = null; };
+      countsInFlight.then(done, done);
+    }
+    return countsInFlight;
+  };
   NM.refreshNav = function () {
-    return NM.api("/api/v1/nav/counts")
+    return NM.navCounts()
       .then(function (d) {
         setCount("unsorted", d.unsorted);
         setCount("review", d.review);
