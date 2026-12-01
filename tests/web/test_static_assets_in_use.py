@@ -186,5 +186,5 @@ def test_only_the_active_picker_option_is_highlighted() -> None:
     css = (STATIC / "ds.css").read_text(encoding="utf-8")
     match = re.search(r'class="menu-item\' \+ \(i === picker\.at \? " (s-[0-9a-f]{7})" : ""\)', js)
     assert match, "the highlight class must depend on the active option"
-    rule = css[css.index(f".{match.group(1)}.{match.group(1)} {{") :][:120]
-    assert "background: var(--selected)" in rule
+    rule = css[css.index(f".{match.group(1)} {{") :][:120]
+    assert "background: var(--selected) !important" in rule

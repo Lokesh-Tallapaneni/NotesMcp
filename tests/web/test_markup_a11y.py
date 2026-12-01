@@ -45,5 +45,5 @@ def test_the_saved_view_delete_button_is_not_a_child_of_the_tablist_for_assistiv
     cls = re.search(r"class=\"[^\"]*(s-[0-9a-f]{7})", button.group(0))
     assert cls
     css = (WEB / "static" / "ds.css").read_text("utf-8")
-    assert "min-width: 28px" in css[css.index(f".{cls.group(1)}.{cls.group(1)} {{") :][:120]
+    assert "min-width: 28px" in css[css.index(f".{cls.group(1)} {{") :][:120]
     assert 'e.key === "Delete"' in js
