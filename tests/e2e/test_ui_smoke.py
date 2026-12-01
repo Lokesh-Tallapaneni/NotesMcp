@@ -381,6 +381,7 @@ def _notes_pane(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Filter notes").fill("zzz")
         out["no_match"] = page.locator("#note-list .empty").inner_text()
         page.get_by_label("Filter notes").fill("deep")
+        page.locator(".note-row").first.wait_for()  # the list redraws a moment after the last key
         out["filtered"] = page.locator(".note-row").count()
         browser.close()
     return out

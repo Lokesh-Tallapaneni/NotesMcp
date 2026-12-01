@@ -11,9 +11,16 @@
   }
   function snippet(b) { return NM.plainPreview(b, 110); }
 
+  /* A note's lowercased title and body, worked out once: a filter reads every note on every pass. */
+  function haystack(i) {
+    if (i.__hay === undefined) i.__hay = (i.title + " " + i.body).toLowerCase();
+    return i.__hay;
+  }
+  var FILTER_PAUSE_MS = 120, filterTimer = null;
+
   function renderList() {
     var q = state.q.toLowerCase();
-    var list = state.items.filter(function (i) { return !q || (i.title + " " + i.body).toLowerCase().indexOf(q) !== -1; });
+    var list = state.items.filter(function (i) { return !q || haystack(i).indexOf(q) !== -1; });
     $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
     // A filter only reads the loaded notes; when more exist it says so and offers the full search.
     var widen = q && pager.next
@@ -162,7 +169,13 @@
   var refresh = NM.page({ host: function () { return $("note-list"); }, load: fetchNotes, render: paintNotes });
   var load = refresh.load;
 
-  document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; renderList(); } });
+  // Typing redraws once, a moment after the last key, not once per key.
+  document.addEventListener("input", function (e) {
+    if (e.target.id !== "filter") return;
+    state.q = e.target.value;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(renderList, FILTER_PAUSE_MS);
+  });
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-note-back]")) {
       state.sel = null; state.view = null; state.editing = false;

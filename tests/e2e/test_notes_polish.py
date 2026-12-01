@@ -236,3 +236,39 @@ async def test_a_refresh_reopens_a_note_that_changed_elsewhere(seeded: Seeded) -
         _in_browser_thread, lambda: _refresh_an_open_note(seeded, str(note.id), edit_elsewhere)
     )
     assert out["after"] > out["opened"], out
+
+
+def _type_in_the_filter(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes")
+        page.wait_for_selector(".note-row")
+        page.evaluate(
+            """() => {
+              window.__redraws = 0; window.__lowered = 0;
+              const reconcile = NM.reconcile;
+              NM.reconcile = function (host) { if (host && host.id === 'note-list') window.__redraws += 1; return reconcile.apply(this, arguments); };
+              const lower = String.prototype.toLowerCase;
+              String.prototype.toLowerCase = function () { window.__lowered += 1; return lower.call(this); };
+            }"""
+        )
+        page.locator("#filter").click()
+        page.keyboard.type("alpha", delay=0)
+        page.wait_for_timeout(700)
+        out = page.evaluate(
+            "() => ({ redraws: window.__redraws, lowered: window.__lowered, rows: document.querySelectorAll('.note-row').length })"
+        )
+        browser.close()
+    return out
+
+
+async def test_typing_in_the_notes_filter_redraws_once_and_does_not_re_read_every_note(
+    seeded: Seeded,
+) -> None:
+    for n in range(80):
+        await seeded.svc.add_item(title=f"alpha note {n}", is_task=False, body=f"body text {n}")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _type_in_the_filter(seeded))
+    assert out["rows"] >= 40, out
+    assert out["redraws"] <= 2, out  # one pass for the typed word, not one per key
+    assert out["lowered"] <= 100 + 40, out  # each note's text is lowered once, not once per key
