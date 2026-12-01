@@ -19,6 +19,7 @@ from notesmcp.core.errors import (
     NotConfiguredError,
     NotFoundError,
     ReadOnlyError,
+    RecordValidationError,
     ReviewNotAllowedError,
     StaleWriteError,
     ValidationError,
@@ -84,6 +85,7 @@ def _adapter_details(exc: AdapterError) -> dict[str, Any]:
 # ``details`` payload differs.
 _DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = (
     (NotFoundError, lambda exc: {}),
+    (RecordValidationError, lambda exc: {"errors": list(exc.errors)}),
     (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
     (ConflictError, lambda exc: {}),
     (

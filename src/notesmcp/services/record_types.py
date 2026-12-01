@@ -1,0 +1,332 @@
+"""Record types: define, edit, archive and describe the shapes a project's records follow."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
+from notesmcp.core.errors import ConflictError, NotFoundError, RecordValidationError
+from notesmcp.core.record_model import compile_record_model, validate_record
+from notesmcp.core.records import (
+    MISSING,
+    FieldDef,
+    FieldKind,
+    RecordError,
+    RecordTypeDef,
+    check_schema,
+    normalize_key,
+)
+from notesmcp.services._shared import require_project
+
+MAX_TYPE_NAME_CHARS = 100
+_PAGE = 500
+_TIGHTEN_UP = ("minimum", "min_length", "min_items")
+_TIGHTEN_DOWN = ("maximum", "max_length", "max_items")
+
+# A (type id, version) pair names one immutable definition, so a shared cache cannot go stale.
+_MODELS: dict[tuple[str, int], type[BaseModel]] = {}
+
+
+@dataclass(slots=True, frozen=True)
+class TypeHandle:
+    """A stored type with its parsed definition and its compiled validator."""
+
+    row: dict[str, Any]
+    definition: RecordTypeDef
+    model: type[BaseModel]
+
+
+def _handle(row: dict[str, Any]) -> TypeHandle:
+    definition = RecordTypeDef.from_json(row["schema"])
+    key = (row["id"], int(row["version"]))
+    model = _MODELS.get(key)
+    if model is None:
+        model = _MODELS[key] = compile_record_model(definition)
+    return TypeHandle(row=row, definition=definition, model=model)
+
+
+def _references(fields: tuple[FieldDef, ...], prefix: str = "") -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for field in fields:
+        path = f"{prefix}.{field.name}" if prefix else field.name
+        if field.kind is FieldKind.REFERENCE and field.target_type:
+            found.append((path, field.target_type))
+        if field.item is not None:
+            found.extend(_references((field.item,), path))
+        found.extend(_references(field.fields, path))
+    return found
+
+
+async def _schema_problems(
+    agg: AggregatorService, project_id: str, type_def: RecordTypeDef
+) -> list[RecordError]:
+    problems = check_schema(type_def)
+    name = type_def.name.strip()
+    if not name or len(name) > MAX_TYPE_NAME_CHARS:
+        problems.append(
+            RecordError("name", "invalid_name", f"1 to {MAX_TYPE_NAME_CHARS} characters", name)
+        )
+    existing = {t["name"].lower(): t["name"] for t in await agg.cache.list_record_types(project_id)}
+    existing[name.lower()] = name
+    for path, target in _references(type_def.fields):
+        if target.lower() not in existing:
+            options = tuple(sorted(existing.values()))
+            problems.append(
+                RecordError(path, "unknown_target_type", "an existing type", target, options)
+            )
+    return problems
+
+
+def _raise_if(problems: list[RecordError]) -> None:
+    if problems:
+        raise RecordValidationError([p.as_dict() for p in problems])
+
+
+def _diff_field(old: FieldDef, new: FieldDef, path: str) -> list[tuple[bool, str]]:
+    changes: list[tuple[bool, str]] = []
+    if old.kind is not new.kind:
+        return [(True, f"Changed {path} from {old.kind.value} to {new.kind.value}")]
+    if new.required and not old.required and new.default is MISSING:
+        changes.append((True, f"Made {path} required"))
+    if old.required and not new.required:
+        changes.append((False, f"Made {path} optional"))
+    if (old.many, old.target_type) != (new.many, new.target_type):
+        changes.append((True, f"Changed what {path} points to"))
+    removed = [o for o in old.options if o not in new.options]
+    if removed:
+        changes.append((True, f"Removed option {', '.join(removed)} from {path}"))
+    added = [o for o in new.options if o not in old.options]
+    if added:
+        changes.append((False, f"Added option {', '.join(added)} to {path}"))
+    for attribute in (*_TIGHTEN_UP, *_TIGHTEN_DOWN):
+        before, after = getattr(old, attribute), getattr(new, attribute)
+        if before == after:
+            continue
+        up = attribute in _TIGHTEN_UP
+        tighter = after is not None and (
+            before is None or (after > before if up else after < before)
+        )
+        changes.append((tighter, f"{'Tightened' if tighter else 'Loosened'} {attribute} on {path}"))
+    if new.pattern is not None and new.pattern != old.pattern:
+        changes.append((True, f"Changed the pattern on {path}"))
+    if old.pattern is not None and new.pattern is None:
+        changes.append((False, f"Removed the pattern on {path}"))
+    if old.item is not None and new.item is not None:
+        changes.extend(_diff_field(old.item, new.item, f"{path}[]"))
+    changes.extend(_diff_fields(old.fields, new.fields, path))
+    return changes
+
+
+def _diff_fields(
+    old: tuple[FieldDef, ...], new: tuple[FieldDef, ...], prefix: str = ""
+) -> list[tuple[bool, str]]:
+    changes: list[tuple[bool, str]] = []
+    old_by, new_by = {f.name: f for f in old}, {f.name: f for f in new}
+    for name, field in old_by.items():
+        path = f"{prefix}.{name}" if prefix else name
+        if name not in new_by:
+            changes.append((True, f"Removed field {path}"))
+        else:
+            changes.extend(_diff_field(field, new_by[name], path))
+    for name, field in new_by.items():
+        if name not in old_by:
+            path = f"{prefix}.{name}" if prefix else name
+            breaking = field.required and field.default is MISSING
+            kind = "required field" if breaking else "field"
+            changes.append((breaking, f"Added {kind} {path}"))
+    return changes
+
+
+def _diff(old: RecordTypeDef, new: RecordTypeDef) -> list[tuple[bool, str]]:
+    changes = _diff_fields(old.fields, new.fields)
+    if old.key_fields != new.key_fields:
+        changes.append((True, "Changed the unique key"))
+    if old.summary_fields != new.summary_fields:
+        changes.append((False, "Changed the summary fields"))
+    if old.mode != new.mode:
+        changes.append((False, f"Switched to {new.mode} mode"))
+    return changes
+
+
+def breaking_changes(old: RecordTypeDef, new: RecordTypeDef) -> list[str]:
+    """Sentences for each change that existing records may not satisfy."""
+    return [sentence for breaking, sentence in _diff(old, new) if breaking]
+
+
+async def _all_records(agg: AggregatorService, type_id: str) -> list[dict[str, Any]]:
+    """Every record of a type, archived ones included, read a page at a time."""
+    found: list[dict[str, Any]] = []
+    while True:
+        rows, total = await agg.cache.list_records(
+            type_id, filters=[], sort=None, limit=_PAGE, offset=len(found), include_archived=True
+        )
+        found.extend(rows)
+        if not rows or len(found) >= total:
+            return found
+
+
+async def _new_keys(
+    agg: AggregatorService, type_id: str, type_def: RecordTypeDef
+) -> dict[str, str | None]:
+    """The key every record would have under ``type_def``; two records may not share one."""
+    keys: dict[str, str | None] = {}
+    owner: dict[str, str] = {}
+    for record in await _all_records(agg, type_id):
+        key = normalize_key(type_def, record["data"])
+        if key is not None and key in owner:
+            raise ConflictError(
+                f"the new key would give records {owner[key]} and {record['id']} the same key; "
+                "change or remove one of them first"
+            )
+        if key is not None:
+            owner[key] = record["id"]
+        keys[record["id"]] = key
+    return keys
+
+
+async def _count_violations(agg: AggregatorService, type_id: str, type_def: RecordTypeDef) -> int:
+    model = compile_record_model(type_def)
+    violating, offset = 0, 0
+    while True:
+        rows, total = await agg.cache.list_records(
+            type_id, filters=[], sort=None, limit=_PAGE, offset=offset, include_archived=True
+        )
+        violating += sum(
+            1 for r in rows if validate_record(type_def, r["data"], model=model).errors
+        )
+        offset += _PAGE
+        if offset >= total:
+            return violating
+
+
+async def define_type(
+    agg: AggregatorService, project_id: str, type_def: RecordTypeDef, *, author: str
+) -> dict[str, Any]:
+    """Validate and store a new record type; raises with every problem found."""
+    await require_project(agg, project_id)
+    _raise_if(await _schema_problems(agg, project_id, type_def))
+    compile_record_model(type_def)
+    if len(await agg.cache.list_record_types(project_id)) >= limits.MAX_RECORD_TYPES_PER_PROJECT:
+        raise ConflictError(
+            f"a project holds at most {limits.MAX_RECORD_TYPES_PER_PROJECT} record types"
+        )
+    return await agg.cache.create_record_type(
+        project_id=project_id,
+        name=type_def.name.strip(),
+        purpose=type_def.purpose,
+        schema_json=json.dumps(type_def.to_json()),
+        summary_fields=list(type_def.summary_fields),
+        key_fields=list(type_def.key_fields),
+        mode=type_def.mode,
+        author=author,
+    )
+
+
+async def _require_row(agg: AggregatorService, type_id: str) -> dict[str, Any]:
+    row = await agg.cache.get_record_type(type_id)
+    if row is None or row["archived"]:
+        raise NotFoundError(f"record type not found: {type_id}")
+    return row
+
+
+async def edit_type(
+    agg: AggregatorService,
+    type_id: str,
+    type_def: RecordTypeDef,
+    *,
+    author: str,
+    confirm_breaking: bool = False,
+) -> dict[str, Any]:
+    """Replace a type's definition. A breaking edit that affects records needs confirmation."""
+    row = await _require_row(agg, type_id)
+    if type_def.name != row["name"]:
+        _raise_if([RecordError("name", "immutable_name", row["name"], type_def.name)])
+    _raise_if(await _schema_problems(agg, row["project_id"], type_def))
+    compile_record_model(type_def)
+    old = RecordTypeDef.from_json(row["schema"])
+    changes = _diff(old, type_def)
+    breaking = [sentence for is_breaking, sentence in changes if is_breaking]
+    if breaking:
+        affected = await _count_violations(agg, type_id, type_def)
+        listed = "; ".join(breaking)
+        if affected and type_def.mode == "enforce":
+            raise ConflictError(
+                f"this edit would break {affected} record(s) ({listed}); "
+                "switch the type to report mode first, then edit"
+            )
+        if affected and not confirm_breaking:
+            raise ConflictError(
+                f"this edit would break {affected} record(s) ({listed}); confirm to apply it"
+            )
+    summary = "; ".join(sentence for _, sentence in changes) or "No changes"
+    async with agg.cache.transaction():
+        rekey = None
+        if old.key_fields != type_def.key_fields:
+            rekey = await _new_keys(agg, type_id, type_def)
+        updated = await agg.cache.update_record_type(
+            type_id,
+            schema_json=json.dumps(type_def.to_json()),
+            summary_fields=list(type_def.summary_fields),
+            key_fields=list(type_def.key_fields),
+            mode=type_def.mode,
+            summary=summary,
+            author=author,
+        )
+        if rekey is not None:
+            await agg.cache.rekey_records(type_id, rekey)
+    return updated
+
+
+async def archive_type(agg: AggregatorService, type_id: str) -> None:
+    """Hide a type and its records from default reads."""
+    await _require_row(agg, type_id)
+    await agg.cache.set_record_type_archived(type_id, True)
+
+
+async def require_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeHandle:
+    """The active type with this name (case-insensitive), or ``NotFoundError``."""
+    row = await agg.cache.find_record_type(project_id, type_name)
+    if row is None:
+        raise NotFoundError(f"record type not found: {type_name}")
+    return _handle(row)
+
+
+async def describe_types(
+    agg: AggregatorService, project_id: str, type_name: str | None = None
+) -> dict[str, Any]:
+    """Level one lists the project's types briefly; naming a type returns its full definition."""
+    await require_project(agg, project_id)
+    counts = await agg.cache.count_records(project_id)
+    if type_name is not None:
+        handle = await require_type(agg, project_id, type_name)
+        row, definition = handle.row, handle.definition
+        return {
+            "name": row["name"],
+            "purpose": row["purpose"],
+            "version": row["version"],
+            "mode": row["mode"],
+            "key_fields": list(definition.key_fields),
+            "summary_fields": list(definition.summary_fields),
+            "fields": definition.to_json()["fields"],
+            "records": counts.get(row["id"], 0),
+        }
+    rows = await agg.cache.list_record_types(project_id)
+    names = {r["name"].lower(): r["name"] for r in rows}
+    types = []
+    for row in rows:
+        definition = RecordTypeDef.from_json(row["schema"])
+        targets = {names.get(t.lower(), t) for _, t in _references(definition.fields)}
+        types.append(
+            {
+                "name": row["name"],
+                "purpose": row["purpose"],
+                "records": counts.get(row["id"], 0),
+                "points_to": sorted(targets),
+            }
+        )
+    return {"types": types}

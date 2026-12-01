@@ -1,0 +1,265 @@
+"""Reading records in small pieces: compact rows, filters, related records, limits, the cap."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core import limits
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.services import record_reads, record_types, records
+from notesmcp.services.record_reads import RecordFilter
+from tests.records_shapes import book_types, job_types, meeting_type
+from tests.web.conftest import _build_aggregator
+
+AUTHOR = "tester"
+
+
+@pytest.fixture
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
+
+
+async def _jobs_project(agg: AggregatorService) -> str:
+    project = str((await agg.create_project("Jobs")).id)
+    for name in ("Company", "Contact", "Job"):
+        await record_types.define_type(agg, project, job_types()[name], author=AUTHOR)
+    return project
+
+
+async def _write(
+    agg: AggregatorService, project: str, type_name: str, values: dict[str, Any], **kwargs: Any
+) -> dict[str, Any]:
+    result = await records.write_record(
+        agg, project, type_name, values, author=AUTHOR, upsert=kwargs.pop("upsert", True), **kwargs
+    )
+    return result.record
+
+
+async def _find(agg: AggregatorService, project: str, type_name: str, **kwargs: Any) -> Any:
+    return await record_reads.find_records(agg, project, type_name, **kwargs)
+
+
+async def _job(agg: AggregatorService, project: str, company: str, title: str, **extra: Any) -> str:
+    made = await _write(
+        agg, project, "Job", {"title": title, "company": company, **extra}, upsert=False
+    )
+    return str(made["id"])
+
+
+async def test_default_read_returns_compact_rows_with_total_and_next(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    for index in range(30):
+        await _write(agg, project, "Company", {"name": f"Co {index:02d}"})
+    first = await _find(agg, project, "Company")
+    assert (first["total"], first["shown"]) == (30, limits.RECORD_DEFAULT_LIMIT)
+    assert first["next"] is not None and len(first["rows"]) == 25
+    second = await _find(agg, project, "Company", cursor=first["next"])
+    assert (second["shown"], second["next"]) == (5, None)
+    ids = {r["id"] for r in first["rows"]} | {r["id"] for r in second["rows"]}
+    assert len(ids) == 30
+
+
+async def test_row_contains_only_summary_fields(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    await _write(agg, project, "Company", {"name": "Google", "website": "g.co", "notes": "n"})
+    row = (await _find(agg, project, "Company"))["rows"][0]
+    assert set(row) == {"id", "name"} and row["name"] == "Google"
+
+
+async def test_reference_summary_shows_the_targets_title(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    await _job(agg, project, company, "Backend Engineer")
+    row = (await _find(agg, project, "Job"))["rows"][0]
+    assert (row["title"], row["company"], row["status"]) == (
+        "Backend Engineer",
+        "Google",
+        "applied",
+    )
+
+
+async def test_a_many_reference_shows_a_count_and_a_short_preview(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    names = [f"P{i}" for i in range(5)]
+    contacts = [(await _write(agg, project, "Contact", {"name": n}))["id"] for n in names]
+    await _job(agg, project, company, "t", contacts=contacts)
+    row = (await _find(agg, project, "Job", fields=["title", "contacts"]))["rows"][0]
+    assert row["contacts"] == {"count": 5, "preview": ["P0", "P1", "P2"]}
+
+
+async def test_filters_combine_with_and(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    await _job(agg, project, company, "Backend Engineer")
+    await _job(agg, project, company, "Backend Lead", status="interview")
+    await _job(agg, project, company, "Frontend Engineer")
+    found = await _find(
+        agg,
+        project,
+        "Job",
+        filters=[
+            RecordFilter("status", "eq", "applied"),
+            RecordFilter("title", "contains", "back"),
+        ],
+    )
+    assert [r["title"] for r in found["rows"]] == ["Backend Engineer"]
+
+
+async def test_unknown_filter_field_names_the_field_and_lists_valid_ones(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    with pytest.raises(ValidationError) as raised:
+        await _find(agg, project, "Job", filters=[RecordFilter("colour", "eq", "red")])
+    assert raised.value.field == "filters[0].field"
+    assert "colour" in raised.value.reason and "status" in raised.value.reason
+
+
+async def test_bad_operator_sort_include_fields_and_cursor_are_refused(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    cases: list[tuple[str, dict[str, Any]]] = [
+        ("filters[0].op", {"filters": [RecordFilter("status", "like", "x")]}),
+        ("filters[0].op", {"filters": [RecordFilter("applied_on", "contains", "x")]}),
+        ("sort", {"sort": "nope"}),
+        ("include", {"include": ["title"]}),
+        ("fields", {"fields": ["nope"]}),
+        ("cursor", {"cursor": "garbage"}),
+        ("limit", {"limit": 0}),
+    ]
+    for field, kwargs in cases:
+        with pytest.raises(ValidationError) as raised:
+            await _find(agg, project, "Job", **kwargs)
+        assert raised.value.field == field, kwargs
+
+
+async def test_sort_descending_by_a_scalar_field(agg: AggregatorService) -> None:
+    project = str((await agg.create_project("Books")).id)
+    for name in ("Author", "Tag", "Book"):
+        await record_types.define_type(agg, project, book_types()[name], author=AUTHOR)
+    for title, year in [("A", 1990), ("B", 2010), ("C", 2000)]:
+        await _write(agg, project, "Book", {"title": title, "year": year})
+    found = await _find(agg, project, "Book", sort="year", descending=True)
+    assert [r["title"] for r in found["rows"]] == ["B", "C", "A"]
+
+
+async def test_include_expands_a_reference_one_level_with_the_targets_summary(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google", "website": "g.co"}))["id"]
+    await _job(agg, project, company, "Backend Engineer")
+    row = (await _find(agg, project, "Job", include=["company"]))["rows"][0]
+    assert row["related"] == {"company": [{"id": company, "name": "Google"}]}
+
+
+async def test_referenced_by_returns_count_and_a_three_title_preview(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    for index in range(5):
+        await _job(agg, project, company, f"Role {index}")
+    row = (await _find(agg, project, "Company", include=["referenced_by"]))["rows"][0]
+    (entry,) = row["referenced_by"]
+    assert (entry["type"], entry["field"], entry["count"]) == ("Job", "company", 5)
+    assert len(entry["preview"]) == 3
+
+
+async def test_get_by_id_returns_the_full_record(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    made = await _write(
+        agg, project, "Company", {"name": "Google", "website": "g.co", "notes": "n" * 500}
+    )
+    found = await _find(agg, project, "Company", record_id=made["id"])
+    (row,) = found["rows"]
+    assert found["total"] == 1 and row["website"] == "g.co" and row["notes"] == "n" * 500
+    assert row["id"] == made["id"] and "created_at" in row
+    with pytest.raises(NotFoundError):
+        await _find(agg, project, "Company", record_id="nope")
+
+
+async def test_archived_records_are_hidden_unless_asked(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    made = await _write(agg, project, "Company", {"name": "Google"})
+    await records.archive_record(agg, made["id"], True)
+    assert (await _find(agg, project, "Company"))["total"] == 0
+    assert (await _find(agg, project, "Company", include_archived=True))["total"] == 1
+
+
+async def test_long_text_is_clipped_and_flagged(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    await _write(agg, project, "Company", {"name": "Google", "notes": "n" * 500})
+    row = (await _find(agg, project, "Company", fields=["name", "notes"]))["rows"][0]
+    assert len(row["notes"]) <= 201 and row["text_clipped"] == ["notes"]
+
+
+async def test_limit_is_clamped_to_the_maximum_and_zero_is_refused(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    for index in range(limits.RECORD_MAX_LIMIT + 1):
+        await _write(agg, project, "Company", {"name": f"C{index}"})
+    found = await _find(agg, project, "Company", limit=500)
+    assert found["shown"] == limits.RECORD_MAX_LIMIT and found["next"] is not None
+
+
+async def test_too_large_response_keeps_the_normal_shape_and_names_a_fix(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    for index in range(5):
+        await _write(agg, project, "Company", {"name": f"Company number {index}"})
+    agg.settings.records_max_response_chars = 100
+    found = await _find(agg, project, "Company")
+    assert found["rows"] == [] and found["shown"] == 0 and found["total"] == 5
+    assert found["error"]["code"] == "too_large"
+    assert "limit" in found["error"]["hint"] and "filter" in found["error"]["hint"]
+
+
+async def test_many_to_many_reads_work_in_both_directions(agg: AggregatorService) -> None:
+    project = str((await agg.create_project("Books")).id)
+    for name in ("Author", "Tag", "Book"):
+        await record_types.define_type(agg, project, book_types()[name], author=AUTHOR)
+    herbert = (await _write(agg, project, "Author", {"name": "Herbert"}))["id"]
+    anderson = (await _write(agg, project, "Author", {"name": "Anderson"}))["id"]
+    await _write(agg, project, "Book", {"title": "Dune", "authors": [herbert, anderson]})
+    await _write(agg, project, "Book", {"title": "House Atreides", "authors": [herbert]})
+    book = (
+        await _find(
+            agg, project, "Book", filters=[RecordFilter("title", "eq", "Dune")], include=["authors"]
+        )
+    )["rows"][0]
+    assert [a["name"] for a in book["related"]["authors"]] == ["Herbert", "Anderson"]
+    author = (
+        await _find(
+            agg,
+            project,
+            "Author",
+            filters=[RecordFilter("name", "eq", "Herbert")],
+            include=["referenced_by"],
+        )
+    )["rows"][0]
+    assert author["referenced_by"][0]["count"] == 2
+
+
+async def test_flat_meeting_type_lists_without_references(agg: AggregatorService) -> None:
+    project = str((await agg.create_project("Meetings")).id)
+    await record_types.define_type(agg, project, meeting_type(), author=AUTHOR)
+    await _write(
+        agg,
+        project,
+        "Meeting",
+        {"title": "Sync", "held_on": "2026-12-01", "attendees": ["ana"]},
+        upsert=False,
+    )
+    found = await _find(agg, project, "Meeting")
+    assert found["rows"][0]["title"] == "Sync" and found["rows"][0]["held_on"] == "2026-12-01"
