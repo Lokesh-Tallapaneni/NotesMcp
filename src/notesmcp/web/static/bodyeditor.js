@@ -34,7 +34,7 @@
     var r = area.getBoundingClientRect();
     picker.box.style.left = r.left + 12 + "px"; picker.box.style.top = Math.min(window.innerHeight - 260, r.bottom - 6) + "px";
     picker.box.innerHTML = '<div class="menu-head">Link to an item or note</div>' + picker.opts.map(function (o, i) {
-      return '<button type="button" role="option" class="menu-item" data-pick-i="' + i + '" aria-selected="' + (i === picker.at) + '"' + (i === picker.at ? ' style="background:var(--selected)"' : "") + "><span>" + NM.esc(o.label) + '</span><span class="meta">' + NM.esc(o.detail || "") + "</span></button>";
+      return '<button type="button" role="option" class="menu-item' + (i === picker.at ? " s-120fda6" : "") + '" data-pick-i="' + i + '" aria-selected="' + (i === picker.at) + '"><span>' + NM.esc(o.label) + '</span><span class="meta">' + NM.esc(o.detail || "") + "</span></button>";
     }).join("");
   }
   function suggest(area, query) {

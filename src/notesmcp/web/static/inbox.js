@@ -34,7 +34,7 @@
       var rows = NM.groupRuns(r.changes).map(function (run) {
         if (run.changes.length < 2) return changeRow(run.changes[0]);
         var ids = run.changes.map(function (c) { return c.id; }).join(","), n = run.changes.length;
-        return '<div class="group-head" data-key="run:' + run.changes[0].id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
+        return '<div class="group-head s-5718c38" data-key="run:' + run.changes[0].id + '"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
       });
       $("sub").textContent = rows.length ? rows.length + (rows.length === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
       NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');

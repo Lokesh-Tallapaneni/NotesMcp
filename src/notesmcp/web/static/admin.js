@@ -62,7 +62,7 @@
             : '<button class="btn quiet" data-edit="' + NM.esc(p.id) + '">Rename</button><button class="btn quiet" data-move="' + NM.esc(p.id) + '">Move</button><button class="btn quiet" data-archive-ask="' + NM.esc(p.id) + '">Archive</button>';
           var groupRow = "";
           if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
-          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? NM.title(next.title) + ' <span class="meta">· ' + NM.esc(NM.day(next.due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td class="s-4ede699">' + actions + "</td></tr>";
+          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? NM.title(next.title) + ' <span class="meta">· ' + NM.esc(NM.day(next.due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td class="s-4ede699">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
   }
@@ -71,7 +71,7 @@
   function moveForm(p, active) {
     var inside = function (q) { for (var at = q; at; at = active.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === p.id) return true; } return false; };
     var targets = active.filter(function (q) { return !inside(q); });
-    return '<form data-move-form="' + NM.esc(p.id) + '" class="s-6157e89"><label class="sr-only" for="mv-' + p.id + '">Move ' + NM.esc(p.name) + ' into</label><select class="field" id="mv-' + p.id + '" name="parent" style="max-width:320px"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + '</select><button class="btn primary" type="submit">Move</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>';
+    return '<form data-move-form="' + NM.esc(p.id) + '" class="s-6157e89"><label class="sr-only" for="mv-' + p.id + '">Move ' + NM.esc(p.name) + ' into</label><select class="field s-3521b3d" id="mv-' + p.id + '" name="parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + '</select><button class="btn primary" type="submit">Move</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>';
   }
 
   /* ---------------- tags ---------------- */

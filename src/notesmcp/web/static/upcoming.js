@@ -122,7 +122,7 @@
 
   function banner() {
     if (!state.overdue.length) return "";
-    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</div>";
+    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</div>";
   }
 
   function title() {

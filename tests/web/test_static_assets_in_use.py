@@ -171,11 +171,20 @@ STATIC_INLINE_STYLE = re.compile(r"\sstyle=\"([^\"'<>{}\+]*)\"")
 
 
 def test_a_new_plain_inline_style_is_a_class_not_an_attribute() -> None:
-    """Plain inline styles became classes; the few left sit in tags with a piecewise class list."""
+    """Plain inline styles are classes; custom properties and computed widths stay inline."""
     found = [
         f"{p.name}: {m.group(1)[:50]}"
         for p in sorted([*STATIC.glob("*.js"), *(WEB / "templates").glob("*.html")])
         for m in STATIC_INLINE_STYLE.finditer(p.read_text(encoding="utf-8"))
         if "--" not in m.group(1)
     ]
-    assert len(found) <= 18, found
+    assert found == [], found
+
+
+def test_only_the_active_picker_option_is_highlighted() -> None:
+    js = (STATIC / "bodyeditor.js").read_text(encoding="utf-8")
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    match = re.search(r'class="menu-item\' \+ \(i === picker\.at \? " (s-[0-9a-f]{7})" : ""\)', js)
+    assert match, "the highlight class must depend on the active option"
+    rule = css[css.index(f".{match.group(1)}.{match.group(1)} {{") :][:120]
+    assert "background: var(--selected)" in rule

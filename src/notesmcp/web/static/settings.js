@@ -42,7 +42,7 @@
       else pane.innerHTML = "";
       pane.innerHTML += d.sources.map(function (s) {
         var editable = s.fields.length > 0;
-        return '<form class="panel" data-source="' + NM.esc(s.name) + '" style="padding:16px;margin-bottom:16px"><h2 class="h2 s-da12f28">' + NM.esc(s.title) + "</h2>" +
+        return '<form class="panel s-ec21eec" data-source="' + NM.esc(s.name) + '"><h2 class="h2 s-da12f28">' + NM.esc(s.title) + "</h2>" +
           (editable ? s.fields.map(function (f) {
             var type = f.kind === "secret" ? "password" : "text";
             var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
@@ -95,7 +95,7 @@
   function keys() {
     return NM.api("/api/v1/settings/api-keys").then(function (d) {
       var html = "";
-      if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono" readonly value="' + NM.esc(minted.token) + '" style="width:100%" aria-label="New API key"></div>';
+      if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
       html += '<form id="mint-form" class="panel s-bfac220">' +
         '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off"></label>' +
         '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +

@@ -95,7 +95,7 @@
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
-      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1" style="min-width:28px;padding:0 6px">×</button></span>';
+      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet s-ca0e247" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
     }).join("");
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });

@@ -32,7 +32,7 @@
   }
 
   function links(label, arr) {
-    return arr.length ? '<h3 class="meta s-cafd282">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill" style="margin:0 6px 6px 0" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a>"; }).join("") : "";
+    return arr.length ? '<h3 class="meta s-cafd282">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill s-45dc8a5" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a>"; }).join("") : "";
   }
 
   function bar(v, id) {

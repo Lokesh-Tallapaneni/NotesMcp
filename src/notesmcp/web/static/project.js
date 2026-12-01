@@ -8,7 +8,7 @@
   var view = null;
 
   function tile(label, value, sub, cls) {
-    return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + '" style="font-size:28px;line-height:36px;font-weight:600">' + value + (sub ? ' <span class="meta s-57a3141">' + sub + "</span>" : "") + "</div></div>";
+    return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + ' s-4bdfdaa">' + value + (sub ? ' <span class="meta s-57a3141">' + sub + "</span>" : "") + "</div></div>";
   }
   function line(t, detail) {
     return '<div class="row s-fdd09d8">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
@@ -27,7 +27,7 @@
     view = d;
     var c = d.counts, health = d.health;
     document.title = d.project.name + " · NotesMCP";
-    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + '" style="font-size:13px;vertical-align:middle">' + HEALTH[health][0] + "</span>";
+    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + ' s-0e09fe0">' + HEALTH[health][0] + "</span>";
     $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");

@@ -3480,3 +3480,64 @@ dialog.closing::backdrop {
 .s-e167b7a.s-e167b7a {
   background: var(--sidebar);
 }
+.s-0e09fe0.s-0e09fe0 {
+  font-size: var(--fs-small);
+  vertical-align: middle;
+}
+.s-120fda6.s-120fda6 {
+  background: var(--selected);
+}
+.s-3521b3d.s-3521b3d {
+  max-width: 320px;
+}
+.s-448b698.s-448b698 {
+  font-size: var(--fs-heading);
+  line-height: 28px;
+  font-weight: 600;
+}
+.s-45dc8a5.s-45dc8a5 {
+  margin: 0 6px 6px 0;
+}
+.s-4ec2269.s-4ec2269 {
+  color: var(--ink);
+  text-decoration: none;
+}
+.s-54fd089.s-54fd089 {
+  min-height: 0;
+  height: 24px;
+  padding: 0 6px;
+}
+.s-5718c38.s-5718c38 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+}
+.s-64bfbdc.s-64bfbdc {
+  gap: 6px;
+  text-decoration: none;
+}
+.s-9858dc4.s-9858dc4 {
+  width: min(220px,100%);
+}
+.s-996b25c.s-996b25c {
+  display: flex;
+  overflow: hidden;
+}
+.s-a7c8577.s-a7c8577 {
+  flex: 1;
+  height: 40px;
+}
+.s-ca0e247.s-ca0e247 {
+  min-width: 28px;
+  padding: 0 6px;
+}
+.s-fef0188.s-fef0188 {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 500;
+  white-space: nowrap;
+}
