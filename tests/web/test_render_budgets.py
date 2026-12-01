@@ -25,7 +25,7 @@ def test_the_tree_draws_items_without_a_parent_a_page_at_a_time() -> None:
     assert "fetchKids(n.id, false)" in js
 
 
-@pytest.mark.parametrize("name", ["upcoming.js", "reminders.js", "misc.js"])
+@pytest.mark.parametrize("name", ["upcoming.js", "reminders.js", "inbox.js"])
 def test_lists_that_never_show_a_body_ask_for_compact_rows(name: str) -> None:
     js = (STATIC / name).read_text(encoding="utf-8")
     calls = re.findall(r'"(?:/api/v1/queries/(?:find-items|search)\?|is_task=)[^"]*"', js)

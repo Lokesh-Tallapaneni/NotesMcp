@@ -380,7 +380,7 @@ def test_an_empty_bulk_selection_does_nothing() -> None:
     assert run_ds("NM.eachLimited([], () => { throw new Error('x'); })") == {"ok": [], "failed": []}
 
 
-@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "misc.js"])
+@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "inbox.js"])
 def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.itemActions." in text and "allSettled" not in text
@@ -517,7 +517,7 @@ def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_o
 
 def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
     static = DS.parent
-    for name in ("admin.js", "misc.js"):
+    for name in ("admin.js", "inbox.js"):
         text = (static / name).read_text(encoding="utf-8")
         assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name
 
@@ -646,7 +646,7 @@ def test_every_project_picker_names_projects_by_path(name: str) -> None:
 
 
 def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() -> None:
-    source = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    source = (DS.parent / "inbox.js").read_text(encoding="utf-8")
     assert "data-move-open" in source and 'runPaletteAction("move")' in source
     assert "data-move=" not in source
 
@@ -680,7 +680,7 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
 
 
 def test_search_snippets_drop_link_targets_and_table_rules() -> None:
-    script = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    script = (DS.parent / "search.js").read_text(encoding="utf-8")
     body = script[script.index("function unlinked(s)") :]
     body = body[: body.index("\n  }")]
     out = subprocess.run(
@@ -1067,5 +1067,32 @@ def test_only_ds_js_builds_a_date_key_by_hand() -> None:
         if path.name not in ("ds.js", "pickers.js")  # NM.ymd lives in pickers.js
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if 'String(d.getMonth() + 1).padStart(2, "0")' in line
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    ("created", "done", "text"),
+    [
+        ({"a": 5, "b": 2}, {"a": 3}, "More is coming in than going out: 7 created and 3 done."),
+        ({"a": 2}, {"a": 4, "b": 1}, "2 created and 5 done."),
+        ({}, {}, "0 created and 0 done."),
+    ],
+)
+def test_the_created_versus_done_sentence_is_written_once(
+    created: dict[str, int], done: dict[str, int], text: str
+) -> None:
+    out = run_ds(f"NM.flowSummary({json.dumps(created)}, {json.dumps(done)})")
+    assert out["text"] == text and out["created"] + out["done"] == sum(created.values()) + sum(
+        done.values()
+    )
+
+
+def test_no_page_words_the_created_versus_done_sentence_by_itself() -> None:
+    offenders = [
+        path.name
+        for path in sorted(DS.parent.glob("*.js"))
+        if "More is arriving" in path.read_text(encoding="utf-8")
+        or ("More is coming in" in path.read_text(encoding="utf-8") and path.name != "ds.js")
     ]
     assert offenders == []

@@ -16,11 +16,11 @@
 {% endcall %}
 {% if nav == 'activity' %}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who"></div><div class="filter-row" id="act-filters"></div>{% endif %}
 {% if nav == 'projects' %}<p class="meta" style="max-width:640px;margin:0 0 16px">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
-<div id="err" class="due-over" role="alert" style="margin-bottom:8px"></div>
+<div id="err" class="due-over" role="alert" class="u-mb-8"></div>
 <dialog id="merge-dialog" class="panel dialog-box" aria-label="Merge tags" style="--dialog-w:460px"></dialog>
-<section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} style="overflow-x:auto" aria-live="polite">
-  <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
+<section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} class="u-scroll-x" aria-live="polite">
+  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton" style="width:50%"></div></div></div>
 </section>
-<div id="more-wrap" style="margin-top:12px" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
+<div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
 {% endblock %}
 {% block scripts %}<script src="/static/admin.js?v={{ asset_v }}"></script>{% endblock %}

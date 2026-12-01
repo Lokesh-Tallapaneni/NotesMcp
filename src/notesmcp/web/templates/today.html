@@ -1,15 +1,13 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <div class="eyebrow" id="eyebrow" style="min-height:1.2em">&nbsp;</div>
-    <h1 class="page-title">Today</h1>
-  </div>
+{% set eyebrow %}<div class="eyebrow" id="eyebrow" style="min-height:1.2em">&nbsp;</div>{% endset %}
+{% call page_head("Today", sub=none, before=eyebrow) %}
   <form id="capture" style="flex:1;max-width:460px" aria-label="Quick capture">
     <input class="field" id="capture-input" style="width:100%;height:40px" placeholder='Capture: "Call Sam fri #payments"' autocomplete="off" aria-label="Quick capture">
     <div id="capture-chips" class="chips capture-chips" aria-live="polite" hidden></div>
   </form>
-</header>
+{% endcall %}
 
 <section id="getstarted" class="panel" aria-labelledby="h-start" hidden style="padding:24px;margin:16px 0">
   <h2 class="h2" id="h-start" style="margin:0 0 4px">Get started</h2>
@@ -24,7 +22,7 @@
 <div class="cols awaiting" id="today-cols">
   <div>
     <section aria-labelledby="h-act">
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-act">Act now</h2><span style="display:flex;gap:12px;align-items:center"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-act">Act now</h2><span style="display:flex;gap:12px;align-items:center"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
       <div id="act" style="min-height:220px;display:flow-root"><div class="skeleton" style="margin:16px 0;width:70%"></div></div>
     </section>
 
@@ -49,7 +47,7 @@
     <section class="section" aria-labelledby="h-proj" id="proj-sec">
       <div class="section-head"><h2 class="h2" id="h-proj">Open work by project</h2><span class="meta" id="proj-n"></span></div>
       <div id="proj" style="overflow-x:auto;min-height:150px"></div>
-      <p class="meta" style="margin-top:8px">Progress = done ÷ (done + open) in each project.</p>
+      <p class="meta u-mt-8">Progress = done ÷ (done + open) in each project.</p>
     </section>
 
     <section class="section" aria-labelledby="h-chart">
@@ -62,7 +60,7 @@
 
   <aside aria-label="Summary">
     <section aria-labelledby="h-this">
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-this">This week</h2></div>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-this">This week</h2></div>
       <div class="stat-grid" id="stats" style="min-height:130px"></div>
     </section>
     <section class="section" aria-labelledby="h-recent" id="recent-sec" hidden>
@@ -80,7 +78,7 @@
   </aside>
 </div>
 <dialog id="close-dialog" aria-labelledby="h-close" style="max-width:560px;width:calc(100% - 32px)">
-  <h2 class="h2" id="h-close" style="margin-top:0">Close the day</h2>
+  <h2 class="h2" id="h-close" class="u-mt-0">Close the day</h2>
   <div id="close-body" aria-live="polite"></div>
   <div class="dialog-actions">
     <button type="button" class="btn" id="close-slip" hidden>Move planned tasks to tomorrow</button>

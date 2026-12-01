@@ -91,7 +91,7 @@ def test_settings_tabs_are_complete_aria_tabs() -> None:
 
 
 def test_the_agents_page_explains_a_missing_admin_key() -> None:
-    misc = _text(STATIC / "misc.js")
+    misc = _text(STATIC / "agents.js")
     assert "needs an admin key" in misc and "e.status !== 403" in misc
 
 
@@ -126,7 +126,7 @@ def test_graph_page_controls_wrap_on_narrow_screens() -> None:
 
 
 def test_agents_forbidden_state_replaces_the_loading_subtitle() -> None:
-    misc = _text(STATIC / "misc.js")
+    misc = _text(STATIC / "agents.js")
     forbidden = misc[misc.index("e.status !== 403") :]
     assert '$("sub").textContent = "Managing agents needs an admin key."' in forbidden
 
@@ -207,7 +207,7 @@ def test_titles_are_isolated_from_the_text_around_them() -> None:
 
 def test_the_api_keys_table_scrolls_inside_its_panel_on_a_narrow_screen() -> None:
     settings = _text(STATIC / "settings.js")
-    wrapped = '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key'
+    wrapped = '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key'
     assert wrapped in settings
 
 

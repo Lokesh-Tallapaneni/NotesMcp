@@ -89,7 +89,7 @@
   function conflict(v, mineTitle, mineBody) {
     return NM.api("/api/v1/items/" + v.item.id + "/view").then(function (theirs) {
       var t = theirs.item;
-      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2" style="font-size:18px">' + NM.title(t.title) + " changed while you were editing.</h2>" +
+      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-text-18">' + NM.title(t.title) + " changed while you were editing.</h2>" +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0"><div class="panel" style="padding:12px;border-color:var(--ink)"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel" style="padding:12px"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
         '<div id="note-err" class="due-over" role="alert"></div><div class="hstack wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
       state.conflict = { id: t.id, updated_at: t.updated_at, theirBody: t.body || "", mineTitle: mineTitle, mineBody: mineBody };

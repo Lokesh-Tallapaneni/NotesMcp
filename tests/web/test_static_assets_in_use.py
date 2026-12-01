@@ -106,15 +106,7 @@ def test_a_page_header_is_written_through_the_macro() -> None:
         if p.name != "_macros.html"
         and '<header class="page-head">' in p.read_text(encoding="utf-8")
     ]
-    # Pages whose header holds more than a title, a subtitle and actions keep their own markup.
-    assert sorted(literal) == [
-        "insights.html",
-        "itemgone.html",
-        "miscpage.html",
-        "projectpage.html",
-        "settingspage.html",
-        "today.html",
-    ]
+    assert literal == []
 
 
 def test_ds_js_does_not_hide_a_missing_script_behind_a_guard() -> None:
@@ -154,6 +146,21 @@ def test_the_repeated_inline_layouts_are_classes() -> None:
         f"{p.name}: {style}"
         for p in sorted(files)
         for style in REPEATED_INLINE
+        if f'style="{style}"' in p.read_text(encoding="utf-8")
+    ]
+    assert left == []
+
+
+def test_the_most_repeated_single_declaration_styles_are_helper_classes() -> None:
+    css = (STATIC / "ds.css").read_text(encoding="utf-8")
+    for helper in (".u-pad-16 {", ".u-mb-12 {", ".u-mt-12 {", ".u-clip {", ".u-scroll-x {"):
+        assert helper in css, helper
+    files = [*STATIC.glob("*.js"), *(WEB / "templates").glob("*.html")]
+    repeated = ("padding:16px", "margin:0 0 12px", "margin-top:12px", "overflow:hidden")
+    left = [
+        f"{p.name}: {style}"
+        for p in sorted(files)
+        for style in repeated
         if f'style="{style}"' in p.read_text(encoding="utf-8")
     ]
     assert left == []

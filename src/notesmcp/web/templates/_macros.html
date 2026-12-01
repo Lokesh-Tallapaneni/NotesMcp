@@ -1,9 +1,11 @@
-{#- The header every page opens with: a title, a one-line subtitle that a script fills in, and optional actions. -#}
-{% macro page_head(title, sub="Loading…") -%}
+{#- The header every page opens with: an optional line above the title, the title, an optional subtitle that a
+    script fills in (``sub_id``), and optional actions (the call block). -#}
+{% macro page_head(title, sub="Loading…", sub_id="sub", title_id=none, before="") -%}
 <header class="page-head">
   <div>
-    <h1 class="page-title">{{ title }}</h1>
-    <p class="page-sub" id="sub">{{ sub }}</p>
+    {{ before }}
+    <h1 class="page-title"{% if title_id %} id="{{ title_id }}"{% endif %}>{{ title }}</h1>
+    {% if sub is not none %}<p class="page-sub"{% if sub_id %} id="{{ sub_id }}"{% endif %}>{{ sub }}</p>{% endif %}
   </div>
 {{ caller() if caller }}
 </header>

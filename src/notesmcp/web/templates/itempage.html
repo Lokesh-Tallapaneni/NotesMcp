@@ -81,7 +81,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 </div>
 {# The page is drawn once its data is in, so nothing on it moves while it loads (layout shift). #}
 <div id="page-loading" aria-busy="true" style="padding:16px 0"><div class="skeleton" style="width:45%;height:28px;margin-bottom:16px"></div><div class="skeleton" style="width:70%"></div></div>
-<div class="cols" data-item="{{ item_id }}" id="page" style="margin-top:0" hidden>
+<div class="cols" data-item="{{ item_id }}" id="page" class="u-mt-0" hidden>
   <article class="doc" aria-labelledby="title-h">
     <h1 class="sr-only" id="title-h"></h1>
     <div id="author-chip" style="margin:0 0 4px"></div>
@@ -101,7 +101,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
       <textarea class="edit" id="body-text" aria-label="Body (Markdown)"></textarea>
       <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>
     </div>
-    <div style="margin-top:12px"><button class="btn" id="edit-body" type="button">Edit body</button></div>
+    <div class="u-mt-12"><button class="btn" id="edit-body" type="button">Edit body</button></div>
 
     <section class="section" id="attachments" aria-labelledby="h-att">
       <div class="section-head"><h2 class="h2" id="h-att">Attachments</h2><span class="meta" id="att-count"></span><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
@@ -117,7 +117,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
     <section class="section" id="comments" aria-labelledby="h-cm" hidden>
       <div class="section-head"><h2 class="h2" id="h-cm">Comments</h2><span class="meta" id="cm-src"></span></div>
       <div id="cm-list"></div>
-      <form id="cm-form" style="margin-top:12px">
+      <form id="cm-form" class="u-mt-12">
         <label class="sr-only" for="cm-text">Comment</label>
         <textarea class="field" id="cm-text" rows="3" style="width:100%" placeholder="Reply…"></textarea>
         <div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button type="submit" class="btn primary" id="cm-send">Comment</button><span class="meta" id="cm-note"></span></div>

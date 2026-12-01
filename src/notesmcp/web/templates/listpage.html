@@ -13,16 +13,16 @@
 {% if nav == 'archive' %}<div id="bulk" class="bulkbar" hidden role="status"></div>{% endif %}
 {% if nav == 'archive' %}<dialog id="purge-dialog" class="panel dialog-box" aria-labelledby="pg-h" style="--dialog-w:460px">
   <form id="purge-form" method="dialog">
-    <h2 class="h2" id="pg-h" style="font-size:18px"></h2>
-    <p class="meta" id="pg-body" style="margin:8px 0 12px"></p>
+    <h2 class="h2" id="pg-h" class="u-text-18"></h2>
+    <p class="meta" id="pg-body" class="u-my-8-12"></p>
     <label class="meta" for="pg-confirm" id="pg-label" style="display:block;margin-bottom:4px"></label>
     <input class="field" id="pg-confirm" autocomplete="off" style="width:100%">
     <p id="pg-err" class="due-over" role="alert"></p>
     <div class="dialog-actions"><button type="button" class="btn" id="pg-cancel">Cancel</button><button type="submit" class="btn primary" id="pg-go" style="background:var(--signal);border-color:var(--signal)">Delete for good</button></div>
   </form>
 </dialog>{% endif %}
-<section class="panel" aria-live="polite" style="overflow:hidden">
-  <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:55%"></div></div></div>
+<section class="panel" aria-live="polite" class="u-clip">
+  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton" style="width:55%"></div></div></div>
 </section>
 {% if nav == 'archive' %}<p class="meta" style="margin-top:14px">Archived items leave every view and search but stay restorable. Archiving a synced item here does not close it in the source.</p>{% endif %}
 {% endblock %}

@@ -159,7 +159,7 @@
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
       return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
-    return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta" style="margin-top:12px">The graph view needs a wider screen.</p>' : "");
+    return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta u-mt-12">The graph view needs a wider screen.</p>' : "");
   }
 
   function renderMap() {
@@ -173,7 +173,7 @@
     var related = D.nodes.filter(function (n) { return hasEdge[n.id]; });
     var unrelated = D.nodes.length - related.length;
     document.getElementById("sub").textContent = "What must finish before what. Read left to right.";
-    var back = clusters ? '<p style="margin:0 0 12px"><button type="button" class="btn quiet" data-clusters>← All projects</button></p>' : "";
+    var back = clusters ? '<p class="u-mb-12"><button type="button" class="btn quiet" data-clusters>← All projects</button></p>' : "";
     if (!related.length) { host.innerHTML = '<div class="panel"><div class="empty">No dependencies' + (project ? " in this project" : " yet") + '. Mark one item as blocking another to see the map.</div></div>'; return; }
     if (view === "list") { host.innerHTML = back + listView(related, blockers, L); return; }
     var depth = {};

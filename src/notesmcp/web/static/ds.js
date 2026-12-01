@@ -479,6 +479,15 @@
     return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
   };
 
+  /* Totals and the one sentence for created versus done, shared by Today and Insights. */
+  NM.flowSummary = function (createdPerDay, donePerDay) {
+    var created = 0, done = 0;
+    Object.keys(createdPerDay).forEach(function (k) { created += createdPerDay[k]; });
+    Object.keys(donePerDay).forEach(function (k) { done += donePerDay[k]; });
+    var text = (created > done ? "More is coming in than going out: " : "") + created + " created and " + done + " done.";
+    return { created: created, done: done, text: text };
+  };
+
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
   };

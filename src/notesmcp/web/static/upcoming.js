@@ -108,7 +108,7 @@
     if (!state.tasks.length) return '<div class="panel"><div class="empty">Nothing scheduled in the next 60 days.</div></div>';
     var groups = {}, order = [];
     state.tasks.forEach(function (i) { var k = NM.day(dueKey(i) + "T12:00:00"); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
-    return '<section class="panel" style="overflow:hidden">' + order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("") + "</section>";
+    return '<section class="panel u-clip">' + order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("") + "</section>";
   }
 
   function row(i) {
@@ -119,7 +119,7 @@
     var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
     var list = state.tasks.filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     return '<aside class="panel" style="padding:16px;align-self:start"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta" style="margin-top:12px">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+      (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
   }
 
   function banner() {

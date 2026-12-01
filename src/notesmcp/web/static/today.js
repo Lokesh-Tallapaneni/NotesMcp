@@ -107,11 +107,9 @@
         }).join("") + "</tbody></table>"
       : "";
 
-    var cs = 0, ds = 0;
-    Object.keys(d.created_per_day).forEach(function (k) { cs += d.created_per_day[k]; });
-    Object.keys(d.done_per_day).forEach(function (k) { ds += d.done_per_day[k]; });
-    $("lg-c").textContent = cs; $("lg-d").textContent = ds;
-    var caption = '<p class="muted">' + (cs > ds ? "More is arriving than finishing: " + cs + " created, " + ds + " done." : cs + " created, " + ds + " done.") + "</p>";
+    var flow = NM.flowSummary(d.created_per_day, d.done_per_day);
+    $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
+    var caption = '<p class="muted">' + flow.text + "</p>";
     NM.fitChart($("chart"), function (width) { return chart(d.created_per_day, d.done_per_day, width) + caption; });
 
     $("stats").innerHTML =

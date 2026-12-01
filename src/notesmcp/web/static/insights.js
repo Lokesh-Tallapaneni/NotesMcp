@@ -54,7 +54,7 @@
       });
       var max = Math.max(a, y, 1);
       var row = function (label, n, color) { return '<div style="display:grid;grid-template-columns:90px 1fr 36px;gap:12px;align-items:center;padding:8px 0"><span>' + label + '</span><div class="bar" aria-hidden="true"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
-      $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta" style="margin-top:12px">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
+      $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
     }).catch(function (e) { NM.loadFailed($("who"), e, function () { refresh(); }); });
   }
 
@@ -86,13 +86,11 @@
     return Promise.all([NM.api("/api/v1/queries/stats?days=" + days), NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } })]).then(function (r) {
       var s = r[0];
       r[1].projects.forEach(function (p) { projects[p.id] = p.name; });
-      var cs = 0, ds = 0;
-      Object.keys(s.created_per_day).forEach(function (k) { cs += s.created_per_day[k]; });
-      Object.keys(s.done_per_day).forEach(function (k) { ds += s.done_per_day[k]; });
-      $("lg-c").textContent = cs; $("lg-d").textContent = ds;
+      var flow = NM.flowSummary(s.created_per_day, s.done_per_day);
+      $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
       NM.fitChart($("flow"), function (width) { return chart(s.created_per_day, s.done_per_day, days, width); });
       var unreviewed = s.done_unreviewed ? " (" + s.done_unreviewed + " of the done by an agent, not yet reviewed)" : "";
-      $("flow-note").textContent = (cs > ds ? "More is coming in than going out: " + cs + " created and " + ds + " done." : cs + " created and " + ds + " done.") + unreviewed;
+      $("flow-note").textContent = flow.text + unreviewed;
     }).catch(function (e) { NM.loadFailed($("flow"), e, function () { refresh(); }); });
   }
 

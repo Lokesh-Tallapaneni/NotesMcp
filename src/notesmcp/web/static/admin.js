@@ -55,7 +55,7 @@
           var name = state.editing === p.id
             ? '<form data-rename="' + NM.esc(p.id) + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
             : state.moving === p.id ? moveForm(p, active)
-            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "") + "</div>";
+            : '<div class="title u-weight-500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "") + "</div>";
           // Archiving asks once, naming the project and its open work; archived rows offer Restore.
           var actions = p.archived ? '<button class="btn" data-restore-project="' + NM.esc(p.id) + '">Restore</button>' : state.confirm === "archive:" + p.id
             ? '<span class="meta" style="margin-right:6px">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + NM.esc(p.id) + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
@@ -78,7 +78,7 @@
   state.tagFilter = "";
   function confirmMerge(pair) {
     var from = pair[0], into = pair[1], n = (state.tagCounts || {})[from] || 0, md = document.getElementById("merge-dialog");
-    md.innerHTML = '<h2 class="h2" style="font-size:18px">Merge #' + NM.esc(from) + " into #" + NM.esc(into) + '?</h2><p class="meta" style="margin:8px 0 16px">' + n + (n === 1 ? " item moves" : " items move") + " to #" + NM.esc(into) + ". #" + NM.esc(from) + ' is removed. This cannot be undone.</p><div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn quiet" data-merge-cancel>Cancel</button><button type="button" class="btn primary" data-merge-go data-from="' + NM.esc(from) + '" data-into="' + NM.esc(into) + '">Merge</button></div>';
+    md.innerHTML = '<h2 class="h2 u-text-18">Merge #' + NM.esc(from) + " into #" + NM.esc(into) + '?</h2><p class="meta" style="margin:8px 0 16px">' + n + (n === 1 ? " item moves" : " items move") + " to #" + NM.esc(into) + ". #" + NM.esc(from) + ' is removed. This cannot be undone.</p><div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn quiet" data-merge-cancel>Cancel</button><button type="button" class="btn primary" data-merge-go data-from="' + NM.esc(from) + '" data-into="' + NM.esc(into) + '">Merge</button></div>';
     md.showModal();
   }
   function similar(a, b) {
@@ -121,7 +121,7 @@
       var tidy = [];
       all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
       all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '">Delete</button></div>'); });
-      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 280px;gap:20px;padding:0;align-items:start"><div class="panel" style="overflow-x:auto">' + table + tagPager.footer() + '</div><aside class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
+      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 280px;gap:20px;padding:0;align-items:start"><div class="panel u-scroll-x">' + table + tagPager.footer() + '</div><aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
     });
   }
 
@@ -205,8 +205,8 @@
         return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag' style='min-width:36px;padding:8px 6px;font-size:12px;border-style:" + (s.unconfigured ? "dashed" : "solid") + "'>" + NM.srcCode(s.name) + "</span><div><div style='font-weight:500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "") + "</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td style="text-align:right">' + act + "</td></tr>";
       }).join("") + "</tbody></table>";
       var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
-      var card = '<section class="panel" style="padding:16px 20px;margin-top:20px;max-width:520px" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl style="margin:12px 0 0"><dt class="meta">Sync every</dt><dd style="margin:0 0 12px"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd style="margin:0"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta" style="margin-top:12px">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
-      host.innerHTML = banner + '<div class="panel" style="overflow-x:auto">' + table + "</div>" + card;
+      var card = '<section class="panel" style="padding:16px 20px;margin-top:20px;max-width:520px" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl style="margin:12px 0 0"><dt class="meta">Sync every</dt><dd class="u-mb-12"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd style="margin:0"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta u-mt-12">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
+      host.innerHTML = banner + '<div class="panel u-scroll-x">' + table + "</div>" + card;
     });
   }
 

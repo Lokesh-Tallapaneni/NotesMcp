@@ -1,13 +1,11 @@
 {% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
 {% block content %}
-<header class="page-head">
-  <div>
-    {% if view_title == "Connect a source" %}<a class="link meta solo" href="/sources">Sources</a>{% endif %}
-    <h1 class="page-title">{{ view_title }}</h1>
-    <p class="page-sub" id="sub">{% if nav == 'search' %}Search titles, notes, ids and tags. Try <span class="mono">is:open #q4 project:Checkout</span>.{% else %}Loading…{% endif %}</p>
-  </div>
+{% set before %}{% if view_title == "Connect a source" %}<a class="link meta solo" href="/sources">Sources</a>{% endif %}{% endset %}
+{% set sub %}{% if nav == 'search' %}Search titles, notes, ids and tags. Try <span class="mono">is:open #q4 project:Checkout</span>.{% else %}Loading…{% endif %}{% endset %}
+{% call page_head(view_title, sub=sub, before=before) %}
   {% if nav == 'review' %}<button type="button" class="btn primary" id="mark-all-read" hidden>Keep all</button>{% endif %}
-</header>
+{% endcall %}
 {% if nav == 'search' %}
 <form id="search-form" role="search" style="display:flex;gap:8px;margin-bottom:16px">
   <input class="field" id="q" name="q" type="search" value="{{ q }}" placeholder="Search" aria-label="Search" style="flex:1;height:40px" autocomplete="off" autofocus>
@@ -16,11 +14,11 @@
 <p id="q-hint" class="meta due-over" role="alert" style="margin:-8px 0 12px"></p>
 {% endif %}
 <div id="top"></div>
-{% if nav == 'review' %}<p class="meta" id="inbox-keys" style="margin:0 0 12px"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>{% endif %}
-{% if nav == 'inbox' %}<p class="meta" id="inbox-keys" style="margin:0 0 12px"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>M</kbd> project · <kbd>H</kbd> schedule · <kbd>X</kbd> done · <kbd>Enter</kbd> open</p>{% endif %}
+{% if nav == 'review' %}<p class="meta" id="inbox-keys" class="u-mb-12"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>{% endif %}
+{% if nav == 'inbox' %}<p class="meta" id="inbox-keys" class="u-mb-12"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>M</kbd> project · <kbd>H</kbd> schedule · <kbd>X</kbd> done · <kbd>Enter</kbd> open</p>{% endif %}
 <div id="err" class="due-over" role="alert"></div>
-<section{% if nav != 'search' and view_title not in ('Connect a source', 'Welcome') %} class="panel" style="overflow:hidden"{% endif %} aria-live="polite">
+<section{% if nav != 'search' and view_title not in ('Connect a source', 'Welcome') %} class="panel u-clip"{% endif %} aria-live="polite">
   <div id="list" data-kind="{{ "connect" if view_title == "Connect a source" else nav }}"><div class="empty">{% if nav == 'search' %}Type a query.{% else %}Loading…{% endif %}</div></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/misc.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}{% if nav == 'search' %}<script src="/static/search.js?v={{ asset_v }}"></script>{% elif nav in ('inbox', 'review') %}<script src="/static/inbox.js?v={{ asset_v }}"></script>{% elif nav == 'agents' %}<script src="/static/agents.js?v={{ asset_v }}"></script>{% else %}<script src="/static/connect.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}
