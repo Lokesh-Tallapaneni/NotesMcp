@@ -153,7 +153,7 @@
     pane.innerHTML = '<section class="panel u-pad-16" aria-labelledby="h-rem"><h2 class="h2 s-c81ce4b" id="h-rem">Reminders</h2><p class="meta u-mb-12">A notification when a task with a due time is about to be due. It works while NotesMCP is open in a browser tab. Add a time when you capture, like <span class="mono">Call Sam !14:00</span> or <span class="mono">Pay rent tomorrow !9am</span>. The Android app sets reminders on the phone.</p>' +
       '<div class="s-009cb13"><label for="rem-lead">Tell me</label><select class="field s-30e741d" id="rem-lead">' + R.LEADS.map(function (l) { return '<option value="' + l[0] + '"' + (s.lead === l[0] ? " selected" : "") + ">" + l[1] + "</option>"; }).join("") + "</select>" +
       (s.on ? '<button type="button" class="btn" id="rem-off">Turn off</button><button type="button" class="btn" id="rem-test">Send a test</button>' : '<button type="button" class="btn primary" id="rem-on"' + (perm === "unsupported" ? " disabled" : "") + ">Turn on reminders</button>") +
-      '</div><p class="meta" id="rem-state" role="status" class="u-mt-12">' + NM.esc(state) + "</p></section>";
+      '</div><p class="meta u-mt-12" id="rem-state" role="status">' + NM.esc(state) + "</p></section>";
     return Promise.resolve();
   }
   var refresh = NM.page({

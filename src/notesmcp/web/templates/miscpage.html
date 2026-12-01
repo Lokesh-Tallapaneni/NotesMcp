@@ -14,8 +14,8 @@
 <p id="q-hint" class="meta due-over s-d12bcf8" role="alert"></p>
 {% endif %}
 <div id="top"></div>
-{% if nav == 'review' %}<p class="meta" id="inbox-keys" class="u-mb-12"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>{% endif %}
-{% if nav == 'inbox' %}<p class="meta" id="inbox-keys" class="u-mb-12"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>M</kbd> project · <kbd>H</kbd> schedule · <kbd>X</kbd> done · <kbd>Enter</kbd> open</p>{% endif %}
+{% if nav == 'review' %}<p class="meta u-mb-12" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>{% endif %}
+{% if nav == 'inbox' %}<p class="meta u-mb-12" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>M</kbd> project · <kbd>H</kbd> schedule · <kbd>X</kbd> done · <kbd>Enter</kbd> open</p>{% endif %}
 <div id="err" class="due-over" role="alert"></div>
 <section{% if nav != 'search' and view_title not in ('Connect a source', 'Welcome') %} class="panel u-clip"{% endif %} aria-live="polite">
   <div id="list" data-kind="{{ "connect" if view_title == "Connect a source" else nav }}"><div class="empty">{% if nav == 'search' %}Type a query.{% else %}Loading…{% endif %}</div></div>

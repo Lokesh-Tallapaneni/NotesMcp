@@ -211,3 +211,16 @@ def test_the_body_editor_loads_only_on_the_pages_that_use_it() -> None:
         p.name for p in STATIC.glob("*.js") if "NM.bodyEditor" in p.read_text(encoding="utf-8")
     )
     assert users == ["bodyeditor.js", "item.js", "notes.js"]
+
+
+def test_no_tag_has_two_class_attributes() -> None:
+    """A browser ignores the second ``class``, so the class that was meant to apply is lost."""
+    tag = re.compile(r"<[a-zA-Z][^<>]*>")
+    doubled = [
+        f"{p.name}:{n}: {m.group(0)[:70]}"
+        for p in sorted([*STATIC.glob("*.js"), *(WEB / "templates").glob("*.html")])
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+        for m in tag.finditer(line)
+        if len(re.findall(r"\sclass=", m.group(0))) > 1
+    ]
+    assert doubled == []

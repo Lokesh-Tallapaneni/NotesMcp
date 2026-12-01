@@ -175,7 +175,7 @@
     } else if (kind === "review" && (k === "a" || k === "r") && at !== -1) {
       var btn = rows[at].querySelector(k === "a" ? "[data-accept]" : "[data-revert]");
       if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
-    } else if (k === "enter" && at !== -1 && t === rows[at]) {
+    } else if (k === "enter" && at !== -1 && e.target === rows[at]) {
       var link = rows[at].querySelector("a[href]");
       if (link) location.href = link.getAttribute("href");
     }

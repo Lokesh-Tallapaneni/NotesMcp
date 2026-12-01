@@ -16,9 +16,9 @@
 {% endcall %}
 {% if nav == 'activity' %}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who"></div><div class="filter-row" id="act-filters"></div>{% endif %}
 {% if nav == 'projects' %}<p class="meta s-0af5b98">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
-<div id="err" class="due-over" role="alert" class="u-mb-8"></div>
+<div id="err" class="due-over u-mb-8" role="alert"></div>
 <dialog id="merge-dialog" class="panel dialog-box" aria-label="Merge tags" style="--dialog-w:460px"></dialog>
-<section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} class="u-scroll-x" aria-live="polite">
+<section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x" aria-live="polite">
   <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton s-fd38678"></div></div></div>
 </section>
 <div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
