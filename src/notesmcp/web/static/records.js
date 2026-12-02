@@ -1,0 +1,478 @@
+/* Records: the types overview, one type's table, one record and a type's schema editor.
+   The page is a shell; every number and row comes from /api/v1/record-types, /records and
+   /record-history. A write goes through the same validator as the MCP tools, so a rule broken
+   here is explained with the server's own errors, next to the field they name. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var root = document.getElementById("records-root");
+  if (!root) return;
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = NM.esc;
+  var API = "/api/v1";
+  var view = root.getAttribute("data-view");
+  var projectId = root.getAttribute("data-project") || "";
+  var typeName = root.getAttribute("data-type") || "";
+  var recordId = root.getAttribute("data-record") || "";
+  var body = $("records-body"), actions = $("head-actions"), titleEl = $("records-title"), sub = $("sub");
+  var dlg = $("record-dialog");
+  var fail = NM.showError;
+
+  /* ---------------- small helpers ---------------- */
+  function enc(s) { return encodeURIComponent(s); }
+  function tableUrl(project, type) { return "/records/" + enc(project) + "/" + enc(type); }
+  function recordUrl(id) { return "/record/" + enc(id); }
+  function human(name) { var s = String(name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
+  function qs(o) {
+    return Object.keys(o).filter(function (k) { return o[k] !== null && o[k] !== undefined && o[k] !== ""; })
+      .map(function (k) { return enc(k) + "=" + enc(o[k]); }).join("&");
+  }
+  function get(path, params) { return NM.api(API + path + (params ? "?" + qs(params) : "")); }
+  function post(path, data) { return NM.api(API + path, { body: data }); }
+  function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
+  function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
+  function fieldOf(def, name) { return (def.fields || []).filter(function (f) { return f.name === name; })[0]; }
+  function isRef(f) { return !!f && (f.kind === "reference" || (f.kind === "list" && f.item && f.item.kind === "reference")); }
+  function refTarget(f) { return f.kind === "reference" ? f.target_type : f.item.target_type; }
+  function refMany(f) { return f.kind === "list" || !!f.many; }
+
+  /* One sentence per server error, in the person's words. */
+  function say(e) {
+    var who = human(String(e.path || "record").replace(/\[\d+\]/g, "").replace(/\./g, " "));
+    var x = e.expected;
+    var rules = {
+      required: who + " is required.",
+      type: who + " must be " + (x === "a value" ? "a value" : (/^[aeiou]/.test(String(x)) ? "an " : "a ") + x) + ".",
+      one_of: who + " must be one of: " + (e.options || []).join(", ") + ".",
+      minimum: who + " must be at least " + x + ".",
+      maximum: who + " must be at most " + x + ".",
+      min_length: who + " needs at least " + x + " characters.",
+      max_length: who + " can have at most " + x + " characters.",
+      pattern: who + " is not in the expected format.",
+      min_items: who + " needs at least " + x + " items.",
+      max_items: who + " can have at most " + x + " items.",
+      unknown_field: who + " is not a field of this type.",
+      reference_not_found: who + " points at a record that does not exist.",
+      reference_wrong_type: who + " must point at a " + x + " record.",
+      invalid_field_name: "“" + (e.received || e.path) + "” is not a usable field name: use lowercase letters, digits and underscores, starting with a letter.",
+      duplicate_field: who + " is used twice.",
+      unknown_target_type: who + " points at a type that does not exist yet.",
+      too_large: "That record is too big (" + x + ")."
+    };
+    return rules[e.rule] || (who + ": " + e.rule + (x ? " (expected " + x + ")" : "") + ".");
+  }
+  function errorsOf(err) { return (err && err.details && err.details.errors) || []; }
+
+  function cell(v) {
+    if (v === undefined || v === null) return "";
+    if (Array.isArray(v)) return esc(v.join(", "));
+    if (typeof v === "object") return v.count !== undefined ? esc(v.count + (v.preview && v.preview.length ? ": " + v.preview.join(", ") : "")) : esc(JSON.stringify(v));
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    return esc(String(v));
+  }
+  function rowTitle(row) {
+    var keys = Object.keys(row);
+    for (var i = 0; i < keys.length; i++) {
+      if (["id", "text_clipped", "related", "referenced_by"].indexOf(keys[i]) < 0 && typeof row[keys[i]] === "string" && row[keys[i]]) return row[keys[i]];
+    }
+    return row.id;
+  }
+  function columnsOf(def) {
+    if (def.summary_fields && def.summary_fields.length) return def.summary_fields;
+    return (def.fields || []).filter(function (f) { return ["text", "number", "date", "enum", "boolean"].indexOf(f.kind) >= 0 && !f.long; }).slice(0, 3).map(function (f) { return f.name; });
+  }
+  function titleOf(def, record) {
+    var cols = columnsOf(def);
+    for (var i = 0; i < cols.length; i++) { if (typeof record[cols[i]] === "string" && record[cols[i]]) return record[cols[i]]; }
+    return record.id;
+  }
+  function notFound(err, what) {
+    if (err && err.status === 404) { if (titleEl) titleEl.textContent = what; if (sub) sub.textContent = ""; empty("This " + what.toLowerCase() + " does not exist."); return; }
+    fail(err);
+  }
+
+  /* ---------------- types overview ---------------- */
+  function showTypes() {
+    titleEl.textContent = "Records";
+    Promise.all([get("/record-types/overview"), post("/projects/list", { include_archived: false, limit: 500 })]).then(function (r) {
+      var projects = r[0].projects, all = r[1].projects;
+      var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
+      sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "Nothing here yet";
+      var pick = '<select class="field" id="new-type-project" aria-label="Project for a new type">' + NM.projectOptions(all, projects.length ? projects[0].id : "") + "</select>";
+      actions.innerHTML = pick + '<a class="btn primary" id="new-type" href="#">New record type</a>';
+      var link = function () { $("new-type").setAttribute("href", tableUrl($("new-type-project").value, "_new") + "/schema"); };
+      link();
+      $("new-type-project").addEventListener("change", link);
+      if (!projects.length) { empty("No record types yet. A record type describes the things you keep, such as companies or jobs, so an agent and you can both read and write them the same way."); return; }
+      body.innerHTML = projects.map(function (p) {
+        return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
+          p.types.map(function (t) {
+            return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(t.name) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + t.records + "</td><td>" + esc(t.mode) + "</td><td>" +
+              (t.violations ? '<a href="' + tableUrl(p.id, t.name) + '">' + plural(t.violations, "record") + " need fixing</a>" : "") + "</td></tr>";
+          }).join("") + "</tbody></table></div>";
+      }).join("");
+    }).catch(fail);
+  }
+
+  /* ---------------- one type's table ---------------- */
+  var tab = { def: null, next: null, total: 0, q: "", seq: 0, rows: [] };
+
+  function showTable() {
+    get("/record-types", { project_id: projectId, type_name: typeName }).then(function (def) {
+      tab.def = def;
+      titleEl.textContent = def.name;
+      actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(def.name.toLowerCase()) + '" aria-label="Search records" autocomplete="off">' +
+        '<button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
+      $("rec-q").addEventListener("input", debounce(function () { tab.q = $("rec-q").value.trim(); loadRows(true); }, 200));
+      $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
+      loadRows(true);
+    }).catch(function (e) { notFound(e, "Record type"); });
+  }
+
+  function loadRows(reset) {
+    var mine = ++tab.seq;
+    post("/records/find", { project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null }).then(function (r) {
+      if (mine !== tab.seq) return;
+      tab.rows = reset ? r.rows : tab.rows.concat(r.rows);
+      tab.next = r.next;
+      tab.total = r.total;
+      paintTable(r.error);
+    }).catch(function (e) { if (mine === tab.seq) fail(e); });
+  }
+
+  function paintTable(tooBig) {
+    var def = tab.def, cols = columnsOf(def);
+    sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
+    var panel = $("rec-violations-panel") ? $("rec-violations-panel").outerHTML : "";
+    var note = def.violations ? '<div class="u-pad-16"><button type="button" class="btn quiet" id="rec-violations">' + plural(def.violations, "record") + " break this type</button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
+    if (tooBig) { body.innerHTML = note + '<div class="empty">' + esc(tooBig.message) + " " + esc(tooBig.hint) + "</div>"; return; }
+    if (!tab.rows.length) {
+      body.innerHTML = note + '<div class="empty">' + (tab.q ? "Nothing matches “" + esc(tab.q) + "”." : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
+      return;
+    }
+    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(human(c)) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      tab.rows.map(function (row) {
+        return '<tr data-id="' + esc(row.id) + '">' + cols.map(function (c, i) {
+          var text = cell(row[c]);
+          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" : text) + "</td>";
+        }).join("") + "</tr>";
+      }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
+  }
+
+  function showViolations() {
+    var box = $("rec-violations-panel");
+    if (!box) return;
+    if (!box.hidden && box.innerHTML) { box.hidden = true; return; }
+    get("/record-history/violations", { project_id: projectId, type_name: tab.def.name, limit: 25 }).then(function (r) {
+      box.hidden = false;
+      box.innerHTML = '<div class="u-pad-16">' + r.rows.map(function (row) {
+        return "<div><a href=\"" + recordUrl(row.id) + '">' + esc(rowTitle(row.summary)) + '</a><div class="meta">' + row.errors.map(function (e) { return esc(say(e)) + (e.received !== null && e.received !== undefined ? " (now " + esc(String(e.received)) + ")" : ""); }).join(" ") + "</div></div>";
+      }).join("") + "</div>";
+    }).catch(fail);
+  }
+
+  /* ---------------- the record form ---------------- */
+  var form = { def: null, record: null, ctx: null, refSeq: 0 };
+
+  function labelHtml(f, forId) { return '<label class="meta" for="' + forId + '">' + esc(human(f.name)) + (f.required ? " *" : "") + "</label>"; }
+  function chipHtml(id, title) { return '<span class="pill" data-id="' + esc(id) + '">' + esc(title) + '<button type="button" data-ref-remove aria-label="Remove ' + esc(title) + '">×</button></span>'; }
+
+  function inputHtml(f, value, ctx, prefix) {
+    var name = (prefix ? prefix + "." : "") + f.name, id = "f-" + name.replace(/\./g, "-");
+    var v = value === undefined || value === null ? "" : value;
+    if (f.kind === "boolean") return '<label class="hstack"><input type="checkbox" name="' + esc(name) + '" id="' + id + '"' + (value === true ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
+    var input;
+    if (f.kind === "enum") {
+      input = '<select class="field" name="' + esc(name) + '" id="' + id + '"><option value=""></option>' + (f.options || []).map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+    } else if (f.kind === "number") {
+      input = '<input class="field" type="number" step="any" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
+    } else if (f.kind === "date") {
+      input = '<input class="field" type="date" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
+    } else if (f.kind === "list" && !isRef(f)) {
+      input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
+    } else if (isRef(f)) {
+      var chosen = ((ctx.refs && ctx.refs[f.name]) || []).map(function (r) { return chipHtml(r.id, r.title); }).join("");
+      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" placeholder="Find ' + esc(refTarget(f)) + '" aria-label="Find ' + esc(refTarget(f)) + '"><div class="menu" data-ref-menu="' + esc(f.name) + '" hidden></div>';
+    } else if (f.kind === "object") {
+      input = '<fieldset class="u-mb-8">' + (f.fields || []).map(function (sub) { return '<div class="u-mb-8">' + labelHtml(sub, "f-" + name.replace(/\./g, "-") + "-" + sub.name) + inputHtml(sub, v && typeof v === "object" ? v[sub.name] : undefined, ctx, name) + "</div>"; }).join("") + "</fieldset>";
+    } else {
+      input = (f.long ? '<textarea class="field" rows="4" name="' + esc(name) + '" id="' + id + '">' + esc(String(v)) + "</textarea>" : '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '" autocomplete="off">');
+    }
+    return input;
+  }
+
+  function openForm(def, record, ctx) {
+    form = { def: def, record: record, ctx: ctx, refSeq: 0 };
+    var data = record || {};
+    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(def.name) + "</h2>" +
+      (def.fields || []).map(function (f) {
+        var wrap = f.kind === "boolean" ? "" : labelHtml(f, "f-" + f.name);
+        return '<div class="u-mb-12" data-wrap="' + esc(f.name) + '">' + wrap + inputHtml(f, data[f.name], ctx, "") + '<p class="due-over" data-error-for="' + esc(f.name) + '" role="alert"></p></div>';
+      }).join("") + '<p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="record-save">Save</button></div></form>';
+    dlg.showModal();
+  }
+
+  function read(f, scope, prefix, original) {
+    var name = (prefix ? prefix + "." : "") + f.name;
+    var el = scope.elements[name];
+    var had = original !== undefined && original !== null;
+    if (isRef(f)) {
+      var ids = [].map.call(scope.querySelectorAll('[data-ref-chosen="' + f.name + '"] [data-id]'), function (c) { return c.getAttribute("data-id"); });
+      if (!ids.length) return undefined;
+      return refMany(f) ? ids : ids[0];
+    }
+    if (f.kind === "object") {
+      var out = {}, any = false;
+      (f.fields || []).forEach(function (sub) { var v = read(sub, scope, name, undefined); if (v !== undefined) { out[sub.name] = v; any = true; } });
+      return any ? out : undefined;
+    }
+    if (!el) return undefined;
+    if (f.kind === "boolean") return el.checked ? true : (had || f.required ? false : undefined);
+    var raw = el.value;
+    if (f.kind === "list") {
+      var items = raw.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!items.length) return undefined;
+      return f.item && f.item.kind === "number" ? items.map(function (s) { return isNaN(Number(s)) ? s : Number(s); }) : items;
+    }
+    if (raw === "") return undefined;
+    if (f.kind === "number") return isNaN(Number(raw)) ? raw : Number(raw);
+    return raw;
+  }
+
+  function collect() {
+    var values = {}, original = form.record || {};
+    form.def.fields.forEach(function (f) {
+      var v = read(f, $("record-form"), "", original[f.name]);
+      if (v !== undefined) values[f.name] = v;
+      else if (original[f.name] !== undefined && original[f.name] !== null) values[f.name] = null;
+    });
+    return values;
+  }
+
+  function clearErrors() {
+    [].forEach.call(dlg.querySelectorAll("[data-error-for]"), function (p) { p.textContent = ""; });
+    $("record-form-error").innerHTML = "";
+  }
+
+  function saveForm() {
+    clearErrors();
+    var def = form.def, req = { project_id: form.ctx.project, type_name: def.name, values: collect() };
+    if (form.record) req.record_id = form.record.id;
+    $("record-save").disabled = true;
+    post("/records", req).then(function (r) {
+      NM.noteOwnWrite && NM.noteOwnWrite();
+      dlg.close();
+      NM.toast((form.record ? "Saved " : "Added ") + def.name + ": " + titleOf(def, r.record));
+      form.ctx.after(r);
+    }).catch(function (err) {
+      $("record-save").disabled = false;
+      var errs = errorsOf(err), loose = [];
+      errs.forEach(function (e) {
+        var slot = dlg.querySelector('[data-error-for="' + String(e.path).split(/[.\[]/)[0] + '"]');
+        if (slot) slot.textContent = (slot.textContent ? slot.textContent + " " : "") + say(e); else loose.push(say(e));
+      });
+      if (errs.length) { $("record-form-error").textContent = loose.join(" "); return; }
+      var existing = /\b[0-9A-Z]{26}\b/.exec(err.message || "");
+      $("record-form-error").innerHTML = esc(err.message || "Could not save.") + (existing ? ' <a href="' + recordUrl(existing[0]) + '">Open it</a>' : "");
+    });
+  }
+
+  function refSearch(input) {
+    var name = input.getAttribute("data-ref"), f = fieldOf(form.def, name), mine = ++form.refSeq;
+    post("/records/find", { project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8 }).then(function (r) {
+      if (mine !== form.refSeq) return;
+      var menu = dlg.querySelector('[data-ref-menu="' + name + '"]');
+      menu.innerHTML = r.rows.length ? r.rows.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';
+      menu.hidden = false;
+    }).catch(fail);
+  }
+
+  dlg.addEventListener("input", debounce(function (e) { var input = e.target.closest && e.target.closest("[data-ref]"); if (input) refSearch(input); }, 150));
+  dlg.addEventListener("submit", function (e) { e.preventDefault(); if (e.target.id === "record-form") saveForm(); });
+  dlg.addEventListener("click", function (e) {
+    var t = e.target, opt = t.closest("[data-ref-option]"), rm = t.closest("[data-ref-remove]");
+    if (t.id === "record-cancel") { dlg.close(); return; }
+    if (opt) {
+      var holder = opt.closest("[data-ref-menu]"), name = holder.getAttribute("data-ref-menu"), f = fieldOf(form.def, name);
+      var chosen = dlg.querySelector('[data-ref-chosen="' + name + '"]');
+      if (!refMany(f)) chosen.innerHTML = "";
+      if (!chosen.querySelector('[data-id="' + opt.getAttribute("data-id") + '"]')) chosen.insertAdjacentHTML("beforeend", chipHtml(opt.getAttribute("data-id"), opt.getAttribute("data-title")));
+      holder.hidden = true;
+      dlg.querySelector('[data-ref="' + name + '"]').value = "";
+    } else if (rm) { rm.closest(".pill").remove(); }
+  });
+
+  /* ---------------- one record ---------------- */
+  var rec = { page: null };
+
+  function valueHtml(f, page) {
+    var v = page.record[f.name];
+    if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return "";
+    if (isRef(f)) return (page.references[f.name] || []).map(function (r) { return '<a href="' + recordUrl(r.id) + '">' + esc(r.title) + "</a>"; }).join(", ");
+    if (f.kind === "list") return '<span class="chips">' + v.map(function (x) { return '<span class="chip">' + esc(String(x)) + "</span>"; }).join("") + "</span>";
+    if (f.kind === "object") return Object.keys(v).map(function (k) { return '<div><span class="meta">' + esc(human(k)) + "</span> " + cell(v[k]) + "</div>"; }).join("");
+    return cell(v);
+  }
+
+  function showRecord() {
+    get("/records/" + enc(recordId)).then(function (page) {
+      rec.page = page;
+      titleEl.textContent = page.title;
+      sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(page.type.name) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
+      actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
+      var rows = page.type.fields.map(function (f) { var html = valueHtml(f, page); return html ? '<tr data-field="' + esc(f.name) + '"><th scope="row">' + esc(human(f.name)) + "</th><td>" + html + "</td></tr>" : ""; }).join("");
+      var out = '<table class="grid"><tbody>' + rows + "</tbody></table>";
+      if (page.violations.length) out += '<div class="u-pad-16" data-section="violations"><h2 class="h2">Needs fixing</h2>' + page.violations.map(function (e) { return "<div>" + esc(say(e)) + "</div>"; }).join("") + "</div>";
+      if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(g.type) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
+      if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
+      body.innerHTML = out;
+    }).catch(function (e) { notFound(e, "Record"); });
+  }
+
+  function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields }; }
+  function archive(flag) {
+    var page = rec.page;
+    post("/records/" + enc(recordId) + "/archive", { archived: flag }).then(function () {
+      NM.toast((flag ? "Archived: " : "Restored: ") + page.title, function () { archive(!flag); });
+      showRecord();
+    }).catch(function (e) { NM.reportError(e); });
+  }
+  function askDelete() {
+    var page = rec.page;
+    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="delete-go">Delete for good</button></div></form>';
+    dlg.showModal();
+  }
+  dlg.addEventListener("submit", function (e) {
+    if (e.target.id !== "delete-form") return;
+    e.preventDefault();
+    post("/records/" + enc(recordId) + "/delete", {}).then(function () {
+      NM.toast("Deleted: " + rec.page.title);
+      location.href = tableUrl(rec.page.project.id, rec.page.type.name);
+    }).catch(function (err) { $("record-form-error").textContent = err.message; });
+  });
+
+  /* ---------------- the schema editor ---------------- */
+  var schema = { def: null, typeId: "", types: [] };
+  var KINDS = ["text", "number", "boolean", "date", "enum", "list", "reference", "object"];
+  var ITEM_KINDS = ["text", "number", "boolean", "date"];
+
+  function detailsHtml(f, siblings) {
+    if (f.kind === "text") return '<input class="field" type="number" min="1" name="max_length" placeholder="Max length" aria-label="Max length" value="' + esc(f.max_length || "") + '"><label class="hstack"><input type="checkbox" name="long"' + (f.long ? " checked" : "") + "> Long text</label>";
+    if (f.kind === "number") return '<input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '"><input class="field" type="number" step="any" name="maximum" placeholder="Maximum" aria-label="Maximum" value="' + esc(f.maximum === undefined ? "" : f.maximum) + '">';
+    if (f.kind === "enum") return '<input class="field" type="text" name="options" placeholder="Options, comma separated" aria-label="Options" value="' + esc((f.options || []).join(", ")) + '">';
+    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + schema.types.map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
+    if (f.kind === "list") return '<select class="field" name="item_kind" aria-label="Item kind">' + ITEM_KINDS.map(function (k) { return '<option value="' + k + '"' + (f.item && f.item.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select>";
+    if (f.kind === "object") return '<span class="meta">Nested fields are edited over the API.</span>';
+    return "";
+  }
+
+  function rowHtml(f) {
+    return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
+      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '></td><td class="hstack wrap" data-details>' + detailsHtml(f) + '</td><td><button type="button" class="btn quiet" data-remove-field>Remove</button></td></tr>';
+  }
+
+  function fieldFromRow(tr) {
+    var orig = JSON.parse(tr.getAttribute("data-orig")), q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
+    var kind = q("kind").value, f = kind === orig.kind ? orig : { kind: kind };
+    f.name = q("name").value.trim();
+    f.kind = kind;
+    if (q("required").checked) f.required = true; else delete f.required;
+    var num = function (n, whole) { var el = q(n); if (!el) return; if (el.value === "") delete f[n]; else f[n] = whole ? parseInt(el.value, 10) : Number(el.value); };
+    if (kind === "text") { num("max_length", true); if (q("long").checked) f.long = true; else delete f.long; }
+    if (kind === "number") { num("minimum"); num("maximum"); }
+    if (kind === "enum") f.options = q("options").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    if (kind === "reference") { f.target_type = q("target_type").value; if (q("many").checked) f.many = true; else delete f.many; }
+    if (kind === "list") f.item = { name: "item", kind: q("item_kind").value };
+    return f;
+  }
+
+  function csv(v) { return v.split(",").map(function (s) { return s.trim(); }).filter(Boolean); }
+
+  function schemaDefinition() {
+    return {
+      name: schema.typeId ? schema.def.name : $("schema-name").value.trim(),
+      purpose: $("schema-purpose").value,
+      mode: $("schema-mode").value,
+      fields: [].map.call(document.querySelectorAll("[data-field-row]"), fieldFromRow),
+      summary_fields: csv($("schema-summary").value),
+      key_fields: csv($("schema-key").value)
+    };
+  }
+
+  function paintSchema() {
+    var d = schema.def, isNew = !schema.typeId;
+    titleEl.textContent = isNew ? "New record type" : d.name;
+    sub.innerHTML = isNew ? "Describe the fields once; the web, the API and agents all use it." : '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version;
+    body.innerHTML = '<form id="schema-form" class="u-pad-16" novalidate>' +
+      '<div class="u-mb-12"><label class="meta" for="schema-name">Name</label><input class="field" id="schema-name" value="' + esc(d.name || "") + '"' + (isNew ? "" : " readonly") + ' autocomplete="off"></div>' +
+      '<div class="u-mb-12"><label class="meta" for="schema-purpose">What it is</label><input class="field" id="schema-purpose" value="' + esc(d.purpose || "") + '" autocomplete="off"></div>' +
+      '<div class="u-mb-12"><label class="meta" for="schema-mode">When a record breaks the rules</label><select class="field" id="schema-mode"><option value="report"' + (d.mode === "report" ? " selected" : "") + '>Save it and report the problem</option><option value="enforce"' + (d.mode === "enforce" ? " selected" : "") + ">Refuse it</option></select></div>" +
+      '<table class="grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th>Details</th><th></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(rowHtml).join("") + "</tbody></table>" +
+      '<div class="u-mt-12"><button type="button" class="btn" id="schema-add-field">Add field</button></div>' +
+      '<div class="u-mt-12 u-mb-12"><label class="meta" for="schema-summary">Fields shown in lists (comma separated)</label><input class="field" id="schema-summary" value="' + esc((d.summary_fields || []).join(", ")) + '" autocomplete="off"></div>' +
+      '<div class="u-mb-12"><label class="meta" for="schema-key">Fields that identify a record, so it is never added twice (comma separated)</label><input class="field" id="schema-key" value="' + esc((d.key_fields || []).join(", ")) + '" autocomplete="off"></div>' +
+      '<p id="schema-msg" class="due-over" role="alert"></p><button type="submit" class="btn primary" id="schema-save">Save</button></form>' +
+      (isNew ? "" : '<div class="u-pad-16"><h2 class="h2">History</h2><ul id="schema-history" class="u-mt-8"></ul></div>');
+    if (!isNew) loadHistory();
+  }
+
+  function loadHistory() {
+    get("/record-history/versions", { project_id: projectId, type_name: schema.def.name }).then(function (r) {
+      $("schema-history").innerHTML = r.versions.map(function (v) { return "<li>Version " + v.version + " · " + esc(v.summary) + ' <span class="meta">' + esc(v.author) + "</span></li>"; }).join("");
+    }).catch(fail);
+  }
+
+  function showSchema() {
+    var lists = get("/record-types", { project_id: projectId });
+    var def = typeName ? get("/record-types", { project_id: projectId, type_name: typeName }) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
+    Promise.all([lists, def]).then(function (r) {
+      schema.types = r[0].types.map(function (t) { return t.name; });
+      schema.def = r[1];
+      schema.typeId = typeName ? r[1].id : "";
+      if (schema.def.name && schema.types.indexOf(schema.def.name) < 0) schema.types.push(schema.def.name);
+      paintSchema();
+    }).catch(function (e) { notFound(e, "Record type"); });
+  }
+
+  function saveSchema(confirmed) {
+    $("schema-msg").textContent = "";
+    var definition = schemaDefinition();
+    var request = schema.typeId ? post("/record-types/" + enc(schema.typeId), { definition: definition, confirm_breaking: !!confirmed }) : post("/record-types", { project_id: projectId, definition: definition });
+    request.then(function () {
+      NM.toast("Saved " + definition.name);
+      if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
+      return get("/record-types", { project_id: projectId, type_name: definition.name }).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
+    }).catch(function (err) {
+      var errs = errorsOf(err);
+      if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }
+      if (err.status === 409 && /confirm to apply/.test(err.message || "")) {
+        dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
+        dlg.showModal();
+        return;
+      }
+      $("schema-msg").textContent = err.message || "Could not save.";
+    });
+  }
+  dlg.addEventListener("submit", function (e) { if (e.target.id === "confirm-form") { e.preventDefault(); dlg.close(); saveSchema(true); } });
+
+  /* ---------------- wiring ---------------- */
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t.id === "rec-more") loadRows(false);
+    else if (t.id === "rec-violations") showViolations();
+    else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, after: showRecord }); }
+    else if (t.id === "rec-archive") archive(!rec.page.record.archived);
+    else if (t.id === "rec-delete") askDelete();
+    else if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); }
+    else if (t.closest && t.closest("[data-remove-field]")) { t.closest("tr").remove(); }
+  });
+  document.addEventListener("change", function (e) {
+    var tr = e.target.closest && e.target.closest("[data-field-row]");
+    if (tr && e.target.name === "kind") { var f = fieldFromRow(tr); tr.querySelector("[data-details]").innerHTML = detailsHtml(f); }
+  });
+  document.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); } });
+
+  var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };
+  (starts[view] || showTypes)();
+})();

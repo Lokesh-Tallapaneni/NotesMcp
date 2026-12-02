@@ -108,8 +108,12 @@ def test_find_unknown_filter_field_returns_422_naming_it(client: TestClient) -> 
         client, project, "Job", filters=[{"field": "colour", "op": "eq", "value": "red"}]
     )
     assert response.status_code == 422
-    assert response.json()["details"]["field"] == "filters[0].field"
-    assert "colour" in response.json()["details"]["reason"]
+    error = response.json()["details"]["errors"][0]
+    assert (error["path"], error["rule"], error["received"]) == (
+        "filters[0].field",
+        "unknown_field",
+        "colour",
+    )
 
 
 def test_a_malformed_filter_is_a_422_not_a_500(client: TestClient) -> None:  # noqa: F811

@@ -1,0 +1,206 @@
+"""Type version history, the records each type currently breaks, and the rejected-write log."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import aiosqlite
+
+from notesmcp.core.ulid import new_ulid
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+class RecordHistoryMixin:
+    """SQL for ``record_type_versions``, ``record_violations`` and ``record_failures``."""
+
+    if TYPE_CHECKING:
+
+        def _require_conn(self) -> aiosqlite.Connection: ...
+
+    async def list_type_versions(self, type_id: str) -> list[dict[str, Any]]:
+        """Every saved version of a type, newest first."""
+        sql = (
+            "SELECT version, summary, author, created_at FROM record_type_versions "
+            "WHERE type_id = ? ORDER BY version DESC"
+        )
+        async with self._require_conn().execute(sql, (type_id,)) as cur:
+            return [dict(row) async for row in cur]
+
+    async def set_record_violations(
+        self, record_id: str, type_id: str, version: int, errors: Sequence[Mapping[str, Any]] | None
+    ) -> None:
+        """Store what a record breaks, or clear it when it breaks nothing."""
+        conn = self._require_conn()
+        if not errors:
+            await conn.execute("DELETE FROM record_violations WHERE record_id = ?", (record_id,))
+            return
+        await conn.execute(
+            "INSERT INTO record_violations (record_id, type_id, version, errors_json, detected_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(record_id) DO UPDATE SET "
+            "type_id = excluded.type_id, version = excluded.version, "
+            "errors_json = excluded.errors_json, detected_at = excluded.detected_at",
+            (record_id, type_id, version, json.dumps(list(errors)), _now()),
+        )
+
+    async def replace_type_violations(
+        self, type_id: str, version: int, by_record: Mapping[str, Sequence[Mapping[str, Any]]]
+    ) -> None:
+        """Replace every stored violation of a type (after its schema changed)."""
+        conn = self._require_conn()
+        await conn.execute("DELETE FROM record_violations WHERE type_id = ?", (type_id,))
+        now = _now()
+        await conn.executemany(
+            "INSERT INTO record_violations (record_id, type_id, version, errors_json, detected_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [
+                (rid, type_id, version, json.dumps(list(errs)), now)
+                for rid, errs in by_record.items()
+            ],
+        )
+
+    async def stamp_validated_version(self, type_id: str, version: int) -> None:
+        """Mark a type's records as checked against ``version`` (their edit time is left alone)."""
+        await self._require_conn().execute(
+            "UPDATE records SET validated_version = ? WHERE type_id = ?", (version, type_id)
+        )
+
+    async def list_violations(
+        self,
+        type_id: str,
+        *,
+        rule: str | None,
+        path: str | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Violating records of a type, optionally those breaking one rule or one field."""
+        where, params = "v.type_id = ?", [type_id]
+        if rule is not None:
+            where += (
+                " AND EXISTS (SELECT 1 FROM json_each(v.errors_json) "
+                "WHERE json_extract(value, '$.rule') = ?)"
+            )
+            params.append(rule)
+        if path is not None:
+            where += (
+                " AND EXISTS (SELECT 1 FROM json_each(v.errors_json) WHERE "
+                "json_extract(value, '$.path') = ? OR json_extract(value, '$.path') LIKE ? "
+                "OR json_extract(value, '$.path') LIKE ?)"
+            )
+            params.extend([path, f"{path}.%", f"{path}[%"])
+        conn = self._require_conn()
+        join = "FROM record_violations v JOIN records r ON r.id = v.record_id"
+        async with conn.execute(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
+            total = int((await cur.fetchone())["n"])  # type: ignore[index]
+        sql = (
+            "SELECT v.record_id AS record_id, v.version AS version, v.errors_json AS errors_json, "
+            f"v.detected_at AS detected_at {join} WHERE {where} "
+            "ORDER BY r.created_at, r.id LIMIT ? OFFSET ?"
+        )
+        async with conn.execute(sql, [*params, limit, offset]) as cur:
+            rows = []
+            async for row in cur:
+                data = dict(row)
+                data["errors"] = json.loads(data.pop("errors_json"))
+                rows.append(data)
+        return rows, total
+
+    async def get_record_violations(self, record_id: str) -> list[dict[str, Any]]:
+        """What one record currently breaks (empty when it breaks nothing)."""
+        sql = "SELECT errors_json FROM record_violations WHERE record_id = ?"
+        async with self._require_conn().execute(sql, (record_id,)) as cur:
+            row = await cur.fetchone()
+        errors: list[dict[str, Any]] = json.loads(row["errors_json"]) if row else []
+        return errors
+
+    async def count_violations(self, project_id: str) -> dict[str, int]:
+        """Violating records per type id in a project."""
+        sql = (
+            "SELECT v.type_id AS type_id, COUNT(*) AS n FROM record_violations v "
+            "JOIN records r ON r.id = v.record_id WHERE r.project_id = ? GROUP BY v.type_id"
+        )
+        async with self._require_conn().execute(sql, (project_id,)) as cur:
+            return {str(row["type_id"]): int(row["n"]) async for row in cur}
+
+    async def upsert_failure(
+        self,
+        *,
+        project_id: str,
+        type_name: str,
+        signature: str,
+        author: str,
+        actor_kind: str,
+        errors_json: str,
+        payload_json: str,
+    ) -> None:
+        """Log a rejected write; the same mistake by the same caller adds to one entry's count."""
+        now = _now()
+        await self._require_conn().execute(
+            "INSERT INTO record_failures (id, project_id, type_name, signature, author, "
+            "actor_kind, errors_json, payload_json, first_at, last_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(project_id, type_name, signature, author) DO UPDATE SET "
+            "count = count + 1, last_at = excluded.last_at, "
+            "payload_json = excluded.payload_json, errors_json = excluded.errors_json",
+            (
+                new_ulid(),
+                project_id,
+                type_name,
+                signature,
+                author,
+                actor_kind,
+                errors_json,
+                payload_json,
+                now,
+                now,
+            ),
+        )
+
+    async def prune_failures(self, project_id: str, older_than: str, keep: int) -> None:
+        """Drop entries not seen since ``older_than``, then all but the newest ``keep``."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM record_failures WHERE project_id = ? AND last_at < ?",
+            (project_id, older_than),
+        )
+        await conn.execute(
+            "DELETE FROM record_failures WHERE project_id = ? AND id NOT IN ("
+            "SELECT id FROM record_failures WHERE project_id = ? "
+            "ORDER BY last_at DESC, id DESC LIMIT ?)",
+            (project_id, project_id, keep),
+        )
+
+    async def list_failures(
+        self, project_id: str, type_name: str | None, *, limit: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Logged rejected writes, newest first, and the total."""
+        where, params = "project_id = ?", [project_id]
+        if type_name is not None:
+            where += " AND lower(type_name) = lower(?)"
+            params.append(type_name)
+        conn = self._require_conn()
+        async with conn.execute(
+            f"SELECT COUNT(*) AS n FROM record_failures WHERE {where}", params
+        ) as cur:
+            total = int((await cur.fetchone())["n"])  # type: ignore[index]
+        sql = f"SELECT * FROM record_failures WHERE {where} ORDER BY last_at DESC, id DESC LIMIT ?"
+        async with conn.execute(sql, [*params, limit]) as cur:
+            rows = []
+            async for row in cur:
+                data = dict(row)
+                data["errors"] = json.loads(data.pop("errors_json"))
+                data["payload"] = json.loads(data.pop("payload_json"))
+                rows.append(data)
+        return rows, total
+
+    async def delete_failure(self, failure_id: str) -> bool:
+        cursor = await self._require_conn().execute(
+            "DELETE FROM record_failures WHERE id = ?", (failure_id,)
+        )
+        return cursor.rowcount > 0

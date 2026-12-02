@@ -1,0 +1,139 @@
+"""Type version history, the records a type currently breaks, and the log of rejected writes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
+from notesmcp.core.errors import NotFoundError
+from notesmcp.security.scope import current_actor
+from notesmcp.services.record_reads import compact_record
+from notesmcp.services.record_types import require_type
+
+MAX_FAILURES = 500
+MAX_PAGE = 100
+
+
+async def list_versions(
+    agg: AggregatorService, project_id: str, type_name: str
+) -> list[dict[str, Any]]:
+    """Every saved version of a type, newest first, each with its one-sentence summary."""
+    handle = await require_type(agg, project_id, type_name)
+    return await agg.cache.list_type_versions(handle.row["id"])
+
+
+async def list_violations(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    *,
+    rule: str | None = None,
+    path: str | None = None,
+    limit: int = limits.RECORD_DEFAULT_LIMIT,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Records that break the type's current rules, with what each one breaks."""
+    handle = await require_type(agg, project_id, type_name)
+    size = min(max(limit, 1), MAX_PAGE)
+    stored, total = await agg.cache.list_violations(
+        handle.row["id"], rule=rule, path=path, limit=size, offset=max(offset, 0)
+    )
+    rows = []
+    for item in stored:
+        record = await agg.cache.get_record(item["record_id"])
+        if record is None:
+            continue
+        rows.append(
+            {
+                "id": item["record_id"],
+                "version": item["version"],
+                "errors": item["errors"],
+                "detected_at": item["detected_at"],
+                "summary": await compact_record(agg, handle, record),
+            }
+        )
+    return {"total": total, "shown": len(rows), "rows": rows}
+
+
+def _signature(errors: Sequence[Mapping[str, Any]]) -> str:
+    pairs = sorted({(str(e.get("path")), str(e.get("rule"))) for e in errors})
+    return hashlib.sha1(json.dumps(pairs).encode()).hexdigest()[:16]
+
+
+def _payload(values: Mapping[str, Any], record_id: str | None, upsert: bool) -> str:
+    """The rejected input as JSON, or only its outline when it is too big to keep."""
+    try:
+        body = json.dumps(
+            {"values": dict(values), "record_id": record_id, "upsert": upsert, "clipped": False},
+            default=str,
+        )
+    except (TypeError, ValueError, RecursionError):
+        body = ""
+    if body and len(body.encode()) <= limits.MAX_RECORD_BYTES:
+        return body
+    return json.dumps(
+        {
+            "values": None,
+            "record_id": record_id,
+            "upsert": upsert,
+            "clipped": True,
+            "size": len(body),
+        }
+    )
+
+
+async def log_failure(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    values: Mapping[str, Any],
+    *,
+    record_id: str | None,
+    upsert: bool,
+    errors: Sequence[Mapping[str, Any]],
+    author: str,
+) -> None:
+    """Keep a rejected write (its input and every error) so it can be fixed and sent again."""
+    try:
+        handle = await require_type(agg, project_id, type_name)
+    except NotFoundError:
+        return
+    actor = current_actor()
+    cutoff = datetime.now(UTC) - timedelta(days=agg.settings.records_failure_retention_days)
+    async with agg.cache.transaction():
+        await agg.cache.upsert_failure(
+            project_id=project_id,
+            type_name=handle.row["name"],
+            signature=_signature(errors),
+            author=author,
+            actor_kind=actor.kind if actor is not None else "person",
+            errors_json=json.dumps([dict(e) for e in errors]),
+            payload_json=_payload(values, record_id, upsert),
+        )
+        await agg.cache.prune_failures(project_id, cutoff.isoformat(), MAX_FAILURES)
+
+
+async def list_failures(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str | None = None,
+    *,
+    limit: int = limits.RECORD_DEFAULT_LIMIT,
+) -> dict[str, Any]:
+    """Recent rejected writes, newest first; the same mistake is one entry with a count."""
+    rows, total = await agg.cache.list_failures(
+        project_id, type_name, limit=min(max(limit, 1), MAX_PAGE)
+    )
+    entries = [{key: value for key, value in row.items() if key != "signature"} for row in rows]
+    return {"total": total, "shown": len(entries), "entries": entries}
+
+
+async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:
+    """Remove one logged failure."""
+    if not await agg.cache.delete_failure(failure_id):
+        raise NotFoundError(f"failure not found: {failure_id}")

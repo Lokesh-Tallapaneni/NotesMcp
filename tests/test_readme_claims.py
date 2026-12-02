@@ -78,3 +78,16 @@ def test_the_readme_names_the_record_tools_and_their_response_cap() -> None:
     assert "NOTESMCP_RECORDS_MAX_RESPONSE_CHARS" in README
     assert Settings().records_max_response_chars == 20_000
     assert "20000" in README
+
+
+def test_the_readme_describes_the_record_pages_and_the_failure_log_setting() -> None:
+    from notesmcp.config import Settings
+
+    assert "/records" in README and "schema editor" in README
+    assert "NOTESMCP_RECORDS_FAILURE_RETENTION_DAYS" in README
+    assert Settings().records_failure_retention_days == 30
+    assert "30" in README
+
+
+def test_the_readme_says_records_turn_up_on_the_search_page() -> None:
+    assert "/api/v1/record-search" in README and "search page" in README

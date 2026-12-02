@@ -80,8 +80,28 @@ class RecordValidationError(ValidationError):
         self.errors: tuple[dict[str, Any], ...] = tuple(dict(e) for e in errors)
         first = self.errors[0] if self.errors else {}
         more = f" (and {len(self.errors) - 1} more)" if len(self.errors) > 1 else ""
-        reason = f"{first.get('rule', 'invalid')}: expected {first.get('expected')}{more}"
+        got = f", got {first['received']}" if first.get("received") is not None else ""
+        reason = f"{first.get('rule', 'invalid')}: expected {first.get('expected')}{got}{more}"
         super().__init__(field=str(first.get("path", "record")), reason=reason)
+
+    @classmethod
+    def single(
+        cls,
+        path: str,
+        rule: str,
+        expected: Any,
+        received: Any = None,
+        options: Sequence[Any] = (),
+    ) -> "RecordValidationError":
+        """One problem in the standard error shape."""
+        error = {
+            "path": path,
+            "rule": rule,
+            "expected": expected,
+            "received": received,
+            "options": list(options),
+        }
+        return cls([error])
 
 
 class CycleError(NotesMCPError):

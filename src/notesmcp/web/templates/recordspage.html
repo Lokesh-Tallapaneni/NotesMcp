@@ -1,0 +1,13 @@
+{% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block content %}
+{% call page_head(view_title, title_id="records-title") %}
+  <div class="hstack wrap" id="head-actions"></div>
+{% endcall %}
+<div id="err" class="due-over u-mb-8" role="alert"></div>
+<div id="records-root" data-view="{{ view }}"{% for key, value in hooks.items() %} data-{{ key }}="{{ value }}"{% endfor %}>
+  <section class="panel u-clip" aria-live="polite" id="records-body"><div class="u-pad-16"><div class="skeleton s-aa550ac"></div></div></section>
+</div>
+<dialog id="record-dialog" class="panel dialog-box" aria-labelledby="record-dialog-title" style="--dialog-w:560px"></dialog>
+{% endblock %}
+{% block scripts %}<script src="/static/records.js?v={{ asset_v }}"></script>{% endblock %}

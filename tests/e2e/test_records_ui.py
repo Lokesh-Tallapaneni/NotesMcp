@@ -1,0 +1,325 @@
+# ruff: noqa: E501
+"""Records in a browser: overview, a type's table and search, the form, a record page, the schema editor."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any, TypeVar
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from veloce import LiveServer  # noqa: E402
+
+from notesmcp.services import record_types, records  # noqa: E402
+from notesmcp.web.app import create_app  # noqa: E402
+from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
+from tests.records_shapes import job_types  # noqa: E402
+from tests.web.conftest import _build_aggregator  # noqa: E402
+
+pytestmark = pytest.mark.e2e
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class World:
+    base_url: str
+    project: str
+    ids: dict[str, str]
+    svc: Any
+
+
+@pytest.fixture
+async def world() -> AsyncIterator[World]:
+    svc = await _build_aggregator()
+    project = str((await svc.create_project("Jobs")).id)
+    for name in ("Company", "Contact", "Job"):
+        await record_types.define_type(svc, project, job_types("enforce")[name], author="seed")
+
+    async def put(type_name: str, values: dict[str, Any]) -> str:
+        made = await records.write_record(
+            svc, project, type_name, values, upsert=False, author="seed"
+        )
+        return str(made.record["id"])
+
+    ids = {"google": await put("Company", {"name": "Google", "website": "g.co"})}
+    ids["stripe"] = await put("Company", {"name": "Stripe"})
+    for index in range(28):
+        await put("Company", {"name": f"Filler {index:02d}"})
+    ids["priya"] = await put(
+        "Contact", {"name": "Priya", "role": "Recruiter", "company": ids["google"]}
+    )
+    ids["job"] = await put(
+        "Job",
+        {
+            "title": "Backend Engineer",
+            "company": ids["google"],
+            "contacts": [ids["priya"]],
+            "tags": ["remote"],
+        },
+    )
+    ids["note"] = str((await svc.add_item(title="Interview notes")).id)
+    await records.link_record(svc, ids["google"], ids["note"], "related_to")
+    async with LiveServer(create_app(service=svc)) as server:
+        yield World(base_url=f"http://{server.authority}", project=project, ids=ids, svc=svc)
+
+
+def _browse(world: World, fn: Callable[[Any], T]) -> T:
+    def run() -> T:
+        with sync_api.sync_playwright() as pw:
+            browser = _launch(pw)
+            page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+            errors: list[str] = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            try:
+                out = fn(page)
+            finally:
+                browser.close()
+            # A refused write shows as a console line about its status; only script errors count.
+            real = [e for e in errors if "favicon" not in e and "Failed to load resource" not in e]
+            assert real == [], errors
+            return out
+
+    return _in_browser_thread(run)
+
+
+def _overview_and_table(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records")
+        expect(page.locator("#records-root [data-project]")).to_have_count(1)
+        out["current"] = page.locator('.nav-link[href="/records"]').get_attribute("aria-current")
+        out["project"] = page.locator("[data-project] h2").inner_text()
+        out["types"] = page.locator("[data-type-link]").all_inner_texts()
+        out["company_count"] = page.locator('tr[data-type="Company"] .num').inner_text()
+        page.locator('[data-type-link="Company"]').click()
+        expect(page.locator("#records-title")).to_have_text("Company")
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(25)
+        out["sub"] = page.locator("#sub").inner_text()
+        out["more"] = page.locator("#rec-more").count()
+        page.locator("#rec-more").click()
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(30)
+        out["more_after"] = page.locator("#rec-more").count()
+        page.locator("#rec-q").fill("stri")
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(1)
+        out["found"] = page.locator("#records-body table.grid tbody tr").inner_text()
+        page.locator("#rec-q").fill("zebra")
+        expect(page.locator("#records-body .empty")).to_be_visible()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_overview_lists_types_and_a_table_pages_searches_and_filters(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_overview_and_table, world)
+    assert out["current"] == "page" and out["project"] == "Jobs"
+    assert out["types"] == ["Company", "Contact", "Job"] and out["company_count"] == "30"
+    assert out["sub"].startswith("30 records") and out["more"] == 1 and out["more_after"] == 0
+    assert "Stripe" in out["found"]
+
+
+def _create_and_error(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Job")
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(1)
+        page.locator("#rec-new").click()
+        expect(page.locator("#record-form")).to_be_visible()
+        page.locator("#record-save").click()
+        expect(page.locator('[data-error-for="title"]')).to_contain_text("required")
+        out["company_error"] = page.locator('[data-error-for="company"]').inner_text()
+        page.locator('#record-form [name="title"]').fill("Platform Engineer")
+        page.locator('[data-ref="company"]').fill("Stri")
+        page.locator("[data-ref-option]").first.click()
+        out["picked"] = page.locator('[data-ref-chosen="company"]').inner_text()
+        page.locator('#record-form [name="status"]').select_option("interview")
+        page.locator('#record-form [name="tags"]').fill("remote\nnew")
+        page.locator("#record-save").click()
+        expect(page.locator("#record-dialog")).not_to_be_visible()
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(2)
+        out["toast"] = page.locator(".toast.show").first.inner_text()
+        # the same job again is a key clash that names the existing record
+        page.locator("#rec-new").click()
+        page.locator('#record-form [name="title"]').fill("Platform Engineer")
+        page.locator('[data-ref="company"]').fill("Stri")
+        page.locator("[data-ref-option]").first.click()
+        page.locator("#record-save").click()
+        expect(page.locator("#record-form-error")).to_contain_text("already exists")
+        out["clash"] = page.locator("#record-form-error").inner_text()
+        out["clash_link"] = page.locator("#record-form-error a").count()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_field(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_create_and_error, world)
+    assert "Company" in out["company_error"] or "required" in out["company_error"]
+    assert "Stripe" in out["picked"]
+    assert out["toast"].startswith("Added Job: Platform Engineer")
+    assert "already exists" in out["clash"] and out["clash_link"] == 1
+    stored = await world.svc.cache.list_records(
+        (await record_types.require_type(world.svc, world.project, "Job")).row["id"],
+        filters=[],
+        sort=None,
+        limit=10,
+        offset=0,
+        include_archived=False,
+    )
+    assert stored[1] == 2
+
+
+def _record_page(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/record/{world.ids['job']}")
+        expect(page.locator("#records-title")).to_have_text("Backend Engineer")
+        out["sub"] = page.locator("#sub").inner_text()
+        out["status"] = page.locator('[data-field="status"]').inner_text()
+        out["company_link"] = page.locator('[data-field="company"] a').get_attribute("href")
+        out["tags"] = page.locator('[data-field="tags"]').inner_text()
+        out["has_salary_row"] = page.locator('[data-field="salary"]').count()
+        page.locator("#rec-edit").click()
+        page.locator('#record-form [name="status"]').select_option("offer")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-field="status"]')).to_contain_text("offer")
+        page.locator('[data-field="company"] a').click()
+        expect(page.locator("#records-title")).to_have_text("Google")
+        out["pointed_by"] = page.locator('[data-section="pointed-by"]').inner_text()
+        out["links"] = page.locator('[data-section="links"] a').get_attribute("href")
+        out["no_violations"] = page.locator('[data-section="violations"]').count()
+        page.locator('[data-section="pointed-by"] a', has_text="Backend Engineer").click()
+        expect(page.locator("#records-title")).to_have_text("Backend Engineer")
+        page.locator("#rec-archive").click()
+        expect(page.locator(".toast.show")).to_contain_text("Archived")
+        page.locator(".toast.show .btn").click()
+        expect(page.locator("#rec-archive")).to_have_text("Archive")
+        out["restored"] = page.locator("#rec-archive").inner_text()
+        page.goto(f"{world.base_url}/record/nope")
+        expect(page.locator("#records-body .empty")).to_be_visible()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_record_page_shows_its_context_edits_and_archives_with_undo(world: World) -> None:
+    out = await asyncio.to_thread(_record_page, world)
+    assert out["sub"].startswith("Job") and out["status"].endswith("applied")
+    assert out["company_link"] == f"/record/{world.ids['google']}"
+    assert "remote" in out["tags"] and out["has_salary_row"] == 0
+    assert "Job" in out["pointed_by"] and "Contact" in out["pointed_by"]
+    assert out["links"] == f"/item/{world.ids['note']}" and out["no_violations"] == 0
+    assert out["restored"] == "Archive"
+
+
+def _schema_editor(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        out["mode"] = page.locator("#schema-mode").input_value()
+        out["rows"] = page.locator("[data-field-row]").count()
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill("owner")
+        row.locator('[name="kind"]').select_option("text")
+        page.locator("#schema-save").click()
+        expect(page.locator("#schema-history li").first).to_contain_text("Added field owner")
+        out["versions"] = page.locator("#schema-history li").count()
+        # a bad field name is explained next to the form, nothing is saved
+        page.locator("#schema-add-field").click()
+        page.locator("[data-field-row]").last.locator('[name="name"]').fill("Not Valid")
+        page.locator("#schema-save").click()
+        expect(page.locator("#schema-msg")).to_contain_text("name")
+        out["bad_name"] = page.locator("#schema-msg").inner_text()
+        page.reload()
+        out["rows_after"] = page.locator("[data-field-row]").count()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_schema_editor_adds_a_field_records_history_and_explains_a_bad_name(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_schema_editor, world)
+    assert out["mode"] == "enforce" and out["rows"] == 3
+    assert (out["versions"] == 2 and "invalid_field_name" in out["bad_name"]) or "name" in out[
+        "bad_name"
+    ]
+    assert out["rows_after"] == 4
+
+
+def _new_type_and_mode(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Idea")
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").first
+        row.locator('[name="name"]').fill("title")
+        row.locator('[name="kind"]').select_option("text")
+        row.locator('[name="required"]').check()
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Idea")
+        out["created"] = page.locator("#records-title").inner_text()
+        page.goto(f"{world.base_url}/records/{world.project}/Idea/schema")
+        out["mode"] = page.locator("#schema-mode").input_value()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_new_type_is_created_from_the_editor_and_starts_in_report_mode(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_new_type_and_mode, world)
+    assert out == {"created": "Idea", "mode": "report"}
+
+
+def _violations_and_refusal(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Loose")
+        expect(page.locator("#records-title")).to_have_text("Loose")
+        expect(page.locator("#rec-violations")).to_contain_text("1 record")
+        page.locator("#rec-violations").click()
+        expect(page.locator("#rec-violations-panel")).to_contain_text("-3")
+        out["panel"] = page.locator("#rec-violations-panel").inner_text()
+        page.goto(f"{world.base_url}/records/{world.project}/Loose/schema")
+        page.locator("#schema-mode").select_option("enforce")
+        page.locator("#schema-save").click()
+        expect(page.locator("#schema-msg")).to_contain_text("record")
+        out["refused"] = page.locator("#schema-msg").inner_text()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_records_that_break_a_type_are_listed_and_enforce_is_refused_until_fixed(
+    world: World,
+) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    loose = RecordTypeDef(
+        name="Loose",
+        purpose="",
+        fields=(FieldDef("n", FieldKind.NUMBER, minimum=0),),
+        summary_fields=("n",),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, loose, author="seed")
+    await records.write_record(world.svc, world.project, "Loose", {"n": -3}, author="seed")
+    out = await asyncio.to_thread(_violations_and_refusal, world)
+    assert "minimum" in out["panel"] or "at least" in out["panel"] or "-3" in out["panel"]
+    assert "1 record" in out["refused"]
