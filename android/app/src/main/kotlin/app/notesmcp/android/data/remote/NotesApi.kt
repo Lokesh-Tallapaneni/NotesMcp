@@ -280,7 +280,7 @@ class NotesApi(private val client: ApiClient) {
     )
 
     // The answers to these calls are not read, only whether the server accepted them, so any JSON body is fine.
-    // Completing, reopening, snoozing and waking are fields of the one item edit.
+    // Completing, reopening, snoozing, waking, archiving and restoring are fields of the one item edit.
     suspend fun markDone(itemId: String, force: Boolean): AppResult<Unit> =
         editItem(itemId, ItemPatchDto(done = true, force = true.takeIf { force }))
 
@@ -291,9 +291,9 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun unsnooze(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(snoozedUntil = ""))
 
-    suspend fun archive(itemId: String): AppResult<Unit> = action("items/$itemId/archive")
+    suspend fun archive(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(archived = true))
 
-    suspend fun restore(itemId: String): AppResult<Unit> = action("items/$itemId/restore")
+    suspend fun restore(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(archived = false))
 
     suspend fun pin(itemId: String): AppResult<Unit> = action("items/$itemId/pin")
 

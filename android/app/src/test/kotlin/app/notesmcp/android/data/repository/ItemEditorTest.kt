@@ -80,6 +80,18 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `archiving and restoring are each one edit of the same item`() = runTest {
+        listOf(ItemAction.Archive to """{"archived":true}""", ItemAction.Restore to """{"archived":false}""")
+            .forEach { (action, body) ->
+                reply(200, Fixtures.load("item_done"))
+                editor.perform("item1", action)
+                val request = server.takeRequest()
+                assertEquals("PATCH /api/v1/items/item1", "${request.method} ${request.path}")
+                assertEquals(body, request.body.readUtf8())
+            }
+    }
+
+    @Test
     fun `completing anyway carries the force flag`() = runTest {
         reply(200, Fixtures.load("item_done"))
         editor.perform("item1", ItemAction.Complete(force = true))
@@ -279,8 +291,11 @@ class ItemEditorTest {
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
         val link = server.takeRequest()
-        assertEquals("/api/v1/links", link.path)
-        assertEquals("""{"from_item_id":"me","to_item_id":"other","link_type":"references"}""", link.body.readUtf8())
+        assertEquals("/api/v1/links/manage", link.path)
+        assertEquals(
+            """{"action":"add","from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            link.body.readUtf8()
+        )
         val dependency = server.takeRequest()
         assertEquals("/api/v1/dependencies/manage", dependency.path)
         assertEquals(
@@ -295,7 +310,7 @@ class ItemEditorTest {
         reply(200, "{\"ok\": true}")
         editor.perform("me", ItemAction.RemoveLink("other"))
         editor.perform("me", ItemAction.RemoveWaitsOn("blocker"))
-        assertEquals("/api/v1/links/remove", server.takeRequest().path)
+        assertEquals("/api/v1/links/manage", server.takeRequest().path)
         val dependency = server.takeRequest()
         assertEquals("/api/v1/dependencies/manage", dependency.path)
         assertEquals(
@@ -311,11 +326,11 @@ class ItemEditorTest {
         editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
         editor.perform("me", ItemAction.RemoveLink("other"))
         assertEquals(
-            """{"from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
+            """{"action":"remove","from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
             server.takeRequest().body.readUtf8()
         )
         assertEquals(
-            """{"from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            """{"action":"remove","from_item_id":"me","to_item_id":"other","link_type":"references"}""",
             server.takeRequest().body.readUtf8()
         )
     }

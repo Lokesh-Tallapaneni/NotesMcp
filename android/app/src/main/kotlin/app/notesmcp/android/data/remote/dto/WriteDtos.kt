@@ -63,6 +63,7 @@ data class ItemPatchDto(
     @SerialName("clear_project") val clearProject: Boolean? = null,
     @SerialName("add_tags") val addTags: List<String>? = null,
     @SerialName("remove_tags") val removeTags: List<String>? = null,
+    val archived: Boolean? = null,
     val done: Boolean? = null,
     val force: Boolean? = null,
     @SerialName("snoozed_until") val snoozedUntil: String? = null,
@@ -82,8 +83,10 @@ data class ManageTagRequestDto(
     @SerialName("new_name") val newName: String? = null
 )
 
+/** Adds or removes ([action]) one typed link from [fromItemId] to [toItemId]. */
 @Serializable
-data class LinkRequestDto(
+data class ManageLinkRequestDto(
+    val action: String,
     @SerialName("from_item_id") val fromItemId: String,
     @SerialName("to_item_id") val toItemId: String,
     @SerialName("link_type") val linkType: String
