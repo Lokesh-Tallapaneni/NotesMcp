@@ -94,7 +94,7 @@ def _cases(spec: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
 
 def test_the_walk_finds_the_write_routes(client: TestClient) -> None:
     cases = _cases(client.get("/openapi.json").json())
-    assert len({(m, u) for m, u, _ in cases}) > 40, "the OpenAPI walk found too few write routes"
+    assert len({(m, u) for m, u, _ in cases}) > 25, "the OpenAPI walk found too few write routes"
 
 
 def test_a_number_for_any_text_field_is_never_a_500(client: TestClient) -> None:

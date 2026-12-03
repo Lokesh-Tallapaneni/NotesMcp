@@ -28,7 +28,6 @@ WRITE = [
     ("POST", f"{P}/items/none/priority"),
     ("POST", f"{P}/projects/none/updates"),
     ("POST", f"{P}/projects/none/target"),
-    ("POST", f"{P}/tags/create"),
     ("POST", f"{P}/inbox/changes/accept-all"),
     ("DELETE", f"{P}/attachments/none"),
 ]

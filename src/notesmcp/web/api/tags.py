@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
 from notesmcp.services.pagination import clip_offset, paged_window
-from notesmcp.web.deps import WriteService, get_aggregator, get_service, needs_scope
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     TagCountResponse,
     TagManageResponse,
@@ -63,7 +64,9 @@ async def list_tags(
     "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Rename, merge or delete a tag. action=rename needs new_name (must not exist); "
+        "Create, rename, merge or delete a tag. action=create makes an unused tag (so it can be "
+        "picked before any item carries it; changed=false when it already existed); "
+        "action=rename needs new_name (must not exist); "
         "action=merge folds `name` into the existing tag new_name and removes `name`; "
         "action=delete removes the tag from every item. Tags used by synced provider items "
         "are refused: change those at the source."
@@ -71,24 +74,17 @@ async def list_tags(
 )
 async def manage_tag(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    action: Annotated[Literal["rename", "merge", "delete"], Body(embed=True)],
+    action: Annotated[Literal["create", "rename", "merge", "delete"], Body(embed=True)],
     name: Annotated[str, Body(embed=True)],
     new_name: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> TagManageResponse:
-    """Tag rename / merge / delete (multi-source deployments)."""
+    """Tag create / rename / merge / delete (multi-source deployments)."""
+    if action == "create":
+        require_scope("write")
+        tag, created = await agg.create_tag(name)
+        return TagManageResponse(action=action, name=tag.name, changed=created)
     out = await agg.manage_tag(action, name, new_name)
     return TagManageResponse(**out)
-
-
-# HTTP-only; tags are otherwise created by adding them to an item.
-@router.post("/create", dependencies=[needs_scope("write")])
-async def create_tag(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    name: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
-    """Create an unused local tag (the name is normalised like any other tag)."""
-    tag, created = await agg.create_tag(name)
-    return {"name": tag.name, "created": created}
 
 
 __all__ = ["router"]

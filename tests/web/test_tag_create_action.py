@@ -18,7 +18,7 @@ def _tags(client: TestClient) -> dict[str, int]:  # noqa: F811
     return {t["name"]: t["item_count"] for t in body["tags"]}
 
 
-def _create(client: TestClient, name: str):  # noqa: ANN202, F811
+def _create(client: TestClient, name: str):  # noqa: F811
     return client.post("/api/v1/tags/manage", json={"action": "create", "name": name}, headers=H)
 
 
