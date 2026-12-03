@@ -8,7 +8,6 @@ from typing import Any
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
-from notesmcp.services.sources import source_state
 
 
 async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
@@ -28,13 +27,13 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     sources = [
         {
             "name": c.name,
-            "state": "setup" if c.unconfigured else source_state(c.health),
-            "age_secs": c.last_sync_age_secs,
-            "remote": c.is_remote,
+            "state": c.state,
+            "last_sync_age_secs": c.last_sync_age_secs,
+            "is_remote": c.is_remote,
         }
         for c in await agg.list_sources(with_counts=False)
     ]
-    attention = sum(1 for s in sources if s["state"] in {"setup", "failing", "stale"})
+    attention = sum(1 for s in sources if s["state"] in {"not_configured", "failing", "stale"})
     return {
         "inbox": await _inbox_count(agg, start, tomorrow, attention),
         "review": await agg.cache.count_unreviewed_changes(),

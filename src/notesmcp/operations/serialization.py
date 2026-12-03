@@ -129,9 +129,8 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
         assigned_to_me=card.assigned_to_me,
         last_sync_at=card.last_sync_at,
         last_sync_age_secs=card.last_sync_age_secs,
-        health=card.health,
+        state=card.state,
         error=card.error,
-        unconfigured=card.unconfigured,
         warnings=list(card.warnings),
     )
 

@@ -44,7 +44,6 @@ from notesmcp.security.api_key_middleware import (
 )
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.settings_store import AppSettingsStore
-from notesmcp.services.sources import source_state
 from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
@@ -433,11 +432,7 @@ async def _readiness(app: Veloce) -> Response:
             for card in await service.list_sources():
                 if not card.is_remote:
                     continue
-                if card.unconfigured:
-                    counts["not_configured"] += 1
-                    continue
-                state = source_state(card.health)
-                counts[state] += 1
+                counts[card.state] += 1
     except Exception:
         logger.exception("readiness_check_failed")
         return JSONResponse(

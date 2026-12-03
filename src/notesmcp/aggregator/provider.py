@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 SourceName = str  # narrow later if needed; kept as a str alias here for
 # back-compat — the enum `core.models.SourceName` is the domain type.
 HealthLight = Literal["green", "amber", "red", "grey"]
+# The state word each non-green light reports; every other light is "ok".
+HEALTH_STATE: dict[str, str] = {"red": "failing", "amber": "stale"}
 # "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
 SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "not_configured"]
 
@@ -70,6 +72,11 @@ class SourceCard:
     error: str | None
     unconfigured: bool = False
     warnings: tuple[str, ...] = ()
+
+    @property
+    def state(self) -> str:
+        """The state word every route reports: ok, stale, failing or not_configured."""
+        return "not_configured" if self.unconfigured else HEALTH_STATE.get(self.health, "ok")
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +178,7 @@ class WebhookAcceptingSource(Protocol):
 
 
 __all__ = [
+    "HEALTH_STATE",
     "LOCAL_SOURCE",
     "Comment",
     "CommentReadableSource",

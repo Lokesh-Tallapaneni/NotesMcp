@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.provider import HEALTH_STATE
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.services.attachments import sniff_image_type
 
@@ -42,7 +43,7 @@ class HealthReport:
 
 def source_state(health: str) -> str:
     """Map a source card's health light to the state word the UI and API use."""
-    return {"red": "failing", "amber": "stale"}.get(health, "ok")
+    return HEALTH_STATE.get(health, "ok")
 
 
 async def instance_id(agg: AggregatorService) -> str:
@@ -60,10 +61,7 @@ async def health_report(agg: AggregatorService) -> HealthReport:
     for card in await agg.list_sources(with_counts=False):
         if not card.is_remote:
             continue
-        if card.unconfigured:
-            states[card.name] = "not_configured"
-        else:
-            states[card.name] = source_state(card.health)
+        states[card.name] = card.state
     bad = any(s in {"failing", "stale"} for s in states.values())
     return HealthReport(
         status="degraded" if bad else "ready",

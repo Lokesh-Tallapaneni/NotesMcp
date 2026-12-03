@@ -159,9 +159,8 @@ class SourceCardResponse(BaseModel):
     assigned_to_me: int
     last_sync_at: IsoDatetimeOpt
     last_sync_age_secs: int | None
-    health: str
+    state: str  # ok | stale | failing | not_configured
     error: str | None
-    unconfigured: bool = False
     warnings: list[str] = []
 
 
