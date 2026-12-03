@@ -221,12 +221,11 @@ class NotesApi(private val client: ApiClient) {
     suspend fun agentRules(): AppResult<AgentRulesDto> =
         client.get("api/v1/agents/rules", strategy = AgentRulesDto.serializer())
 
-    suspend fun search(text: String): AppResult<ItemPageDto> =
-        client.post(
-            "api/v1/queries/search",
-            query = mapOf("text" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
-            strategy = ItemPageDto.serializer()
-        )
+    suspend fun search(text: String): AppResult<ItemPageDto> = client.get(
+        "api/v1/queries/search",
+        mapOf("text" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
+        ItemPageDto.serializer()
+    )
 
     suspend fun palette(text: String): AppResult<PaletteDto> =
         client.get("api/v1/palette", mapOf("q" to text), PaletteDto.serializer())

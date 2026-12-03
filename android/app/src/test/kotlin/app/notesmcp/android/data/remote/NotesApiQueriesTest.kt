@@ -61,6 +61,17 @@ class NotesApiQueriesTest {
     }
 
     @Test
+    fun `search is a GET that carries the text in the address`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        assertTrue(api.search("check B") is AppResult.Success)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/queries/search", request.requestUrl!!.encodedPath)
+        assertEquals("check B", request.requestUrl!!.queryParameter("text"))
+        assertEquals("true", request.requestUrl!!.queryParameter("compact"))
+    }
+
+    @Test
     fun `the first archive page sends no cursor`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
         api.archived()
