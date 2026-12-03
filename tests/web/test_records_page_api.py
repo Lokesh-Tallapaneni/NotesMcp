@@ -13,7 +13,11 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient, name: str) -> str:  # noqa: F811
-    return str(client.post("/api/v1/projects/create", json={"name": name}, headers=H).json()["id"])
+    return str(
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": name}, headers=H
+        ).json()["id"]
+    )
 
 
 def _define(client: TestClient, project: str, *names: str) -> None:  # noqa: F811

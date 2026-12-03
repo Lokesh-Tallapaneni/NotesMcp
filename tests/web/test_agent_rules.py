@@ -198,7 +198,9 @@ def test_remote_only_writes_reach_the_provider_when_the_rule_is_off(client: Test
 def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
     client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     _set(client, "hold_deletes", True)
     assert _held(client, svc.manage_tag("delete", "old")) == "hold_deletes"
     assert _held(client, svc.archive_project(project)) == "hold_deletes"
@@ -209,6 +211,8 @@ def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) 
 def test_tag_delete_and_project_archive_pass_with_the_rule_off(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
     client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     assert _held(client, svc.manage_tag("delete", "old")) is None
     assert _held(client, svc.archive_project(project)) is None

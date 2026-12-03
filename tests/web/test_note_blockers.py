@@ -16,7 +16,7 @@ def _make(client: TestClient, title: str, *, task: bool) -> str:  # noqa: F811
 
 def _depend(client: TestClient, blocker: str, blocked: str):  # noqa: F811
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post("/api/v1/dependencies/add", json=body, headers=H)
+    return client.post("/api/v1/dependencies/manage", json={"action": "add", **body}, headers=H)
 
 
 def test_a_note_cannot_be_made_a_blocker_and_the_reason_says_what_to_do(

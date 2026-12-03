@@ -54,7 +54,12 @@ def test_a_link_made_by_hand_can_still_be_removed(client: TestClient) -> None:  
 
 def _depends(client: TestClient, blocker: str, blocked: str) -> None:  # noqa: F811
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    assert client.post("/api/v1/dependencies/add", json=body, headers=H).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/dependencies/manage", json={"action": "add", **body}, headers=H
+        ).status_code
+        == 200
+    )
 
 
 def test_an_archived_blocker_does_not_stop_a_task_being_completed(

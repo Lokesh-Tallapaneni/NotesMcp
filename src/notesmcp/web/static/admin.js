@@ -264,13 +264,13 @@
       // Restoring is undoable (archive it again); a taken name comes back as the server's sentence.
       NM.api("/api/v1/projects/unarchive", { body: { project_id: rid } }).then(function (r) {
         NM.toast("Restored: " + rname + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
-          NM.api("/api/v1/projects/archive", { body: { project_id: rid } }).then(load).then(NM.refreshNav).catch(fail);
+          NM.api("/api/v1/projects/manage", { body: { action: "archive", project_id: rid } }).then(load).then(NM.refreshNav).catch(fail);
         });
         return load();
       }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); });
       return;
     }
-    if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/v1/projects/archive", { body: { project_id: a.getAttribute("data-archive") } }), "Archived: " + projectName(a)); return; }
+    if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/v1/projects/manage", { body: { action: "archive", project_id: a.getAttribute("data-archive") } }), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
     if ((a = t.closest("[data-tagdel]"))) { run(NM.api("/api/v1/tags/manage", { body: { action: "delete", name: a.getAttribute("data-tagdel") } }), "Tag deleted"); return; }
@@ -320,14 +320,14 @@
       var name = f.elements.name.value.trim();
       if (!name) return fail(new Error("Give the project a name."));
       var parent = f.elements.parent && f.elements.parent.value;
-      run(NM.api("/api/v1/projects/create", { body: { name: name, parent_id: parent || null } }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
+      run(NM.api("/api/v1/projects/manage", { body: { action: "create", name: name, parent_id: parent || null } }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
     } else if (f.hasAttribute("data-rename")) {
       var renamed = f.elements.name.value.trim();
       if (!renamed) return fail(new Error("Give the project a name."));
-      run(NM.api("/api/v1/projects/rename", { body: { project_id: f.getAttribute("data-rename"), name: renamed } }), "Renamed to " + renamed);
+      run(NM.api("/api/v1/projects/manage", { body: { action: "rename", project_id: f.getAttribute("data-rename"), name: renamed } }), "Renamed to " + renamed);
     } else if (f.hasAttribute("data-move-form")) {
       var to = f.elements.parent.options[f.elements.parent.selectedIndex];
-      run(NM.api("/api/v1/projects/move", { body: { project_id: f.getAttribute("data-move-form"), parent_id: to.value || null } }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
+      run(NM.api("/api/v1/projects/manage", { body: { action: "move", project_id: f.getAttribute("data-move-form"), parent_id: to.value || null } }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
       run(NM.api("/api/v1/tags/manage", { body: { action: "rename", name: from, new_name: f.elements.new_name.value.trim() } }).then(function (r) {

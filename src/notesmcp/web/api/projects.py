@@ -69,20 +69,6 @@ async def get_project(
     return serialize_project(await svc.get_project(ProjectId(project_id)))
 
 
-# HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/create")
-async def create_project(
-    svc: Annotated[WriteService, Depends(get_service)],
-    name: Annotated[str, Body(embed=True)],
-    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
-    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ProjectResponse:
-    """Create a project; a repeated ``idempotency_key`` returns the project the first call made."""
-    return serialize_project(
-        await _create_project(svc, name, as_project_id(parent_id), idempotency_key)
-    )
-
-
 async def _create_project(
     svc: WriteService, name: str, parent: ProjectId | None, idempotency_key: str | None
 ) -> Project:
@@ -91,41 +77,6 @@ async def _create_project(
     return await require_aggregator(svc, what="idempotency_key").create_project(
         name, parent, idempotency_key=idempotency_key
     )
-
-
-# HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/rename")
-async def rename_project(
-    svc: Annotated[WriteService, Depends(get_service)],
-    project_id: Annotated[str, Body(embed=True)],
-    name: Annotated[str, Body(embed=True)],
-) -> ProjectResponse:
-    """Rename ``project_id`` to ``name``."""
-    return serialize_project(await svc.rename_project(ProjectId(project_id), name))
-
-
-# HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/move")
-async def move_project(
-    svc: Annotated[WriteService, Depends(get_service)],
-    project_id: Annotated[str, Body(embed=True)],
-    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ProjectResponse:
-    """Re-parent a project under ``parent_id`` (or to root if None)."""
-    return serialize_project(
-        await svc.move_project(ProjectId(project_id), as_project_id(parent_id))
-    )
-
-
-# HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/archive")
-async def archive_project(
-    svc: Annotated[WriteService, Depends(get_service)],
-    project_id: Annotated[str, Body(embed=True)],
-) -> OkResponse:
-    """Archive ``project_id``."""
-    await svc.archive_project(ProjectId(project_id))
-    return OkResponse()
 
 
 # HTTP-only: restore an archived project (the MCP surface keeps archive final).

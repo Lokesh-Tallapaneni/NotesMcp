@@ -140,9 +140,9 @@
         choices: function (typed) { return itemChoices(typed, blocked); },
         apply: function (blocker) {
           ui.close();
-          return NM.api("/api/v1/dependencies/add", { body: { blocker_id: blocker.id, blocked_id: blocked } }).then(function () {
+          return NM.api("/api/v1/dependencies/manage", { body: { action: "add", blocker_id: blocker.id, blocked_id: blocked } }).then(function () {
             NM.toast(NM.plainTitle(ctx.title || "This item") + " now waits on " + blocker.title, function () {
-              return NM.api("/api/v1/dependencies/remove", { body: { blocker_id: blocker.id, blocked_id: blocked } }).then(reload);
+              return NM.api("/api/v1/dependencies/manage", { body: { action: "remove", blocker_id: blocker.id, blocked_id: blocked } }).then(reload);
             });
             reload();
           }).catch(function (err) { NM.reportError(err, null); });

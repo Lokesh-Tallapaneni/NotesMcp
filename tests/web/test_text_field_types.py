@@ -31,7 +31,7 @@ def _failed_field(payload: dict[str, object]) -> str:
         ("/api/v1/items", {"title": "a", "due": 5}, "due"),
         ("/api/v1/items", {"title": "a", "tags": [1]}, None),
         ("/api/v1/tags/create", {"name": 5}, ("tags", "name")),
-        ("/api/v1/projects/create", {"name": 7}, "name"),
+        ("/api/v1/projects/manage", {"action": "create", "name": 7}, "name"),
     ],
 )
 def test_a_wrong_type_is_a_422(

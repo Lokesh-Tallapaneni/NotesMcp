@@ -39,7 +39,11 @@ def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa
     a = _make(client, "Blocker", is_task=True)
     b = _make(client, "Blocked", is_task=True)
     client.post(f"/api/v1/items/{a}/pin", json={}, headers=H)
-    client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b}, headers=H)
+    client.post(
+        "/api/v1/dependencies/manage",
+        json={"action": "add", "blocker_id": a, "blocked_id": b},
+        headers=H,
+    )
     body = json.loads(client.get("/api/v1/export", headers=H).body)
     assert body["pinned"] == [a]
     assert [a, b] in body["dependencies"]
@@ -93,7 +97,9 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
         headers=H,
     )
     client.post(f"/api/v1/items/{first['id']}/assignee", json={"assignee": "Sam"}, headers=H)
-    pid = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    pid = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     client.post(f"/api/v1/projects/{pid}/updates", json={"body": "On track"}, headers=H)
     client.post("/api/v1/saved-views", json={"name": "Mine", "state": {"tab": "all"}}, headers=H)
     body = json.loads(client.get("/api/v1/export", headers=H).body)

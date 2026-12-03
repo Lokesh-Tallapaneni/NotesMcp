@@ -88,9 +88,9 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
 
 
 def test_revert_of_archive_and_project_move(client: TestClient) -> None:  # noqa: F811
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=HEADERS).json()[
-        "id"
-    ]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=HEADERS
+    ).json()["id"]
     item = _make(client, "Task")
     agent = _agent(client)
     client.patch(f"/api/v1/items/{item}", json={"project_id": project}, headers=agent)

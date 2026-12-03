@@ -83,7 +83,9 @@ def test_a_bulk_move_over_mixed_items_moves_the_local_one(client: TestClient) ->
     local = _local(client, "mixed local")
     synced = _synced_item(client)
     tag_id = _shared_tag(client, local, synced)
-    project = client.post(f"{P}/projects/create", json={"name": "Dest"}, headers=H).json()["id"]
+    project = client.post(
+        f"{P}/projects/manage", json={"action": "create", "name": "Dest"}, headers=H
+    ).json()["id"]
     r = client.post(
         f"{P}/bulk/apply",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": project},

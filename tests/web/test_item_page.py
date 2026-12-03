@@ -58,7 +58,8 @@ def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> Non
     blocker = client.post("/api/v1/items", json={"title": "Write the spec", "is_task": True}).json()
     blocked = client.post("/api/v1/items", json={"title": "Ship it", "is_task": True}).json()
     client.post(
-        "/api/v1/dependencies/add", json={"blocker_id": blocker["id"], "blocked_id": blocked["id"]}
+        "/api/v1/dependencies/manage",
+        json={"action": "add", "blocker_id": blocker["id"], "blocked_id": blocked["id"]},
     )
     view = client.get(f"/api/v1/items/{blocked['id']}/view").json()
     assert view["status"] == "waiting"
@@ -89,7 +90,9 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
     a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
     b = client.post("/api/v1/items", json={"title": "B", "is_task": True}).json()["id"]
     client.patch(f"/api/v1/items/{a}", json={"parent_id": epic})
-    client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b})
+    client.post(
+        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": a, "blocked_id": b}
+    )
     data = client.get("/api/v1/graph").json()
     nodes = {n["title"]: n for n in data["nodes"]}
     assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
@@ -112,7 +115,10 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
     client.patch(f"/api/v1/items/{done}", json={"done": True})
     target = client.post("/api/v1/items", json={"title": "Target", "is_task": True}).json()["id"]
     for blocker in (late, ok):
-        client.post("/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": target})
+        client.post(
+            "/api/v1/dependencies/manage",
+            json={"action": "add", "blocker_id": blocker, "blocked_id": target},
+        )
     waits = client.get(f"/api/v1/items/{target}/view").json()["relationships"]["waits_on"]
     assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
     assert client.get(f"/api/v1/items/{done}/view").json()["relationships"]["waits_on"] == []
@@ -126,7 +132,9 @@ def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None
 
 
 def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # noqa: F811
-    proj = client.post("/api/v1/projects/create", json={"name": "P"}).json()["id"]
+    proj = client.post("/api/v1/projects/manage", json={"action": "create", "name": "P"}).json()[
+        "id"
+    ]
     inside = client.post(
         "/api/v1/items", json={"title": "In", "is_task": True, "project_id": proj}
     ).json()["id"]

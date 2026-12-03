@@ -24,7 +24,7 @@ def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post(f"{P}/dependencies/{op}", json=body, headers=H)
+    return client.post(f"{P}/dependencies/manage", json={"action": op, **body}, headers=H)
 
 
 # --- links of an unknown item ------------------------------------------------------------
@@ -96,20 +96,30 @@ def _project(client: TestClient, name: str, parent: str | None = None) -> str:  
     body: dict[str, object] = {"name": name}
     if parent:
         body["parent_id"] = parent
-    return str(client.post(f"{P}/projects/create", json=body, headers=H).json()["id"])
+    return str(
+        client.post(f"{P}/projects/manage", json={"action": "create", **body}, headers=H).json()[
+            "id"
+        ]
+    )
 
 
 def test_move_with_an_empty_parent_moves_the_project_to_the_root(client: TestClient) -> None:  # noqa: F811
     parent = _project(client, "Parent")
     child = _project(client, "Child", parent)
-    r = client.post(f"{P}/projects/move", json={"project_id": child, "parent_id": ""}, headers=H)
+    r = client.post(
+        f"{P}/projects/manage",
+        json={"action": "move", "project_id": child, "parent_id": ""},
+        headers=H,
+    )
     assert r.status_code == 200
 
 
 def test_move_to_a_parent_that_does_not_exist_is_still_not_found(client: TestClient) -> None:  # noqa: F811
     child = _project(client, "Child")
     r = client.post(
-        f"{P}/projects/move", json={"project_id": child, "parent_id": "NOPE"}, headers=H
+        f"{P}/projects/manage",
+        json={"action": "move", "project_id": child, "parent_id": "NOPE"},
+        headers=H,
     )
     assert r.status_code == 404
 

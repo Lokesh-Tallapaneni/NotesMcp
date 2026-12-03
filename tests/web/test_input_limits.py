@@ -43,10 +43,15 @@ def test_at_most_50_tags_per_call(client: TestClient, count: int) -> None:
 def test_titles_and_project_names_share_the_200_char_cap(client: TestClient) -> None:
     _field_error(client.post("/api/v1/items", json={"title": "x" * 201}, headers=H), "title")
     _field_error(
-        client.post("/api/v1/projects/create", json={"name": "p" * 201}, headers=H), "name"
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": "p" * 201}, headers=H
+        ),
+        "name",
     )
     assert (
-        client.post("/api/v1/projects/create", json={"name": "p" * 200}, headers=H).status_code
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": "p" * 200}, headers=H
+        ).status_code
         == 200
     )
 

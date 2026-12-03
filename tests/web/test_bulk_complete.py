@@ -50,7 +50,9 @@ def test_a_set_of_only_notes_completes_nothing_and_is_not_an_error(
 
 
 def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:  # noqa: F811
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     blocker = _make(client, "open blocker outside the project")
     blocked = str(
         client.post(
@@ -60,7 +62,9 @@ def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:
         ).json()["id"]
     )
     added = client.post(
-        "/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked}, headers=H
+        "/api/v1/dependencies/manage",
+        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        headers=H,
     )
     assert added.status_code == 200
     body = _complete_all(client, {"project_id": project}).json()

@@ -761,27 +761,6 @@ class ItemQueryRequest(BaseModel):
         return query, self.source
 
 
-class BulkSnoozeRequest(BaseModel):
-    """POST /api/v1/bulk/snooze."""
-
-    query: ItemQueryRequest
-    until: str
-
-
-class BulkArchiveRequest(BaseModel):
-    """POST /api/v1/bulk/archive."""
-
-    query: ItemQueryRequest
-
-
-class BulkTagRequest(BaseModel):
-    """POST /api/v1/bulk/tag."""
-
-    query: ItemQueryRequest
-    add: list[str] | None = None
-    remove: list[str] | None = None
-
-
 # The MCP-visible action-dispatched handlers (bulk_apply, manage_project,
 # manage_dependency, manage_label) stay on individual `Body(embed=True)`
 # params — the MCP wire format is flat top-level arguments, and a single
@@ -807,10 +786,7 @@ __all__ = [
     "BackendInfoResponse",
     "BackendStatusResponse",
     "BackendSyncResponse",
-    "BulkArchiveRequest",
     "BulkResultResponse",
-    "BulkSnoozeRequest",
-    "BulkTagRequest",
     "ErrorResponse",
     "HealthCheckResponse",
     "ItemDetailResponse",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from veloce import TestClient
 
 from tests.web.conftest import client  # noqa: F401
@@ -18,17 +17,6 @@ def _make(client: TestClient, title: str, tags: list[str] | None = None) -> str:
 def _tags_of(client: TestClient, item_id: str) -> list[str]:  # noqa: F811
     item = client.get(f"/api/v1/items/{item_id}", headers=H).json()
     return list(item.get("tag_names") or item.get("tags") or [])
-
-
-@pytest.mark.parametrize("path", ["bulk/tag", "bulk/archive", "bulk/snooze"])
-def test_an_unknown_query_field_is_refused_on_the_http_bulk_routes(
-    client: TestClient,  # noqa: F811
-    path: str,
-) -> None:
-    _make(client, "untouched")
-    body: dict[str, object] = {"query": {"tag": "x"}, "add": ["oops"], "until": "tomorrow"}
-    response = client.post(f"/api/v1/{path}", json=body, headers=H)
-    assert response.status_code == 422
 
 
 def test_an_unknown_query_field_is_refused_on_bulk_apply_and_nothing_changes(

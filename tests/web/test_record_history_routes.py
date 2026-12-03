@@ -26,7 +26,9 @@ def _loose(mode: str) -> dict[str, Any]:
 
 
 def _setup(client: TestClient, mode: str = "report") -> tuple[str, str]:  # noqa: F811
-    project = client.post("/api/v1/projects/create", json={"name": "Hist"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Hist"}, headers=H
+    ).json()["id"]
     body = {"project_id": project, "definition": _loose(mode)}
     made = client.post("/api/v1/record-types", json=body, headers=H)
     assert made.status_code == 200, made.text

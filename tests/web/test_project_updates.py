@@ -16,7 +16,9 @@ H = {"X-Requested-With": "NotesMCP"}
 
 def _project(client: TestClient) -> str:  # noqa: F811
     return str(
-        client.post("/api/v1/projects/create", json={"name": "Revamp"}, headers=H).json()["id"]
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": "Revamp"}, headers=H
+        ).json()["id"]
     )
 
 

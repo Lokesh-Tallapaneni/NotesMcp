@@ -48,7 +48,10 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     blocker = _make(client, "Blocker", due=past)
     blocked = _make(client, "Blocked")
     _make(client, "Plain", tags=["errand"])
-    client.post("/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked})
+    client.post(
+        "/api/v1/dependencies/manage",
+        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+    )
 
     data = client.get("/api/v1/tasks/view").json()
     by_title = {t["title"]: t for t in data["tasks"]}
@@ -96,8 +99,12 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
 
 def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
-    client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b})
-    client.post("/api/v1/dependencies/add", json={"blocker_id": b, "blocked_id": c})
+    client.post(
+        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": a, "blocked_id": b}
+    )
+    client.post(
+        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": b, "blocked_id": c}
+    )
     chain = client.get("/api/v1/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
@@ -183,18 +190,23 @@ def test_management_pages_render_the_shell(client, path) -> None:  # noqa: F811
 
 
 def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F811
-    created = client.post("/api/v1/projects/create", json={"name": "Alpha"}).json()
-    client.post("/api/v1/projects/rename", json={"project_id": created["id"], "name": "Beta"})
+    created = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Alpha"}
+    ).json()
+    client.post(
+        "/api/v1/projects/manage",
+        json={"action": "rename", "project_id": created["id"], "name": "Beta"},
+    )
     names = [p["name"] for p in client.post("/api/v1/projects/list", json={}).json()["projects"]]
     assert names == ["Beta"]
-    client.post("/api/v1/projects/archive", json={"project_id": created["id"]})
+    client.post("/api/v1/projects/manage", json={"action": "archive", "project_id": created["id"]})
     assert client.post("/api/v1/projects/list", json={}).json()["projects"] == []
     everything = client.post("/api/v1/projects/list", json={"include_archived": True}).json()
     assert everything["projects"][0]["archived"] is True
 
 
 def test_project_create_rejects_an_empty_name(client) -> None:  # noqa: F811
-    r = client.post("/api/v1/projects/create", json={"name": "   "})
+    r = client.post("/api/v1/projects/manage", json={"action": "create", "name": "   "})
     assert r.status_code in (400, 422)
 
 

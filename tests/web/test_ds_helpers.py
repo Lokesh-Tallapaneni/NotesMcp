@@ -657,7 +657,11 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
     # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
     assert '<form id="create" class="hstack wrap">' in page
-    assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
+    assert (
+        "parent_id: parent || null" in admin
+        and "/api/v1/projects/manage" in admin
+        and 'action: "move"' in admin
+    )
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
 
