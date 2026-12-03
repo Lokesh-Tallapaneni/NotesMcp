@@ -13,7 +13,7 @@
   function paintWelcome(r) {
     var n = r[0], keys = r[1].keys;
     var items = n.tasks + n.notes;
-    var remote = n.sources.filter(function (s) { return s.remote && s.state !== "setup"; }).length;
+    var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
       { done: remote > 0, title: "Connect a source", body: "Pull in GitHub issues, Azure DevOps work items, Notion pages or Todoist tasks.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },

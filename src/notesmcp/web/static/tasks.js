@@ -105,7 +105,7 @@
   }
 
   function groupKey(t) {
-    if (state.group === "project") return t.project || "No project";
+    if (state.group === "project") return t.project_name || "No project";
     if (state.group === "status") return { overdue: "Overdue", waiting: "Waiting", open: "Open", done: "Done" }[t.status];
     if (state.group === "due") {
       if (!t.due_at) return "No due date";
@@ -128,7 +128,7 @@
     if (t.status === "waiting") bits.push('<span class="due-wait">Waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) bits.push("holds up " + t.holds_up);
     if (t.assignee) bits.push('<span class="assignee">@' + NM.esc(t.assignee) + "</span>");
-    bits.push(NM.tagLine(t.tags, 2));
+    bits.push(NM.tagLine(t.tag_names, 2));
     return bits.filter(Boolean).join(" · ");
   }
 
@@ -138,7 +138,7 @@
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       NM.status(t.status) +
       '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
-      '<div class="t-proj muted">' + NM.esc(t.project || "") + "</div>" +
+      '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
       '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
     );
@@ -150,7 +150,7 @@
     // Drop a column that would be blank on every row: Project when grouped by it or unused, Source with one source.
     var panel = host.closest ? host.closest(".task-list") : null;
     if (panel) {
-      panel.classList.toggle("no-proj", state.group === "project" || !rows.some(function (t) { return t.project; }));
+      panel.classList.toggle("no-proj", state.group === "project" || !rows.some(function (t) { return t.project_name; }));
       panel.classList.toggle("no-due", !rows.some(function (t) { return t.due_at; }));
       panel.classList.toggle("no-src", !NM.sourceNames || NM.sourceNames.length < 2);
     }
@@ -235,7 +235,7 @@
       '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
-      "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
+      "<dt>Project</dt><dd>" + NM.esc(t.project_name || "—") + "</dd>" +
       (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.

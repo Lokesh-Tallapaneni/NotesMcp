@@ -128,7 +128,7 @@
     NM.server.records.find({ project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null }).then(function (r) {
       if (mine !== tab.seq) return;
       tab.rows = reset ? r.rows : tab.rows.concat(r.rows);
-      tab.next = r.next;
+      tab.next = r.next_cursor;
       tab.total = r.total;
       paintTable(r.error);
     }).catch(function (e) { if (mine === tab.seq) fail(e); });

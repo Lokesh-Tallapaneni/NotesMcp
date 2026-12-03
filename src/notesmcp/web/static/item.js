@@ -27,7 +27,7 @@
     host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
   }
 
-  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
+  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", not_configured: "is not connected" };
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;
@@ -50,7 +50,7 @@
   var sourceState = null;
   /* An item from a source that is not connected cannot be changed: say so on the control instead of failing on click. */
   function applySourceState() {
-    var off = sourceState === "setup" && v && v.source !== "local";
+    var off = sourceState === "not_configured" && v && v.source !== "local";
     var why = "Connect " + (NM.SOURCE_NAMES[v && v.source] || (v && v.source)) + " to change this.";
     document.querySelectorAll("#actions [data-do], #cm-send").forEach(function (el) {
       if (off) { if (!el.disabled) { el.disabled = true; el.setAttribute("data-source-off", ""); el.title = why; } }
@@ -66,9 +66,9 @@
       applySourceState();
       if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
       var name = NM.SOURCE_NAMES[s.name] || s.name;
-      var age = s.age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.age_secs * 1000).toISOString());
+      var age = s.last_sync_age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.last_sync_age_secs * 1000).toISOString());
       box.hidden = false;
-      box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "setup" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
+      box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "not_configured" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
     }).catch(function () { box.hidden = true; });
   }
 

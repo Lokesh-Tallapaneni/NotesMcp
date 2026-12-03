@@ -58,7 +58,7 @@
       NM.server.queries.findItems("is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
       covered ? Promise.resolve(null) : NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(today(), "00:00")) + "&due_before=" + encodeURIComponent(serverTime(soon, "00:00")) + "&limit=100&order_by=due&order=asc&compact=true&with_status=true"),
     ]).then(function (res) {
-      state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
+      state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].truncated;
       state.undated = res[2].total;
       state.upNext = res[3] ? res[3].items : null;
       NM.seedStatuses(res[1].statuses);

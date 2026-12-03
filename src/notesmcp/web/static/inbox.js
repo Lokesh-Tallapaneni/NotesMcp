@@ -11,7 +11,7 @@
   /* A created item shows as a small card; any other change as sentences (NM.diff), never field names. */
   function previewCard(p) {
     var bits = [p.is_task ? "Task" : "Note"];
-    if (p.project) bits.push("in " + p.project);
+    if (p.project_name) bits.push("in " + p.project_name);
     if (p.due_at) bits.push("due " + NM.day(p.due_at));
     return '<div class="panel preview-card s-540e226"><b>' + NM.title(p.title, "(untitled)") + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta s-c7c8679">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
   }
@@ -88,7 +88,7 @@
     return NM.server.queries.findItems(query);
   }
   function paintInbox(r) {
-    var items = r.items, more = r.has_more;
+    var items = r.items, more = r.truncated;
     $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }

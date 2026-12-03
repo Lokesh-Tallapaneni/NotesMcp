@@ -1504,7 +1504,7 @@ body.v3 :focus-visible {
   font-size: var(--fs-caption);
   white-space: nowrap;
 }
-.src-row.setup .src-note,
+.src-row.not_configured .src-note,
 .src-row.stale .src-note {
   color: var(--wait);
 }

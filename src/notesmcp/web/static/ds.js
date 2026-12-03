@@ -202,7 +202,7 @@
     function read(cursor, got) {
       return NM.server.queries.findItems(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
         if (d.statuses) NM.seedStatuses(d.statuses);
-        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
+        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.truncated ? d.next_cursor : null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
     }
@@ -694,7 +694,7 @@
   var HOUSEKEEPING = { purge_item: 1, import_remote: 1 };
   NM.actorName = function (c) {
     // actor_kind comes from the key or session that made the change (person, agent or system).
-    if (c.actor_kind === "agent" || (!c.actor_kind && c.is_agent)) return c.actor_label || c.actor;
+    if (c.actor_kind === "agent" || (!c.actor_kind && c.is_agent)) return c.actor;
     if (c.actor_kind === "system") return "NotesMCP";
     if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
@@ -1101,14 +1101,14 @@
       el.textContent = NM.countLabel(key, n);
     });
   }
-  var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", setup: "needs setup" };
+  var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", not_configured: "needs setup" };
   function renderSources(list) {
     var host = document.getElementById("side-sources");
     if (!host) return;
     host.innerHTML = list
       .map(function (s) {
-        var shape = s.state === "failing" ? "overdue" : s.state === "setup" ? "placeholder" : s.state === "stale" ? "waiting" : s.remote ? "done" : "open";
-        var note = SRC_NOTE[s.state] || (s.age_secs != null ? Math.max(1, Math.round(s.age_secs / 60)) + " min" : s.remote ? "" : "live");
+        var shape = s.state === "failing" ? "overdue" : s.state === "not_configured" ? "placeholder" : s.state === "stale" ? "waiting" : s.is_remote ? "done" : "open";
+        var note = SRC_NOTE[s.state] || (s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min" : s.is_remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
           '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
