@@ -74,12 +74,12 @@ def test_activity_and_history_name_the_kind_of_actor(setup) -> None:
     theirs = _write(client, tokens["agent"], "Theirs")
     client.post("/api/v1/items", json={"title": "Browser"}, headers=H)
     events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
-    kinds = {(e["item_id"], e["actor_kind"], e["actor_label"]) for e in events}
+    kinds = {(e["item_id"], e["actor_kind"], e["actor"]) for e in events}
     assert (mine, "person", "my phone") in kinds and (theirs, "agent", "claude-laptop") in kinds
     assert all(e["is_agent"] == (e["actor_kind"] == "agent") for e in events)
     history = client.get(f"/api/v1/items/{mine}/history", headers=H).json()["changes"]
     assert {c["actor_kind"] for c in history} == {"person"}
-    assert {c["actor_label"] for c in history} == {"my phone"}
+    assert {c["actor"] for c in history} == {"my phone"}
 
 
 def test_only_the_servers_housekeeping_is_system(setup) -> None:

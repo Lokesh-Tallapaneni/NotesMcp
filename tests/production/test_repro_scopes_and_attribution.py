@@ -188,7 +188,7 @@ def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
     client.post("/api/v1/items", json={"title": "from the laptop"}, headers=_bearer(token))
     events = client.get("/api/v1/queries/recent-activity").json()["events"]
-    mine = [e for e in events if e["title"] == "from the laptop"]
+    mine = [e for e in events if e["item_title"] == "from the laptop"]
     assert mine and mine[0]["actor"] == "claude-laptop"
 
 
