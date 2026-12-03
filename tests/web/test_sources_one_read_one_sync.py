@@ -1,0 +1,130 @@
+"""Sources: one read route (list, status, live health) and one sync route.
+
+``GET /sources`` takes ``detail`` (summary, status or health) and ``name``; ``POST /sources/sync``
+takes an optional ``source`` and a ``wait`` flag. The routes that did the same work are gone:
+``/sources/list``, ``/sources/status``, ``/sources/health-check``, ``/sources/backend-status``,
+``/sources/sync-all``, ``/sources/sync-all/wait``, ``/sources/sync-source`` and ``POST /sources``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.web.app import create_app
+from tests.aggregator.test_service import _NoopSource
+from tests.web.conftest import _build_aggregator
+
+H = {"X-Requested-With": "NotesMCP"}
+
+REMOVED = [
+    ("post", "/api/v1/sources/list"),
+    ("post", "/api/v1/sources/status"),
+    ("post", "/api/v1/sources/health-check"),
+    ("post", "/api/v1/sources/sync-all"),
+    ("post", "/api/v1/sources/sync-all/wait"),
+    ("post", "/api/v1/sources/sync-source"),
+    ("post", "/api/v1/sources"),
+    ("get", "/api/v1/sources/backend-status"),
+]
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    yield TestClient(create_app(service=asyncio.run(_build_aggregator())))
+
+
+@pytest.mark.parametrize(("method", "path"), REMOVED, ids=[f"{m} {p}" for m, p in REMOVED])
+def test_the_routes_that_did_the_same_work_are_gone(
+    client: TestClient, method: str, path: str
+) -> None:
+    r = getattr(client, method)(path, headers=H, **({"json": {}} if method == "post" else {}))
+    assert r.status_code in {404, 405}, (r.status_code, r.text[:120])
+
+
+def test_the_summary_is_the_default_read(client: TestClient) -> None:
+    r = client.get("/api/v1/sources", headers=H)
+    assert r.status_code == 200, r.text
+    assert [s["name"] for s in r.json()["sources"]] == ["local"]
+
+
+def test_status_is_a_detail_of_the_same_read(client: TestClient) -> None:
+    r = client.get("/api/v1/sources", params={"detail": "status", "name": "local"}, headers=H)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "local" and "items_cached" in r.json()
+
+
+def test_live_health_is_a_detail_of_the_same_read(client: TestClient) -> None:
+    r = client.get("/api/v1/sources", params={"detail": "health", "name": "local"}, headers=H)
+    assert r.status_code == 200, r.text
+    assert "healthy" in r.json() and "latency_ms" in r.json()
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"detail": "status"}, {"detail": "health"}, {"detail": "nonsense", "name": "local"}],
+    ids=["status-needs-a-name", "health-needs-a-name", "unknown-detail"],
+)
+def test_a_bad_detail_is_a_422(client: TestClient, params: dict[str, str]) -> None:
+    r = client.get("/api/v1/sources", params=params, headers=H)
+    assert r.status_code == 422, (r.status_code, r.text[:160])
+
+
+def test_an_unknown_source_is_refused(client: TestClient) -> None:
+    r = client.get("/api/v1/sources", params={"detail": "status", "name": "nosuch"}, headers=H)
+    assert r.status_code in {404, 422}, (r.status_code, r.text[:160])
+
+
+def test_one_route_syncs_everything_or_one_source(client: TestClient) -> None:
+    everything = client.post("/api/v1/sources/sync", json={}, headers=H)
+    assert everything.status_code == 200, everything.text
+    assert "results" in everything.json()
+    one = client.post("/api/v1/sources/sync", json={"source": "local"}, headers=H)
+    assert one.status_code == 200 and "local" in one.json()["results"]
+
+
+def test_syncing_an_unknown_source_is_refused(client: TestClient) -> None:
+    r = client.post("/api/v1/sources/sync", json={"source": "nosuch"}, headers=H)
+    assert r.status_code in {404, 422}, (r.status_code, r.text[:160])
+
+
+def _client_with_stuck_source() -> TestClient:
+    stuck = _NoopSource("slow")
+    stuck.gate = asyncio.Event()  # never set: the sync never finishes
+
+    async def build() -> AggregatorService:
+        cache = UnifiedCache(path=":memory:")
+        await cache.open()
+        await cache.migrate()
+        return AggregatorService(
+            cache=cache,
+            sources={"slow": stuck},
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+
+    return TestClient(create_app(service=asyncio.run(build())))
+
+
+def test_wait_false_answers_at_once_with_the_sync_still_running() -> None:
+    client = _client_with_stuck_source()
+    r = client.post("/api/v1/sources/sync", json={"source": "slow", "wait": False}, headers=H)
+    assert r.status_code == 200, r.text
+    assert r.json()["results"]["slow"]["outcome"] == "running"
+
+
+def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
+    from notesmcp.security import api_keys as ak
+
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="w", scope="write")).token
+    r = client.post(
+        "/api/v1/sources/sync", json={}, headers={**H, "Authorization": f"Bearer {token}"}
+    )
+    assert r.status_code == 403
