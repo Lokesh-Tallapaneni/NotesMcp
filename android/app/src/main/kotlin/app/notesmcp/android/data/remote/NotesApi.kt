@@ -14,10 +14,8 @@ import app.notesmcp.android.data.remote.dto.CommentRequestDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
-import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
 import app.notesmcp.android.data.remote.dto.DeleteForeverRequestDto
-import app.notesmcp.android.data.remote.dto.DependencyRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.EmptyArchiveRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
@@ -28,7 +26,7 @@ import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
-import app.notesmcp.android.data.remote.dto.LinkRequestDto
+import app.notesmcp.android.data.remote.dto.ManageProjectRequestDto
 import app.notesmcp.android.data.remote.dto.ManageTagRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
@@ -53,7 +51,6 @@ import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayAnswer
 import app.notesmcp.android.data.remote.dto.TodayAnswerReader
 import app.notesmcp.android.data.remote.dto.WhoamiDto
-import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -266,11 +263,15 @@ class NotesApi(private val client: ApiClient) {
         strategy = PriorityResultDto.serializer()
     )
 
-    suspend fun createProject(request: CreateProjectRequestDto): AppResult<ProjectDto> = client.post(
-        "api/v1/projects/create",
-        ApiClient.defaultJson.encodeToString(CreateProjectRequestDto.serializer(), request),
-        strategy = ProjectDto.serializer()
-    )
+    suspend fun createProject(name: String, idempotencyKey: String, parentId: String? = null): AppResult<ProjectDto> =
+        client.post(
+            "api/v1/projects/manage",
+            ApiClient.defaultJson.encodeToString(
+                ManageProjectRequestDto.serializer(),
+                ManageProjectRequestDto("create", name = name, parentId = parentId, idempotencyKey = idempotencyKey)
+            ),
+            strategy = ProjectDto.serializer()
+        )
 
     suspend fun createTag(name: String): AppResult<TagCreatedDto> = client.post(
         "api/v1/tags/create",
@@ -341,18 +342,8 @@ class NotesApi(private val client: ApiClient) {
     suspend fun deleteSavedView(id: String): AppResult<Unit> =
         client.delete("api/v1/saved-views/$id", JsonElement.serializer()).map { }
 
-    suspend fun addLink(fromId: String, toId: String): AppResult<Unit> =
-        postJson("links", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, DEFAULT_LINK_TYPE))
-
-    suspend fun removeLink(fromId: String, toId: String, type: String): AppResult<Unit> =
-        postJson("links/remove", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, type))
-
-    /** [blockerId] must be finished before [blockedId] can be. */
-    suspend fun addDependency(blockerId: String, blockedId: String): AppResult<Unit> =
-        postJson("dependencies/add", DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
-
-    suspend fun removeDependency(blockerId: String, blockedId: String): AppResult<Unit> =
-        postJson("dependencies/remove", DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
+    /** Links between items and the edges that make one item wait on another. */
+    val relations: RelationsApi = RelationsApi(client)
 
     suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> =
         postJson("agents/rules", RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))

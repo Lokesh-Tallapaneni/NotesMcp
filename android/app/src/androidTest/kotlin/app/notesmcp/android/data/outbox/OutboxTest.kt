@@ -680,7 +680,7 @@ class OutboxTest {
     fun aTaskQueuedUnderAQueuedProjectGetsTheRealProjectId() = runBlocking {
         val project = (repository.createProject("Launch") as AppResult.Success).value
         repository.createItem(item("task", project = project))
-        on("/api/v1/projects/create") { ok("""{"id":"PROJ1","name":"Launch","created_at":"x","updated_at":"x"}""") }
+        on("/api/v1/projects/manage") { ok("""{"id":"PROJ1","name":"Launch","created_at":"x","updated_at":"x"}""") }
         on("/api/v1/items") { ok(itemJson("S1")) }
         assertTrue(processor.processAll().finished)
         assertTrue(bodies.last().contains("\"project_id\":\"PROJ1\""))
@@ -691,7 +691,7 @@ class OutboxTest {
     fun aTaskWaitsWhileItsProjectIsStuck() = runBlocking {
         val project = (repository.createProject("Launch") as AppResult.Success).value
         repository.createItem(item("task", project = project))
-        on("/api/v1/projects/create") {
+        on("/api/v1/projects/manage") {
             MockResponse().setResponseCode(
                 422
             ).setBody("""{"code":"validation","message":"m","details":{"field":"name","reason":"bad"}}""")
@@ -719,9 +719,9 @@ class OutboxTest {
         on("/api/v1/projects/list") {
             ok("""{"projects":[{"id":"P9","name":"Launch","created_at":"x","updated_at":"x"}],"total":1}""")
         }
-        on("/api/v1/projects/create") { ok("""{"id":"DUP","name":"Launch","created_at":"x","updated_at":"x"}""") }
+        on("/api/v1/projects/manage") { ok("""{"id":"DUP","name":"Launch","created_at":"x","updated_at":"x"}""") }
         assertTrue(processor.processAll().finished)
-        assertEquals(0, requests.count { it.path == "/api/v1/projects/create" })
+        assertEquals(0, requests.count { it.path == "/api/v1/projects/manage" })
     }
 
     @Test

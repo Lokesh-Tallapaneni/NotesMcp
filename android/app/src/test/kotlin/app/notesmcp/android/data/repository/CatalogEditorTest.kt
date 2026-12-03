@@ -73,8 +73,8 @@ class CatalogEditorTest {
         val action = CatalogAction.RenameProject("p1", " New name ")
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/rename", request.path)
-        assertEquals("""{"project_id":"p1","name":"New name"}""", request.body.readUtf8())
+        assertEquals("/api/v1/projects/manage", request.path)
+        assertEquals("""{"action":"rename","project_id":"p1","name":"New name"}""", request.body.readUtf8())
         assertEquals(listOf<CatalogAction>(action), refreshed)
     }
 
@@ -91,8 +91,8 @@ class CatalogEditorTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.MoveProject("p2", null))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/move", request.path)
-        assertEquals("""{"project_id":"p2"}""", request.body.readUtf8())
+        assertEquals("/api/v1/projects/manage", request.path)
+        assertEquals("""{"action":"move","project_id":"p2"}""", request.body.readUtf8())
     }
 
     @Test
@@ -111,8 +111,8 @@ class CatalogEditorTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.ArchiveProject("p1"))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/archive", request.path)
-        assertEquals("""{"project_id":"p1"}""", request.body.readUtf8())
+        assertEquals("/api/v1/projects/manage", request.path)
+        assertEquals("""{"action":"archive","project_id":"p1"}""", request.body.readUtf8())
     }
 
     @Test
@@ -278,8 +278,11 @@ class CatalogEditorTest {
         val action = CatalogAction.CreateProject("  Launch plan  ", idempotencyKey = "key-1")
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/create", request.path)
-        assertEquals("""{"name":"Launch plan","idempotency_key":"key-1"}""", request.body.readUtf8())
+        assertEquals("/api/v1/projects/manage", request.path)
+        assertEquals(
+            """{"action":"create","name":"Launch plan","idempotency_key":"key-1"}""",
+            request.body.readUtf8()
+        )
         assertEquals(listOf<CatalogAction>(action), refreshed)
     }
 

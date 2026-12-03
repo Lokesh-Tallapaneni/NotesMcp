@@ -36,11 +36,14 @@ data class ChangedDto(
     val plan: kotlinx.serialization.json.JsonElement? = null
 )
 
+/** One project change for projects/manage: [action] (create, rename, move or archive) says which fields apply. */
 @Serializable
-data class CreateProjectRequestDto(
-    val name: String,
-    @SerialName("idempotency_key") val idempotencyKey: String,
-    @SerialName("parent_id") val parentId: String? = null
+data class ManageProjectRequestDto(
+    val action: String,
+    @SerialName("project_id") val projectId: String? = null,
+    val name: String? = null,
+    @SerialName("parent_id") val parentId: String? = null,
+    @SerialName("idempotency_key") val idempotencyKey: String? = null
 )
 
 @Serializable
@@ -70,16 +73,6 @@ data class ItemPatchDto(
 data class CommentRequestDto(val body: String)
 
 @Serializable
-data class RenameProjectRequestDto(@SerialName("project_id") val projectId: String, val name: String)
-
-/** A null [parentId] is left out of the body, which the server reads as the top level. */
-@Serializable
-data class MoveProjectRequestDto(
-    @SerialName("project_id") val projectId: String,
-    @SerialName("parent_id") val parentId: String?
-)
-
-@Serializable
 data class ProjectIdRequestDto(@SerialName("project_id") val projectId: String)
 
 @Serializable
@@ -96,8 +89,10 @@ data class LinkRequestDto(
     @SerialName("link_type") val linkType: String
 )
 
+/** Adds or removes ([action]) the edge that makes [blockedId] wait on [blockerId]. */
 @Serializable
-data class DependencyRequestDto(
+data class ManageDependencyRequestDto(
+    val action: String,
     @SerialName("blocker_id") val blockerId: String,
     @SerialName("blocked_id") val blockedId: String
 )

@@ -7,7 +7,6 @@ import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
-import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
@@ -80,8 +79,7 @@ class DefaultCatalogEditor(
 
     private suspend fun sendPlain(action: CatalogAction): AppResult<Unit> = when (action) {
         is CatalogAction.CreateProject ->
-            api.createProject(CreateProjectRequestDto(action.name.trim(), action.idempotencyKey, action.parentId)).map {
-            }
+            api.createProject(action.name.trim(), action.idempotencyKey, action.parentId).map { }
         is CatalogAction.MoveProject -> projects.move(action.projectId, action.parentId)
         is CatalogAction.CreateTag -> api.createTag(action.name.trim().removePrefix("#")).map { }
         is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())

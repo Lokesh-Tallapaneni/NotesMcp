@@ -114,16 +114,16 @@ class DefaultItemEditor(
 
     /** Links, dependencies, project and tags: the edits that change how an item relates to others. */
     private suspend fun sendRelation(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
-        is ItemAction.AddLink -> api.addLink(itemId, action.toId)
+        is ItemAction.AddLink -> api.relations.addLink(itemId, action.toId)
         is ItemAction.AddAttachment -> api.uploadAttachment(
             itemId,
             action.fileName,
             Base64.getEncoder().encodeToString(action.bytes)
         )
         is ItemAction.DeleteAttachment -> api.deleteAttachment(action.id)
-        is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId, action.type)
-        is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
-        is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
+        is ItemAction.RemoveLink -> api.relations.removeLink(itemId, action.toId, action.type)
+        is ItemAction.AddWaitsOn -> api.relations.addDependency(action.blockerId, itemId)
+        is ItemAction.RemoveWaitsOn -> api.relations.removeDependency(action.blockerId, itemId)
         is ItemAction.MoveToProject -> api.editItem(itemId, projectPatch(action.projectId))
         is ItemAction.SetAssignee -> people.setAssignee(itemId, action.name?.trim()?.ifBlank { null })
         is ItemAction.AddTag ->

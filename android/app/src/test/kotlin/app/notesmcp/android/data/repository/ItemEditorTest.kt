@@ -282,8 +282,11 @@ class ItemEditorTest {
         assertEquals("/api/v1/links", link.path)
         assertEquals("""{"from_item_id":"me","to_item_id":"other","link_type":"references"}""", link.body.readUtf8())
         val dependency = server.takeRequest()
-        assertEquals("/api/v1/dependencies/add", dependency.path)
-        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
+        assertEquals("/api/v1/dependencies/manage", dependency.path)
+        assertEquals(
+            """{"action":"add","blocker_id":"blocker","blocked_id":"me"}""",
+            dependency.body.readUtf8()
+        )
     }
 
     @Test
@@ -293,7 +296,12 @@ class ItemEditorTest {
         editor.perform("me", ItemAction.RemoveLink("other"))
         editor.perform("me", ItemAction.RemoveWaitsOn("blocker"))
         assertEquals("/api/v1/links/remove", server.takeRequest().path)
-        assertEquals("/api/v1/dependencies/remove", server.takeRequest().path)
+        val dependency = server.takeRequest()
+        assertEquals("/api/v1/dependencies/manage", dependency.path)
+        assertEquals(
+            """{"action":"remove","blocker_id":"blocker","blocked_id":"me"}""",
+            dependency.body.readUtf8()
+        )
     }
 
     @Test

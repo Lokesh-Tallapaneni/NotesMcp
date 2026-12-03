@@ -2,24 +2,27 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
-import app.notesmcp.android.data.remote.dto.MoveProjectRequestDto
+import app.notesmcp.android.data.remote.dto.ManageProjectRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectIdRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
-import app.notesmcp.android.data.remote.dto.RenameProjectRequestDto
 import app.notesmcp.android.data.remote.dto.UnarchivedProjectDto
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
 
 /** Changes to the project tree (move, rename, archive, restore) and the archived projects list. */
 class ProjectsApi(private val client: ApiClient) {
+    /** A null [parentId] is left out of the body, which the server reads as the top level. */
     suspend fun move(projectId: String, parentId: String?): AppResult<Unit> =
-        postJson("projects/move", MoveProjectRequestDto.serializer(), MoveProjectRequestDto(projectId, parentId))
+        manage(ManageProjectRequestDto("move", projectId = projectId, parentId = parentId))
 
     suspend fun rename(projectId: String, name: String): AppResult<Unit> =
-        postJson("projects/rename", RenameProjectRequestDto.serializer(), RenameProjectRequestDto(projectId, name))
+        manage(ManageProjectRequestDto("rename", projectId = projectId, name = name))
 
     suspend fun archive(projectId: String): AppResult<Unit> =
-        postJson("projects/archive", ProjectIdRequestDto.serializer(), ProjectIdRequestDto(projectId))
+        manage(ManageProjectRequestDto("archive", projectId = projectId))
+
+    private suspend fun manage(body: ManageProjectRequestDto): AppResult<Unit> =
+        postJson("projects/manage", ManageProjectRequestDto.serializer(), body)
 
     /** Restores one project; its archived sub-projects stay archived, and it lands at the top if its parent is gone. */
     suspend fun unarchive(projectId: String): AppResult<UnarchivedProjectDto> = client.post(
