@@ -142,3 +142,104 @@ def test_url_builders_name_the_non_fetch_endpoints() -> None:
         ).stdout
     )
     assert urls == ["/api/v1/events", "/api/v1/export"]
+
+
+def _call(path: str, method: str | None, body: Any) -> dict[str, Any]:
+    return {"path": path, "method": method, "body": body}
+
+
+def test_pin_priority_plan_and_repeat_are_item_patches() -> None:
+    item = "/api/v1/items/i1"
+    assert one("NM.server.pins.pin('i1')") == _call(item, "PATCH", {"pinned": True})
+    assert one("NM.server.pins.unpin('i1')") == _call(item, "PATCH", {"pinned": False})
+    assert one("NM.server.items.priority('i1', 'high')") == _call(
+        item, "PATCH", {"priority": "high"}
+    )
+    assert one("NM.server.items.repeat('i1', 'weekly')") == _call(
+        item, "PATCH", {"repeat": "weekly"}
+    )
+    assert one("NM.server.items.plan('i1', 'tomorrow')") == _call(
+        item, "PATCH", {"plan": "tomorrow", "plan_evening": False}
+    )
+    assert one("NM.server.items.plan('i1', 'today', true)") == _call(
+        item, "PATCH", {"plan": "today", "plan_evening": True}
+    )
+
+
+def test_sources_are_one_read_and_one_sync() -> None:
+    assert one("NM.server.sources.list()") == _call("/api/v1/sources", None, None)
+    assert one("NM.server.sources.status('github')") == _call(
+        "/api/v1/sources?detail=status&name=github", None, None
+    )
+    assert one("NM.server.sources.sync('github')") == _call(
+        "/api/v1/sources/sync", None, {"source": "github", "wait": True}
+    )
+    assert one("NM.server.sources.sync()") == _call(
+        "/api/v1/sources/sync", None, {"source": None, "wait": True}
+    )
+    assert one("NM.server.sources.sync('github', false)") == _call(
+        "/api/v1/sources/sync", None, {"source": "github", "wait": False}
+    )
+
+
+def test_a_tag_is_created_by_the_manage_action() -> None:
+    assert one("NM.server.tags.create('x')") == _call(
+        "/api/v1/tags/manage", None, {"action": "create", "name": "x"}
+    )
+
+
+def test_record_types_and_records_change_through_the_manage_routes() -> None:
+    types = "/api/v1/record-types/manage"
+    assert one("NM.server.records.defineType('p1', { name: 'Job' })") == _call(
+        types, None, {"action": "define", "project_id": "p1", "definition": {"name": "Job"}}
+    )
+    assert one("NM.server.records.editType('t1', { name: 'Job' }, true)") == _call(
+        types,
+        None,
+        {
+            "action": "edit",
+            "type_id": "t1",
+            "definition": {"name": "Job"},
+            "confirm_breaking": True,
+        },
+    )
+    assert (
+        one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]
+        is False
+    )
+    records = "/api/v1/records/manage"
+    assert one("NM.server.records.archive('r1', true)") == _call(
+        records, None, {"action": "archive", "record_id": "r1"}
+    )
+    assert one("NM.server.records.archive('r1', false)") == _call(
+        records, None, {"action": "restore", "record_id": "r1"}
+    )
+    assert one("NM.server.records.remove('r1')") == _call(
+        records, None, {"action": "delete", "record_id": "r1"}
+    )
+
+
+def test_the_removed_client_methods_are_gone() -> None:
+    gone = [
+        "pins.list",
+        "sources.syncSource",
+        "sources.syncAllAndWait",
+        "records.createType",
+        "records.saveType",
+    ]
+    checks = ", ".join(f"typeof NM.server.{name}" for name in gone)
+    out = subprocess.run(
+        ["node", str(HARNESS)],
+        env={
+            **os.environ,
+            "DS_PATH": str(STATIC / "ds.js"),
+            "DS_EXTRA": str(STATIC / "api.js"),
+            "DS_EXPR": f"[{checks}]",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert json.loads(out) == ["undefined"] * len(gone)

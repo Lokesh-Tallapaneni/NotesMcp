@@ -438,7 +438,10 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         page.locator("#prio-sel").select_option("none")
         page.locator(".toast.show", has_text="Priority cleared").wait_for()
         out["cleared"] = (
-            page.request.get(f"{base}/api/v1/priorities", headers=hdr).json()["priorities"] == {}
+            page.request.get(f"{base}/api/v1/items/{made['id']}/view", headers=hdr).json()[
+                "priority"
+            ]
+            is None
         )
         browser.close()
     return out

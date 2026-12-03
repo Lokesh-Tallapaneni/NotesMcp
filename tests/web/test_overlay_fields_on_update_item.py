@@ -140,3 +140,10 @@ def test_a_read_only_key_cannot_set_overlays(client: TestClient) -> None:
     )
     assert r.status_code == 403
     assert json.loads(client.get("/api/v1/export", headers=H).body)["priorities"] == {}
+
+
+def test_the_item_view_reports_pinned(client: TestClient) -> None:
+    item = _task(client)
+    assert _view(client, item)["pinned"] is False
+    _patch(client, item, pinned=True)
+    assert _view(client, item)["pinned"] is True

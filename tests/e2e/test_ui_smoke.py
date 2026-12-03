@@ -1444,7 +1444,7 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
         made = page.request.post(
             f"{base}/api/v1/items", data={"title": "Kickoff notes"}, headers=hdr
         ).json()["id"]
-        page.request.post(f"{base}/api/v1/items/{made}/pin", data={}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"pinned": True}, headers=hdr)
         page.reload()
         link = page.locator("#pin a", has_text="Kickoff notes")
         link.wait_for()

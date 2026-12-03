@@ -52,7 +52,7 @@ def test_post_api_sources_sync_unknown_returns_404() -> None:
 
 
 def test_dashboard_sync_endpoint_is_gone() -> None:
-    """The old dashboard's sync route was replaced by /api/v1/sources/sync-all/wait."""
+    """The old dashboard's sync route was replaced by /api/v1/sources/sync."""
     c = _build_app_client()
     assert c.post("/api/v1/dashboard/sync").status_code == 404
 

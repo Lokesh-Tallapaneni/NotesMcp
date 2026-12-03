@@ -39,7 +39,7 @@ def _flow(seeded: Seeded, planned_id: str) -> dict[str, Any]:
         page.get_by_role("button", name="Move planned tasks to tomorrow").click()
         expect(page.locator(".toast.show", has_text="for tomorrow")).to_be_visible()
         out["planned_gone"] = page.evaluate(
-            f"fetch('/api/v1/plans').then(r => r.json()).then(j => JSON.stringify(j.plans['{planned_id}']))"
+            f"fetch('/api/v1/items/{planned_id}/view').then(r => r.json()).then(j => JSON.stringify(j.plan))"
         )
         browser.close()
     return out
