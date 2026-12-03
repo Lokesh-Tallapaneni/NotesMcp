@@ -59,7 +59,7 @@ def test_p16_cursor_paging_returns_each_item_exactly_once_despite_concurrent_edi
             for i in range(3):
                 client.post("/api/v1/items", json={"title": f"late {i}"}, headers=HEADERS)
             edited = True
-        if not page["has_more"]:
+        if not page["truncated"]:
             break
         cursor = page["next_cursor"]
         assert cursor
@@ -79,18 +79,19 @@ def test_p16_cursor_works_for_every_ordering(client: TestClient, order_by: str, 
         extra = {"cursor": cursor} if cursor else {}
         page = _find(client, limit=PAGE, order_by=order_by, order=order, **extra)
         seen.extend(i["id"] for i in page["items"])
-        if not page["has_more"]:
+        if not page["truncated"]:
             break
         cursor = page["next_cursor"]
     assert len(seen) == TOTAL and set(seen) == set(ids)
 
 
-def test_p16_has_more_is_exact_when_the_last_page_is_full(client: TestClient) -> None:
+def test_p16_truncated_is_exact_when_the_last_page_is_full(client: TestClient) -> None:
     for i in range(PAGE):
         client.post("/api/v1/items", json={"title": f"x{i}"}, headers=HEADERS)
     page = _find(client, limit=PAGE)
     assert len(page["items"]) == PAGE
-    assert page["has_more"] is False and page["next_cursor"] is None
+    assert page["truncated"] is False and page["next_cursor"] is None
+    assert "has_more" not in page
 
 
 def test_p16_cursor_for_a_different_ordering_is_rejected(client: TestClient) -> None:

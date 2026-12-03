@@ -57,7 +57,7 @@ async def test_a_limit_below_one_is_a_validation_error(limit: int) -> None:
 async def test_a_limit_of_one_returns_one_item() -> None:
     server = await _server()
     out = await mcp_call(server, "find_items", limit=1)
-    assert len(out["items"]) == 1 and out["has_more"] is True
+    assert len(out["items"]) == 1 and out["truncated"] is True
 
 
 async def test_due_before_today_matches_the_today_overdue_bucket() -> None:

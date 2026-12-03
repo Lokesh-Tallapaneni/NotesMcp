@@ -263,7 +263,7 @@ async def test_inbox_feed_clamps_its_window_and_accept_all_is_zero_when_empty(
 ) -> None:
     await _item(agg)
     feed = await inbox.activity_feed(agg, limit=10_000, offset=-5, days=10_000)
-    assert isinstance(feed["events"], list) and feed["has_more"] is False
+    assert isinstance(feed["events"], list) and feed["truncated"] is False and feed["next_offset"] is None
     assert await inbox.accept_all(agg) == 0
     assert (await inbox.unreviewed_changes(agg, 0))["count"] == 0
 
