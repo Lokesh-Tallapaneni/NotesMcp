@@ -36,8 +36,8 @@ def _change_row(r: dict[str, Any]) -> dict[str, Any]:
         "is_task": None if r["item_is_task"] is None else bool(r["item_is_task"]),
         "op": r["op"],
         "actor": r["actor_label"],
-        "actor_label": r["actor_label"],
         "actor_kind": actor_kind(r),
+        "is_agent": bool(r["by_agent"]),
         "at": r["at"],
     }
 
@@ -125,7 +125,6 @@ async def activity_feed(
         "events": [
             {
                 **_change_row(r),
-                "is_agent": bool(r["by_agent"]),
                 "item_exists": bool(r["item_exists"]),
                 "diff": json.loads(r["diff"]) if r["diff"] else None,
                 "review": r["review_state"],

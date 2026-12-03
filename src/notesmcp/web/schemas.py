@@ -251,8 +251,8 @@ class ReviewResponse(BaseModel):
 class ActivityEventResponse(BaseModel):
     kind: str
     item_id: str
-    title: str
-    occurred_at: str
+    item_title: str
+    at: str
     actor: str | None = None
 
 
@@ -389,9 +389,8 @@ class ItemChangeResponse(BaseModel):
     diff: dict[str, Any] | None = None
     # From the key's kind when the change was made: agent keys true, people and the dashboard false.
     is_agent: bool = False
-    # "person", "agent" or "system" (the server itself), and the key's label.
+    # "person", "agent" or "system" (the server itself); `actor` is the key's label.
     actor_kind: str = "person"
-    actor_label: str = ""
 
 
 class ItemHistoryResponse(BaseModel):

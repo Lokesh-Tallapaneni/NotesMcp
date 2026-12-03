@@ -139,7 +139,6 @@ async def item_history(
                 diff=json.loads(r["diff"]) if r["diff"] else None,
                 is_agent=bool(r.get("by_agent")),
                 actor_kind=actor_kind(r),
-                actor_label=str(r["actor_label"]),
             )
             for r in rows
         ],

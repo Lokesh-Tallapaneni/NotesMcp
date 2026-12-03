@@ -189,7 +189,7 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
             {
                 "kind": e.kind,
                 "item_id": str(e.item_id),
-                "title": e.title,
+                "item_title": e.title,
                 "at": e.occurred_at.isoformat(),
             }
             for e in recent

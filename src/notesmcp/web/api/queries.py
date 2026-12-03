@@ -142,7 +142,7 @@ async def review(
     "/recent-activity",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Workspace-wide change feed, newest first: kind, item id, title and time. "
+        "Workspace-wide change feed, newest first: kind, item_id, item_title, at and actor. "
         "Paginate with limit/offset."
     ),
 )
@@ -163,8 +163,8 @@ async def recent_activity(
             ActivityEventResponse(
                 kind=e.kind,
                 item_id=str(e.item_id),
-                title=e.title,
-                occurred_at=e.occurred_at.isoformat(),
+                item_title=e.title,
+                at=e.occurred_at.isoformat(),
                 actor=str(latest[str(e.item_id)]["actor_label"])
                 if str(e.item_id) in latest
                 else None,
