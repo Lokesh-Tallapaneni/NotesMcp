@@ -562,15 +562,6 @@ class BackendSyncResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class BackendStatusResponse(BaseModel):
-    """Header-icon feed on every page (/api/v1/sources/backend-status)."""
-
-    state: str
-    label: str
-    detail: str
-    last_sync_age: str | None
-
-
 # ---------------------------------------------------------------------------
 # Agent messaging
 # ---------------------------------------------------------------------------
@@ -784,7 +775,6 @@ __all__ = [
     "AgentRegisterResponse",
     "AgentResponse",
     "BackendInfoResponse",
-    "BackendStatusResponse",
     "BackendSyncResponse",
     "BulkResultResponse",
     "ErrorResponse",

@@ -22,7 +22,6 @@ RENAMED = [
     ("get", "/api/v1/agents/rules", "/api/agent-rules"),
     ("get", "/api/v1/pins", "/api/pinned"),
     ("get", "/api/v1/sources/sync-rules", "/api/sync-rules"),
-    ("post", "/api/v1/sources/list", "/api/list-sources"),
     ("get", "/api/v1/queries/find-items", "/api/find-items"),
     ("get", "/api/v1/queries/search", "/api/search"),
     ("get", "/api/v1/activity/feed", "/api/activity-feed"),
@@ -73,13 +72,6 @@ def test_a_static_items_route_is_not_swallowed_by_the_item_id_route(
     r = client.post("/api/v1/items/authors", json={"ids": [made["id"]]}, headers=H)
     assert r.status_code == 200 and made["id"] in r.json()["authors"]
     assert client.post("/api/v1/items/authors", json={}, headers=H).status_code == 422
-
-
-def test_the_two_sync_all_endpoints_are_distinct(client: TestClient) -> None:  # noqa: F811
-    fire_and_forget = client.post("/api/v1/sources/sync-all", json={}, headers=H)
-    waits = client.post("/api/v1/sources/sync-all/wait", json={}, headers=H)
-    assert fire_and_forget.status_code == 202
-    assert waits.status_code == 200 and "results" in waits.json()
 
 
 def test_the_item_subresource_routers_share_the_items_prefix(

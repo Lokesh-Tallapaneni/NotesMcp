@@ -186,13 +186,6 @@ async def test_unconfigured_source_sync_is_not_reported_ok(tmp_path: Path) -> No
         await cache.close()
 
 
-def test_header_status_says_setup_needed_for_unconfigured_sources(client) -> None:
-    client.app.state.service  # noqa: B018  (aggregator-backed app)
-    body = client.get("/api/v1/sources/backend-status").json()
-    assert body["state"] in {"local", "setup", "ok", "stale", "error"}
-    assert "synced" not in body["label"].lower() or body["state"] == "ok"
-
-
 # --- session exemption matches path segments, not string prefixes ---------------------------
 
 

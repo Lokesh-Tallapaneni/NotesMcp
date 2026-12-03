@@ -17,9 +17,6 @@ P = "/api/v1"
 
 ADMIN = [
     ("POST", f"{P}/sources/sync"),
-    ("POST", f"{P}/sources/sync-all"),
-    ("POST", f"{P}/sources/sync-all/wait"),
-    ("POST", f"{P}/sources/sync-source"),
     ("GET", f"{P}/agents/thread"),
     ("POST", f"{P}/agents/rules"),
 ]

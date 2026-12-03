@@ -207,7 +207,7 @@ def test_a_source_status_warning_reaches_the_cards_and_status(
     monkeypatch.setattr(source, "sync_status", with_warning)
     cards = client.get("/api/v1/sources").json()["sources"]
     assert next(c for c in cards if c["name"] == "github")["warnings"] == ["pruning skipped"]
-    status = client.post("/api/v1/sources", json={"detail": "status", "name": "github"}).json()
+    status = client.get("/api/v1/sources", params={"detail": "status", "name": "github"}).json()
     assert status["warnings"] == ["pruning skipped"]
 
 

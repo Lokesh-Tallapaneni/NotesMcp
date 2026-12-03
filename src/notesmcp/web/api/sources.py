@@ -1,24 +1,15 @@
-"""Source management surface — listing, sync, health, and the Azure attachment proxy.
+"""Source management surface: one read, one sync, and the Azure attachment proxy.
 
-Two coexisting shapes:
+* ``GET /api/v1/sources`` is the one read (an MCP tool too): ``detail`` is summary (the list),
+  status (one source's snapshot) or health (a live ping of one source); status and health need
+  ``name``.
+* ``POST /api/v1/sources/sync`` is the one sync (an MCP tool too): an optional ``source``
+  (omitted or "all" syncs every source) and a ``wait`` flag.
+* ``/api/v1/sources/azure/attachment/{id}`` serves embedded Azure images.
 
-* GET/POST convenience routes for the browser and legacy scripts
-  (``/api/v1/sources``, ``/api/v1/sources/list``, ``/api/v1/sources/status``,
-  ``/api/v1/sources/sync-source``, ``/api/v1/sources/sync-all/wait``,
-  ``/api/v1/sources/health-check``,
-  ``/api/v1/sources/assigned-to-me``, plus ``/api/v1/sources/backend-status`` for the header
-  icon and ``/api/v1/sources/azure/attachment/{id}`` for embedded images).
-* Two MCP-exposed tools (``sources`` and ``sync``) that fold the read/health
-  helpers and the sync fan-out into single tools the LLM can call.
-
-Per-backend synchronous ``/api/v1/sources/{name}/sync`` + ``/sync-status`` live
-in ``web/api/backends.py`` — one place per concrete backend so a grep for
-``/api/v1/sources/github/sync`` finds the code that answers it. The old
-parametric ``/api/v1/sources/{name}/sync`` (fire-and-forget 202) was retired to
-resolve the duplicate-route registration (audit C2).
-
-``/api/v1/sources/sync-all`` stays here — it fan-outs via the background
-semaphore and there is no per-backend equivalent.
+Per-backend synchronous ``/api/v1/sources/{name}/sync`` + ``/sync-status`` live in
+``web/api/backends.py``: one place per concrete backend, so a grep for
+``/api/v1/sources/github/sync`` finds the code that answers it.
 """
 
 from __future__ import annotations
@@ -42,9 +33,8 @@ from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.deps import get_aggregator, needs_scope
+from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
-    BackendStatusResponse,
     ErrorResponse,
     HealthCheckResponse,
     HealthResponse,
@@ -92,19 +82,6 @@ async def health(agg: _Agg) -> HealthResponse:
     )
 
 
-@router.get("/backend-status")
-async def api_backend_status(request: Request) -> BackendStatusResponse:
-    """Compact sync-status feed for the header icon on every page."""
-    return BackendStatusResponse(**asdict(await service.backend_status(request.app.state.service)))
-
-
-@router.get("")
-async def api_list_sources(agg: _Agg) -> SourcesListResponse:
-    """Return per-source dashboard cards (aggregator-only; HTTP-only)."""
-    cards = await agg.list_sources()
-    return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
-
-
 @router.get(
     "/azure/attachment/{attachment_id}",
     responses={
@@ -148,39 +125,6 @@ async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
     )
 
 
-@router.post("/sync-all", dependencies=[needs_scope("admin")])
-async def api_sync_all(request: Request, agg: _Agg) -> Response:
-    """Fan-out sync across every source, fire-and-forget (returns 202).
-
-    No response body → no pydantic model.
-    """
-    _spawn_bg(request.app, agg.sync_all())
-    return Response(status_code=202)
-
-
-# --- Aggregator read/health helpers (HTTP-only) ----------------------------
-
-
-# HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/list")
-async def list_sources(agg: _Agg) -> SourcesListResponse:
-    """List configured sources with identity, item totals, last sync, and health."""
-    cards = await agg.list_sources()
-    return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
-
-
-# HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/status")
-async def source_status(
-    agg: _Agg,
-    name: Annotated[str, Body(embed=True)],
-) -> SourceStatusResponse:
-    """Per-source diagnostic snapshot. No API call."""
-    agg.require_source(name)
-    status = await agg.source_status(name)
-    return serialize_source_status(status)
-
-
 # A sync request waits this long for the provider, then answers "running" and lets the sync
 # finish in the background; callers poll source status. Keeps requests inside client and proxy
 # timeouts however slow the provider is.
@@ -196,47 +140,24 @@ async def _await_briefly(task: asyncio.Task[Any], wait_secs: float) -> Any | Non
     return task.result() if done else None
 
 
-# HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/sync-source", dependencies=[needs_scope("admin")])
-async def sync_source(
-    request: Request,
-    agg: _Agg,
-    name: Annotated[str, Body(embed=True)],
+async def _sync_one(
+    request: Request, agg: AggregatorService, name: str, wait: bool
 ) -> SyncResultResponse:
-    """Start a sync for one source; returns its result if quick, else outcome ``running``."""
+    """Sync one source; its result if quick (and ``wait``), else outcome ``running``."""
     agg.require_source(name)
     task = _spawn_bg(request.app, agg.sync_source(name))
-    result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
+    result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     return _RUNNING if result is None else serialize_sync_result(result)
 
 
-# HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/sync-all/wait", dependencies=[needs_scope("admin")])
-async def sync_all(request: Request, agg: _Agg) -> SyncResultsMapResponse:
+async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source; slow syncs finish in the background."""
     task = _spawn_bg(request.app, agg.sync_all())
-    results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
+    results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     if results is None:
         return SyncResultsMapResponse(results={"all": _RUNNING})
     return SyncResultsMapResponse(
         results={n: serialize_sync_result(r) for n, r in results.items()},
-    )
-
-
-# HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/health-check")
-async def source_health_check(
-    agg: _Agg,
-    name: Annotated[str, Body(embed=True)],
-) -> HealthCheckResponse:
-    """Force a live health check on one source."""
-    agg.require_source(name)
-    hc = await agg.source_health_check(name)
-    return HealthCheckResponse(
-        healthy=hc.healthy,
-        latency_ms=hc.latency_ms,
-        exc_class=hc.exc_class,
-        warnings=list(hc.warnings),
     )
 
 
@@ -266,7 +187,7 @@ async def find_assigned_to_me(
 # Veloce's MCP schema generation can't express a discriminated union today —
 # but the ACTUAL values returned are always typed pydantic models, so the
 # wire shape is still model-controlled.
-@router.post(
+@router.get(
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
@@ -280,10 +201,10 @@ async def find_assigned_to_me(
 )
 async def sources(
     agg: _Agg,
-    detail: Annotated[str, Body("summary", embed=True)] = "summary",
-    name: Annotated[str | None, Body(None, embed=True)] = None,
-) -> Any:
-    """Consolidated source inspector (list/status/health stay HTTP-only)."""
+    detail: str = "summary",
+    name: str | None = None,
+) -> SourcesListResponse | SourceStatusResponse | HealthCheckResponse:
+    """The one source read: the list, one source's status, or a live health ping."""
     if detail == "summary":
         cards = await agg.list_sources()
         return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
@@ -310,16 +231,18 @@ async def sources(
         "Trigger a sync. Pass source='all' (default) to fan out across every "
         "configured remote source, or a source name to sync just one. Returns "
         "{results: {name -> SyncResult}}. A sync that takes longer than about a second keeps "
-        "running in the background and is reported with outcome 'running'; check "
-        "sources(detail='status') for progress. Example: sync github → {source: 'github'}."
+        "running in the background and is reported with outcome 'running'; pass wait=false to "
+        "get 'running' at once. Check sources(detail='status', name=...) for progress. "
+        "Example: sync github → {source: 'github'}."
     ),
 )
 async def sync(
     request: Request,
     agg: _Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
+    wait: Annotated[bool, Body(True, embed=True)] = True,
 ) -> SyncResultsMapResponse:
-    """Consolidated sync (sync_all/sync_source stay HTTP-only).
+    """The one sync: every source or one, waiting briefly for the result unless ``wait`` is false.
 
     ``source`` omitted, ``None``, or ``"all"`` fans out across every source;
     a name syncs just that one. (Kept None-tolerant because Veloce does not
@@ -329,9 +252,9 @@ async def sync(
     # over MCP without the calling key, so `needs_scope` must not be used on an MCP tool.
     require_scope("admin")
     if source in (None, "", "all"):
-        return await sync_all(request, agg)
+        return await _sync_all(request, agg, wait)
     assert source is not None  # narrowed by the branch above
-    return SyncResultsMapResponse(results={source: await sync_source(request, agg, source)})
+    return SyncResultsMapResponse(results={source: await _sync_one(request, agg, source, wait)})
 
 
 @router.get("/sync-rules")

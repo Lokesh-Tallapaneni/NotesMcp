@@ -232,7 +232,7 @@ def test_syncing_an_unconfigured_source_is_a_clear_400(client: TestClient) -> No
 
 
 def test_syncing_the_local_source_still_works(client: TestClient) -> None:  # noqa: F811
-    r = client.post(f"{P}/sources/sync-source", json={"name": "local"}, headers=H)
+    r = client.post(f"{P}/sources/sync", json={"source": "local"}, headers=H)
     assert r.status_code == 200
 
 

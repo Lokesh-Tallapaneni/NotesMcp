@@ -285,11 +285,6 @@ async def test_palette_routes_prefixes_and_dedupes(agg: AggregatorService) -> No
 # ---------------------------------------------------------------- sources, search, changes
 
 
-async def test_backend_status_for_a_local_only_server(agg: AggregatorService) -> None:
-    status = await sources.backend_status(agg)
-    assert status.state == "local" and status.last_sync_age is None
-
-
 async def test_health_report_is_ready_when_nothing_remote_is_configured(
     agg: AggregatorService,
 ) -> None:
