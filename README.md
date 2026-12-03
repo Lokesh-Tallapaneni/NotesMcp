@@ -169,7 +169,9 @@ Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kin
 Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 
 - **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
-  and the agent rules (hold edits to synced items, hold deletes and archives) apply to it.
+  and the agent rules (hold edits to synced items, hold deletes and archives) apply to it. Holding
+  edits to synced items is on by default; to let agents edit them again turn it off in Settings >
+  Agents or `POST /api/v1/agents/rules {"rule": "hold_synced_edits", "enabled": false}`.
 - **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
   changes apply directly, are not queued for review, show as "You" in Activity and are never held
   by agent rules. Scope still applies (a `read` person key cannot write).
