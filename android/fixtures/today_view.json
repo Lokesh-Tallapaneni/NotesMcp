@@ -347,37 +347,37 @@
     {
       "kind": "edited",
       "item_id": "01M7B38DY976DBP9KGDJHM2P7X",
-      "title": "Reading list",
+      "item_title": "Reading list",
       "at": "2026-11-13T18:38:28.944922+00:00"
     },
     {
       "kind": "created",
       "item_id": "01M7B38E2CFRK1W0P5WRKYD43X",
-      "title": "Agent: summarise open payment risks",
+      "item_title": "Agent: summarise open payment risks",
       "at": "2026-11-13T18:38:28.940403+00:00"
     },
     {
       "kind": "completed",
       "item_id": "01M7B38DS7F8PNY0BQAWMP5ZAK",
-      "title": "Read the Compose performance guide",
+      "item_title": "Read the Compose performance guide",
       "at": "2026-11-13T18:38:28.909750+00:00"
     },
     {
       "kind": "edited",
       "item_id": "01M7B38CYT8358ETPYX66ZZ0B5",
-      "title": "Collect PCI evidence for the audit",
+      "item_title": "Collect PCI evidence for the audit",
       "at": "2026-11-13T18:38:28.899608+00:00"
     },
     {
       "kind": "edited",
       "item_id": "01M7B38D4BMKKRH6NDF456FXS0",
-      "title": "Decide on crash reporting (Sentry vs none)",
+      "item_title": "Decide on crash reporting (Sentry vs none)",
       "at": "2026-11-13T18:38:28.889025+00:00"
     },
     {
       "kind": "archived",
       "item_id": "01M7B38DZ08Z3DF4DWE3709WDZ",
-      "title": "Old idea: printed invoices",
+      "item_title": "Old idea: printed invoices",
       "at": "2026-11-13T18:38:28.839144+00:00"
     }
   ],

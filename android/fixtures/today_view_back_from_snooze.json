@@ -406,37 +406,37 @@
     {
       "kind": "edited",
       "item_id": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
-      "title": "Collect PCI evidence for the audit",
+      "item_title": "Collect PCI evidence for the audit",
       "at": "2026-11-15T00:55:23.927493+00:00"
     },
     {
       "kind": "edited",
       "item_id": "01M7DZAN501SJFRRQTK123PHW7",
-      "title": "Payments architecture",
+      "item_title": "Payments architecture",
       "at": "2026-11-15T00:27:20.876041+00:00"
     },
     {
       "kind": "edited",
       "item_id": "01M7DZANAY6AGH0V107B1ZV6EK",
-      "title": "Call the bank about the card",
+      "item_title": "Call the bank about the card",
       "at": "2026-11-14T23:25:59.150432+00:00"
     },
     {
       "kind": "edited",
       "item_id": "01M7DZAMDQ53KEV534FJK8S5SN",
-      "title": "App store screenshots",
+      "item_title": "App store screenshots",
       "at": "2026-11-14T22:58:02.105986+00:00"
     },
     {
       "kind": "edited",
       "item_id": "01M7DZAMKB50NTMB2NC1MSTCSC",
-      "title": "Order bathroom tiles",
+      "item_title": "Order bathroom tiles",
       "at": "2026-11-14T22:58:02.105829+00:00"
     },
     {
       "kind": "archived",
       "item_id": "01M7DZANJMG2M2W7FDZCQGAT0E",
-      "title": "Agent: summarise open payment risks",
+      "item_title": "Agent: summarise open payment risks",
       "at": "2026-11-14T22:44:27.611146+00:00"
     }
   ],

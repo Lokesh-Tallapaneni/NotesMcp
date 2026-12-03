@@ -333,7 +333,7 @@ data class WeekDto(
 data class RecentDto(
     val kind: String = "",
     @SerialName("item_id") val itemId: String,
-    val title: String,
+    @SerialName("item_title") val title: String,
     val at: String = ""
 )
 
