@@ -1,6 +1,6 @@
 """Reads answer on GET only; adding and removing a link is one consolidated route.
 
-The nine ``/queries/*`` reads used to answer on POST as well as GET with the same function. Clients
+The ``/queries/*`` reads used to answer on POST as well as GET with the same function. Clients
 send GET with a query string, and an MCP tool rides the GET, so the POST copies go.
 ``POST /links/manage`` takes an ``action`` like ``/dependencies/manage``; ``/links`` and
 ``/links/remove`` are gone.
@@ -21,14 +21,10 @@ H = {"X-Requested-With": "NotesMCP"}
 
 READS = [
     ("today", {}),
-    ("inbox", {}),
     ("review", {"since": "2020-01-01"}),
-    ("ready-to-work", {}),
-    ("stale-tasks", {}),
     ("recent-activity", {}),
     ("find-items", {"is_task": "true"}),
     ("search", {"text": "x"}),
-    ("backend-info", {}),
 ]
 
 

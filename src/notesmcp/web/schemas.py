@@ -667,19 +667,6 @@ class UnlinkResponse(BaseModel):
     removed: bool
 
 
-class BackendInfoResponse(BaseModel):
-    """Minimum shape for /api/v1/queries/backend-info; adapters may return additional fields.
-
-    ``model_config = ConfigDict(extra="allow")`` lets per-adapter identity
-    fields (github: repo/owner; azure: org/project; blob: store/path; etc.)
-    ride through without forcing every adapter to update the schema.
-    """
-
-    backend: str
-
-    model_config = ConfigDict(extra="allow")
-
-
 # ---------------------------------------------------------------------------
 # Request models — one BaseModel per handler that used to accept dict[str, Any]
 # or dispatch on a string ``action`` param. Validation lives here so bad input
@@ -774,7 +761,6 @@ __all__ = [
     "AgentRecvResponse",
     "AgentRegisterResponse",
     "AgentResponse",
-    "BackendInfoResponse",
     "BackendSyncResponse",
     "BulkResultResponse",
     "ErrorResponse",

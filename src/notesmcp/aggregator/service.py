@@ -20,7 +20,6 @@ from notesmcp.aggregator.bulk import BulkCollaborator, BulkResult, BulkSkip
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
-    LOCAL_SOURCE,
     Comment,
     CommentReadableSource,
     HealthCheck,
@@ -317,8 +316,6 @@ class AggregatorService:
 
     inbox = Delegate("_views", ViewsCollaborator.inbox)
 
-    ready_to_work = Delegate("_views", ViewsCollaborator.ready_to_work)
-
     stale_open_tasks = Delegate("_views", ViewsCollaborator.stale_open_tasks)
 
     recent_activity = Delegate("_views", ViewsCollaborator.recent_activity)
@@ -559,28 +556,6 @@ class AggregatorService:
     check_parent = Delegate("_writes", WritesCollaborator.check_parent)
 
     # --- backwards-compat aggregate reads ------------------------------
-
-    async def backend_info(self) -> dict[str, Any]:
-        names = sorted(self._sources.keys())
-        if names == [LOCAL_SOURCE]:
-            return {"backend": LOCAL_SOURCE, "identity": {}, "is_remote": False}
-        if len(self._sources) == 1:
-            name = names[0]
-            return await self._sources[name].backend_info()
-        identity = {n: self._identity_for(n) for n in names if self._identity_for(n)}
-        # Only CONFIGURED remote sources count for is_remote — an aggregator
-        # with local + 7 unconfigured providers is still effectively local, and
-        # marking it remote makes the dashboard show a permanent "Stale · data
-        # is old" chip with an active Sync Now button that has nothing to sync.
-        # That reads to the user as a persistent sync failure.
-        configured_remote = any(
-            s.is_remote and not is_unconfigured(s) for s in self._sources.values()
-        )
-        return {
-            "backend": ",".join(names),
-            "identity": identity,
-            "is_remote": configured_remote,
-        }
 
     async def sync(self) -> None:
         """Backwards-compat alias used by DashboardService — syncs all remote sources."""

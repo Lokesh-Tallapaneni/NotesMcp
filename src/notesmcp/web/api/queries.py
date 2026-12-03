@@ -14,7 +14,6 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import (
     serialize_agent_context,
     serialize_item,
-    serialize_items_page,
 )
 from notesmcp.security.scope import require_scope
 from notesmcp.services import items as item_service
@@ -24,7 +23,6 @@ from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import NotAggregatorError, require_source
 from notesmcp.services.item_queries import find_items_page
 from notesmcp.services.pagination import (
-    DEFAULT_LIMIT,
     MAX_LIMIT,
     clip_limit,
     clip_offset,
@@ -34,7 +32,6 @@ from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
-    BackendInfoResponse,
     ItemLookupResponse,
     ItemResponse,
     ItemsListResponse,
@@ -101,20 +98,6 @@ async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResp
     )
 
 
-# HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
-@router.get("/inbox")
-async def inbox(
-    svc: Annotated[WriteService, Depends(get_service)],
-    limit: int = DEFAULT_LIMIT,
-    offset: int = 0,
-) -> ItemsListResponse:
-    """Return items with no project assignment."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    items = await svc.inbox()
-    return serialize_items_page(items, offset=offset, limit=limit)
-
-
 @router.get(
     "/review",
     expose_as_mcp_tool=True,
@@ -152,35 +135,6 @@ async def review(
         truncated={name: totals[name] > len(shown[name]) for name in buckets},
         totals=totals,
     )
-
-
-# HTTP-only.
-@router.get("/ready-to-work")
-async def ready_to_work(
-    svc: Annotated[WriteService, Depends(get_service)],
-    limit: int = DEFAULT_LIMIT,
-    offset: int = 0,
-) -> ItemsListResponse:
-    """Return open tasks whose blockers are all done."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    items = await svc.ready_to_work()
-    return serialize_items_page(items, offset=offset, limit=limit)
-
-
-# HTTP-only.
-@router.get("/stale-tasks")
-async def stale_tasks(
-    svc: Annotated[WriteService, Depends(get_service)],
-    min_age_days: int = 14,
-    limit: int = DEFAULT_LIMIT,
-    offset: int = 0,
-) -> ItemsListResponse:
-    """Return open tasks idle for at least ``min_age_days``."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    items = await svc.stale_open_tasks(min_age_days=min_age_days)
-    return serialize_items_page(items, offset=offset, limit=limit)
 
 
 @router.get(
@@ -544,20 +498,6 @@ async def agent_context(
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
     ctx = await svc.agent_context(limit=None if limit is None else clip_limit(limit))
     return serialize_agent_context(ctx, compact=compact)
-
-
-# HTTP-only.
-@router.get("/backend-info")
-async def backend_info(
-    svc: Annotated[WriteService, Depends(get_service)],
-) -> BackendInfoResponse:
-    """Return the active backend identity.
-
-    Per-adapter extra fields (github: repo/owner, azure: org/project, etc.)
-    ride through via the model's ``extra="allow"`` config.
-    """
-    payload = await svc.backend_info()
-    return BackendInfoResponse.model_validate(payload)
 
 
 __all__ = ["router"]

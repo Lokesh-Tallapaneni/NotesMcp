@@ -426,7 +426,7 @@ async def test_ready_to_work_filters_open_tasks_without_blockers(svc) -> None:
         assigned_to_me=False,
     )
     await svc._cache.add_dependency(blocker_id="A", blocked_id="B")
-    ready = await svc.ready_to_work()
+    ready = await svc.find_items(ItemQuery(is_task=True, done=False, ready_only=True))
     titles = {i.title for i in ready}
     assert "ready" in titles
     assert "blocker" in titles

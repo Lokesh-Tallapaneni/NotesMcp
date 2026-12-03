@@ -24,21 +24,18 @@ from veloce import APIRouter, Body, Depends, JSONResponse, Request, Response
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import (
-    serialize_items_page,
     serialize_source_card,
     serialize_source_status,
     serialize_sync_result,
 )
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
-from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
     ErrorResponse,
     HealthCheckResponse,
     HealthResponse,
-    ItemsListResponse,
     SourcesListResponse,
     SourceStatusResponse,
     SyncResultResponse,
@@ -159,23 +156,6 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
     return SyncResultsMapResponse(
         results={n: serialize_sync_result(r) for n, r in results.items()},
     )
-
-
-# HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
-@router.post("/assigned-to-me")
-async def find_assigned_to_me(
-    agg: _Agg,
-    source: Annotated[str | None, Body(None, embed=True)] = None,
-    limit: Annotated[int, Body(100, embed=True)] = 100,
-    offset: Annotated[int, Body(0, embed=True)] = 0,
-) -> ItemsListResponse:
-    """Items where assigned_to_me=True (across all sources or one)."""
-    if source is not None:
-        agg.require_source(source)
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    items = await agg.find_assigned_to_me(source=source)
-    return serialize_items_page(items, offset=offset, limit=limit)
 
 
 # --- MCP-exposed consolidated tools ----------------------------------------

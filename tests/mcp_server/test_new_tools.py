@@ -38,7 +38,7 @@ async def test_ready_to_work_excludes_blocked() -> None:
     await mcp_call(
         server, "manage_dependency", action="add", blocker_id=a["id"], blocked_id=b["id"]
     )
-    # ready_to_work is HTTP-only now; the same result comes from find_items.
+    # find_items(ready_only=True) is the ready-to-work read.
     out = await mcp_call(server, "find_items", ready_only=True)
     titles = {i["title"] for i in out["items"]}
     assert "A" in titles

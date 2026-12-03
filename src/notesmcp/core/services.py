@@ -28,7 +28,7 @@ from notesmcp.core.models import (
     validate_project_name,
     validate_title,
 )
-from notesmcp.core.ports import BackendInfo, RemoteAdapter, StorageAdapter
+from notesmcp.core.ports import RemoteAdapter, StorageAdapter
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -337,9 +337,6 @@ class ItemService:
     async def list_tags(self) -> list[Tag]:
         return await self._adapter.list_tags()
 
-    async def backend_info(self) -> BackendInfo:
-        return await self._adapter.backend_info()
-
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache/rate-limit state. Raises if backend has no remote."""
         if not isinstance(self._adapter, RemoteAdapter):
@@ -441,12 +438,6 @@ class ItemService:
             completed=tuple(completed),
             still_open=tuple(still_open),
             stale=tuple(stale),
-        )
-
-    async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        _reject_cross_source(source)
-        return await self._adapter.find_items(
-            ItemQuery(is_task=True, done=False, ready_only=True, limit=limit)
         )
 
     async def stale_open_tasks(
