@@ -1,5 +1,5 @@
 /* Records: the types overview, one type's table, one record and a type's schema editor.
-   The page is a shell; every number and row comes from /api/v1/record-types, /records and
+   The page is a shell; every number and row comes from the record-types, records and
    /record-history. A write goes through the same validator as the MCP tools, so a rule broken
    here is explained with the server's own errors, next to the field they name. */
 (function () {
@@ -9,7 +9,6 @@
   if (!root) return;
   var $ = function (id) { return document.getElementById(id); };
   var esc = NM.esc;
-  var API = "/api/v1";
   var view = root.getAttribute("data-view");
   var projectId = root.getAttribute("data-project") || "";
   var typeName = root.getAttribute("data-type") || "";
@@ -24,12 +23,6 @@
   function recordUrl(id) { return "/record/" + enc(id); }
   function human(name) { var s = String(name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
-  function qs(o) {
-    return Object.keys(o).filter(function (k) { return o[k] !== null && o[k] !== undefined && o[k] !== ""; })
-      .map(function (k) { return enc(k) + "=" + enc(o[k]); }).join("&");
-  }
-  function get(path, params) { return NM.api(API + path + (params ? "?" + qs(params) : "")); }
-  function post(path, data) { return NM.api(API + path, { body: data }); }
   function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
   function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
   function fieldOf(def, name) { return (def.fields || []).filter(function (f) { return f.name === name; })[0]; }
@@ -95,7 +88,7 @@
   /* ---------------- types overview ---------------- */
   function showTypes() {
     titleEl.textContent = "Records";
-    Promise.all([get("/record-types/overview"), post("/projects/list", { include_archived: false, limit: 500 })]).then(function (r) {
+    Promise.all([NM.server.records.overview(), NM.server.projects.list({ include_archived: false, limit: 500 })]).then(function (r) {
       var projects = r[0].projects, all = r[1].projects;
       var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
       sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "Nothing here yet";
@@ -119,7 +112,7 @@
   var tab = { def: null, next: null, total: 0, q: "", seq: 0, rows: [] };
 
   function showTable() {
-    get("/record-types", { project_id: projectId, type_name: typeName }).then(function (def) {
+    NM.server.records.types({ project_id: projectId, type_name: typeName }).then(function (def) {
       tab.def = def;
       titleEl.textContent = def.name;
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(def.name.toLowerCase()) + '" aria-label="Search records" autocomplete="off">' +
@@ -132,7 +125,7 @@
 
   function loadRows(reset) {
     var mine = ++tab.seq;
-    post("/records/find", { project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null }).then(function (r) {
+    NM.server.records.find({ project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null }).then(function (r) {
       if (mine !== tab.seq) return;
       tab.rows = reset ? r.rows : tab.rows.concat(r.rows);
       tab.next = r.next;
@@ -164,7 +157,7 @@
     var box = $("rec-violations-panel");
     if (!box) return;
     if (!box.hidden && box.innerHTML) { box.hidden = true; return; }
-    get("/record-history/violations", { project_id: projectId, type_name: tab.def.name, limit: 25 }).then(function (r) {
+    NM.server.recordHistory.violations({ project_id: projectId, type_name: tab.def.name, limit: 25 }).then(function (r) {
       box.hidden = false;
       box.innerHTML = '<div class="u-pad-16">' + r.rows.map(function (row) {
         return "<div><a href=\"" + recordUrl(row.id) + '">' + esc(rowTitle(row.summary)) + '</a><div class="meta">' + row.errors.map(function (e) { return esc(say(e)) + (e.received !== null && e.received !== undefined ? " (now " + esc(String(e.received)) + ")" : ""); }).join(" ") + "</div></div>";
@@ -260,7 +253,7 @@
     var def = form.def, req = { project_id: form.ctx.project, type_name: def.name, values: collect() };
     if (form.record) req.record_id = form.record.id;
     $("record-save").disabled = true;
-    post("/records", req).then(function (r) {
+    NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
       dlg.close();
       NM.toast((form.record ? "Saved " : "Added ") + def.name + ": " + titleOf(def, r.record));
@@ -280,7 +273,7 @@
 
   function refSearch(input) {
     var name = input.getAttribute("data-ref"), f = fieldOf(form.def, name), mine = ++form.refSeq;
-    post("/records/find", { project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8 }).then(function (r) {
+    NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8 }).then(function (r) {
       if (mine !== form.refSeq) return;
       var menu = dlg.querySelector('[data-ref-menu="' + name + '"]');
       menu.innerHTML = r.rows.length ? r.rows.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';
@@ -316,7 +309,7 @@
   }
 
   function showRecord() {
-    get("/records/" + enc(recordId)).then(function (page) {
+    NM.server.records.get(recordId).then(function (page) {
       rec.page = page;
       titleEl.textContent = page.title;
       sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(page.type.name) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
@@ -333,7 +326,7 @@
   function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields }; }
   function archive(flag) {
     var page = rec.page;
-    post("/records/" + enc(recordId) + "/archive", { archived: flag }).then(function () {
+    NM.server.records.archive(recordId, flag).then(function () {
       NM.toast((flag ? "Archived: " : "Restored: ") + page.title, function () { archive(!flag); });
       showRecord();
     }).catch(function (e) { NM.reportError(e); });
@@ -346,7 +339,7 @@
   dlg.addEventListener("submit", function (e) {
     if (e.target.id !== "delete-form") return;
     e.preventDefault();
-    post("/records/" + enc(recordId) + "/delete", {}).then(function () {
+    NM.server.records.remove(recordId).then(function () {
       NM.toast("Deleted: " + rec.page.title);
       location.href = tableUrl(rec.page.project.id, rec.page.type.name);
     }).catch(function (err) { $("record-form-error").textContent = err.message; });
@@ -418,14 +411,14 @@
   }
 
   function loadHistory() {
-    get("/record-history/versions", { project_id: projectId, type_name: schema.def.name }).then(function (r) {
+    NM.server.recordHistory.versions({ project_id: projectId, type_name: schema.def.name }).then(function (r) {
       $("schema-history").innerHTML = r.versions.map(function (v) { return "<li>Version " + v.version + " · " + esc(v.summary) + ' <span class="meta">' + esc(v.author) + "</span></li>"; }).join("");
     }).catch(fail);
   }
 
   function showSchema() {
-    var lists = get("/record-types", { project_id: projectId });
-    var def = typeName ? get("/record-types", { project_id: projectId, type_name: typeName }) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
+    var lists = NM.server.records.types({ project_id: projectId });
+    var def = typeName ? NM.server.records.types({ project_id: projectId, type_name: typeName }) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
     Promise.all([lists, def]).then(function (r) {
       schema.types = r[0].types.map(function (t) { return t.name; });
       schema.def = r[1];
@@ -438,11 +431,11 @@
   function saveSchema(confirmed) {
     $("schema-msg").textContent = "";
     var definition = schemaDefinition();
-    var request = schema.typeId ? post("/record-types/" + enc(schema.typeId), { definition: definition, confirm_breaking: !!confirmed }) : post("/record-types", { project_id: projectId, definition: definition });
+    var request = schema.typeId ? NM.server.records.saveType(schema.typeId, { definition: definition, confirm_breaking: !!confirmed }) : NM.server.records.createType({ project_id: projectId, definition: definition });
     request.then(function () {
       NM.toast("Saved " + definition.name);
       if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
-      return get("/record-types", { project_id: projectId, type_name: definition.name }).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
+      return NM.server.records.types({ project_id: projectId, type_name: definition.name }).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
     }).catch(function (err) {
       var errs = errorsOf(err);
       if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }

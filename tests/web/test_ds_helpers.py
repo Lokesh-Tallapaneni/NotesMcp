@@ -659,7 +659,7 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     assert '<form id="create" class="hstack wrap">' in page
     assert (
         "parent_id: parent || null" in admin
-        and "/api/v1/projects/manage" in admin
+        and "NM.server.projects.manage(" in admin
         and 'action: "move"' in admin
     )
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
@@ -1267,7 +1267,7 @@ def test_no_page_script_asks_for_nav_counts_by_itself() -> None:
         f"{path.name}:{number}"
         for path in sorted(DS.parent.glob("*.js"))
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if 'NM.api("/api/v1/nav/counts")' in line
+        if "NM.server.nav.counts()" in line
     ]
     assert len(offenders) == 1 and offenders[0].startswith("ds.js:"), (
         offenders
@@ -1279,7 +1279,7 @@ _PAGES_BOOT = (
     " NM.api = function (u) { urls.push(u); pending += 1; peak = Math.max(peak, pending);"
     "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=')[1];"
     "     r({ tasks: [o, o + 1], next_offset: o + 2 < 8 ? o + 2 : null, total: 8, truncated: false }); }, 5); }); };"
-    " function urlFor(o) { return '/p?offset=' + o; }"
+    " function urlFor(o) { return NM.api('/p?offset=' + o); }"
 )
 
 

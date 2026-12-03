@@ -8,7 +8,7 @@
   var fail = NM.showError;
 
   function fetchWelcome() {
-    return Promise.all([NM.navCounts(), NM.api("/api/v1/agents/connected-keys")]);
+    return Promise.all([NM.navCounts(), NM.server.agents.connectedKeys()]);
   }
   function paintWelcome(r) {
     var n = r[0], keys = r[1].keys;
@@ -46,7 +46,7 @@
     }).join("") + "</ol>";
   }
   function fetchConnect() {
-    return NM.api("/api/v1/settings/sources");
+    return NM.server.settings.sources();
   }
   function paintConnect(d) {
     var cards = d.sources.filter(function (s) { return s.fields.length; });
@@ -92,7 +92,7 @@
     var go = e.target.closest("[data-run-sync]");
     if (go) {
       go.disabled = true; go.textContent = "Syncing…";
-      NM.api("/api/v1/sources/sync-source", { body: { name: chosen } }).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
+      NM.server.sources.syncSource(chosen).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
       return;
     }
   });
@@ -104,7 +104,7 @@
     $("err").textContent = "";
     var goBtn = $("connect-go");
     goBtn.disabled = true; goBtn.textContent = "Testing…";
-    NM.api("/api/v1/settings/sources/" + chosen, { body: { values: values } }).then(function (r) {
+    NM.server.settings.connectSource(chosen, values).then(function (r) {
       checked = r; stage = "check"; NM.refreshNav(); return loadConnect();
     }).catch(function (err) { goBtn.disabled = false; goBtn.textContent = "Test connection"; fail(err); });
   });

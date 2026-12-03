@@ -20,7 +20,7 @@
 
   /* Snooze, wake, complete and archive are fields of the one item edit: PATCH /items/{id}. */
   function edit(id, fields) {
-    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: fields });
+    return NM.server.items.edit(id, fields);
   }
 
   actions.undoSnooze = function (id, previous) {

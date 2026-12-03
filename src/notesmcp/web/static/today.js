@@ -1,4 +1,4 @@
-/* Today page: one fetch to /api/v1/today/view, rendered in place; actions re-fetch instead of reloading. */
+/* Today page: one fetch of the today view, rendered in place; actions re-fetch instead of reloading. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -137,7 +137,7 @@
     $("close-body").innerHTML = '<div class="skeleton s-69a0fd5"></div>';
     $("close-slip").hidden = true;
     if (!dlg.open) dlg.showModal();
-    return NM.api("/api/v1/today/close").then(function (c) {
+    return NM.server.today.close().then(function (c) {
       closeData = c;
       $("close-body").innerHTML = listOf("Done today", c.done, "Nothing finished yet.") + listOf("Still open from today", c.slipped, "Nothing slipped.") + listOf("Set for tomorrow", c.tomorrow, "Nothing planned for tomorrow.");
       $("close-slip").hidden = !c.slipped.some(function (r) { return !r.deadline; });
@@ -150,11 +150,11 @@
     if (!slip || !closeData) return;
     var ids = closeData.slipped.filter(function (r) { return !r.deadline; }).map(function (r) { return r.id; });
     slip.disabled = true;
-    NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/plan", { body: { day: "tomorrow" } }); }).then(function (res) {
+    NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, { day: "tomorrow" }); }).then(function (res) {
       slip.disabled = false;
       var moved = res.ok.length;
       NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
-        NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/plan", { body: { day: "none" } }); }).then(load);
+        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, { day: "none" }); }).then(load);
       } : null);
       $("close-dialog").close();
       return load();
@@ -169,7 +169,7 @@
   var refresh = NM.page({
     host: function () { return $("act"); },
     what: "Today",
-    load: function () { return NM.api("/api/v1/today/view"); },
+    load: function () { return NM.server.today.view(); },
     render: render,
     onError: revealBelowAct,
   });

@@ -87,8 +87,8 @@
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div class="u-pad-16"><div class="skeleton s-a9c5e7e"></div></div>';
     return Promise.all([
-      NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true"),
-      NM.api("/api/v1/record-search?q=" + encodeURIComponent(q) + "&limit=10")
+      NM.server.queries.search(q, 50, "auto", true),
+      NM.server.records.search(q, 10)
     ]).then(function (both) {
       if (mine !== newest) return;
       var d = both[0];
@@ -118,7 +118,7 @@
     if (imp && found) {
       var h = found.remote_hits[parseInt(imp.getAttribute("data-import"), 10)];
       imp.disabled = true;
-      NM.api("/api/v1/queries/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported: " + NM.plainTitle(h.title)); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
+      NM.server.queries.importRemote({ source: h.source, external_id: h.external_id }).then(function () { NM.toast("Imported: " + NM.plainTitle(h.title)); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
       return;
     }
   });

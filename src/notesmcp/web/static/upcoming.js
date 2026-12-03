@@ -54,9 +54,9 @@
     var soon = addDays(today(), 14), covered = r[0] <= today() && r[1] >= soon;
     return Promise.all([
       pager.load(),
-      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(serverTime(today(), "00:00")) + q),
-      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
-      covered ? Promise.resolve(null) : NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(today(), "00:00")) + "&due_before=" + encodeURIComponent(serverTime(soon, "00:00")) + "&limit=100&order_by=due&order=asc&compact=true&with_status=true"),
+      NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(serverTime(today(), "00:00")) + q),
+      NM.server.queries.findItems("is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
+      covered ? Promise.resolve(null) : NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(today(), "00:00")) + "&due_before=" + encodeURIComponent(serverTime(soon, "00:00")) + "&limit=100&order_by=due&order=asc&compact=true&with_status=true"),
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
       state.undated = res[2].total;
@@ -79,9 +79,9 @@
     var due = serverTime(day, "12:00");
     var was = state.tasks.concat(state.overdue).filter(function (t) { return t.id === id; })[0];
     var before = was && was.due_at ? was.due_at : null;
-    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: { due: due } }).then(function () {
+    return NM.server.items.edit(id, { due: due }).then(function () {
       NM.toast("Moved to " + NM.day(due) + (was ? ": " + NM.plainTitle(was.title) : ""), function () {
-        NM.api("/api/v1/items/" + id, { method: "PATCH", body: before ? { due: before } : { clear_due: true } }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
+        NM.server.items.edit(id, before ? { due: before } : { clear_due: true }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
       });
       return load();
     }).catch(function (e) {

@@ -118,7 +118,7 @@ def test_the_projects_page_restores_with_undo_and_shows_refusals_inline() -> Non
     admin = (
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "admin.js"
     ).read_text(encoding="utf-8")
-    assert "data-restore-project" in admin and "/api/v1/projects/unarchive" in admin
+    assert "data-restore-project" in admin and "NM.server.projects.unarchive(" in admin
     restore = admin[admin.index('t.closest("[data-restore-project]")') :]
     restore = restore[: restore.index("return;\n    }")]
     assert "NM.toast(" in restore and 'action: "archive"' in restore

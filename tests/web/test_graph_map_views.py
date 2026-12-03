@@ -98,7 +98,7 @@ def test_the_map_page_asks_for_clusters_first_and_expands_one_project() -> None:
     js = (
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "graph.js"
     ).read_text(encoding="utf-8")
-    assert '"/api/v1/graph?clusters=1"' in js and "c.total > c.threshold" in js
-    assert '"/api/v1/graph?view=map&project_id=" + encodeURIComponent(project)' in js
+    assert "NM.server.graph.clusters()" in js and "c.total > c.threshold" in js
+    assert "NM.server.graph.map(project)" in js
     assert '<button type="button" class="btn" data-expand="' in js  # a real button: keyboard
     assert "data-clusters" in js and "var MAX_CARDS = 120;" in js

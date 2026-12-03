@@ -1,5 +1,5 @@
 /* NotesMCP v3 shared client: API helper, status shapes, toast with undo, sidebar counts, new-item
-   dialog, theme and mobile menu. Pages fetch their own data from /api/v1/* and re-render in place. */
+   dialog, theme and mobile menu. Pages fetch their own data through NM.server (api.js) and re-render in place. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
@@ -200,8 +200,7 @@
   NM.findItemsPager = function (query, pageSize, keep) {
     var size = pageSize || 200;
     function read(cursor, got) {
-      var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
-      return NM.api(url).then(function (d) {
+      return NM.server.queries.findItems(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
         if (d.statuses) NM.seedStatuses(d.statuses);
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
@@ -541,7 +540,7 @@
     var batches = [];
     for (var i = 0; i < need.length; i += STATUS_BATCH) batches.push(need.slice(i, i + STATUS_BATCH));
     return Promise.all(batches.map(function (batch) {
-      return NM.api("/api/v1/tasks/statuses?ids=" + encodeURIComponent(batch.join(","))).then(function (found) {
+      return NM.server.tasks.statuses(batch).then(function (found) {
         batch.forEach(function (id) { statusCache[id] = { at: Date.now(), value: found[id] || null }; });
       });
     })).then(function () {
@@ -964,11 +963,11 @@
      Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
   /* Pages already read stay: a refresh reads up to ``want`` tasks. Once the first page says how many exist, the
      offsets of the others are known, so they are asked for together, not one after another. */
-  NM.readPages = function (want, d, urlFor) {
+  NM.readPages = function (want, d, pageFor) {
     if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
     var size = d.next_offset, stop = Math.min(want, d.total), offsets = [];
     for (var o = d.next_offset; o < stop; o += size) offsets.push(o);
-    return Promise.all(offsets.map(function (offset) { return NM.api(urlFor(offset)); })).then(function (pages) {
+    return Promise.all(offsets.map(function (offset) { return pageFor(offset); })).then(function (pages) {
       pages.forEach(function (p) { d.tasks = d.tasks.concat(p.tasks); });
       var last = pages[pages.length - 1];
       d.next_offset = last.next_offset; d.total = last.total; d.truncated = last.truncated;
@@ -1122,7 +1121,7 @@
   var countsInFlight = null;
   NM.navCounts = function () {
     if (!countsInFlight) {
-      countsInFlight = NM.api("/api/v1/nav/counts");
+      countsInFlight = NM.server.nav.counts();
       var done = function () { countsInFlight = null; };
       countsInFlight.then(done, done);
     }

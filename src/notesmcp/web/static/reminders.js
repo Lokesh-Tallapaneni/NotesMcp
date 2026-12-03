@@ -47,8 +47,8 @@
       if (!s.on || reminders.permission() !== "granted") return Promise.resolve([]);
       var now = Date.now();
       var lo = new Date(now - LATE_MS).toISOString(), hi = new Date(now + s.lead * 60000).toISOString();
-      var url = "/api/v1/queries/find-items?is_task=true&done=false&order_by=due&order=asc&limit=50&compact=true&due_after=" + encodeURIComponent(lo) + "&due_before=" + encodeURIComponent(hi);
-      return NM.api(url).then(function (r) {
+      var query = "is_task=true&done=false&order_by=due&order=asc&limit=50&compact=true&due_after=" + encodeURIComponent(lo) + "&due_before=" + encodeURIComponent(hi);
+      return NM.server.queries.findItems(query).then(function (r) {
         var seen = read(SEEN, {});
         var fresh = reminders.due(r.items, now, s.lead, seen);
         fresh.forEach(function (it) {

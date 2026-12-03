@@ -27,7 +27,7 @@
       var v = views[it.id];
       if (!v) {
         preview.innerHTML = '<div class="skeleton s-69a0fd5"></div>';
-        NM.api("/api/v1/items/" + it.id + "/view").then(function (d) {
+        NM.server.items.view(it.id).then(function (d) {
           views[it.id] = d;
           if (items[active] && items[active].id === it.id) showPreview(it);
         }).catch(function () { preview.innerHTML = '<p class="muted">No preview.</p>'; });
@@ -77,7 +77,7 @@
         }).catch(function () { items = []; paint(); });
         return;
       }
-      NM.api("/api/v1/palette?q=" + encodeURIComponent(input.value)).then(function (d) {
+      NM.server.palette.search(input.value).then(function (d) {
         if (mine !== seq) return;
         var found = d.items, firstHit = -1;
         if (input.value.trim() && !/^[>@#]/.test(input.value.trim())) {
@@ -98,7 +98,7 @@
       // With one item in scope, its view decides whether to offer Complete or Reopen, Pin or Unpin.
       if (ctx.ids.length === 1) {
         var asked = ctx.ids[0];
-        Promise.all([NM.api("/api/v1/items/" + asked + "/view"), NM.api("/api/v1/pins")]).then(function (r) {
+        Promise.all([NM.server.items.view(asked), NM.server.pins.list()]).then(function (r) {
           if (ctx.ids[0] !== asked) return;
           ctxView = Object.assign({}, r[0], { pinned: r[1].ids.indexOf(asked) !== -1 });
           ctx.title = r[0].item.title;
@@ -115,7 +115,7 @@
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
       else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
       else if (id === "create-key") location.href = "/settings?tab=keys";
-      else if (id === "sync-all") NM.api("/api/v1/sources/sync-all/wait", { body: {} }).then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
+      else if (id === "sync-all") NM.server.sources.syncAllAndWait().then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
     }
     function go(i, newTab) {
       if (!items[i]) return;
@@ -164,7 +164,7 @@
       current = a;
       var id = a.getAttribute("href").split("/")[2];
       if (cache[id]) { render(a, cache[id]); return; }
-      NM.api("/api/v1/items/" + id + "/view").then(function (v) { cache[id] = v; render(a, v); }).catch(function () { hide(); });
+      NM.server.items.view(id).then(function (v) { cache[id] = v; render(a, v); }).catch(function () { hide(); });
     }
     document.addEventListener("mouseover", function (e) {
       var a = linkOf(e.target);

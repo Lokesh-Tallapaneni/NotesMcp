@@ -61,9 +61,9 @@
             key = NM.uniqueKey();
           }
           prepared.request.idempotency_key = key;
-          return NM.api("/api/v1/items", { body: prepared.request }).then(function (created) {
+          return NM.server.items.create(prepared.request).then(function (created) {
             if (!prepared.parsed.repeat || !prepared.request.is_task) return created;
-            return NM.api("/api/v1/items/" + created.id + "/repeat", { body: { rule: prepared.parsed.repeat } }).then(function () { return created; });
+            return NM.server.items.repeat(created.id, prepared.parsed.repeat).then(function () { return created; });
           });
         });
       inflight = run;

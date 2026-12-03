@@ -17,9 +17,9 @@
   state.projGroup = "none";
   function fetchProjects() {
     return Promise.all([
-      NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }),
-      NM.api("/api/v1/queries/stats"),
-      NM.api("/api/v1/tasks/by-project"),
+      NM.server.projects.list({ include_archived: true, limit: 500 }),
+      NM.server.queries.stats(),
+      NM.server.tasks.byProject(),
     ]);
   }
   function paintProjects(r) {
@@ -87,15 +87,15 @@
     return a !== b && n(a) === n(b);
   }
   var tagPager = NM.pager(function (offset) {
-    return NM.api("/api/v1/tags/list", { body: { offset: offset || 0 } }).then(function (d) { return { items: d.tags, next: d.truncated ? d.next_offset : null, total: d.total }; });
+    return NM.server.tags.list({ offset: offset || 0 }).then(function (d) { return { items: d.tags, next: d.truncated ? d.next_offset : null, total: d.total }; });
   });
   if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
   function fetchTags(paged) {
     return Promise.all([
       paged ? Promise.resolve(tagPager) : tagPager.load(),
-      NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag", "status"], is_task: true } }),
-      NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag"], is_task: false } }),
-      NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag", "source"] } }),
+      NM.server.queries.summarize({ group_by: ["tag", "status"], is_task: true }),
+      NM.server.queries.summarize({ group_by: ["tag"], is_task: false }),
+      NM.server.queries.summarize({ group_by: ["tag", "source"] }),
     ]);
   }
   function paintTags(r) {
@@ -182,7 +182,7 @@
   }
   function fetchActivity(more) {
     if (!more) state.feed = [];
-    return NM.api("/api/v1/activity/feed?limit=50&offset=" + state.feed.length);
+    return NM.server.inbox.activity(50, state.feed.length);
   }
   function paintActivity(d) {
     state.feed = state.feed.concat(d.events);
@@ -193,7 +193,7 @@
 
   /* ---------------- sources ---------------- */
   function fetchSources() {
-    return Promise.all([NM.api("/api/v1/sources"), NM.api("/api/v1/sources/sync-rules")]);
+    return Promise.all([NM.server.sources.list(), NM.server.sources.syncRules()]);
   }
   function paintSources(r) {
     var d = r[0], rules = r[1], rows = d.sources;
@@ -241,14 +241,14 @@
     var t = e.target;
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
-    if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.api("/api/v1/inbox/changes/" + a.getAttribute("data-act-revert") + "/revert", { body: {} }).then(function () { NM.toast(NM.REVIEW.undone); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
+    if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.server.inbox.revert(a.getAttribute("data-act-revert")).then(function () { NM.toast(NM.REVIEW.undone); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
     if ((a = t.closest("[data-merge]"))) { confirmMerge(a.getAttribute("data-merge").split("|")); return; }
     var md = document.getElementById("merge-dialog");
     if (md && (t.closest("[data-merge-cancel]") || t === md)) { md.close(); return; }
     if ((a = t.closest("[data-merge-go]"))) {
       var from = a.getAttribute("data-from"), into = a.getAttribute("data-into");
       a.disabled = true; md.close();
-      run(NM.api("/api/v1/tags/manage", { body: { action: "merge", name: from, new_name: into } }), "Merged #" + from + " into #" + into);
+      run(NM.server.tags.manage({ action: "merge", name: from, new_name: into }), "Merged #" + from + " into #" + into);
       return;
     }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
@@ -262,22 +262,22 @@
       a.disabled = true;
       clear();
       // Restoring is undoable (archive it again); a taken name comes back as the server's sentence.
-      NM.api("/api/v1/projects/unarchive", { body: { project_id: rid } }).then(function (r) {
+      NM.server.projects.unarchive(rid).then(function (r) {
         NM.toast("Restored: " + rname + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
-          NM.api("/api/v1/projects/manage", { body: { action: "archive", project_id: rid } }).then(load).then(NM.refreshNav).catch(fail);
+          NM.server.projects.manage({ action: "archive", project_id: rid }).then(load).then(NM.refreshNav).catch(fail);
         });
         return load();
       }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); });
       return;
     }
-    if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/v1/projects/manage", { body: { action: "archive", project_id: a.getAttribute("data-archive") } }), "Archived: " + projectName(a)); return; }
+    if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.manage({ action: "archive", project_id: a.getAttribute("data-archive") }), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
-    if ((a = t.closest("[data-tagdel]"))) { run(NM.api("/api/v1/tags/manage", { body: { action: "delete", name: a.getAttribute("data-tagdel") } }), "Tag deleted"); return; }
+    if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.manage({ action: "delete", name: a.getAttribute("data-tagdel") }), "Tag deleted"); return; }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
-      NM.api("/api/v1/sources/sync-source", { body: { name: name } }).then(function (r) {
+      NM.server.sources.syncSource(name).then(function (r) {
         var msg = { ok: "Synced " + r.items_upserted + (r.items_upserted === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || r.outcome;
         NM.toast(msg);
         return load();
@@ -286,7 +286,7 @@
     }
     if (t.id === "sync-all") {
       t.disabled = true;
-      NM.api("/api/v1/sources/sync-all/wait", { body: {} }).then(function (r) {
+      NM.server.sources.syncAllAndWait().then(function (r) {
         var res = r.results, names = Object.keys(res), ok = names.filter(function (n) { return res[n].outcome === "ok"; }).length;
         var setup = names.filter(function (n) { return res[n].outcome === "not_configured"; }).length;
         NM.toast(names.length ? ok + " synced" + (setup ? ", " + setup + " need setup" : "") : "Nothing to sync");
@@ -311,7 +311,7 @@
     e.preventDefault();
     var input = e.target.elements.name, name = input.value.trim();
     if (!name) { fail(new Error("Type a tag name first.")); return; }
-    NM.api("/api/v1/tags/create", { body: { name: name } }).then(function (r) { input.value = ""; NM.toast(r.created ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
+    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(r.created ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
   });
   document.addEventListener("submit", function (e) {
     var f = e.target;
@@ -320,17 +320,17 @@
       var name = f.elements.name.value.trim();
       if (!name) return fail(new Error("Give the project a name."));
       var parent = f.elements.parent && f.elements.parent.value;
-      run(NM.api("/api/v1/projects/manage", { body: { action: "create", name: name, parent_id: parent || null } }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
+      run(NM.server.projects.manage({ action: "create", name: name, parent_id: parent || null }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
     } else if (f.hasAttribute("data-rename")) {
       var renamed = f.elements.name.value.trim();
       if (!renamed) return fail(new Error("Give the project a name."));
-      run(NM.api("/api/v1/projects/manage", { body: { action: "rename", project_id: f.getAttribute("data-rename"), name: renamed } }), "Renamed to " + renamed);
+      run(NM.server.projects.manage({ action: "rename", project_id: f.getAttribute("data-rename"), name: renamed }), "Renamed to " + renamed);
     } else if (f.hasAttribute("data-move-form")) {
       var to = f.elements.parent.options[f.elements.parent.selectedIndex];
-      run(NM.api("/api/v1/projects/manage", { body: { action: "move", project_id: f.getAttribute("data-move-form"), parent_id: to.value || null } }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
+      run(NM.server.projects.manage({ action: "move", project_id: f.getAttribute("data-move-form"), parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
-      run(NM.api("/api/v1/tags/manage", { body: { action: "rename", name: from, new_name: f.elements.new_name.value.trim() } }).then(function (r) {
+      run(NM.server.tags.manage({ action: "rename", name: from, new_name: f.elements.new_name.value.trim() }).then(function (r) {
         NM.toast(r.changed === false ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.new_name);
       }));
     }

@@ -1,4 +1,4 @@
-/* Tasks page: one fetch to /api/v1/tasks/view, then everything (tabs, grouping, filter, selection,
+/* Tasks page: one fetch of the tasks view, then everything (tabs, grouping, filter, selection,
    bulk actions, peek) happens in the browser; actions call the item APIs and re-fetch. */
 (function () {
   "use strict";
@@ -40,7 +40,7 @@
     box.disabled = !myName && !anyRemote;
     if (label) label.title = box.disabled ? "Set your name in Settings, Appearance, to filter your own tasks" : "";
   }
-  NM.api("/api/v1/settings/me").then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
+  NM.server.settings.me().then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
 
   var RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
   var ORDERS = [["default", "Default"], ["due", "Due date"], ["priority", "Priority"], ["title", "Title"]];
@@ -76,7 +76,7 @@
 
   // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
   function deleteView(id) {
-    NM.api("/api/v1/saved-views/" + id, { method: "DELETE" }).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+    NM.server.savedViews.remove(id).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
   }
 
   document.addEventListener("keydown", function (e) {
@@ -198,13 +198,13 @@
     return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
       '<span class="meta"> ' + (filtered ? "Filters cover the " + d.tasks.length + " loaded tasks of " + d.total + "." : d.tasks.length + " of " + d.total + " loaded") + "</span></div>";
   }
-  function pageUrl(offset) {
+  function pageQuery(offset) {
     var q = state.q.trim();
-    return "/api/v1/tasks/view?offset=" + offset + (state.showDone ? "&include_done=true" : "") + (q ? "&q=" + encodeURIComponent(q) : "");
+    return "offset=" + offset + (state.showDone ? "&include_done=true" : "") + (q ? "&q=" + encodeURIComponent(q) : "");
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
-    return NM.api(pageUrl(state.data.next_offset)).then(function (d) {
+    return NM.server.tasks.view(pageQuery(state.data.next_offset)).then(function (d) {
       var have = {};
       state.data.tasks.forEach(function (t) { have[t.id] = true; });
       state.data.tasks = state.data.tasks.concat(d.tasks.filter(function (t) { return !have[t.id]; }));
@@ -244,7 +244,7 @@
   }
   var peekTimer = null, PEEK_FETCH_DELAY_MS = 150;
   function peekRelationships(id) {
-    NM.api("/api/v1/items/" + id + "/relationships").then(function (r) {
+    NM.server.items.relationships(id).then(function (r) {
       var el = document.getElementById("peek-rel");
       if (!el || state.focus !== id) return;
       function list(title, nodes) {
@@ -292,13 +292,13 @@
     return load(true);
   }
   function loadViews() {
-    return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
+    return NM.server.savedViews.list().then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
   }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
   function fetchTasks(fresh) {
     var want = state.data && fresh !== true ? state.data.tasks.length : 0;
-    return NM.api(pageUrl(0)).then(function (first) { return NM.readPages(want, first, pageUrl); });
+    return NM.server.tasks.view(pageQuery(0)).then(function (first) { return NM.readPages(want, first, function (offset) { return NM.server.tasks.view(pageQuery(offset)); }); });
   }
   function paintTasks(d) {
     state.data = d;
@@ -496,7 +496,7 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.api("/api/v1/saved-views", { body: { name: name, state: currentState() } }).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    NM.server.savedViews.save(name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   loadViews();
   load();

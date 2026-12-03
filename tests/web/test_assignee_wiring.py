@@ -19,14 +19,16 @@ def _js(name: str) -> str:
 def test_the_item_page_edits_a_local_assignee_with_suggestions_and_undo() -> None:
     js = _js("item.js")
     assert 'id="assignee-in" list="assignee-list" maxlength="100"' in js
-    assert '"/assignee", { body: { assignee: next } }' in js and "/api/v1/queries/assignees" in js
+    assert (
+        "NM.server.items.assignee(v.item.id, next)" in js and "NM.server.queries.assignees()" in js
+    )
     assert "undoable ? function ()" in js[js.index('e.target.id !== "assignee-in"') :]
 
 
 def test_tasks_rows_show_the_assignee_and_mine_includes_my_name() -> None:
     js = _js("tasks.js")
     assert "if (t.assignee) bits.push(" in js
-    assert "state.mine && !isMine(t)" in js and "/api/v1/settings/me" in js
+    assert "state.mine && !isMine(t)" in js and "NM.server.settings.me()" in js
     assert "Set your name in Settings" in js
 
 
@@ -38,7 +40,7 @@ def test_bulk_and_palette_assign_through_one_action() -> None:
 
 def test_settings_sets_my_name() -> None:
     js = _js("settings.js")
-    assert 'id="me-form"' in js and '"/api/v1/settings/me", { method: "PUT"' in js
+    assert 'id="me-form"' in js and "NM.server.settings.setMe(" in js
 
 
 @pytest.mark.parametrize(
