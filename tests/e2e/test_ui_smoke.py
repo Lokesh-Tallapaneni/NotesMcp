@@ -957,7 +957,7 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
         def counts(route: Any) -> None:
             body = route.fetch().json()
             body["sources"] = [
-                {"name": "todoist", "state": state, "age_secs": 172800, "remote": True}
+                {"name": "todoist", "state": state, "last_sync_age_secs": 172800, "is_remote": True}
             ]
             route.fulfill(json=body)
 

@@ -1,4 +1,4 @@
-# ruff: noqa: E501, F811
+# ruff: noqa: F811
 """The pages read the server's one set of field names (paging, sources, task rows, events)."""
 
 from __future__ import annotations
@@ -148,11 +148,8 @@ def _task_rows(seeded: Seeded) -> dict[str, Any]:
         page.wait_for_selector(".task[data-id]")
         proj = page.locator(".task", has_text="Named row").locator(".t-proj").inner_text()
         meta = page.locator(".task", has_text="Named row").locator(".meta").inner_text()
-        page.goto(f"{seeded.base_url}/today")
-        page.wait_for_selector("#act .row")
-        today = page.locator("#act").inner_text()
         browser.close()
-    return {"proj": proj, "meta": meta, "today": today}
+    return {"proj": proj, "meta": meta}
 
 
 async def test_task_rows_show_project_and_tags_from_the_shared_names(seeded: Seeded) -> None:
