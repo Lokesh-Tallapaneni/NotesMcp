@@ -59,10 +59,11 @@ async def test_default_read_returns_compact_rows_with_total_and_next(
     for index in range(30):
         await _write(agg, project, "Company", {"name": f"Co {index:02d}"})
     first = await _find(agg, project, "Company")
-    assert (first["total"], first["shown"]) == (30, limits.RECORD_DEFAULT_LIMIT)
-    assert first["next"] is not None and len(first["rows"]) == 25
-    second = await _find(agg, project, "Company", cursor=first["next"])
-    assert (second["shown"], second["next"]) == (5, None)
+    assert first["total"] == 30 and len(first["rows"]) == limits.RECORD_DEFAULT_LIMIT
+    assert first["next_cursor"] is not None and first["truncated"] is True
+    assert "shown" not in first and "next" not in first
+    second = await _find(agg, project, "Company", cursor=first["next_cursor"])
+    assert (len(second["rows"]), second["next_cursor"], second["truncated"]) == (5, None, False)
     ids = {r["id"] for r in first["rows"]} | {r["id"] for r in second["rows"]}
     assert len(ids) == 30
 
@@ -209,7 +210,7 @@ async def test_limit_is_clamped_to_the_maximum_and_zero_is_refused(agg: Aggregat
     for index in range(limits.RECORD_MAX_LIMIT + 1):
         await _write(agg, project, "Company", {"name": f"C{index}"})
     found = await _find(agg, project, "Company", limit=500)
-    assert found["shown"] == limits.RECORD_MAX_LIMIT and found["next"] is not None
+    assert len(found["rows"]) == limits.RECORD_MAX_LIMIT and found["next_cursor"] is not None
 
 
 async def test_too_large_response_keeps_the_normal_shape_and_names_a_fix(
@@ -220,7 +221,7 @@ async def test_too_large_response_keeps_the_normal_shape_and_names_a_fix(
         await _write(agg, project, "Company", {"name": f"Company number {index}"})
     agg.settings.records_max_response_chars = 100
     found = await _find(agg, project, "Company")
-    assert found["rows"] == [] and found["shown"] == 0 and found["total"] == 5
+    assert found["rows"] == [] and found["truncated"] is True and found["total"] == 5
     assert found["error"]["code"] == "too_large"
     assert "limit" in found["error"]["hint"] and "filter" in found["error"]["hint"]
 

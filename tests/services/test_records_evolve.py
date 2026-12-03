@@ -73,7 +73,8 @@ async def test_a_report_mode_write_records_its_violations_and_a_fix_clears_them(
     project, _ = await _setup(agg)
     bad = await _write(agg, project, {"n": -1})
     listed = await record_history.list_violations(agg, project, "Loose")
-    assert listed["total"] == 1
+    assert listed["total"] == 1 and listed["truncated"] is False
+    assert listed["next_offset"] is None and "shown" not in listed
     (row,) = listed["rows"]
     assert row["id"] == bad.record["id"] and row["errors"][0]["rule"] == "minimum"
     assert row["summary"]["id"] == bad.record["id"]
@@ -156,7 +157,7 @@ async def test_a_rejected_write_is_logged_with_its_payload_and_errors(
     with pytest.raises(RecordValidationError):
         await _write(agg, project, {"n": -5})
     log = await record_history.list_failures(agg, project)
-    assert log["total"] == 1
+    assert log["total"] == 1 and log["truncated"] is False and "shown" not in log
     (entry,) = log["entries"]
     assert entry["type_name"] == "Loose" and entry["count"] == 1 and entry["author"] == AUTHOR
     assert entry["payload"]["values"] == {"n": -5}

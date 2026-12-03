@@ -72,12 +72,12 @@ def test_a_search_finds_records_in_any_project_by_their_text(client: TestClient)
 def test_a_search_is_limited_and_says_how_many_matched(client: TestClient) -> None:  # noqa: F811
     _world(client)
     found = _search(client, "e", limit=2)
-    assert found["shown"] == 2 and found["total"] > 2
+    assert len(found["rows"]) == 2 and found["total"] > 2 and found["truncated"] is True
 
 
 def test_a_blank_or_unmatched_search_returns_nothing(client: TestClient) -> None:  # noqa: F811
     _world(client)
-    assert _search(client, "zebra") == {"total": 0, "shown": 0, "rows": []}
+    assert _search(client, "zebra") == {"total": 0, "truncated": False, "rows": []}
     assert _search(client, "%20%20")["rows"] == []
 
 

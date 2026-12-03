@@ -58,10 +58,10 @@ async def test_q_combines_with_filters_and_paging(agg: AggregatorService) -> Non
     both = await _names(agg, project, q="o", filters=[RecordFilter("name", "contains", "goo")])
     assert both == ["Google"]
     first = await record_reads.find_records(agg, project, "Company", q="e", limit=1)
-    assert first["total"] >= 2 and first["next"] is not None
+    assert first["total"] >= 2 and first["next_cursor"] is not None
     with pytest.raises(RecordValidationError):
         await record_reads.find_records(
-            agg, project, "Company", q="zebra", cursor=first["next"], limit=1
+            agg, project, "Company", q="zebra", cursor=first["next_cursor"], limit=1
         )
 
 

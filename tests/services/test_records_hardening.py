@@ -188,4 +188,4 @@ async def test_the_cap_counts_real_characters_not_escaped_ones(agg: AggregatorSe
         await _write(agg, project, "Company", {"name": f"తెలుగు {index} " * 15})
     agg.settings.records_max_response_chars = 1_500
     found = await record_reads.find_records(agg, project, "Company")
-    assert "error" not in found and found["shown"] == 3
+    assert "error" not in found and len(found["rows"]) == 3 and found["truncated"] is False and "shown" not in found
