@@ -256,11 +256,10 @@ private fun Headline(detail: ItemDetail) {
     )
 }
 
-/** The page title says what this is: its project, else "Task" or "Note"; "Item" only while loading. */
+/** The page title says what this is, "Task" or "Note" ("Item" only while loading); the project is a detail below. */
 @Composable
 private fun headerTitle(detail: ItemDetail?): String = when {
     detail == null -> stringResource(R.string.item_title)
-    detail.projectName != null -> detail.projectName
     detail.isTask -> stringResource(R.string.item_task)
     else -> stringResource(R.string.item_note)
 }

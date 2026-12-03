@@ -1,0 +1,116 @@
+package app.notesmcp.android.ui.feature
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.RecordRuleError
+import app.notesmcp.android.data.repository.RecordEditor
+import app.notesmcp.android.domain.model.RecordDetail
+import app.notesmcp.android.domain.model.RecordFieldDef
+import app.notesmcp.android.domain.model.RecordFieldKind
+import app.notesmcp.android.domain.model.RecordRef
+import app.notesmcp.android.domain.model.RecordSaved
+import app.notesmcp.android.domain.model.RecordTypeDefinition
+import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.records.RecordFormRoute
+import app.notesmcp.android.ui.feature.records.RecordFormViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class RecordFormScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val job = RecordTypeDefinition(
+        "Job",
+        listOf(
+            RecordFieldDef("title", RecordFieldKind.TEXT, required = true),
+            RecordFieldDef("status", RecordFieldKind.ENUM, options = listOf("applied", "offer")),
+            RecordFieldDef("company", RecordFieldKind.REFERENCE, targetType = "Company"),
+            RecordFieldDef("tags", RecordFieldKind.LIST, item = RecordFieldDef("i", RecordFieldKind.TEXT)),
+            RecordFieldDef("applied_on", RecordFieldKind.DATE)
+        ),
+        summaryFields = listOf("title")
+    )
+
+    private class FakeEditor(private val definition: RecordTypeDefinition) : RecordEditor {
+        var result: AppResult<RecordSaved> = AppResult.Success(RecordSaved("r1", "Backend", true))
+        val sent = mutableListOf<Map<String, FieldInput>>()
+
+        override suspend fun definition(projectId: String, typeName: String) = AppResult.Success(definition)
+
+        override suspend fun save(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            inputs: Map<String, FieldInput>,
+            editing: RecordDetail?
+        ): AppResult<RecordSaved> {
+            sent += inputs
+            return result
+        }
+
+        override suspend fun pick(projectId: String, typeName: String, text: String) =
+            AppResult.Success(emptyList<RecordRef>())
+    }
+
+    private val editor = FakeEditor(job)
+    private val saved = mutableListOf<RecordSaved>()
+
+    private fun show() = rule.setContent {
+        AppTheme(dark = false, reduceMotion = true) {
+            RecordFormRoute(
+                viewModel = RecordFormViewModel(editor, "p1", "Job", null) { AppResult.Failure(AppError.NotFound) },
+                typeName = "Job",
+                onBack = {},
+                onSaved = { record, _ -> saved += record }
+            )
+        }
+    }
+
+    @Test
+    fun everyFieldOfTheTypeGetsAnInputItsKindCallsFor() {
+        show()
+        rule.onNodeWithText("New Job").assertIsDisplayed()
+        rule.onNodeWithText("Title *").assertIsDisplayed()
+        rule.onNodeWithText("applied").assertExists()
+        rule.onNodeWithText("offer").assertExists()
+        rule.onNodeWithText("Find Company").assertExists()
+        rule.onNodeWithText("One per line").assertExists()
+        rule.onNodeWithText("YYYY-MM-DD").assertExists()
+    }
+
+    @Test
+    fun whatIsTypedIsSentUntouchedWhenSaveIsTapped() {
+        show()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("Backend")
+        rule.onNodeWithText("offer").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(FieldInput.Text("Backend"), editor.sent.single()["title"])
+        assertEquals(FieldInput.Text("offer"), editor.sent.single()["status"])
+        assertEquals(listOf(RecordSaved("r1", "Backend", true)), saved)
+    }
+
+    @Test
+    fun theServersSentenceAppearsUnderTheFieldItRefused() {
+        editor.result = AppResult.Failure(
+            AppError.RecordRejected(listOf(RecordRuleError("title", "required", null, null, emptyList())))
+        )
+        show()
+        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Title is required.").assertExists()
+        assertEquals(emptyList<RecordSaved>(), saved)
+    }
+}

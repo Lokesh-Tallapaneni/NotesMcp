@@ -1,0 +1,133 @@
+package app.notesmcp.android.ui.feature.records
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.RecordRuleError
+import app.notesmcp.android.data.repository.RecordEditor
+import app.notesmcp.android.domain.format.RecordSentences
+import app.notesmcp.android.domain.model.RecordDetail
+import app.notesmcp.android.domain.model.RecordRef
+import app.notesmcp.android.domain.model.RecordSaved
+import app.notesmcp.android.domain.model.RecordTypeDefinition
+import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.domain.record.RecordForm
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Everything the record form shows. The phone keeps no rules of its own: errors here are the server's. */
+data class RecordFormState(
+    val definition: RecordTypeDefinition? = null,
+    val editing: RecordDetail? = null,
+    val inputs: Map<String, FieldInput> = emptyMap(),
+    /** The server's sentences for each field it refused, keyed by field name. */
+    val fieldErrors: Map<String, String> = emptyMap(),
+    /** Rule breaks that are not about one of the form's fields. */
+    val formMessage: String? = null,
+    /** A failure that is not a rule break (offline, view-only key, server trouble). */
+    val error: AppError? = null,
+    val loadError: AppError? = null,
+    val saving: Boolean = false,
+    val saved: RecordSaved? = null,
+    /** The records a reference field's search found, by field name. */
+    val matches: Map<String, List<RecordRef>> = emptyMap()
+) {
+    val loading: Boolean get() = definition == null && loadError == null
+}
+
+/** Asks for each field of a record type, sends what was typed and shows what the server says back. */
+class RecordFormViewModel(
+    private val editor: RecordEditor,
+    private val projectId: String,
+    private val typeName: String,
+    private val recordId: String?,
+    private val loadRecord: suspend (String) -> AppResult<RecordDetail>
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(RecordFormState())
+    val state: StateFlow<RecordFormState> = mutableState.asStateFlow()
+
+    init {
+        load()
+    }
+
+    fun load() {
+        mutableState.update { it.copy(loadError = null) }
+        viewModelScope.launch {
+            val definition = when (val result = editor.definition(projectId, typeName)) {
+                is AppResult.Success -> result.value
+                is AppResult.Failure -> return@launch fail(result.error)
+            }
+            val record = recordId?.let { id ->
+                when (val result = loadRecord(id)) {
+                    is AppResult.Success -> result.value
+                    is AppResult.Failure -> return@launch fail(result.error)
+                }
+            }
+            mutableState.update {
+                val inputs = RecordForm.initial(definition.fields, record?.values.orEmpty(), record?.picked.orEmpty())
+                it.copy(definition = definition, editing = record, inputs = inputs)
+            }
+        }
+    }
+
+    fun edit(path: List<String>, input: FieldInput) {
+        val field = path.first()
+        mutableState.update {
+            it.copy(
+                inputs = RecordForm.set(it.inputs, path, input),
+                fieldErrors = it.fieldErrors - field,
+                matches = if (input is FieldInput.Picked) it.matches - field else it.matches
+            )
+        }
+    }
+
+    fun search(field: String, text: String) {
+        val target = mutableState.value.definition?.fields?.firstOrNull { it.name == field }?.referenceTarget ?: return
+        viewModelScope.launch {
+            val found = (editor.pick(projectId, target, text) as? AppResult.Success)?.value.orEmpty()
+            mutableState.update { it.copy(matches = it.matches + (field to found)) }
+        }
+    }
+
+    fun submit() {
+        val current = mutableState.value
+        val definition = current.definition ?: return
+        if (current.saving) return
+        mutableState.update { it.copy(saving = true, error = null, formMessage = null, fieldErrors = emptyMap()) }
+        viewModelScope.launch {
+            when (val result = editor.save(projectId, definition, current.inputs, current.editing)) {
+                is AppResult.Success -> mutableState.update { it.copy(saving = false, saved = result.value) }
+                is AppResult.Failure -> rejected(definition, result.error)
+            }
+        }
+    }
+
+    /** The screen has reacted to [RecordFormState.saved]; it is not reported again. */
+    fun savedShown() = mutableState.update { it.copy(saved = null) }
+
+    private fun fail(error: AppError) = mutableState.update { it.copy(loadError = error) }
+
+    private fun rejected(definition: RecordTypeDefinition, error: AppError) {
+        if (error !is AppError.RecordRejected) {
+            mutableState.update { it.copy(saving = false, error = error) }
+            return
+        }
+        val names = definition.fields.map { it.name }.toSet()
+        val (known, loose) = error.errors.partition { fieldOf(it) in names }
+        mutableState.update {
+            it.copy(
+                saving = false,
+                fieldErrors = known.groupBy(::fieldOf).mapValues { (_, errors) -> sentences(errors) },
+                formMessage = sentences(loose).ifEmpty { null }
+            )
+        }
+    }
+
+    private fun fieldOf(error: RecordRuleError) = error.path.split('.', '[').first()
+
+    private fun sentences(errors: List<RecordRuleError>) = errors.joinToString(" ") { RecordSentences.say(it) }
+}

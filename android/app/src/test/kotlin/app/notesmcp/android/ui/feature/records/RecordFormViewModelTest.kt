@@ -1,0 +1,179 @@
+package app.notesmcp.android.ui.feature.records
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.RecordRuleError
+import app.notesmcp.android.data.repository.RecordEditor
+import app.notesmcp.android.domain.model.RecordDetail
+import app.notesmcp.android.domain.model.RecordFieldDef
+import app.notesmcp.android.domain.model.RecordFieldKind
+import app.notesmcp.android.domain.model.RecordRef
+import app.notesmcp.android.domain.model.RecordSaved
+import app.notesmcp.android.domain.model.RecordTypeDefinition
+import app.notesmcp.android.domain.record.FieldInput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RecordFormViewModelTest {
+    private val job = RecordTypeDefinition(
+        "Job",
+        listOf(
+            RecordFieldDef("title", RecordFieldKind.TEXT, required = true),
+            RecordFieldDef("company", RecordFieldKind.REFERENCE, targetType = "Company")
+        ),
+        summaryFields = listOf("title")
+    )
+
+    private class FakeEditor(private val definition: AppResult<RecordTypeDefinition>) : RecordEditor {
+        var saveResult: AppResult<RecordSaved> = AppResult.Success(RecordSaved("r9", "Backend", true))
+        var matches: List<RecordRef> = emptyList()
+        val sent = mutableListOf<Pair<Map<String, FieldInput>, RecordDetail?>>()
+
+        override suspend fun definition(projectId: String, typeName: String) = definition
+
+        override suspend fun save(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            inputs: Map<String, FieldInput>,
+            editing: RecordDetail?
+        ): AppResult<RecordSaved> {
+            sent += inputs to editing
+            return saveResult
+        }
+
+        override suspend fun pick(projectId: String, typeName: String, text: String) = AppResult.Success(matches)
+    }
+
+    private fun detail() = RecordDetail(
+        id = "r1",
+        title = "Backend",
+        projectId = "p1",
+        projectName = "Jobs",
+        typeName = "Job",
+        fields = emptyList(),
+        references = emptyList(),
+        referencedBy = emptyList(),
+        links = emptyList(),
+        violations = emptyList(),
+        definition = job,
+        values = mapOf("title" to "Backend"),
+        picked = mapOf("company" to listOf(RecordRef("c1", "Acme")))
+    )
+
+    private val editor = FakeEditor(AppResult.Success(job))
+
+    @Before
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun model(recordId: String? = null, load: AppResult<RecordDetail> = AppResult.Success(detail())) =
+        RecordFormViewModel(editor, "p1", "Job", recordId) { load }
+
+    @Test
+    fun `a new record starts with empty inputs for the type's fields`() {
+        val state = model().state.value
+        assertEquals(job, state.definition)
+        assertEquals(FieldInput.Text(""), state.inputs["title"])
+        assertEquals(FieldInput.Picked(), state.inputs["company"])
+        assertNull(state.editing)
+    }
+
+    @Test
+    fun `an existing record starts with its stored values and picked records`() {
+        val state = model("r1").state.value
+        assertEquals(FieldInput.Text("Backend"), state.inputs["title"])
+        assertEquals(FieldInput.Picked(listOf(RecordRef("c1", "Acme"))), state.inputs["company"])
+        assertEquals("r1", state.editing?.id)
+    }
+
+    @Test
+    fun `a definition that cannot be read shows the load error and no form`() {
+        val failing = FakeEditor(AppResult.Failure(AppError.Offline))
+        val model = RecordFormViewModel(failing, "p1", "Job", null) { AppResult.Success(detail()) }
+        assertEquals(AppError.Offline, model.state.value.loadError)
+        assertNull(model.state.value.definition)
+    }
+
+    @Test
+    fun `typing replaces one input and clears that field's error`() {
+        val model = model()
+        editor.saveResult = AppResult.Failure(
+            AppError.RecordRejected(listOf(RecordRuleError("title", "required", null, null, emptyList())))
+        )
+        model.submit()
+        assertEquals("Title is required.", model.state.value.fieldErrors["title"])
+        model.edit(listOf("title"), FieldInput.Text("x"))
+        assertEquals(FieldInput.Text("x"), model.state.value.inputs["title"])
+        assertNull(model.state.value.fieldErrors["title"])
+    }
+
+    @Test
+    fun `a saved record is reported once and the form stops saving`() {
+        val model = model()
+        model.edit(listOf("title"), FieldInput.Text("Backend"))
+        model.submit()
+        assertEquals(RecordSaved("r9", "Backend", true), model.state.value.saved)
+        assertFalse(model.state.value.saving)
+        model.savedShown()
+        assertNull(model.state.value.saved)
+    }
+
+    @Test
+    fun `an edit is sent with the record being changed`() {
+        val model = model("r1")
+        model.submit()
+        assertEquals("r1", editor.sent.single().second?.id)
+    }
+
+    @Test
+    fun `rejections go under their field and the rest reads as one form message`() {
+        val model = model()
+        editor.saveResult = AppResult.Failure(
+            AppError.RecordRejected(
+                listOf(
+                    RecordRuleError("title", "required", null, null, emptyList()),
+                    RecordRuleError("title", "min_length", "3", "a", emptyList()),
+                    RecordRuleError("surprise", "unknown_field", null, null, emptyList())
+                )
+            )
+        )
+        model.submit()
+        assertEquals("Title is required. Title needs at least 3 characters.", model.state.value.fieldErrors["title"])
+        assertEquals("Surprise is not a field of this type.", model.state.value.formMessage)
+        assertNull(model.state.value.saved)
+    }
+
+    @Test
+    fun `an error that is not about a rule is kept for the form to explain`() {
+        val model = model()
+        editor.saveResult = AppResult.Failure(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE))
+        model.submit()
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE), model.state.value.error)
+        assertFalse(model.state.value.saving)
+    }
+
+    @Test
+    fun `searching a reference field lists matches and picking one sets the input`() {
+        val model = model()
+        editor.matches = listOf(RecordRef("c1", "Acme"))
+        model.search("company", "ac")
+        assertEquals(listOf(RecordRef("c1", "Acme")), model.state.value.matches["company"])
+        model.edit(listOf("company"), FieldInput.Picked(listOf(RecordRef("c1", "Acme"))))
+        assertNotNull(model.state.value.inputs["company"])
+        assertTrue(model.state.value.matches["company"].isNullOrEmpty())
+    }
+}

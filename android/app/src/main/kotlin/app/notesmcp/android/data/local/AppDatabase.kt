@@ -9,6 +9,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 private const val DATABASE_NAME = "notesmcp.db"
 
+/** Version 6 keeps the number of agent changes waiting for review, which the Menu entry badges like the web. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `nav_counts` ADD COLUMN `review` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** Version 5 keeps a local task's assignee (free text) for the Tasks rows and "Assigned to me". */
 val MIGRATION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -57,7 +64,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         SnapshotEntity::class,
         OutboxEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -74,7 +81,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

@@ -51,7 +51,9 @@ data class NavCountsEntity(
     val notes: Int,
     val today: Int,
     val sourcesAttention: Int,
-    val timezone: String?
+    val timezone: String?,
+    /** Agent changes waiting for review: what the web badges on Menu. */
+    val review: Int = 0
 )
 
 @Entity(tableName = "sync_state")

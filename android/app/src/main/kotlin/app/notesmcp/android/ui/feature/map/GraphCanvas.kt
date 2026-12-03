@@ -1,0 +1,198 @@
+package app.notesmcp.android.ui.feature.map
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.task.GraphLayout
+import app.notesmcp.android.domain.task.GraphPlacement
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.AppColors
+
+const val GRAPH_CANVAS_TAG = "map-graph"
+
+private const val MIN_ZOOM = 0.3f
+private const val MAX_ZOOM = 3f
+
+// A wide graph opens no smaller than this, so its text stays readable; the rest is a drag away.
+private const val OPENING_MIN_ZOOM = 0.6f
+private const val NODE_WIDTH_DP = 168f
+private const val NODE_HEIGHT_DP = 52f
+private const val GAP_X_DP = 64f
+private const val GAP_Y_DP = 12f
+private const val MARGIN_DP = 16f
+private const val TEXT_PADDING_DP = 8f
+private const val ARROW_DP = 7f
+private const val CORNER_DP = 6f
+private const val BORDER_DP = 2f
+private const val LINE_DP = 1.5f
+private const val TITLE_LINES = 2
+private const val HALF = 2
+
+/**
+ * Where things sit, in pixels: sizes are given in dp and scaled by [unit] (the screen density), so a box is as large
+ * as the text it holds on any screen. [nodeHeight] already includes the text's own height and padding.
+ */
+internal class GraphGeometry(unit: Float, val nodeHeight: Float = NODE_HEIGHT_DP * unit) {
+    val nodeWidth = NODE_WIDTH_DP * unit
+    val gapX = GAP_X_DP * unit
+    val gapY = GAP_Y_DP * unit
+    val margin = MARGIN_DP * unit
+    val padding = TEXT_PADDING_DP * unit
+
+    fun bounds(placement: GraphPlacement): Rect {
+        val left = margin + placement.column * (nodeWidth + gapX)
+        val top = margin + placement.row * (nodeHeight + gapY)
+        return Rect(left, top, left + nodeWidth, top + nodeHeight)
+    }
+
+    fun contentWidth(layout: GraphLayout): Float =
+        2 * margin + layout.columns * nodeWidth + (layout.columns - 1).coerceAtLeast(0) * gapX
+}
+
+/** The task under [point] (in graph pixels), or null. */
+internal fun GraphLayout.nodeAt(point: Offset, geometry: GraphGeometry = GraphGeometry(1f)): GraphPlacement? =
+    placements.firstOrNull { geometry.bounds(it).contains(point) }
+
+/**
+ * The dependency graph: a box per task in columns (blockers on the left), an arrow from each blocker to the task it
+ * holds up. It opens fitted to the screen's width; drag to move, pinch to zoom, tap a task to open it. The list view
+ * stays the accessible, searchable form.
+ */
+@Composable
+fun GraphCanvas(layout: GraphLayout, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    val measurer = rememberTextMeasurer()
+    val style = AppTheme.type.secondary.copy(color = colors.ink)
+    val density = LocalDensity.current
+    // Two lines of the current font, so a box is never shorter than the text it holds (large system fonts too).
+    val geometry = remember(density, style) {
+        val twoLines = measurer.measure(AnnotatedString("Ag\nAg"), style).size.height
+        GraphGeometry(density.density, nodeHeight = twoLines + HALF * TEXT_PADDING_DP * density.density)
+    }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var moved by remember { mutableStateOf(false) }
+    val description =
+        pluralStringResource(R.plurals.map_graph_description, layout.placements.size, layout.placements.size)
+    val byId = remember(layout) { layout.placements.associateBy { it.node.id } }
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .testTag(GRAPH_CANVAS_TAG)
+            .semantics { contentDescription = description }
+            .onSizeChanged { size ->
+                // Until the reader moves it, the graph fits the width: not past its size, not too small to read.
+                if (!moved && size.width > 0) {
+                    scale = (size.width / geometry.contentWidth(layout)).coerceIn(OPENING_MIN_ZOOM, 1f)
+                    pan = Offset.Zero
+                }
+            }
+            .pointerInput(layout) {
+                detectTransformGestures { centroid, drag, zoom, _ ->
+                    moved = true
+                    val next = (scale * zoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                    // Keep the point under the fingers where it is while zooming.
+                    pan = (pan - centroid) * (next / scale) + centroid + drag
+                    scale = next
+                }
+            }
+            .pointerInput(layout, geometry) {
+                detectTapGestures { tap -> layout.nodeAt((tap - pan) / scale, geometry)?.let { onOpen(it.node.id) } }
+            }
+    ) {
+        withTransform({
+            translate(pan.x, pan.y)
+            scale(scale, scale, Offset.Zero)
+        }) {
+            layout.edges.forEach { (from, to) ->
+                val a = byId[from]?.let(geometry::bounds) ?: return@forEach
+                val b = byId[to]?.let(geometry::bounds) ?: return@forEach
+                drawEdge(a, b, colors.ink3, geometry)
+            }
+            val paint = NodePaint(measurer, style, colors, geometry)
+            layout.placements.forEach { drawNode(geometry.bounds(it), it, paint) }
+        }
+    }
+}
+
+private fun DrawScope.drawEdge(from: Rect, to: Rect, color: Color, geometry: GraphGeometry) {
+    val start = Offset(from.right, from.center.y)
+    val end = Offset(to.left, to.center.y)
+    val bend = (end.x - start.x).coerceAtLeast(geometry.gapX) / HALF
+    val path = Path().apply {
+        moveTo(start.x, start.y)
+        cubicTo(start.x + bend, start.y, end.x - bend, end.y, end.x, end.y)
+    }
+    drawPath(path, color, style = Stroke(width = LINE_DP * density))
+    val arrow = ARROW_DP * density
+    val head = Path().apply {
+        moveTo(end.x, end.y)
+        lineTo(end.x - arrow, end.y - arrow / HALF)
+        lineTo(end.x - arrow, end.y + arrow / HALF)
+        close()
+    }
+    drawPath(head, color)
+}
+
+/** What a node is drawn with: the text tools, the theme colours and the sizes. */
+private class NodePaint(
+    val measurer: TextMeasurer,
+    val style: TextStyle,
+    val colors: AppColors,
+    val geometry: GraphGeometry
+)
+
+private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, paint: NodePaint) {
+    val colors = paint.colors
+    val geometry = paint.geometry
+    val accent = when (placement.node.status) {
+        TaskStatus.DONE -> colors.positive
+        TaskStatus.OVERDUE -> colors.signal
+        TaskStatus.WAITING -> colors.wait
+        else -> colors.lineStrong
+    }
+    val corner = CornerRadius(CORNER_DP * density, CORNER_DP * density)
+    drawRoundRect(colors.surface, box.topLeft, box.size, corner)
+    drawRoundRect(accent, box.topLeft, box.size, corner, style = Stroke(width = BORDER_DP * density))
+    val text = paint.measurer.measure(
+        placement.node.title,
+        paint.style,
+        overflow = TextOverflow.Ellipsis,
+        maxLines = TITLE_LINES,
+        constraints = Constraints(maxWidth = (box.width - HALF * geometry.padding).toInt())
+    )
+    drawText(text, topLeft = Offset(box.left + geometry.padding, box.top + (box.height - text.size.height) / HALF))
+}

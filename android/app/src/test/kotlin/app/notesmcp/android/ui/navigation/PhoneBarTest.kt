@@ -28,9 +28,16 @@ class PhoneBarTest {
     @Test
     fun `the menu groups follow the web sidebar and Settings is pinned`() {
         val groups = Destination.menuGroups()
-        assertEquals(listOf(Destination.UPCOMING, Destination.SEARCH), groups[0].destinations)
+        assertEquals(listOf(Destination.REVIEW, Destination.UPCOMING, Destination.SEARCH), groups[0].destinations)
         assertEquals(
-            listOf(Destination.PROJECTS, Destination.TREE, Destination.MAP, Destination.INSIGHTS, Destination.TAGS),
+            listOf(
+                Destination.PROJECTS,
+                Destination.RECORDS,
+                Destination.TREE,
+                Destination.MAP,
+                Destination.INSIGHTS,
+                Destination.TAGS
+            ),
             groups[1].destinations
         )
         assertEquals(

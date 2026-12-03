@@ -29,4 +29,33 @@ class InboxBadgeTest {
         assertEquals(7, inboxBadge(counts, null)?.inbox)
         assertNull(inboxBadge(null, null))
     }
+
+    @Test
+    fun `the Menu badge is the number of changes waiting for review`() {
+        assertEquals(4, menuBadge(counts.copy(review = 4)))
+        assertEquals(0, menuBadge(counts))
+        assertEquals(0, menuBadge(null))
+    }
+
+    @Test
+    fun `the Inbox list leaves the review count alone`() {
+        val list = InboxContent(emptyList(), emptyList(), emptyList())
+        assertEquals(4, inboxBadge(counts.copy(review = 4), list)?.review)
+    }
+
+    @Test
+    fun `only the counts that need you carry a badge`() {
+        val all = counts.copy(review = 3)
+        assertEquals(1, badgeCount(Destination.TODAY, all))
+        assertEquals(7, badgeCount(Destination.INBOX, all))
+        assertEquals(3, badgeCount(Destination.REVIEW, all))
+        assertEquals(1, badgeCount(Destination.SOURCES, all))
+    }
+
+    @Test
+    fun `Tasks and Notes count everything, so they carry no badge`() {
+        assertEquals(0, badgeCount(Destination.TASKS, counts))
+        assertEquals(0, badgeCount(Destination.NOTES, counts))
+        assertEquals(0, badgeCount(Destination.TASKS, null))
+    }
 }

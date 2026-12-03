@@ -31,6 +31,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.PendingBadge
+import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -54,7 +55,7 @@ fun QueueScreen(state: QueueUiState, onEvent: (QueueEvent) -> Unit, onBack: () -
                     start = Spacing.lg,
                     top = Spacing.lg,
                     end = Spacing.lg,
-                    bottom = Sizes.fabClearance
+                    bottom = listBottomPadding()
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {

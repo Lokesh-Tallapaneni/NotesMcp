@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.designsystem.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +19,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -29,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -58,60 +70,69 @@ fun BottomNavBar(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
+    val slots = remember { mutableStateMapOf<String, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
     Column(modifier.background(colors.surface)) {
         Divider()
         // Each item is at least the bar height and may grow with the font; the bar wraps them. An item must not use
         // fillMaxHeight here: the bar has no fixed height, so that would stretch it over the whole screen.
-        Row(Modifier.fillMaxWidth().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-            entries.forEach { entry ->
-                val selected = entry.key == selectedKey
-                TouchTarget(
-                    onClick = { onSelect(entry.key) },
-                    role = Role.Tab,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = Sizes.tabBarHeight)
-                        .semantics { this.selected = selected }
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { origin = it.positionInWindow() }) {
+            SlidingChip(slots[selectedKey], origin, colors.selected, Radii.full, NAV_PILL_TAG)
+            Row(Modifier.fillMaxWidth().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
+                entries.forEach { entry ->
+                    val selected = entry.key == selectedKey
+                    val tint by animateColorAsState(
+                        if (selected) colors.ink else colors.ink2,
+                        Motion.feedback(Motion.FAST),
+                        label = "navTint"
+                    )
+                    TouchTarget(
+                        onClick = { onSelect(entry.key) },
+                        role = Role.Tab,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Sizes.tabBarHeight)
+                            .semantics { this.selected = selected }
                     ) {
-                        // The selected place gets a pill behind its icon; the label keeps one weight so its width
-                        // never changes and a long label at large font cannot push into its neighbour.
-                        // Only the pill is clipped: the badge sits outside it, so it is never cut.
-                        Box {
-                            Box(
-                                Modifier
-                                    .clip(Radii.full)
-                                    .background(if (selected) colors.selected else Color.Transparent)
-                                    .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
-                            ) {
-                                AppIcon(
-                                    entry.iconRes,
-                                    tint = if (selected) colors.ink else colors.ink2,
-                                    size = BAR_ICON
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            // The selected place gets a pill behind its icon that slides from where it was. The label
+                            // keeps one weight so its width never changes and a long label at large font cannot push
+                            // into its neighbour. The pill slot is measured before the padding, around the icon.
+                            Box {
+                                Box(
+                                    Modifier
+                                        .clip(Radii.full)
+                                        .onGloballyPositioned { slots[entry.key] = it.boundsInWindow() }
+                                        .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                                ) {
+                                    AppIcon(entry.iconRes, tint = tint, size = BAR_ICON)
+                                }
+                                CountBadge(
+                                    entry.count,
+                                    Modifier.align(Alignment.TopStart).offset(x = BADGE_START, y = (-4).dp),
+                                    entry.countDescription
                                 )
                             }
-                            CountBadge(
-                                entry.count,
-                                Modifier.align(Alignment.TopStart).offset(x = BADGE_START, y = (-4).dp),
-                                entry.countDescription
+                            AppText(
+                                entry.label,
+                                modifier = Modifier.padding(horizontal = Spacing.xxs),
+                                style = AppTheme.type.caption,
+                                color = tint,
+                                maxLines = 1
                             )
                         }
-                        AppText(
-                            entry.label,
-                            modifier = Modifier.padding(horizontal = Spacing.xxs),
-                            style = AppTheme.type.caption,
-                            color = if (selected) colors.ink else colors.ink2,
-                            maxLines = 1
-                        )
                     }
                 }
             }
         }
     }
 }
+
+/** Test tag of the pill that slides behind the chosen bottom-bar item. */
+const val NAV_PILL_TAG = "nav-pill"
 
 /** Tablet navigation: a narrow column of icon-over-label entries (600 dp to 840 dp). */
 @Composable

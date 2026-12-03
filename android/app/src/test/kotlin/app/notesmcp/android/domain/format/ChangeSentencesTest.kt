@@ -96,4 +96,22 @@ class ChangeSentencesTest {
         assertEquals(ChangeSentence.MarkedDone, ChangeSentences.ofOp("completed"))
         assertEquals(ChangeSentence.Created, ChangeSentences.ofOp("created"))
     }
+
+    @Test
+    fun `a change only a task can have says the item is a task`() {
+        assertEquals(true, ChangeSentences.isTask("mark_done", listOf(DiffLine("done", "false", "true"))))
+        assertEquals(true, ChangeSentences.isTask("set_due", listOf(DiffLine("due_at", null, "2026-11-27"))))
+        assertEquals(true, ChangeSentences.isTask("add_dependency", emptyList()))
+    }
+
+    @Test
+    fun `a change to a note-only field or to is_task false says note`() {
+        assertEquals(false, ChangeSentences.isTask("update_item", listOf(DiffLine("is_task", "true", "false"))))
+    }
+
+    @Test
+    fun `a change that says nothing about the kind is not guessed`() {
+        assertEquals(null, ChangeSentences.isTask("set_body", listOf(DiffLine("body", "a", "b"))))
+        assertEquals(null, ChangeSentences.isTask("add_item", listOf(DiffLine("__created__", null, "x"))))
+    }
 }

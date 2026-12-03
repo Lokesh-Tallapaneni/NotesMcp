@@ -1,11 +1,13 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.RecordRuleError
 import app.notesmcp.android.data.remote.dto.ErrorBodyDto
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -52,10 +54,26 @@ object ErrorMapper {
     }
 
     private fun validation(body: ErrorBodyDto): AppError {
+        recordErrors(body)?.let { return AppError.RecordRejected(it) }
         val field = (body.details["field"] as? JsonPrimitive)?.contentOrNull
         val reason = (body.details["reason"] as? JsonPrimitive)?.contentOrNull ?: body.message
         return AppError.Validation(field, reason)
     }
+
+    /** The list a rejected record write carries in `details.errors`; null when the answer has none. */
+    private fun recordErrors(body: ErrorBodyDto): List<RecordRuleError>? =
+        (body.details["errors"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::recordError) }
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun recordError(item: JsonObject) = RecordRuleError(
+        path = item.text("path").orEmpty(),
+        rule = item.text("rule").orEmpty(),
+        expected = item.text("expected"),
+        received = item.text("received"),
+        options = (item["options"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    )
+
+    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun parseBody(body: String): ErrorBodyDto = try {
         lenientJson.decodeFromString(ErrorBodyDto.serializer(), body).let { it.copy(message = readableMessage(it)) }

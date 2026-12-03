@@ -69,7 +69,7 @@ fun AppShell(
     val sheets = remember { SheetTracker() }
     val all = navEntries(Destination.entries, state.counts)
     val barDestinations = Destination.phoneBar()
-    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry()
+    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts)
     val onKey: (String) -> Unit = { key ->
         if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
     }
@@ -125,27 +125,43 @@ fun AppShell(
 
 @Composable
 private fun navEntries(destinations: List<Destination>, counts: NavCounts?): List<NavEntry> = destinations.map { d ->
-    val count = when (d) {
-        Destination.TODAY -> counts?.today ?: 0
-        Destination.TASKS -> counts?.tasks ?: 0
-        Destination.NOTES -> counts?.notes ?: 0
-        Destination.INBOX -> counts?.inbox ?: 0
-        Destination.SOURCES -> counts?.sourcesAttention ?: 0
-        else -> 0
-    }
+    val count = badgeCount(d, counts)
     val meaning = countMeaning(d)?.let { pluralStringResource(it, count, count) }
     NavEntry(d.name, stringResource(d.label), d.icon, count, meaning)
+}
+
+/**
+ * The number a destination's badge shows. Only counts that mean "this needs you" get one: Today (act now), Inbox,
+ * Review and Sources that need attention. Tasks and Notes count everything, so they carry none (as on the web).
+ */
+internal fun badgeCount(destination: Destination, counts: NavCounts?): Int = when (destination) {
+    Destination.TODAY -> counts?.today ?: 0
+    Destination.INBOX -> counts?.inbox ?: 0
+    Destination.REVIEW -> menuBadge(counts)
+    Destination.SOURCES -> counts?.sourcesAttention ?: 0
+    else -> 0
 }
 
 /** What a destination's count means, so TalkBack says "3 need action" and not just "3". */
 private fun countMeaning(destination: Destination): Int? = when (destination) {
     Destination.TODAY -> R.plurals.nav_count_today
     Destination.INBOX -> R.plurals.nav_count_inbox
-    Destination.TASKS -> R.plurals.nav_count_tasks
-    Destination.NOTES -> R.plurals.nav_count_notes
+    Destination.REVIEW -> R.plurals.nav_count_review
     Destination.SOURCES -> R.plurals.nav_count_sources
     else -> null
 }
 
+/** The Menu entry badges the changes waiting for review, as the web does, so the way to Review is not hidden. */
 @Composable
-private fun menuEntry() = NavEntry(Destination.MENU_KEY, stringResource(R.string.nav_menu), R.drawable.ic_menu)
+private fun menuEntry(counts: NavCounts?): NavEntry {
+    val review = menuBadge(counts)
+    return NavEntry(
+        Destination.MENU_KEY,
+        stringResource(R.string.nav_menu),
+        R.drawable.ic_menu,
+        review,
+        pluralStringResource(R.plurals.nav_count_review, review, review)
+    )
+}
+
+internal fun menuBadge(counts: NavCounts?): Int = counts?.review ?: 0

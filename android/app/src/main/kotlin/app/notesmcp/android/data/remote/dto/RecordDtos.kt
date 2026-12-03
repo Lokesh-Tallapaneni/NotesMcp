@@ -1,0 +1,88 @@
+package app.notesmcp.android.data.remote.dto
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+/** Every project that has record types, as `/api/v1/records/overview` sends it. */
+@Serializable
+data class RecordsOverviewDto(val projects: List<RecordProjectDto>)
+
+@Serializable
+data class RecordProjectDto(val id: String, val name: String, val types: List<RecordTypeDto>)
+
+@Serializable
+data class RecordTypeDto(
+    val name: String,
+    val purpose: String = "",
+    val records: Int = 0,
+    @SerialName("points_to") val pointsTo: List<String> = emptyList(),
+    val violations: Int = 0,
+    val mode: String = "enforce"
+)
+
+/** One page of compact rows from `records/find`; each row holds its id and the type's summary values. */
+@Serializable
+data class RecordRowsDto(
+    val total: Int,
+    val shown: Int = 0,
+    val next: String? = null,
+    val rows: List<JsonObject> = emptyList()
+)
+
+/** One record with its type, resolved references, referrers, linked items and rule breaks. */
+@Serializable
+data class RecordPageDto(
+    val id: String,
+    val project: RecordProjectRefDto,
+    val type: RecordTypeInfoDto,
+    val title: String,
+    val record: JsonObject,
+    val references: Map<String, List<RecordRefDto>> = emptyMap(),
+    @SerialName("referenced_by") val referencedBy: List<RecordReferrersDto> = emptyList(),
+    val links: List<RecordLinkDto> = emptyList(),
+    val violations: List<RecordViolationDto> = emptyList()
+)
+
+@Serializable
+data class RecordProjectRefDto(val id: String, val name: String)
+
+@Serializable
+data class RecordTypeInfoDto(
+    val name: String,
+    val mode: String = "enforce",
+    val fields: List<RecordFieldDefDto>,
+    @SerialName("summary_fields") val summaryFields: List<String> = emptyList()
+)
+
+/** What a record write answers: the stored record and whether it was newly made. */
+@Serializable
+data class RecordWriteDto(val record: JsonObject, val created: Boolean = false)
+
+@Serializable
+data class RecordRefDto(val id: String, val title: String, val type: String = "")
+
+@Serializable
+data class RecordReferrersDto(
+    val type: String,
+    val field: String,
+    val count: Int,
+    val items: List<RecordRefDto> = emptyList()
+)
+
+@Serializable
+data class RecordLinkDto(
+    @SerialName("item_id") val itemId: String,
+    val title: String,
+    @SerialName("link_type") val linkType: String = ""
+)
+
+@Serializable
+data class RecordViolationDto(val path: String = "", val rule: String = "")
+
+/** Matches of `/api/v1/record-search`. */
+@Serializable
+data class RecordSearchDto(val total: Int = 0, val shown: Int = 0, val rows: List<RecordHitDto> = emptyList())
+
+@Serializable
+data class RecordHitDto(val id: String, val title: String, val type: String, val project: RecordProjectRefDto)

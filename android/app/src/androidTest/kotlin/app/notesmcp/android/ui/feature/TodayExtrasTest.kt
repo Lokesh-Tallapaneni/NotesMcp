@@ -68,11 +68,17 @@ class TodayExtrasTest {
     )
 
     private var upcomingOpened = 0
+    private var insightsOpened = 0
 
     private fun show(holdingUp: List<TaskSummary>, withExtras: TodayExtras? = extras) =
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                TodayScreen(content(holdingUp, withExtras), onEvent = {}, onOpenUpcoming = { upcomingOpened++ })
+                TodayScreen(
+                    content(holdingUp, withExtras),
+                    onEvent = {},
+                    onOpenUpcoming = { upcomingOpened++ },
+                    onOpenInsights = { insightsOpened++ }
+                )
             }
         }
 
@@ -95,8 +101,32 @@ class TodayExtrasTest {
     @Test
     fun theExtrasAreReachableByScrolling() {
         show(listOf(task("w1", "Waiting on a supplier")))
-        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("This week"))
-        rule.onNodeWithText("This week").assertIsDisplayed()
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("See insights"))
+        rule.onNodeWithText("See insights").assertIsDisplayed()
+    }
+
+    @Test
+    fun theChartAndTheWeekLiveOnInsightsNotOnToday() {
+        show(listOf(task("w1", "Waiting on a supplier")))
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("See insights"))
+        rule.onNodeWithText("This week").assertDoesNotExist()
+        rule.onNodeWithText("Created vs done", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aProjectLoadNamesOnlyTheCountsThatAreNotZero() {
+        show(listOf(task("w1", "Waiting on a supplier")))
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("See insights"))
+        rule.onNodeWithText("14 open · 14 overdue").assertIsDisplayed()
+        rule.onNodeWithText("0 waiting", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun seeInsightsOpensInsights() {
+        show(listOf(task("w1", "Waiting on a supplier")))
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("See insights"))
+        rule.onNodeWithText("See insights").performClick()
+        assertEquals(1, insightsOpened)
     }
 
     @Test

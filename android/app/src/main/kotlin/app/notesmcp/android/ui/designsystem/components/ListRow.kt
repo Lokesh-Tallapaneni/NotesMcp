@@ -63,7 +63,9 @@ fun ListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    selected: Boolean = false
+    selected: Boolean = false,
+    /** False when the caller draws the divider itself, so it can run under something beside the row. */
+    divider: Boolean = true
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -93,7 +95,7 @@ fun ListRow(
                 .fillMaxWidth()
                 .heightIn(min = Sizes.listRow)
                 .background(tint)
-                .divider(colors.line)
+                .then(if (divider) Modifier.divider(colors.line) else Modifier)
                 .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
@@ -153,7 +155,7 @@ private const val PRESSED_ALPHA = 0.4f
 private const val LARGE_FONT_SCALE = 1.3f
 private const val LARGE_FONT_TITLE_LINES = 2
 
-private fun Modifier.divider(color: Color): Modifier = drawBehind {
+internal fun Modifier.divider(color: Color): Modifier = drawBehind {
     val y = size.height - 0.5f
     drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
 }

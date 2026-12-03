@@ -19,7 +19,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": true
+      "revertable": true,
+      "is_task": false
     },
     {
       "id": 72,
@@ -39,7 +40,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": true
+      "revertable": true,
+      "is_task": true
     },
     {
       "id": 71,
@@ -59,7 +61,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": true
+      "revertable": true,
+      "is_task": true
     },
     {
       "id": 70,
@@ -81,7 +84,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": true
+      "revertable": true,
+      "is_task": true
     },
     {
       "id": 69,
@@ -101,7 +105,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": true
+      "revertable": true,
+      "is_task": true
     },
     {
       "id": 68,
@@ -121,7 +126,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": true
+      "revertable": true,
+      "is_task": true
     },
     {
       "id": 67,
@@ -141,7 +147,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": true
     },
     {
       "id": 66,
@@ -161,7 +168,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 65,
@@ -181,7 +189,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": true
     },
     {
       "id": 64,
@@ -201,7 +210,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 63,
@@ -216,7 +226,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": true
     },
     {
       "id": 62,
@@ -236,7 +247,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 61,
@@ -256,7 +268,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 60,
@@ -276,7 +289,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 59,
@@ -296,7 +310,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 58,
@@ -316,7 +331,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 57,
@@ -336,7 +352,8 @@
       "review": "accepted",
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": false
     },
     {
       "id": 56,
@@ -351,7 +368,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": true
     },
     {
       "id": 55,
@@ -366,7 +384,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": true
     },
     {
       "id": 54,
@@ -381,7 +400,8 @@
       "review": null,
       "refused": false,
       "needed": null,
-      "revertable": false
+      "revertable": false,
+      "is_task": null
     }
   ]
 }

@@ -46,6 +46,7 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -74,7 +75,8 @@ fun TodayRoute(
     onOpenItem: (String) -> Unit,
     onOpenUpcoming: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenTasks: () -> Unit = {}
+    onOpenTasks: () -> Unit = {},
+    onOpenInsights: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
@@ -89,7 +91,8 @@ fun TodayRoute(
         batch::onEvent,
         clock,
         onOpenUpcoming,
-        onOpenTasks
+        onOpenTasks,
+        onOpenInsights
     )
 }
 
@@ -103,7 +106,8 @@ fun TodayScreen(
     onBatch: (BatchEvent) -> Unit = {},
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
     onOpenUpcoming: () -> Unit = {},
-    onOpenTasks: () -> Unit = {}
+    onOpenTasks: () -> Unit = {},
+    onOpenInsights: () -> Unit = {}
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -140,7 +144,8 @@ fun TodayScreen(
                         },
                         state.extras,
                         onOpenUpcoming,
-                        onOpenTasks
+                        onOpenTasks,
+                        onOpenInsights
                     )
                 }
             }
@@ -169,7 +174,7 @@ private fun Refreshable(
     PullToRefreshBox(refreshing = refreshing, onRefresh = { onEvent(TodayUiEvent.Refresh) }) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = Sizes.fabClearance),
+            contentPadding = PaddingValues(bottom = listBottomPadding()),
             content = content
         )
     }
@@ -182,7 +187,8 @@ internal fun LazyListScope.contentItems(
     selection: RowSelection,
     extras: TodayExtras?,
     onOpenUpcoming: () -> Unit = {},
-    onOpenTasks: () -> Unit = {}
+    onOpenTasks: () -> Unit = {},
+    onOpenInsights: () -> Unit = {}
 ) {
     item(key = "header", contentType = "header") {
         SelectionHeader(selection.state, selection.onEvent, selection.openSheet) { Header(state.date) }
@@ -200,7 +206,7 @@ internal fun LazyListScope.contentItems(
     }
     if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
     sections(state, onOpenItem, selection, onOpenUpcoming, onOpenTasks)
-    extras?.let { todayExtraSections(it, onOpenItem) }
+    extras?.let { todayExtraSections(it, onOpenItem, onOpenInsights) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
@@ -246,7 +252,7 @@ private fun LazyListScope.section(
 
 /** A row that leads to another screen: "See upcoming", "See 40 more in Tasks". */
 @Composable
-private fun LinkRow(label: String, onClick: () -> Unit) {
+internal fun LinkRow(label: String, onClick: () -> Unit) {
     TouchTarget(
         onClick = onClick,
         role = Role.Button,

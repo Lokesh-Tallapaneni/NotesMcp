@@ -155,6 +155,15 @@ class ShellTest {
     }
 
     @Test
+    fun tasksAndNotesCarryNoBadge() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithText("23").assertDoesNotExist()
+        rule.onNodeWithText("2").assertDoesNotExist()
+        rule.onNodeWithContentDescription("23 open tasks").assertDoesNotExist()
+        rule.onNodeWithContentDescription("2 notes").assertDoesNotExist()
+    }
+
+    @Test
     fun aToastSitsAboveThePlusButton() {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {

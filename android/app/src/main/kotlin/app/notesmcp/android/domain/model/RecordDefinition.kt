@@ -1,0 +1,29 @@
+package app.notesmcp.android.domain.model
+
+/** The kinds of field a record type can declare; the phone draws one input per kind. */
+enum class RecordFieldKind { TEXT, NUMBER, BOOLEAN, DATE, ENUM, LIST, OBJECT, REFERENCE }
+
+/** One field of a record type, exactly as the server declares it; the phone adds no rules of its own. */
+data class RecordFieldDef(
+    val name: String,
+    val kind: RecordFieldKind,
+    val required: Boolean = false,
+    val long: Boolean = false,
+    val many: Boolean = false,
+    val options: List<String> = emptyList(),
+    val item: RecordFieldDef? = null,
+    val fields: List<RecordFieldDef> = emptyList(),
+    val targetType: String? = null
+) {
+    /** A reference, or a list of references: the input is a record picker. */
+    val picksRecords: Boolean get() = kind == RecordFieldKind.REFERENCE || item?.kind == RecordFieldKind.REFERENCE
+
+    /** The picker takes several records (a list, or a reference declared `many`). */
+    val picksMany: Boolean get() = kind == RecordFieldKind.LIST || many
+
+    /** The type of record the picker searches. */
+    val referenceTarget: String? get() = if (kind == RecordFieldKind.REFERENCE) targetType else item?.targetType
+}
+
+/** A record type as the form needs it: its name and the fields to ask for, in order. */
+data class RecordTypeDefinition(val name: String, val fields: List<RecordFieldDef>, val summaryFields: List<String>)

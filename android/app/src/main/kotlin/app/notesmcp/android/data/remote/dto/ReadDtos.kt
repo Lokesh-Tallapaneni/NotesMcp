@@ -136,8 +136,15 @@ data class ChangeEventDto(
     val diff: JsonObject? = null,
     /** `person`, `agent` or `system` (round 4); null from older servers. */
     @SerialName("actor_kind") val actorKind: String? = null,
-    @SerialName("actor_label") val actorLabel: String? = null
+    @SerialName("actor_label") val actorLabel: String? = null,
+    /** What a created item looks like now; says whether it is a task (only creates carry it). */
+    val preview: ChangePreviewDto? = null,
+    /** Whether the item is a task; null when it no longer exists, absent from older servers. */
+    @SerialName("is_task") val isTask: Boolean? = null
 )
+
+@Serializable
+data class ChangePreviewDto(@SerialName("is_task") val isTask: Boolean? = null)
 
 @Serializable
 data class InboxDto(val count: Int = 0, val changes: List<ChangeEventDto> = emptyList())
@@ -158,7 +165,9 @@ data class ActivityEventDto(
     val diff: JsonObject? = null,
     val review: String? = null,
     val refused: Boolean = false,
-    val needed: String? = null
+    val needed: String? = null,
+    /** Whether the item is a task; null when it no longer exists, absent from older servers. */
+    @SerialName("is_task") val isTask: Boolean? = null
 )
 
 @Serializable

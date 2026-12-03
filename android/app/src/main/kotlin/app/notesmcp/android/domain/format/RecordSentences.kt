@@ -1,0 +1,47 @@
+package app.notesmcp.android.domain.format
+
+import app.notesmcp.android.core.result.RecordRuleError
+
+/** One plain sentence per rule a record write broke; the web's Records pages say the same words. */
+object RecordSentences {
+    private val indexSuffix = Regex("""\[\d+]""")
+    private const val RECORD = "record"
+    private const val VOWELS = "aeiou"
+
+    /** What each rule says, with the field's name and the rule's expected value filled in. */
+    private val templates: Map<String, (who: String, error: RecordRuleError) -> String> = mapOf(
+        "required" to { who, _ -> "$who is required." },
+        "type" to { who, e -> "$who must be ${withArticle(e.expected.orEmpty())}." },
+        "one_of" to { who, e -> "$who must be one of: ${e.options.joinToString(", ")}." },
+        "minimum" to { who, e -> "$who must be at least ${e.expected}." },
+        "maximum" to { who, e -> "$who must be at most ${e.expected}." },
+        "min_length" to { who, e -> "$who needs at least ${e.expected} characters." },
+        "max_length" to { who, e -> "$who can have at most ${e.expected} characters." },
+        "pattern" to { who, _ -> "$who is not in the expected format." },
+        "min_items" to { who, e -> "$who needs at least ${e.expected} items." },
+        "max_items" to { who, e -> "$who can have at most ${e.expected} items." },
+        "unknown_field" to { who, _ -> "$who is not a field of this type." },
+        "reference_not_found" to { who, _ -> "$who points at a record that does not exist." },
+        "reference_wrong_type" to { who, e -> "$who must point at a ${e.expected} record." },
+        "too_large" to { _, e -> "That record is too big (${e.expected})." }
+    )
+
+    fun say(error: RecordRuleError): String {
+        val who = human(error.path.replace(indexSuffix, "").replace('.', ' ').ifBlank { RECORD })
+        return templates[error.rule]?.invoke(who, error) ?: unknownRule(who, error)
+    }
+
+    private fun unknownRule(who: String, error: RecordRuleError): String {
+        val expected = error.expected?.takeIf { it.isNotEmpty() }?.let { " (expected $it)" }.orEmpty()
+        return "$who: ${error.rule}$expected."
+    }
+
+    private fun human(name: String): String = name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    /** "number" reads "a number" and "integer" reads "an integer"; a value that already has its article is kept. */
+    private fun withArticle(type: String): String = when {
+        type == "a value" -> type
+        type.firstOrNull()?.let { it in VOWELS } == true -> "an $type"
+        else -> "a $type"
+    }
+}

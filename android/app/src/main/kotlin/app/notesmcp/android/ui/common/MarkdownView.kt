@@ -18,7 +18,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -218,11 +222,12 @@ private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
 @Composable
 private fun NoteImage(block: MarkdownBlock.Image) {
     val loader = LocalNoteImages.current
-    val state = produceState<NoteImageState>(NoteImageState.Loading, block.url, loader) {
+    var state by remember { mutableStateOf<NoteImageState>(NoteImageState.Loading) }
+    LaunchedEffect(block.url, loader) {
         val bitmap = loader?.load(block.url)
-        value = if (bitmap != null) NoteImageState.Ready(bitmap) else NoteImageState.Missing
+        state = if (bitmap != null) NoteImageState.Ready(bitmap) else NoteImageState.Missing
     }
-    val shown = state.value
+    val shown = state
     val colors = AppTheme.colors
     when (shown) {
         is NoteImageState.Ready -> Image(

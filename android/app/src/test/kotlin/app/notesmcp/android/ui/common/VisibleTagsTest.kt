@@ -19,4 +19,11 @@ class VisibleTagsTest {
         assertEquals(emptyList<String>(), visibleTags(listOf("a"), 0))
         assertEquals(emptyList<String>(), visibleTags(listOf("a"), -1))
     }
+
+    @Test
+    fun `a note row lists two tags then the rest as a count`() {
+        assertEquals("#a #b +2", noteTagLine(listOf("a", "b", "c", "d"), "+2"))
+        assertEquals("#a #b", noteTagLine(listOf("a", "b"), null))
+        assertEquals("", noteTagLine(emptyList(), null))
+    }
 }

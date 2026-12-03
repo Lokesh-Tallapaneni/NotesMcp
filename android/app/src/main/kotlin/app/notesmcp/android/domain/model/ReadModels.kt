@@ -170,7 +170,9 @@ data class ChangeEntry(
     val review: String?,
     val refused: Boolean,
     val needed: String?,
-    val kind: ActorKind = ActorKind.UNKNOWN
+    val kind: ActorKind = ActorKind.UNKNOWN,
+    /** Whether the changed item is a task, when the server said so (a created item's preview). */
+    val isTask: Boolean? = null
 )
 
 data class Inbox(val count: Int, val changes: List<ChangeEntry>)
@@ -249,6 +251,8 @@ sealed interface JumpTarget {
 
     data class Tag(val name: String) : JumpTarget
 
+    data class Record(val id: String) : JumpTarget
+
     /** A top-level screen, named by its web path such as "/tasks". */
     data class Screen(val path: String) : JumpTarget
 
@@ -264,7 +268,12 @@ sealed interface JumpTarget {
 }
 
 /** The results of a search: matching items, Jump entries, and whether they came from saved data. */
-data class SearchResults(val items: List<NoteSummary>, val jump: List<PaletteEntry>, val fromSavedData: Boolean)
+data class SearchResults(
+    val items: List<NoteSummary>,
+    val jump: List<PaletteEntry>,
+    val fromSavedData: Boolean,
+    val records: List<RecordHit> = emptyList()
+)
 
 /** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */
 data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>) {

@@ -18,6 +18,7 @@ import app.notesmcp.android.ui.feature.map.TreeViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
+import app.notesmcp.android.ui.feature.records.RecordFormViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
@@ -83,6 +84,11 @@ fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFac
 fun AppContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvider.Factory = viewModelFactory {
     initializer { AttachmentViewModel(attachment, attachmentFiles::get, dispatchers.default) }
 }
+
+fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId: String?): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer { RecordFormViewModel(recordsModule.editor, projectId, typeName, recordId, records::detail) }
+    }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { QueueViewModel(outboxRepository) }
@@ -160,5 +166,5 @@ fun AppContainer.localSettingsFactory(context: android.content.Context): ViewMod
 
 /** The Tree a level at a time, from `/tree`. */
 fun AppContainer.treeFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { TreeViewModel(trees) }
+    initializer { TreeViewModel(trees, clock) }
 }

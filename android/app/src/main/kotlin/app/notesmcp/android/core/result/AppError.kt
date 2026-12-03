@@ -44,6 +44,9 @@ sealed interface AppError {
     /** 400/422: the server rejected a field. */
     data class Validation(val field: String?, val reason: String) : AppError
 
+    /** 422: a record write broke the type's rules; the server lists every break, so the form shows them all. */
+    data class RecordRejected(val errors: List<RecordRuleError>) : AppError
+
     /** 429: wait [retryAfterSeconds] before trying again. */
     data class RateLimited(val retryAfterSeconds: Long) : AppError
 

@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.PaletteEntry
+import app.notesmcp.android.domain.model.RecordHit
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.MutedText
@@ -34,6 +35,7 @@ import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.revealFromEnd
 
 @Composable
 fun SearchRoute(viewModel: SearchViewModel, onJump: (JumpTarget) -> Unit, modifier: Modifier = Modifier) {
@@ -84,7 +86,7 @@ fun SearchScreen(
             AppTextField(
                 value = text,
                 onValueChange = onTextChanged,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                modifier = Modifier.revealFromEnd().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                 placeholder = stringResource(R.string.search_placeholder),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
@@ -141,12 +143,30 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
             JumpRow(entry) { onJump(target) }
         }
     }
+    recordRows(results.records, onJump)
+    // A search that found only records shows no empty Results section.
+    if (results.items.isEmpty() && results.records.isNotEmpty()) return
     item(key = "results-title") {
         SectionHeader(stringResource(R.string.search_results), count = results.items.size.toString())
     }
     if (results.items.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
     items(results.items.size, key = { "result:${results.items[it].id}" }, contentType = { "result" }) { index ->
         NoteRow(results.items[index], onClick = { onJump(JumpTarget.Item(results.items[index].id)) })
+    }
+}
+
+private fun LazyListScope.recordRows(records: List<RecordHit>, onJump: (JumpTarget) -> Unit) {
+    if (records.isEmpty()) return
+    item(key = "records-title") {
+        SectionHeader(stringResource(R.string.search_records), count = records.size.toString())
+    }
+    items(records.size, key = { "record:${records[it].id}" }, contentType = { "record" }) { index ->
+        val hit = records[index]
+        ListRow(
+            RowContent(hit.title, ItemStatus.NOTE, listOf(hit.typeName, hit.projectName)),
+            { onJump(JumpTarget.Record(hit.id)) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
     }
 }
 

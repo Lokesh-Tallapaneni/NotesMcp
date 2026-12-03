@@ -101,7 +101,7 @@ class ReadRepositoryTest {
             Dispatchers.IO,
             ProjectsApi(client)
         )
-        search = DefaultSearchRepository(api, db.itemDao(), reads.notes(), connectivity)
+        search = DefaultSearchRepository(api, db.itemDao()::searchTitles, reads.notes(), connectivity)
         maps = MapRepository(api, db.snapshotDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
     }
 

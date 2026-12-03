@@ -21,7 +21,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.outbox.CaptureUndo
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
@@ -48,6 +54,7 @@ import app.notesmcp.android.di.itemActionsFactory
 import app.notesmcp.android.di.localSettingsFactory
 import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.quickAddFactory
+import app.notesmcp.android.di.recordFormFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
 import app.notesmcp.android.di.searchScreenFactory
@@ -58,12 +65,16 @@ import app.notesmcp.android.di.treeFactory
 import app.notesmcp.android.domain.format.WikiLinks
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.InboxTab
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.RecordNotice
 import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.domain.quickadd.AddedItem
+import app.notesmcp.android.domain.quickadd.AddedPlace
 import app.notesmcp.android.domain.search.RecentSearches
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
@@ -80,7 +91,10 @@ import app.notesmcp.android.ui.common.NoteImageLoader
 import app.notesmcp.android.ui.common.RecentProjects
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
+import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
+import app.notesmcp.android.ui.designsystem.components.LocalToastClearance
+import app.notesmcp.android.ui.designsystem.components.ToastClearance
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -110,6 +124,10 @@ import app.notesmcp.android.ui.feature.queue.QueueRoute
 import app.notesmcp.android.ui.feature.quickadd.QuickAddEvent
 import app.notesmcp.android.ui.feature.quickadd.QuickAddSheet
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
+import app.notesmcp.android.ui.feature.records.RecordFormRoute
+import app.notesmcp.android.ui.feature.records.RecordRoute
+import app.notesmcp.android.ui.feature.records.RecordTypeRoute
+import app.notesmcp.android.ui.feature.records.RecordsRoute
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
@@ -121,6 +139,9 @@ import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayRoute
 import app.notesmcp.android.ui.feature.today.TodayViewModel
 import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -173,7 +194,9 @@ private fun Shell(
     var pendingText by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
-    var addedOffline by remember { mutableStateOf<Boolean?>(null) }
+    var added by remember { mutableStateOf<AddedItem?>(null) }
+    val addScope = rememberCoroutineScope()
+    var undoError by remember { mutableStateOf<AppError?>(null) }
     val shared by container.sharedText.collectAsStateWithLifecycle()
     LaunchedEffect(shared, account.canWrite) {
         if (opensQuickAdd(shared, account.canWrite)) {
@@ -232,6 +255,7 @@ private fun Shell(
     fun jump(target: JumpTarget) = when (target) {
         is JumpTarget.Item -> open(DetailRoute.Item(target.id))
         is JumpTarget.Project -> open(DetailRoute.Project(target.id))
+        is JumpTarget.Record -> open(DetailRoute.Record(target.id))
         is JumpTarget.Tag -> {
             pendingText = "#${target.name}"
             select(Destination.TASKS)
@@ -264,6 +288,7 @@ private fun Shell(
     }
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
+        LocalToastClearance provides remember { ToastClearance() },
         LocalOpenSearch provides { select(Destination.SEARCH) }.takeIf { destination != Destination.SEARCH },
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
@@ -296,6 +321,17 @@ private fun Shell(
         ) {
             val scope = "${account.serverUrl}:${account.prefix}"
             val reduced = AppTheme.reduceMotion
+            val saveable = rememberSaveableStateHolder()
+            // A page's saved state (where its list was scrolled to, an open editor) is kept while another page is
+            // open over it, and dropped once it is popped so reopening it starts fresh.
+            val detailKeys = remember { mutableMapOf<String, Int>() }
+            LaunchedEffect(stack.size) {
+                delay(PURGE_STATE_DELAY_MS)
+                detailKeys.filterValues { it > stack.size }.keys.toList().forEach {
+                    detailKeys.remove(it)
+                    saveable.removeState(it)
+                }
+            }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val paned = TwoPane.applies(destination, stack, maxWidth)
                 SideEffect { twoPaneShown = paned }
@@ -337,30 +373,42 @@ private fun Shell(
                     ) { shown ->
                         val detail = shown.route
                         if (detail != null) {
-                            DetailScreen(container, scope, detail, onBack = {
-                                stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
-                            }, onOpen = ::open)
+                            val key = "detail:${shown.depth}:${detail.encode()}"
+                            detailKeys[key] = shown.depth
+                            saveable.SaveableStateProvider(key) {
+                                DetailScreen(container, scope, detail, onBack = {
+                                    stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+                                }, onOpen = ::open)
+                            }
                         } else {
-                            TopLevelScreen(
-                                container = container,
-                                account = account,
-                                scope = scope,
-                                destination = destination,
-                                pendingText = pendingText,
-                                onPendingTextApplied = { pendingText = null },
-                                onOpen = ::open,
-                                onJump = ::jump
-                            )
+                            TopLevelHost(destination, reduced, saveable) { top ->
+                                TopLevelScreen(
+                                    container = container,
+                                    account = account,
+                                    scope = scope,
+                                    destination = top,
+                                    pendingText = pendingText,
+                                    onPendingTextApplied = { pendingText = null },
+                                    onOpen = ::open,
+                                    onJump = ::jump
+                                )
+                            }
                         }
                     }
                 }
             }
-            QuickAdd(container, scope, quickAddSession, quickAddOpen, onSaved = { addedOffline = it }) {
+            QuickAdd(container, scope, quickAddSession, quickAddOpen, onSaved = { added = it }) {
                 quickAddOpen = false
                 quickAddSession++
                 container.sharedText.value = null
             }
-            AddedToast(addedOffline, quickAddSession) { addedOffline = null }
+            AddedToast(added, quickAddSession, onUndo = { item ->
+                addScope.launch { undoAdded(container, item).errorOrNull()?.let { undoError = it } }
+            }) {
+                added = null
+            }
+            UndoFailedToast(undoError) { undoError = null }
+            RecordSavedToast(container.recordsModule.notice)
         }
     }
 }
@@ -371,7 +419,7 @@ private fun QuickAdd(
     scope: String,
     session: Int,
     visible: Boolean,
-    onSaved: (Boolean) -> Unit,
+    onSaved: (AddedItem) -> Unit,
     onClose: () -> Unit
 ) {
     val shared by container.sharedText.collectAsStateWithLifecycle()
@@ -420,18 +468,58 @@ private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     return saved?.value.orEmpty()
 }
 
-/** Says where a captured item went once the sheet closes: "Added to Inbox", or "Added. Not sent yet" offline. */
+/** Names what was captured and where it went ("Added to Inbox: Buy milk"), with Undo; offline it says not sent. */
 @Composable
-private fun AddedToast(offline: Boolean?, session: Int, onDone: () -> Unit) {
-    val text = when (offline) {
-        null -> null
-        true -> stringResource(R.string.quick_add_added_offline)
-        false -> stringResource(R.string.quick_add_added)
-    }
+private fun AddedToast(item: AddedItem?, session: Int, onUndo: (AddedItem) -> Unit, onDone: () -> Unit) {
+    val text = item?.let { addedText(it) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        ToastHost(message = text?.let { ToastMessage(session.toLong(), it) }, onDismiss = { onDone() })
+        ToastHost(
+            message = item?.let { ToastMessage(session.toLong(), text.orEmpty(), undo = { onUndo(it) }) },
+            onDismiss = { onDone() }
+        )
     }
 }
+
+/** Says why a capture could not be taken back; the item stays where it is. */
+@Composable
+private fun UndoFailedToast(error: AppError?, onDone: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ToastHost(message = error?.let { ToastMessage(UNDO_FAILED_TOAST_ID, it.message()) }, onDismiss = { onDone() })
+    }
+}
+
+private const val UNDO_FAILED_TOAST_ID = -1L
+private const val RECORD_SAVED_TOAST_ID = -2L
+
+/** "Added Job: Backend" / "Saved Job: Backend": the page the form came back to says what was stored. */
+@Composable
+private fun RecordSavedToast(notice: MutableStateFlow<RecordNotice?>) {
+    val saved by notice.collectAsStateWithLifecycle()
+    val text = saved?.let {
+        stringResource(if (it.edited) R.string.record_saved else R.string.record_added, it.typeName, it.title)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ToastHost(
+            message = text?.let { ToastMessage(RECORD_SAVED_TOAST_ID, it) },
+            onDismiss = { notice.value = null }
+        )
+    }
+}
+
+@Composable
+private fun addedText(item: AddedItem): String = when {
+    item.offline -> stringResource(R.string.quick_add_added_offline, item.title)
+    else -> when (val place = item.place) {
+        is AddedPlace.InProject -> stringResource(R.string.quick_add_added_to, place.name, item.title)
+        AddedPlace.Notes -> stringResource(R.string.quick_add_added_to, stringResource(R.string.nav_notes), item.title)
+        AddedPlace.Inbox -> stringResource(R.string.quick_add_added_to, stringResource(R.string.nav_inbox), item.title)
+        AddedPlace.Elsewhere -> stringResource(R.string.quick_add_added, item.title)
+    }
+}
+
+/** Takes the capture back, whether it was queued, being sent or already on the server, as on the web. */
+private suspend fun undoAdded(container: AppContainer, item: AddedItem): AppResult<Unit> =
+    CaptureUndo(container.outboxRepository, container.itemEditor).undo(item.localRef)
 
 /**
  * The Inbox badge counts the rows the Inbox list shows, so the two always agree. Until the list has been read
@@ -510,6 +598,37 @@ private fun DetailScreen(
             onOpen = { onOpen(DetailRoute.Item(it)) },
             onBack = onBack
         )
+        is DetailRoute.RecordType -> RecordTypeRoute(
+            resourceModel(
+                "records:${route.projectId}:${route.typeName}",
+                scope,
+                container,
+                container.records.rows(route.projectId, route.typeName)
+            ),
+            title = route.typeName,
+            onBack = onBack,
+            onOpenRecord = { onOpen(DetailRoute.Record(it)) },
+            onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) }
+        )
+        is DetailRoute.Record -> RecordRoute(
+            resourceModel("record:${route.id}", scope, container, container.records.record(route.id)),
+            onBack = onBack,
+            onOpenRecord = { onOpen(DetailRoute.Record(it)) },
+            onOpenItem = { onOpen(DetailRoute.Item(it)) },
+            onEdit = { onOpen(DetailRoute.RecordForm(it.projectId, it.typeName, it.id)) }
+        )
+        is DetailRoute.RecordForm -> RecordFormRoute(
+            viewModel = viewModel(
+                key = "record-form:$scope:${route.projectId}:${route.typeName}:${route.recordId}",
+                factory = container.recordFormFactory(route.projectId, route.typeName, route.recordId)
+            ),
+            typeName = route.typeName,
+            onBack = onBack,
+            onSaved = { saved, edited ->
+                container.recordsModule.notice.value = RecordNotice(route.typeName, saved.title, edited)
+                onBack()
+            }
+        )
         is DetailRoute.Project -> ProjectRoute(
             catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
             projects = rememberProjects(container),
@@ -545,7 +664,8 @@ private fun TopLevelScreen(
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
                 onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
-                onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) }
+                onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) },
+                onOpenInsights = { onJump(JumpTarget.Screen("/insights")) }
             )
         }
         Destination.TASKS -> {
@@ -607,6 +727,12 @@ private fun TopLevelScreen(
             actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
             openItem
         )
+        Destination.REVIEW -> InboxRoute(
+            resourceModel("inbox", scope, container, reads.inboxContent(container.todayRepository.asResource())),
+            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
+            openItem,
+            initialTab = InboxTab.CHANGES
+        )
         Destination.UPCOMING -> UpcomingRoute(
             resourceModel(
                 "upcoming",
@@ -635,6 +761,10 @@ private fun TopLevelScreen(
             onOpenCluster = { onOpen(DetailRoute.MapCluster(it.projectId, it.path)) }
         )
         Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
+        Destination.RECORDS -> RecordsRoute(
+            resourceModel("records-overview", scope, container, container.records.overview()),
+            onOpenType = { projectId, typeName -> onOpen(DetailRoute.RecordType(projectId, typeName)) }
+        )
         Destination.TAGS -> TagsRoute(
             viewModel = resourceModel("tags", scope, container, reads.tags()),
             catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
@@ -675,6 +805,40 @@ private const val BEHIND_SLIDE_DIVISOR = 4
 
 /** What the animated area shows: the top-level screen (depth 0) or the detail on top of the stack. */
 private data class NavState(val depth: Int, val route: DetailRoute?)
+
+/**
+ * The top-level screens, one at a time. Each keeps its own saved state (scroll position, filters) while another is
+ * shown, and the change between them is a short fade with a slight slide toward the side the new one sits on.
+ */
+@Composable
+internal fun TopLevelHost(
+    destination: Destination,
+    reduced: Boolean,
+    saveable: SaveableStateHolder,
+    content: @Composable (Destination) -> Unit
+) {
+    AnimatedContent(
+        targetState = destination,
+        transitionSpec = { destinationTransition(initialState, targetState, reduced) },
+        label = "destination"
+    ) { shown ->
+        saveable.SaveableStateProvider("top:${shown.name}") { content(shown) }
+    }
+}
+
+/** Switching between top-level screens: fade, plus a slide of a fraction of the width along the bar's order. */
+private fun destinationTransition(from: Destination, to: Destination, reduced: Boolean): ContentTransform {
+    val fade = Motion.feedback<Float>(Motion.FAST)
+    val bar = Destination.phoneBar()
+    val toward = if (from in bar && to in bar) (bar.indexOf(to) - bar.indexOf(from)).coerceIn(-1, 1) else 0
+    if (reduced || toward == 0) return fadeIn(fade) togetherWith fadeOut(fade)
+    val move = tween<androidx.compose.ui.unit.IntOffset>(Motion.FAST, easing = Motion.easing)
+    return (slideInHorizontally(move) { toward * it / TAB_SLIDE_DIVISOR } + fadeIn(fade)) togetherWith
+        (slideOutHorizontally(move) { -toward * it / TAB_SLIDE_DIVISOR } + fadeOut(fade))
+}
+
+private const val TAB_SLIDE_DIVISOR = 16
+private const val PURGE_STATE_DELAY_MS = 600L
 
 /** Forward slides in from the right, back slides out to it; with reduced motion both only fade. */
 private fun screenTransition(from: Int, to: Int, reduced: Boolean): ContentTransform {

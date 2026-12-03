@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.EmptyState
@@ -62,6 +63,7 @@ fun AppError.message(): String = when (this) {
         // The server names the field ("title", "tags"), so the person knows which input to change.
         else -> stringResource(R.string.error_validation_field, field, reason)
     }
+    is AppError.RecordRejected -> errors.joinToString(" ") { RecordSentences.say(it) }
     is AppError.NotAllowed -> stringResource(
         when (reason) {
             AppError.NotAllowed.Reason.OFFLINE -> R.string.error_needs_connection

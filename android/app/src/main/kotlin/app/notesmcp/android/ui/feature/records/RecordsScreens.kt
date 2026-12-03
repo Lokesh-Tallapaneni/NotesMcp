@@ -1,0 +1,168 @@
+package app.notesmcp.android.ui.feature.records
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.model.RecordDetail
+import app.notesmcp.android.domain.model.RecordRef
+import app.notesmcp.android.domain.model.RecordRows
+import app.notesmcp.android.domain.model.RecordTypeSummary
+import app.notesmcp.android.domain.model.RecordsOverview
+import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** Values of a row's own fields shown after its title; more would wrap on a phone. */
+private const val ROW_VALUES = 2
+
+/** Every project's record types. Tapping one opens its records. */
+@Composable
+fun RecordsRoute(
+    viewModel: ResourceViewModel<RecordsOverview>,
+    onOpenType: (projectId: String, typeName: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ResourceRoute(viewModel, stringResource(R.string.records_title), modifier) { overview ->
+        if (overview.projects.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.records_empty)) }
+        overview.projects.forEach { project ->
+            item(key = "project:${project.id}") { SectionHeader(project.name) }
+            items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
+                ListRow(
+                    RowContent(type.name, ItemStatus.NOTE, typeMeta(type)),
+                    { onOpenType(project.id, type.name) },
+                    Modifier.padding(horizontal = Spacing.md)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun typeMeta(type: RecordTypeSummary): List<String> = listOfNotNull(
+    pluralStringResource(R.plurals.records_count, type.records, type.records),
+    type.violations.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.records_breaking, it, it) }
+)
+
+/** The records of one type, as compact rows. */
+@Composable
+fun RecordTypeRoute(
+    viewModel: ResourceViewModel<RecordRows>,
+    title: String,
+    onBack: () -> Unit,
+    onOpenRecord: (String) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ResourceRoute(viewModel, title, modifier, onBack) { page ->
+        item(key = "add") {
+            AppButton(
+                stringResource(R.string.record_add_type, title),
+                onAdd,
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                style = ButtonStyle.PRIMARY
+            )
+        }
+        if (page.rows.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.records_type_empty)) }
+        items(page.rows, key = { "record:${it.id}" }) { row ->
+            ListRow(
+                RowContent(row.title, ItemStatus.NOTE, row.cells.take(ROW_VALUES).map { it.text }),
+                { onOpenRecord(row.id) },
+                Modifier.padding(horizontal = Spacing.md)
+            )
+        }
+        if (page.hasMore) {
+            item(key = "cut-off") {
+                MutedText(
+                    stringResource(R.string.records_cut_off, page.rows.size, page.total),
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)
+                )
+            }
+        }
+    }
+}
+
+/** One record: its values, what it points at, what points at it, linked items and any rule it breaks. */
+@Composable
+fun RecordRoute(
+    viewModel: ResourceViewModel<RecordDetail>,
+    onBack: () -> Unit,
+    onOpenRecord: (String) -> Unit,
+    onOpenItem: (String) -> Unit,
+    onEdit: (RecordDetail) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ResourceRoute(
+        viewModel,
+        stringResource(R.string.record_title),
+        modifier,
+        onBack,
+        subtitle = { "${it.typeName} · ${it.projectName}" }
+    ) { detail ->
+        item(key = "heading") { SectionHeader(detail.title) }
+        item(key = "edit") {
+            AppButton(
+                stringResource(R.string.action_edit),
+                { onEdit(detail) },
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+            )
+        }
+        items(detail.fields, key = { "field:${it.name}" }) { FieldRow(it.name, it.text) }
+        recordLinks(detail, onOpenRecord, onOpenItem)
+        recordBreaks(detail)
+    }
+}
+
+private fun LazyListScope.recordLinks(
+    detail: RecordDetail,
+    onOpenRecord: (String) -> Unit,
+    onOpenItem: (String) -> Unit
+) {
+    if (detail.references.isNotEmpty()) {
+        item(key = "refs") { SectionHeader(stringResource(R.string.record_points_to)) }
+        items(detail.references, key = { "ref:${it.field}:${it.id}" }) {
+            recordRow(it.title, listOf(it.field, it.typeName)) { onOpenRecord(it.id) }
+        }
+    }
+    detail.referencedBy.forEach { group ->
+        item(key = "by:${group.typeName}:${group.field}") {
+            SectionHeader(
+                stringResource(R.string.record_pointed_at_by, group.typeName, group.field),
+                count = group.count.toString()
+            )
+        }
+        items(group.items, key = { "by:${group.typeName}:${group.field}:${it.id}" }) { ref: RecordRef ->
+            recordRow(ref.title, emptyList()) { onOpenRecord(ref.id) }
+        }
+    }
+    if (detail.links.isNotEmpty()) {
+        item(key = "items") { SectionHeader(stringResource(R.string.record_linked_items)) }
+        items(detail.links, key = { "link:${it.itemId}" }) {
+            recordRow(it.title, listOf(it.linkType).filter(String::isNotBlank)) { onOpenItem(it.itemId) }
+        }
+    }
+}
+
+private fun LazyListScope.recordBreaks(detail: RecordDetail) {
+    if (detail.violations.isEmpty()) return
+    item(key = "breaks") { SectionHeader(stringResource(R.string.record_breaks)) }
+    items(detail.violations, key = { "break:${it.path}:${it.rule}" }) { FieldRow(it.path, it.rule) }
+}
+
+@Composable
+private fun recordRow(title: String, meta: List<String>, onClick: () -> Unit) {
+    ListRow(RowContent(title, ItemStatus.NOTE, meta), onClick, Modifier.padding(horizontal = Spacing.md))
+}

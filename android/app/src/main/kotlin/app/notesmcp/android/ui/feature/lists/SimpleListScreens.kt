@@ -21,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.format.ChangeGroups
+import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
@@ -33,8 +35,10 @@ import app.notesmcp.android.ui.common.ChangeRow
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
+import app.notesmcp.android.ui.common.RepeatedChangeRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -49,6 +53,7 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
+import app.notesmcp.android.ui.designsystem.components.sourceName
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -61,6 +66,7 @@ import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
 import app.notesmcp.android.ui.feature.tasks.BatchNotice
 import app.notesmcp.android.ui.feature.tasks.BatchToast
+import java.time.ZoneId
 
 /** Tags with how many items use each. Tapping one opens Tasks filtered to that tag. */
 @Composable
@@ -247,7 +253,7 @@ private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCat
     Row(Modifier.fillMaxWidth().padding(end = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
         ListRow(
             RowContent(
-                title = source.name,
+                title = sourceName(source.name),
                 status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
                 meta = listOfNotNull(
                     state.count?.let { stringResource(state.label, it) } ?: stringResource(state.label),
@@ -430,15 +436,31 @@ fun ActivityRoute(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
     ResourceRoute(viewModel, stringResource(R.string.activity_title), modifier) { events ->
-        activityRows(events, onOpen)
+        // Activity cannot undo anything, but a change still waiting for review stays on its own line.
+        activityRows(ChangeGroups.group(events, zone) { it.review == REVIEW_PENDING }, onOpen)
     }
 }
 
-internal fun LazyListScope.activityRows(events: List<ChangeEntry>, onOpen: (String) -> Unit) {
-    if (events.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.activity_empty)) }
-    items(events.size, key = { "event:${events[it].id}" }, contentType = { "event" }) { index ->
-        ChangeRow(events[index], onClick = { onOpen(events[index].itemId) })
+private const val REVIEW_PENDING = "pending"
+
+internal fun LazyListScope.activityRows(lines: List<ChangeLine>, onOpen: (String) -> Unit) {
+    if (lines.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.activity_empty)) }
+    items(
+        lines.size,
+        key = { index ->
+            when (val line = lines[index]) {
+                is ChangeLine.Single -> "event:${line.first.id}"
+                is ChangeLine.Repeated -> "events:${line.first.id}"
+            }
+        },
+        contentType = { index -> if (lines[index] is ChangeLine.Single) "event" else "events" }
+    ) { index ->
+        when (val line = lines[index]) {
+            is ChangeLine.Single -> ChangeRow(line.first, onClick = { onOpen(line.first.itemId) })
+            is ChangeLine.Repeated -> RepeatedChangeRow(line)
+        }
     }
 }
 

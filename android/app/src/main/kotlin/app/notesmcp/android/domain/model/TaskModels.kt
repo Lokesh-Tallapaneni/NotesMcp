@@ -74,4 +74,12 @@ data class TodayContent(
 }
 
 /** Counts shown as badges on navigation entries. */
-data class NavCounts(val inbox: Int, val tasks: Int, val notes: Int, val today: Int, val sourcesAttention: Int)
+data class NavCounts(
+    val inbox: Int,
+    val tasks: Int,
+    val notes: Int,
+    val today: Int,
+    val sourcesAttention: Int,
+    /** Agent changes waiting for review, badged on the Menu entry. */
+    val review: Int = 0
+)

@@ -35,6 +35,7 @@ import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.divider
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -186,8 +187,12 @@ private const val BYTES_PER_KB = 1024
 /** A row from a relation list with a Remove button beside it (dimmed, and explaining itself, when not available). */
 @Composable
 fun RemovableRow(content: RowContent, onOpen: () -> Unit, extras: ItemExtras, onRemove: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        ListRow(content, onOpen, Modifier.weight(1f))
+    // The divider is drawn on the whole line, so it runs under Remove too.
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.md).divider(AppTheme.colors.line),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ListRow(content, onOpen, Modifier.weight(1f), divider = false)
         Guarded(extras.canEdit, extras.onExplain) {
             AppButton(
                 stringResource(R.string.action_remove),

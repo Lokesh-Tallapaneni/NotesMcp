@@ -30,7 +30,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -226,9 +225,11 @@ private fun ZoomableImage(bitmap: Bitmap) {
 @Composable
 private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState) {
     // Opened on [work]: reading every page's shape must not hold up the first frame.
-    val opened = produceState<PdfOpening>(PdfOpening.Opening, file) {
-        value = withContext(work) { OpenPdf.open(file) }?.let { PdfOpening.Ready(it) } ?: PdfOpening.Unreadable
-    }.value
+    var opened by remember { mutableStateOf<PdfOpening>(PdfOpening.Opening) }
+    LaunchedEffect(file) {
+        val opening = withContext(work) { OpenPdf.open(file) }
+        opened = if (opening != null) PdfOpening.Ready(opening) else PdfOpening.Unreadable
+    }
     val pdf = (opened as? PdfOpening.Ready)?.pdf
     DisposableEffect(pdf) { onDispose { pdf?.close() } }
     if (pdf == null) {
