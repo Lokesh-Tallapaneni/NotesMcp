@@ -46,12 +46,8 @@ REMOVED = [
 
 # Item writes that take no conflict check, and why.
 NO_CONFLICT_CHECK = {
-    "/api/v1/items/{item_id}/comments": "appends; nothing is overwritten",
     "/api/v1/items/{item_id}/attachments": "appends; nothing is overwritten",
     "/api/v1/items/{item_id}/duplicate": "reads the source and creates a new item",
-    "/api/v1/items/{item_id}/assignee": "known gap: pushes to the source without a check",
-    "/api/v1/items/{item_id}/label": "known gap: pushes to the source without a check",
-    "/api/v1/items/{item_id}/status": "known gap: pushes to the source without a check",
 }
 
 
