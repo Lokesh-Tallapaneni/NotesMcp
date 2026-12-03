@@ -181,8 +181,8 @@ async def recent_activity(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, has_more, next_cursor}. Use this for any list-style "
-        "read. Defaults hide archived items and snoozed items. If has_more=true, "
+        "Returns {items, truncated, next_offset, next_cursor}. Use this for any list-style "
+        "read. Defaults hide archived items and snoozed items. If truncated=true, "
         "call again with the same filters and cursor=next_cursor to get the next "
         "page; the cursor stays correct while other sessions add or edit items "
         "(each item is returned exactly once). Extra filters: no_project=true (the inbox), "
@@ -194,7 +194,7 @@ async def recent_activity(
         "short body preview "
         "(body_truncated=true when cut) instead of the full note text — much smaller for "
         "long lists; fetch the full item with get_item. Keep order_by/order identical "
-        "between calls. Loop until has_more=false. offset still works but can "
+        "between calls. Loop until truncated=false. offset still works but can "
         "skip or repeat rows when the data changes between pages. with_total=true adds `total`, "
         "the number of matching items across all pages. with_status=true adds `statuses`: "
         "status, days_overdue and waiting_on for each task listed, so a list needs no second call."
@@ -278,7 +278,6 @@ async def find_items(
         truncated=page.has_more,
         next_offset=page.next_offset,
         next_cursor=page.next_cursor,
-        has_more=page.has_more,
         total=page.total,
         statuses=statuses,
     )

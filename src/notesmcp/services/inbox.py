@@ -117,8 +117,10 @@ async def activity_feed(
     since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
     rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
     names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows[:limit]])
+    truncated = len(rows) > limit
     return {
-        "has_more": len(rows) > limit,
+        "truncated": truncated,
+        "next_offset": max(0, offset) + limit if truncated else None,
         "names": names,
         "events": [
             {

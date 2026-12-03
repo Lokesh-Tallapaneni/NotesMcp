@@ -421,9 +421,8 @@ class ItemsListResponse(BaseModel):
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
-    # Keyset paging: pass next_cursor back as `cursor`; has_more is exact (no guessing at limit).
+    # Keyset paging: pass next_cursor back as `cursor`; truncated is exact (no guessing at limit).
     next_cursor: str | None = None
-    has_more: bool = False
     # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
     statuses: dict[str, dict[str, Any]] | None = None
 
