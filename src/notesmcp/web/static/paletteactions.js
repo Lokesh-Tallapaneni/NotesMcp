@@ -33,7 +33,7 @@
     if (!isNote) out.push(["due", "Set due date…", ""]);
     if (!isNote) out.push(["assign", "Assign to…", ""]);
     out.push(["tag", "Add tag…", ""]);
-    out.push(["pin", one && one.pinned ? "Unpin" : "Pin", ""]);
+    out.push(["pin", one && one.item.pinned ? "Unpin" : "Pin", ""]);
     out.push(["archive", "Archive", ""]);
     if (ctx.ids.length === 1) out.push(["link", "Copy link", ""]);
     return out;
@@ -72,8 +72,8 @@
     }
     if (id === "pin") {
       ui.close();
-      return NM.server.pins.list().then(function (p) {
-        var pinned = p.ids.indexOf(ids[0]) !== -1;
+      return NM.server.items.get(ids[0]).then(function (current) {
+        var pinned = current.item.pinned;
         return (pinned ? NM.server.pins.unpin : NM.server.pins.pin)(ids[0]).then(function () {
           NM.toast(pinned ? "Unpinned" : "Pinned", function () { return (pinned ? NM.server.pins.pin : NM.server.pins.unpin)(ids[0]).then(reload); });
           reload();

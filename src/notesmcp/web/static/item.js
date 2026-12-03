@@ -361,8 +361,8 @@
     if (e.target.id !== "plan-sel") return;
     var choice = e.target.value, selectEl = e.target, previous = planChoice();
     function put(next, undoable) {
-      var body = next === "evening" ? { day: "today", evening: true } : { day: next };
-      return NM.server.items.plan(v.item.id, body).then(function (r) {
+      var evening = next === "evening";
+      return NM.server.items.plan(v.item.id, evening ? "today" : next, evening).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.plan = r.plan;
         selectEl.value = planChoice();
         NM.toast(r.plan ? "Planned for " + (next === "evening" ? "this evening" : next === "later" ? NM.day(r.plan.day) : next) : "Plan removed", undoable ? function () { put(previous === "later" ? "none" : previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
@@ -375,7 +375,7 @@
     var rule = e.target.value, selectEl = e.target, previous = v.repeat ? v.repeat.rule || "__keep" : "none";
     if (rule === "__keep") return;
     function put(next, undoable) {
-      return NM.server.items.repeat(v.item.id, next).then(function (r) {
+      return NM.server.items.repeat(v.item.id, next).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.repeat = r.repeat;
         selectEl.value = r.repeat ? r.repeat.rule : "none";
         NM.toast(r.repeat ? r.repeat.label + (r.repeat.managed_by ? ": Todoist moves the date when you finish it" : ": finishing it creates the next one") : "Stopped repeating", undoable && previous !== "__keep" ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
@@ -407,7 +407,7 @@
     if (e.target.id !== "prio-sel") return;
     var level = e.target.value, selectEl = e.target, previous = v.priority || "none";
     function put(next, undoable) {
-      return NM.server.items.priority(v.item.id, next).then(function (r) {
+      return NM.server.items.priority(v.item.id, next).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.priority = r.priority;
         selectEl.value = r.priority || "none";
         NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);

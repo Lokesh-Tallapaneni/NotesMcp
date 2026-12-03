@@ -98,10 +98,10 @@
       // With one item in scope, its view decides whether to offer Complete or Reopen, Pin or Unpin.
       if (ctx.ids.length === 1) {
         var asked = ctx.ids[0];
-        Promise.all([NM.server.items.view(asked), NM.server.pins.list()]).then(function (r) {
+        NM.server.items.view(asked).then(function (view) {
           if (ctx.ids[0] !== asked) return;
-          ctxView = Object.assign({}, r[0], { pinned: r[1].ids.indexOf(asked) !== -1 });
-          ctx.title = r[0].item.title;
+          ctxView = view;
+          ctx.title = view.item.title;
           if (!mode) query();
         }).catch(function () { /* the actions still show, without the state-specific wording */ });
       }
@@ -115,7 +115,7 @@
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
       else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
       else if (id === "create-key") location.href = "/settings?tab=keys";
-      else if (id === "sync-all") NM.server.sources.syncAllAndWait().then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
+      else if (id === "sync-all") NM.server.sources.sync().then(function (r) { var n = Object.keys(r.results).length; NM.toast(r.results.all ? "Sync running in the background" : n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
     }
     function go(i, newTab) {
       if (!items[i]) return;

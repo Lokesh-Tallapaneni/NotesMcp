@@ -3,7 +3,7 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [], authors: {} };
+  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, authors: {} };
 
   function bucket(iso) {
     var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
@@ -27,12 +27,11 @@
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
       : "";
     if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
-    var rank = function (i) { var k = state.pinned.indexOf(i.id); return k === -1 ? Infinity : k; };
-    var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
-    list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
+    var pinned = list.filter(function (i) { return i.pinned; });
+    list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
     var last = null;
     NM.reconcile($("note-list"), list.map(function (i) {
-      var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
+      var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
       return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + widen + pager.footer());
@@ -46,7 +45,7 @@
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
     var local = v.source === "local";
     return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
-      '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + (state.pinned.indexOf(id) !== -1) + '">' + (state.pinned.indexOf(id) !== -1 ? "Unpin" : "Pin") + "</button>" +
+      '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
   }
@@ -148,10 +147,9 @@
       renderList();
     }).catch(function () { /* the chip is a hint; the list still works without it */ });
   }
-  function fetchNotes() { return Promise.all([pager.load(), NM.server.pins.list()]); }
+  function fetchNotes() { return pager.load(); }
   function paintNotes(r) {
-    var d = r[0];
-    state.pinned = r[1].ids;
+    var d = r;
     state.items = d.items;
     // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
     if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
@@ -186,11 +184,11 @@
     }
     var pin = e.target.closest("[data-note-pin]");
     if (pin) {
-      var pid = pin.getAttribute("data-note-pin"), was = state.pinned.indexOf(pid) !== -1;
+      var pid = pin.getAttribute("data-note-pin"), row = state.items.filter(function (i) { return i.id === pid; })[0], was = !!(row ? row.pinned : state.view && state.view.item.pinned);
       (was ? NM.server.pins.unpin : NM.server.pins.pin)(pid).then(function () {
         NM.toast(was ? "Unpinned" : "Pinned to the top");
-        return NM.server.pins.list();
-      }).then(function (d) { state.pinned = d.ids; renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
+        if (row) row.pinned = !was;
+        renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
       return;
     }
     var keep = e.target.closest("[data-keep]");

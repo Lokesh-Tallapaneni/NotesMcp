@@ -92,7 +92,7 @@
     var go = e.target.closest("[data-run-sync]");
     if (go) {
       go.disabled = true; go.textContent = "Syncing…";
-      NM.server.sources.syncSource(chosen).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
+      NM.server.sources.sync(chosen).then(function (all) { synced = all.results[chosen]; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
       return;
     }
   });

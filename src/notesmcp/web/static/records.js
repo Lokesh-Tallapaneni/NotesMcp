@@ -431,7 +431,7 @@
   function saveSchema(confirmed) {
     $("schema-msg").textContent = "";
     var definition = schemaDefinition();
-    var request = schema.typeId ? NM.server.records.saveType(schema.typeId, { definition: definition, confirm_breaking: !!confirmed }) : NM.server.records.createType({ project_id: projectId, definition: definition });
+    var request = schema.typeId ? NM.server.records.editType(schema.typeId, definition, confirmed) : NM.server.records.defineType(projectId, definition);
     request.then(function () {
       NM.toast("Saved " + definition.name);
       if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }

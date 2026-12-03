@@ -277,7 +277,8 @@
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
-      NM.server.sources.syncSource(name).then(function (r) {
+      NM.server.sources.sync(name).then(function (all) {
+        var r = all.results[name];
         var msg = { ok: "Synced " + r.items_upserted + (r.items_upserted === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || r.outcome;
         NM.toast(msg);
         return load();
@@ -286,8 +287,9 @@
     }
     if (t.id === "sync-all") {
       t.disabled = true;
-      NM.server.sources.syncAllAndWait().then(function (r) {
+      NM.server.sources.sync().then(function (r) {
         var res = r.results, names = Object.keys(res), ok = names.filter(function (n) { return res[n].outcome === "ok"; }).length;
+        if (names.some(function (n) { return res[n].outcome === "running"; })) { NM.toast("Sync running in the background"); return load(); }
         var setup = names.filter(function (n) { return res[n].outcome === "not_configured"; }).length;
         NM.toast(names.length ? ok + " synced" + (setup ? ", " + setup + " need setup" : "") : "Nothing to sync");
         return load();
@@ -311,7 +313,7 @@
     e.preventDefault();
     var input = e.target.elements.name, name = input.value.trim();
     if (!name) { fail(new Error("Type a tag name first.")); return; }
-    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(r.created ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
+    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(r.changed ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
   });
   document.addEventListener("submit", function (e) {
     var f = e.target;

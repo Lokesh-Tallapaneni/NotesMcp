@@ -17,6 +17,7 @@
       .map(function (k) { return enc(k) + "=" + enc(o[k]); }).join("&");
   }
   function withQuery(path, params) { return get(path + (params ? "?" + query(params) : "")); }
+  function editItem(id, fields) { return send("PATCH", "/items/" + enc(id), fields); }
 
   NM.server = {
     agents: {
@@ -57,17 +58,17 @@
       get: function (id) { return get("/items/" + enc(id)); },
       view: function (id) { return get("/items/" + enc(id) + "/view"); },
       create: function (body) { return post("/items", body); },
-      edit: function (id, fields) { return send("PATCH", "/items/" + enc(id), fields); },
+      edit: editItem,
       history: function (id, limit) { return get("/items/" + enc(id) + "/history?limit=" + limit); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
       addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
       relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
       authors: function (ids) { return post("/items/authors", { ids: ids }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
-      plan: function (id, body) { return post("/items/" + enc(id) + "/plan", body); },
+      plan: function (id, day, evening) { return editItem(id, { plan: day, plan_evening: !!evening }); },
       assignee: function (id, assignee) { return post("/items/" + enc(id) + "/assignee", { assignee: assignee }); },
-      priority: function (id, level) { return post("/items/" + enc(id) + "/priority", { level: level }); },
-      repeat: function (id, rule) { return post("/items/" + enc(id) + "/repeat", { rule: rule }); }
+      priority: function (id, level) { return editItem(id, { priority: level }); },
+      repeat: function (id, rule) { return editItem(id, { repeat: rule }); }
     },
     links: {
       manage: function (body) { return post("/links/manage", body); }
@@ -80,9 +81,8 @@
       search: function (text) { return get("/palette?q=" + enc(text)); }
     },
     pins: {
-      list: function () { return get("/pins"); },
-      pin: function (id) { return post("/items/" + enc(id) + "/pin", {}); },
-      unpin: function (id) { return post("/items/" + enc(id) + "/unpin", {}); }
+      pin: function (id) { return editItem(id, { pinned: true }); },
+      unpin: function (id) { return editItem(id, { pinned: false }); }
     },
     projects: {
       list: function (body) { return post("/projects/list", body); },
@@ -107,13 +107,13 @@
     records: {
       overview: function () { return get("/record-types/overview"); },
       types: function (params) { return withQuery("/record-types", params); },
-      createType: function (body) { return post("/record-types", body); },
-      saveType: function (typeId, body) { return post("/record-types/" + enc(typeId), body); },
+      defineType: function (projectId, definition) { return post("/record-types/manage", { action: "define", project_id: projectId, definition: definition }); },
+      editType: function (typeId, definition, confirmBreaking) { return post("/record-types/manage", { action: "edit", type_id: typeId, definition: definition, confirm_breaking: !!confirmBreaking }); },
       find: function (body) { return post("/records/find", body); },
       create: function (body) { return post("/records", body); },
       get: function (id) { return get("/records/" + enc(id)); },
-      archive: function (id, archived) { return post("/records/" + enc(id) + "/archive", { archived: archived }); },
-      remove: function (id) { return post("/records/" + enc(id) + "/delete", {}); },
+      archive: function (id, archived) { return post("/records/manage", { action: archived ? "archive" : "restore", record_id: id }); },
+      remove: function (id) { return post("/records/manage", { action: "delete", record_id: id }); },
       search: function (text, limit) { return get("/record-search?q=" + enc(text) + "&limit=" + limit); }
     },
     savedViews: {
@@ -143,12 +143,12 @@
     sources: {
       list: function () { return get("/sources"); },
       syncRules: function () { return get("/sources/sync-rules"); },
-      syncSource: function (name) { return post("/sources/sync-source", { name: name }); },
-      syncAllAndWait: function () { return post("/sources/sync-all/wait", {}); }
+      status: function (name) { return withQuery("/sources", { detail: "status", name: name }); },
+      sync: function (source, wait) { return post("/sources/sync", { source: source || null, wait: wait !== false }); }
     },
     tags: {
       list: function (body) { return post("/tags/list", body); },
-      create: function (name) { return post("/tags/create", { name: name }); },
+      create: function (name) { return post("/tags/manage", { action: "create", name: name }); },
       manage: function (body) { return post("/tags/manage", body); }
     },
     tasks: {
