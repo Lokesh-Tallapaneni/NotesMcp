@@ -29,8 +29,7 @@ CREATE = "**/api/v1/items"
 
 def _items_titled(page: Any, title: str) -> list[dict[str, Any]]:
     got = page.evaluate(
-        """async () => (await (await fetch("/api/v1/queries/find-items", {method: "POST",
-            headers: {"Content-Type": "application/json"}, body: JSON.stringify({limit: 200})})).json()).items"""
+        """async () => (await (await fetch("/api/v1/queries/find-items?limit=200")).json()).items"""
     )
     return [i for i in got if i["title"] == title]
 

@@ -58,7 +58,7 @@ def test_change_entries_say_whether_the_item_is_a_task_or_a_note(setup) -> None:
     for entries in (review, feed):
         kinds = {e["item_id"]: e["is_task"] for e in entries}
         assert kinds[task] is True and kinds[note_id] is False
-    client.post(f"/api/v1/items/{note_id}/archive", json={}, headers=H)
+    client.patch(f"/api/v1/items/{note_id}", json={"archived": True}, headers=H)
     client.delete(f"/api/v1/items/{note_id}", headers=H)
     gone = [
         e

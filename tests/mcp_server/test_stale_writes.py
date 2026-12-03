@@ -37,8 +37,6 @@ CALLS: list[tuple[str, dict[str, Any]]] = [
     ("update_item", {"done": False}),
     ("update_item", {"snoozed_until": "2099-01-01"}),
     ("update_item", {"snoozed_until": ""}),
-    ("archive_item", {}),
-    ("restore_item", {}),
 ]
 
 

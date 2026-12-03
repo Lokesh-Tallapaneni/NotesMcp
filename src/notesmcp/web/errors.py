@@ -38,8 +38,6 @@ def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> 
 
 
 _REFUSED_VERBS = {
-    "archive": "archive_item",
-    "restore": "restore_item",
     "attachments": "add_attachment",
 }
 _ITEM_PATH = re.compile(r"^/api/v1/items/([^/]+)(?:/([^/]+))?/?$")

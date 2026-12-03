@@ -116,7 +116,7 @@ async def test_p4_internal_calls_without_an_actor_are_trusted(svc: AggregatorSer
 
 def test_p4_read_key_over_http_gets_403_on_writes_and_200_on_reads(client: TestClient) -> None:
     token = _mint(client, "reader", scope="read")
-    ok = client.post("/api/v1/queries/find-items", headers=_bearer(token))
+    ok = client.get("/api/v1/queries/find-items", headers=_bearer(token))
     assert ok.status_code == 200, ok.text
     denied = client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token))
     assert denied.status_code == 403

@@ -11,17 +11,21 @@ READER = Actor(prefix="nmk_read", label="reader", scope="read")
 WRITER = Actor(prefix="nmk_write", label="writer", scope="write")
 
 
-async def test_unlink_items_checks_scope_before_the_link_type() -> None:
+async def test_manage_link_remove_checks_scope_before_the_link_type() -> None:
     server = await make_server(await make_service())
     with acting_as(READER), pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "unlink_items", from_item_id="a", to_item_id="b", link_type="??")
+        await mcp_call(
+            server, "manage_link", action="remove", from_item_id="a", to_item_id="b", link_type="??"
+        )
     assert ctx.value.code == "insufficient_scope"
 
 
-async def test_unlink_items_still_validates_for_a_write_key() -> None:
+async def test_manage_link_remove_still_validates_for_a_write_key() -> None:
     server = await make_server(await make_service())
     with acting_as(WRITER), pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "unlink_items", from_item_id="a", to_item_id="b", link_type="??")
+        await mcp_call(
+            server, "manage_link", action="remove", from_item_id="a", to_item_id="b", link_type="??"
+        )
     assert ctx.value.code == "validation"
 
 

@@ -290,8 +290,8 @@ def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
             made = page.request.post(
                 f"{seeded.base_url}/api/v1/items", data={"title": title}, headers=hdr
             ).json()["id"]
-            page.request.post(
-                f"{seeded.base_url}/api/v1/items/{made}/archive", data={}, headers=hdr
+            page.request.patch(
+                f"{seeded.base_url}/api/v1/items/{made}", data={"archived": True}, headers=hdr
             )
         page.goto(f"{seeded.base_url}/archive")
         page.locator("#list table").wait_for()
@@ -722,7 +722,7 @@ def _states(seeded: Seeded) -> dict[str, object]:
         made = page.request.post(f"{base}/api/v1/items", data={"title": "Old"}, headers=hdr).json()[
             "id"
         ]
-        page.request.post(f"{base}/api/v1/items/{made}/archive", data={}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"archived": True}, headers=hdr)
         page.goto(f"{base}/item/{made}")
         page.locator("#archived-note").wait_for()
         out["archived_text"] = page.locator("#archived-note").inner_text()
@@ -1810,7 +1810,7 @@ def _todays_note(seeded: Seeded) -> dict[str, object]:
         out["opened"] = True
         page.get_by_role("button", name="Today's note").click()
         page.wait_for_timeout(500)
-        titles = page.request.post(
+        titles = page.request.get(
             f"{base}/api/v1/queries/find-items?is_task=false&limit=100",
             data={},
             headers={"X-Requested-With": "NotesMCP"},
@@ -1885,7 +1885,7 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
             made = page.request.post(
                 f"{base}/api/v1/items", data={"title": title, "is_task": True}, headers=hdr
             ).json()["id"]
-            page.request.post(f"{base}/api/v1/items/{made}/archive", data={}, headers=hdr)
+            page.request.patch(f"{base}/api/v1/items/{made}", data={"archived": True}, headers=hdr)
             ids[title] = made
 
         def exists(title: str) -> bool:
@@ -2468,7 +2468,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create").click()
         page.locator(".toast.show", has_text="Added").wait_for()
-        found = page.request.post(
+        found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
         made = next(i for i in found if i["title"] == "Call Sam")
@@ -2501,7 +2501,7 @@ def _today_capture(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Quick capture").locator("input").fill("Pay rent tomorrow #home")
         page.keyboard.press("Enter")
         page.locator(".toast.show", has_text="Added: Pay rent").wait_for()
-        items = page.request.post(
+        items = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
         made = next(i for i in items if i["title"] == "Pay rent")

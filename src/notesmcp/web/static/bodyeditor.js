@@ -49,7 +49,7 @@
       paintPicker(area);
     };
     if (!query.trim()) { make([]); return; }
-    NM.api("/api/v1/queries/search?text=" + encodeURIComponent(query) + "&limit=8&remote=off", { method: "POST", body: {} }).then(function (d) { make(d.items); }).catch(function () { closePicker(); });
+    NM.api("/api/v1/queries/search?text=" + encodeURIComponent(query) + "&limit=8&remote=off").then(function (d) { make(d.items); }).catch(function () { closePicker(); });
   }
   function choose(area, i, opts) {
     var o = picker.opts[i], trig = openTrigger(area);

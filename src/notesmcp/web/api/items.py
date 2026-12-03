@@ -27,7 +27,7 @@ from notesmcp.security.scope import require_scope
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.inbox import actor_kind, review_status
-from notesmcp.services.item_updates import parse_expected, update_item_fields, with_expected
+from notesmcp.services.item_updates import parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_view
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
@@ -40,7 +40,6 @@ from notesmcp.web.schemas import (
     ItemResponse,
     ItemWriteResponse,
     LastChangeResponse,
-    OkResponse,
     RelationshipsResponse,
 )
 
@@ -169,25 +168,6 @@ async def get_comments(
     )
 
 
-@router.post(
-    "/{item_id}/restore",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Undo archive_item: make an archived item visible in default reads again. " + _EXPECTED_HELP
-    ),
-)
-async def restore_item(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    item_id: str,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> OkResponse:
-    """Un-archive a local item."""
-    await agg.restore_item(
-        as_item_id(item_id), expected_updated_at=parse_expected(expected_updated_at)
-    )
-    return OkResponse()
-
-
 @router.get(
     "/{item_id}/relationships",
     expose_as_mcp_tool=True,
@@ -309,25 +289,6 @@ async def toggle_body_task(
     return serialize_item(await svc.set_body(as_item_id(item_id), updated))
 
 
-@router.post(
-    "/{item_id}/archive",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Soft-delete (archive) an item. Hidden from default reads; visible "
-        "with include_archived=true. " + _EXPECTED_HELP
-    ),
-)
-async def archive_item(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> OkResponse:
-    """Archive an item; safe-delete that hides it from default reads."""
-    target, expected = with_expected(svc, expected_updated_at)
-    await target.archive_item(as_item_id(item_id), **expected)
-    return OkResponse()
-
-
 @router.patch(
     "/{item_id}",
     expose_as_mcp_tool=True,
@@ -339,6 +300,8 @@ async def archive_item(
         '- parent_id: nest under another item (single parent); pass "" to clear\n'
         "- done: true completes a task, false re-opens it; a note or a task with open blockers "
         "is refused unless force=true. Completion is applied first\n"
+        "- archived: true archives the item (hidden from default reads; held by the "
+        "hold-deletes rule), false restores it. Applied before every other field\n"
         "- snoozed_until: hide the item from default reads until then (ISO 8601 or words like "
         "'tomorrow 9am'); pass \"\" to wake it\n"
         "- expected_updated_at: the item's updated_at you last read; the edit is refused with a "
@@ -362,6 +325,7 @@ async def update_item(
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     clear_due: Annotated[bool, Body(False, embed=True)] = False,
     clear_project: Annotated[bool, Body(False, embed=True)] = False,
+    archived: Annotated[bool | None, Body(None, embed=True)] = None,
     done: Annotated[bool | None, Body(None, embed=True)] = None,
     force: Annotated[bool, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
@@ -388,6 +352,7 @@ async def update_item(
         clear_due=clear_due,
         clear_project=clear_project,
         expected_updated_at=expected_updated_at,
+        archived=archived,
         done=done,
         force=force,
         snoozed_until=snoozed_until,

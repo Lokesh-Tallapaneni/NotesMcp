@@ -75,7 +75,9 @@ def test_with_hold_deletes_on_an_agent_cannot_archive_but_you_can(client: TestCl
         assert exc.rule == "hold_deletes"
     else:
         raise AssertionError("the agent's archive should have been held")
-    assert client.post(f"/api/v1/items/{item}/archive", json={}, headers=H).status_code == 200
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H).status_code == 200
+    )
 
 
 def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noqa: F811
@@ -113,8 +115,7 @@ def test_agents_can_create_notes_until_the_rule_is_turned_off(client: TestClient
         raise AssertionError("the note should have been held")
     _as_agent(client, svc.add_item(title="A task", is_task=True))
     titles = {
-        i["title"]
-        for i in client.post("/api/v1/queries/find-items", json={}, headers=H).json()["items"]
+        i["title"] for i in client.get("/api/v1/queries/find-items", headers=H).json()["items"]
     }
     assert "Note two" not in titles and "A task" in titles
 

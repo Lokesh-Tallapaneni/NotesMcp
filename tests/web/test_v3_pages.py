@@ -69,7 +69,7 @@ def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noq
     done = _make(client, "Finished")
     client.patch(f"/api/v1/items/{done}", json={"done": True})
     gone = _make(client, "Archived")
-    client.post(f"/api/v1/items/{gone}/archive", json={})
+    client.patch(f"/api/v1/items/{gone}", json={"archived": True})
     client.post("/api/v1/items", json={"title": "A note", "is_task": False})
     data = client.get("/api/v1/tasks/view").json()
     assert data["tasks"] == []
@@ -165,11 +165,11 @@ def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None: 
 
 def test_archive_and_restore_round_trip_through_the_api(client) -> None:  # noqa: F811
     item = _make(client, "Shelved")
-    client.post(f"/api/v1/items/{item}/archive", json={})
+    client.patch(f"/api/v1/items/{item}", json={"archived": True})
     archived = client.get("/api/v1/queries/find-items?include_archived=true").json()["items"]
     assert [i["title"] for i in archived if i["archived"]] == ["Shelved"]
     assert client.get("/api/v1/queries/find-items").json()["items"] == []
-    assert client.post(f"/api/v1/items/{item}/restore", json={}).status_code == 200
+    assert client.patch(f"/api/v1/items/{item}", json={"archived": False}).status_code == 200
     assert [i["title"] for i in client.get("/api/v1/queries/find-items").json()["items"]] == [
         "Shelved"
     ]
@@ -256,9 +256,9 @@ def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  #
 
 def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
-    hits = client.post("/api/v1/queries/search?text=roadmap&limit=10", json={}).json()["items"]
+    hits = client.get("/api/v1/queries/search?text=roadmap&limit=10").json()["items"]
     assert hits and "[roadmap]" in hits[0]["snippet"].lower()
-    miss = client.post("/api/v1/queries/search?text=zzzzqqq&limit=10", json={}).json()
+    miss = client.get("/api/v1/queries/search?text=zzzzqqq&limit=10").json()
     assert miss["items"] == []
 
 

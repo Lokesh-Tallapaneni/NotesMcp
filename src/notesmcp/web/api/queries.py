@@ -74,7 +74,6 @@ MAX_BATCH_IDS = 100
         "with the equivalent filter and paginate via offset to see the rest."
     ),
 )
-@router.post("/today")
 async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
     buckets = await svc.today()
@@ -104,7 +103,6 @@ async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResp
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
 @router.get("/inbox")
-@router.post("/inbox")
 async def inbox(
     svc: Annotated[WriteService, Depends(get_service)],
     limit: int = DEFAULT_LIMIT,
@@ -128,7 +126,6 @@ async def inbox(
         "any bucket is truncated, use find_items with the equivalent filter and paginate."
     ),
 )
-@router.post("/review")
 async def review(
     svc: Annotated[WriteService, Depends(get_service)],
     since: str,
@@ -159,7 +156,6 @@ async def review(
 
 # HTTP-only.
 @router.get("/ready-to-work")
-@router.post("/ready-to-work")
 async def ready_to_work(
     svc: Annotated[WriteService, Depends(get_service)],
     limit: int = DEFAULT_LIMIT,
@@ -174,7 +170,6 @@ async def ready_to_work(
 
 # HTTP-only.
 @router.get("/stale-tasks")
-@router.post("/stale-tasks")
 async def stale_tasks(
     svc: Annotated[WriteService, Depends(get_service)],
     min_age_days: int = 14,
@@ -196,7 +191,6 @@ async def stale_tasks(
         "Paginate with limit/offset."
     ),
 )
-@router.post("/recent-activity")
 async def recent_activity(
     svc: Annotated[WriteService, Depends(get_service)],
     limit: int = 10,
@@ -250,7 +244,6 @@ async def recent_activity(
         "status, days_overdue and waiting_on for each task listed, so a list needs no second call."
     ),
 )
-@router.post("/find-items")
 async def find_items(
     svc: Annotated[WriteService, Depends(get_service)],
     project_id: str | None = None,
@@ -450,7 +443,6 @@ async def _tag_names(svc: WriteService) -> dict[str, str]:
         "remote=off to skip that, remote=always to also search providers when there are hits."
     ),
 )
-@router.post("/search")
 async def search(
     svc: Annotated[WriteService, Depends(get_service)],
     text: str,
@@ -556,7 +548,6 @@ async def agent_context(
 
 # HTTP-only.
 @router.get("/backend-info")
-@router.post("/backend-info")
 async def backend_info(
     svc: Annotated[WriteService, Depends(get_service)],
 ) -> BackendInfoResponse:

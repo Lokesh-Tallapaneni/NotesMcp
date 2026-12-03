@@ -91,10 +91,10 @@ def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
 def test_deep_search_pages_cost_the_same_as_the_first(loaded: TestClient) -> None:
     headers = {"X-Requested-With": "NotesMCP"}
     first = time.monotonic()
-    loaded.post("/api/v1/queries/search?text=needle&limit=10&offset=0", headers=headers)
+    loaded.get("/api/v1/queries/search?text=needle&limit=10&offset=0", headers=headers)
     first = time.monotonic() - first
     deep = time.monotonic()
-    body = loaded.post(
+    body = loaded.get(
         "/api/v1/queries/search?text=needle&limit=10&offset=100", headers=headers
     ).json()
     deep = time.monotonic() - deep

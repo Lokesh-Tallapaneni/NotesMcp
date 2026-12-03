@@ -75,7 +75,7 @@ def _found(client: TestClient, params: dict[str, str]) -> set[str]:  # noqa: F81
 def test_an_archived_blocker_leaves_the_task_ready_not_blocked(client: TestClient) -> None:  # noqa: F811
     blocker, task = _make(client, "Blocker"), _make(client, "Task")
     _dep(client, "add", blocker, task)
-    client.post(f"{P}/items/{blocker}/archive", json={}, headers=H)
+    client.patch(f"{P}/items/{blocker}", json={"archived": True}, headers=H)
     assert task in _found(client, {"ready_only": "true", "is_task": "true"})
     search = client.get(f"{P}/queries/search", params={"text": "Task is:blocked"}, headers=H)
     assert task not in {str(i["id"]) for i in search.json()["items"]}

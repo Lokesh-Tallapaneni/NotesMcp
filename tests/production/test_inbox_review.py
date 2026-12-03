@@ -94,7 +94,7 @@ def test_revert_of_archive_and_project_move(client: TestClient) -> None:  # noqa
     item = _make(client, "Task")
     agent = _agent(client)
     client.patch(f"/api/v1/items/{item}", json={"project_id": project}, headers=agent)
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=agent)
     for change in _changes(client):
         assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").status_code == 200
     now = _item(client, item)

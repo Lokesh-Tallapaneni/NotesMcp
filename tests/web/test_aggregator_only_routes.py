@@ -16,7 +16,7 @@ ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 CALLS: list[tuple[str, str, dict[str, object] | None]] = [
     ("GET", f"/api/v1/items/{ID}/history", None),
     ("GET", f"/api/v1/items/{ID}/comments", None),
-    ("POST", f"/api/v1/items/{ID}/restore", {}),
+    ("PATCH", f"/api/v1/items/{ID}", {"archived": False}),
     ("GET", f"/api/v1/items/{ID}/relationships", None),
     ("POST", "/api/v1/queries/get-items", {"ids": [ID]}),
     ("POST", "/api/v1/queries/find-by-external", {"source": "github", "external_id": "a/b#1"}),

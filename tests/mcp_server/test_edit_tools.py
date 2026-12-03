@@ -35,13 +35,13 @@ async def test_archive_item() -> None:
     svc = await make_service()
     server = await make_server(svc)
     created = await add_item_via_service(svc, title="t")
-    result = await mcp_call(server, "archive_item", item_id=created["id"])
-    assert result == {"ok": True}
+    result = await mcp_call(server, "update_item", item_id=created["id"], archived=True)
+    assert result["archived"] is True
 
 
 async def test_archive_missing_maps_not_found() -> None:
     svc = await make_service()
     server = await make_server(svc)
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "archive_item", item_id="01" + "Z" * 24)
+        await mcp_call(server, "update_item", item_id="01" + "Z" * 24, archived=True)
     assert ctx.value.code == "not_found"

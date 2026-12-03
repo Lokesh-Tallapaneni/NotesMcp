@@ -18,7 +18,7 @@ def _archived(client: TestClient, title: str = "Old") -> str:  # noqa: F811
     made = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=H).json()[
         "id"
     ]
-    client.post(f"/api/v1/items/{made}/archive", json={}, headers=H)
+    client.patch(f"/api/v1/items/{made}", json={"archived": True}, headers=H)
     return str(made)
 
 

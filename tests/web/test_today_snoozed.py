@@ -28,7 +28,7 @@ def _act_now(client: TestClient) -> set[str]:  # noqa: F811
 
 
 def _mcp_today(client: TestClient) -> set[str]:  # noqa: F811
-    body = client.post(f"{P}/queries/today", json={}, headers=H).json()
+    body = client.get(f"{P}/queries/today", headers=H).json()
     return {r["id"] for r in [*body["overdue"], *body["due_today"]]}
 
 

@@ -38,9 +38,12 @@ def test_an_agent_restoring_an_archived_item_lands_in_the_inbox_and_can_be_rever
     client: TestClient,  # noqa: F811
 ) -> None:
     item = _task(client)
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
     agent = _key(client, "agent", "write", "bot")
-    assert client.post(f"/api/v1/items/{item}/restore", json={}, headers=agent).status_code == 200
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"archived": False}, headers=agent).status_code
+        == 200
+    )
     assert "restore_item" in _ops(client)
     change = next(
         c
@@ -69,9 +72,9 @@ def test_an_agent_unsnoozing_lands_in_the_inbox_and_can_be_reverted(client: Test
 
 def test_a_person_restoring_an_item_is_not_queued_for_review(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
     person = _key(client, "person", "write", "me")
-    client.post(f"/api/v1/items/{item}/restore", json={}, headers=person)
+    client.patch(f"/api/v1/items/{item}", json={"archived": False}, headers=person)
     assert _ops(client) == []
 
 
@@ -91,7 +94,10 @@ def test_a_refused_write_to_an_item_that_does_not_exist_is_not_logged(
 ) -> None:
     viewer = _key(client, "person", "read", "viewer")
     gone = "01NOSUCHITEM00000000000000"
-    assert client.post(f"/api/v1/items/{gone}/archive", json={}, headers=viewer).status_code == 403
+    assert (
+        client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=viewer).status_code
+        == 403
+    )
     feed = client.get("/api/v1/activity/feed", headers=H).json()["events"]
     assert not [e for e in feed if e.get("item_id") == gone]
 
@@ -101,7 +107,7 @@ def test_a_refused_write_to_a_real_item_is_still_recorded_in_the_activity_feed(
 ) -> None:
     item = _task(client)
     viewer = _key(client, "person", "read", "viewer")
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=viewer)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=viewer)
     feed = client.get("/api/v1/activity/feed", headers=H).json()["events"]
     assert [e for e in feed if e.get("item_id") == item and "refused" in e.get("op", "")]
 
@@ -109,7 +115,7 @@ def test_a_refused_write_to_a_real_item_is_still_recorded_in_the_activity_feed(
 def test_a_refused_write_carries_the_request_id_so_it_can_be_traced(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
     viewer = _key(client, "person", "read", "viewer")
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=viewer)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=viewer)
     cache = client.app.state.service.cache
     rows = asyncio.run(cache.list_item_changes(item))
     refused = [r for r in rows if str(r["op"]).startswith("refused:")]

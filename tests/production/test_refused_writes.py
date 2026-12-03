@@ -46,13 +46,13 @@ def test_nothing_changed_on_the_item(client: TestClient) -> None:  # noqa: F811
     assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["done"] is False
 
 
-def test_an_edit_and_an_archive_are_named_by_what_was_attempted(client: TestClient) -> None:  # noqa: F811
+def test_a_refused_archive_is_logged_as_the_edit_it_was(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     reader = _reader(client)
     client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=reader)
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=reader)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=reader)
     ops = sorted(e["op"] for e in _refusals(client))
-    assert ops == ["refused:archive_item:write", "refused:update_item:write"]
+    assert ops == ["refused:update_item:write", "refused:update_item:write"]
 
 
 def test_a_refusal_is_not_a_pending_review(client: TestClient) -> None:  # noqa: F811

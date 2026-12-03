@@ -41,7 +41,10 @@ def _create_edit_archive(client: TestClient, headers: dict[str, str]) -> str:  #
         client.patch(f"/api/v1/items/{item}", json={"title": "Plan B"}, headers=headers).status_code
         == 200
     )
-    assert client.post(f"/api/v1/items/{item}/archive", json={}, headers=headers).status_code == 200
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=headers).status_code
+        == 200
+    )
     return item
 
 
@@ -74,8 +77,8 @@ def test_hold_rules_hold_agent_keys_but_not_person_keys(client: TestClient) -> N
     for headers, held in ((person, False), (agent, True)):
         note = client.post("/api/v1/items", json={"title": "note"}, headers=headers)
         task = client.post("/api/v1/items", json={"title": "t", "is_task": True}, headers=HEADERS)
-        archive = client.post(
-            f"/api/v1/items/{task.json()['id']}/archive", json={}, headers=headers
+        archive = client.patch(
+            f"/api/v1/items/{task.json()['id']}", json={"archived": True}, headers=headers
         )
         if held:
             assert note.status_code == 403 and note.json()["code"] == "held_by_rule"

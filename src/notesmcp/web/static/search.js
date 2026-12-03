@@ -87,7 +87,7 @@
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div class="u-pad-16"><div class="skeleton s-a9c5e7e"></div></div>';
     return Promise.all([
-      NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true", { method: "POST", body: {} }),
+      NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true"),
       NM.api("/api/v1/record-search?q=" + encodeURIComponent(q) + "&limit=10")
     ]).then(function (both) {
       if (mine !== newest) return;

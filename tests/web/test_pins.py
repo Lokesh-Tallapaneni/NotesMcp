@@ -81,5 +81,5 @@ def test_today_lists_pinned_notes_most_recent_first(client: TestClient) -> None:
 def test_today_leaves_out_pinned_notes_that_were_archived(client: TestClient) -> None:  # noqa: F811
     note = _note(client, "Gone")
     client.post(f"/api/v1/items/{note}/pin", json={}, headers=H)
-    client.post(f"/api/v1/items/{note}/archive", json={}, headers=H)
+    client.patch(f"/api/v1/items/{note}", json={"archived": True}, headers=H)
     assert _today_pinned(client) == []

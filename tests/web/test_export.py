@@ -23,7 +23,7 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
 ) -> None:
     keep = _make(client, "Keep me", tags=["ops"])
     gone = _make(client, "Archive me")
-    client.post(f"/api/v1/items/{gone}/archive", headers=H)
+    client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=H)
     client.post("/api/v1/tags/create", json={"name": "unused"}, headers=H)
     r = client.get("/api/v1/export", headers=H)
     assert r.status_code == 200
@@ -92,8 +92,8 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
     first = client.post("/api/v1/items", json={"title": "First", "is_task": True}, headers=H).json()
     second = client.post("/api/v1/items", json={"title": "Second"}, headers=H).json()
     client.post(
-        "/api/v1/links",
-        json={"from_item_id": first["id"], "to_item_id": second["id"]},
+        "/api/v1/links/manage",
+        json={"action": "add", "from_item_id": first["id"], "to_item_id": second["id"]},
         headers=H,
     )
     client.post(f"/api/v1/items/{first['id']}/assignee", json={"assignee": "Sam"}, headers=H)

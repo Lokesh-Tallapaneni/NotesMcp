@@ -152,9 +152,9 @@ return { first: toasts[0].text, hasUndo: toasts[0].undo, reloads: reloads, refus
 def test_b9_run_calls_each_endpoint_and_undo_reverses_only_what_changed() -> None:
     out = run("""
 server.refuse = {};
-NM.api = function (path) {
-  server.calls.push({ path: path });
-  if (path.indexOf("/b/archive") >= 0) return Promise.reject(new Error("read only"));
+NM.api = function (path, opts) {
+  server.calls.push({ path: path, label: path.replace("/api/v1/items/", "") + " " + opts.method + " " + JSON.stringify(opts.body) });
+  if (path === "/api/v1/items/b" && opts.body.archived === true) return Promise.reject(new Error("read only"));
   return Promise.resolve({});
 };
 var r = await NM.itemActions.run("archive", ["a", "b", "c"]);
@@ -163,7 +163,7 @@ await r.undo();
 return { ok: r.ok.slice().sort(), failed: r.failed.map(function (f) { return f.id; }), back: paths().sort() };
 """)
     assert out["ok"] == ["a", "c"] and out["failed"] == ["b"]
-    assert out["back"] == ["a/restore", "c/restore"]
+    assert out["back"] == ['a PATCH {"archived":false}', 'c PATCH {"archived":false}']
 
 
 def test_b9_every_kind_has_a_reverse() -> None:

@@ -31,7 +31,7 @@ def test_an_unreadable_date_gives_examples(client: TestClient) -> None:  # noqa:
 
 
 def test_an_unknown_search_filter_lists_the_ones_that_exist(client: TestClient) -> None:  # noqa: F811
-    response = client.post("/api/v1/queries/search?text=is%3Anope", headers=H)
+    response = client.get("/api/v1/queries/search?text=is%3Anope", headers=H)
     assert response.status_code == 422
     message = response.json()["message"]
     assert "is not a search filter" in message and "overdue" in message

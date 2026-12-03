@@ -25,7 +25,6 @@ async def test_new_tools_are_published() -> None:
         "get_items",
         "item_history",
         "get_project",
-        "restore_item",
         "find_by_external",
         "stats",
         "recent_activity",
@@ -118,16 +117,16 @@ async def test_restore_item_undoes_archive() -> None:
     svc = await make_service()
     server = await make_server(svc)
     item = await add_item_via_service(svc, title="Gone")
-    await mcp_call(server, "archive_item", item_id=item["id"])
+    await mcp_call(server, "update_item", item_id=item["id"], archived=True)
     assert (await mcp_call(server, "find_items"))["items"] == []
-    await mcp_call(server, "restore_item", item_id=item["id"])
+    await mcp_call(server, "update_item", item_id=item["id"], archived=False)
     assert [i["title"] for i in (await mcp_call(server, "find_items"))["items"]] == ["Gone"]
 
 
 async def test_restore_item_404s_for_unknown_item() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "restore_item", item_id="01NOSUCHITEM000000000000")
+        await mcp_call(server, "update_item", item_id="01NOSUCHITEM000000000000", archived=False)
     assert err.value.code == "not_found"
 
 

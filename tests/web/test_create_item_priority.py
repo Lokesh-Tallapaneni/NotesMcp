@@ -54,11 +54,11 @@ def test_an_invalid_priority_is_a_validation_error_and_creates_nothing(
     client: TestClient,  # noqa: F811
     bad: str,
 ) -> None:
-    before = client.post(f"{P}/queries/find-items", json={"limit": 50}, headers=H).json()
+    before = client.get(f"{P}/queries/find-items", params={"limit": 50}, headers=H).json()
     r = _create(client, title="should not exist", priority=bad)
     assert r.status_code == 422, r.text
     assert "priority" in r.text
-    after = client.post(f"{P}/queries/find-items", json={"limit": 50}, headers=H).json()
+    after = client.get(f"{P}/queries/find-items", params={"limit": 50}, headers=H).json()
     assert len(after["items"]) == len(before["items"])
 
 

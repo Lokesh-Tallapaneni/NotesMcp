@@ -54,6 +54,17 @@ def _parse_snooze(snoozed_until: str | None, svc: WriteService) -> datetime | No
     return until
 
 
+async def _set_archived(
+    svc: WriteService, item_id: ItemId, archived: bool, expected_updated_at: str | None
+) -> None:
+    if archived:
+        target, checked = with_expected(svc, expected_updated_at)
+        await target.archive_item(item_id, **checked)
+        return
+    agg = require_aggregator(svc, what="restoring an item")
+    await agg.restore_item(item_id, expected_updated_at=parse_expected(expected_updated_at))
+
+
 async def _check_before_applying(
     svc: WriteService,
     item_id: ItemId,
@@ -85,14 +96,16 @@ async def update_item_fields(
     clear_due: bool,
     clear_project: bool,
     expected_updated_at: str | None,
+    archived: bool | None = None,
     done: bool | None = None,
     force: bool = False,
     snoozed_until: str | None = None,
 ) -> Item:
     """Change only the supplied fields of ``item_id`` and return the item as it now stands.
 
-    Everything is validated before the first write. Completion is the one change a business rule
-    can still refuse (a note, open blockers), so it is applied first and carries the conflict check.
+    Everything is validated before the first write. Archiving and completion are the changes a
+    rule can still refuse (a hold-deletes rule, a note, open blockers), so they are applied first,
+    archive then done, and the first one carries the conflict check.
     """
     iid = as_item_id(item_id)
     # Empty string on due / project_id = "clear this field", per the tool
@@ -117,6 +130,9 @@ async def update_item_fields(
         parent_id=parent_id,
         tags=[*(add_tags or []), *(remove_tags or [])],
     )
+    if archived is not None:
+        await _set_archived(svc, iid, archived, expected_updated_at)
+        expected, expected_updated_at = None, None  # that write carried the check
     if done is not None:
         target, checked = with_expected(svc, expected_updated_at)
         if done:

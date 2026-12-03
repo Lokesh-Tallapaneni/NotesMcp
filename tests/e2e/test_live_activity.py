@@ -52,9 +52,9 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        refused = page.request.post(
-            f"{base}/api/v1/items/{ids['human']}/archive",
-            data={},
+        refused = page.request.patch(
+            f"{base}/api/v1/items/{ids['human']}",
+            data={"archived": True},
             headers={**H, "Authorization": f"Bearer {ids['read_token']}"},
         )
         out["refused_status"] = refused.status
@@ -422,7 +422,7 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         out["row_chip"] = (
             page.locator(".task", has_text="Ship report").locator(".prio").inner_text()
         )
-        found = page.request.post(
+        found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
         made = next(i for i in found if i["title"] == "Ship report")

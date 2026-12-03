@@ -12,7 +12,7 @@ HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 def _find(client: TestClient, query: str) -> dict:
-    return client.post(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
+    return client.get(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
 
 
 def test_archived_only_pages_through_just_the_archived_items(client: TestClient) -> None:

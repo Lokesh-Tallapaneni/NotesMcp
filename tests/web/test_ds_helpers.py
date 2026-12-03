@@ -1003,7 +1003,7 @@ def test_the_clipboard_is_written_in_one_place() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:118"], sites
+    assert sites == ["itemactions.js:114"], sites
 
 
 @pytest.mark.parametrize(

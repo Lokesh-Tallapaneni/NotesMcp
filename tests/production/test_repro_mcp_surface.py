@@ -72,8 +72,11 @@ def test_core_instructions_and_descriptions_name_only_published_tools(
 
 
 def test_core_has_the_everyday_state_tools() -> None:
-    assert {"update_item", "archive_item", "restore_item", "agent_whoami"} <= CORE_TOOLS
-    assert not {"complete_item", "snooze", "unsnooze"} & CORE_TOOLS
+    assert {"update_item", "manage_link", "agent_whoami"} <= CORE_TOOLS
+    assert (
+        not {"complete_item", "snooze", "unsnooze", "archive_item", "restore_item", "link_items"}
+        & CORE_TOOLS
+    )
 
 
 def _descriptions(client: TestClient) -> dict[str, str]:
@@ -101,13 +104,13 @@ def test_p7_search_toolset_publishes_only_the_discovery_tools() -> None:
 def test_p7_compact_lists_trim_bodies_and_say_so(client: TestClient) -> None:
     long_body = "x" * 5000
     client.post("/api/v1/items", json={"title": "big note", "body": long_body}, headers=HEADERS)
-    full = client.post("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
-    compact = client.post("/api/v1/queries/find-items?compact=true", headers=HEADERS).json()[
+    full = client.get("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
+    compact = client.get("/api/v1/queries/find-items?compact=true", headers=HEADERS).json()[
         "items"
     ][0]
     assert len(full["body"]) == 5000 and full["body_truncated"] is False
     assert len(compact["body"]) <= 300 and compact["body_truncated"] is True
-    found = client.post("/api/v1/queries/search?text=big&compact=true", headers=HEADERS).json()[
+    found = client.get("/api/v1/queries/search?text=big&compact=true", headers=HEADERS).json()[
         "items"
     ][0]
     assert found["body_truncated"] is True and "snippet" in found

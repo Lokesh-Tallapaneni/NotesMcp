@@ -21,7 +21,7 @@ def _seed(client: TestClient) -> list[str]:
 
 def _find(client: TestClient, **params: object) -> dict:
     query = "&".join(f"{k}={v}" for k, v in params.items())
-    return client.post(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
+    return client.get(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
 
 
 def _touch(client: TestClient, item_id: str) -> None:
@@ -96,12 +96,12 @@ def test_p16_has_more_is_exact_when_the_last_page_is_full(client: TestClient) ->
 def test_p16_cursor_for_a_different_ordering_is_rejected(client: TestClient) -> None:
     _seed(client)
     page = _find(client, limit=5, order_by="created", order="asc")
-    r = client.post(
+    r = client.get(
         f"/api/v1/queries/find-items?limit=5&order_by=title&order=asc&cursor={page['next_cursor']}",
         headers=HEADERS,
     )
     assert r.status_code == 422
     assert (
-        client.post("/api/v1/queries/find-items?cursor=not-a-cursor", headers=HEADERS).status_code
+        client.get("/api/v1/queries/find-items?cursor=not-a-cursor", headers=HEADERS).status_code
         == 422
     )

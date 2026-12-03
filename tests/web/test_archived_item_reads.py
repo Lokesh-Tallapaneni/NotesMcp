@@ -13,7 +13,7 @@ def _archived(client: TestClient) -> str:  # noqa: F811
     made = client.post("/api/v1/items", json={"title": "Old", "body": "text"}, headers=H).json()[
         "id"
     ]
-    client.post(f"/api/v1/items/{made}/archive", json={}, headers=H)
+    client.patch(f"/api/v1/items/{made}", json={"archived": True}, headers=H)
     return str(made)
 
 
@@ -47,7 +47,7 @@ def test_an_unknown_id_is_still_not_found(client: TestClient) -> None:  # noqa: 
 
 def test_restoring_brings_the_relationships_back(client: TestClient) -> None:  # noqa: F811
     item_id = _archived(client)
-    client.post(f"/api/v1/items/{item_id}/restore", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item_id}", json={"archived": False}, headers=H)
     r = client.get(f"/api/v1/items/{item_id}/relationships", headers=H)
     assert r.status_code == 200 and "waits_on" in r.json()
 

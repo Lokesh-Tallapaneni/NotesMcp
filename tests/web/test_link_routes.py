@@ -1,8 +1,8 @@
-"""Tests for the canonical /api/v1/links (JSON) operation surface.
+"""Tests for the one link route, /api/v1/links/manage (add and remove by action).
 
 Item-scoped shim routes (/api/v1/items/{id}/links[/remove]) were retired —
-the item.html page now hits /api/v1/links directly via JSON fetch, and MCP
-clients + agents were always on /api/v1/links. Same operation, one surface.
+the Android app and MCP clients use it; the web page reads links with
+GET /api/v1/items/{id}/view. Add and remove are one route, by action.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ def test_post_add_link_returns_ok(client: TestClient) -> None:
     a = _add_item(client, "A")
     b = _add_item(client, "B")
     r = client.post(
-        "/api/v1/links",
-        json={"from_item_id": a, "to_item_id": b, "link_type": "related_to"},
+        "/api/v1/links/manage",
+        json={"action": "add", "from_item_id": a, "to_item_id": b, "link_type": "related_to"},
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -33,12 +33,12 @@ def test_post_remove_link_returns_ok(client: TestClient) -> None:
     a = _add_item(client, "A")
     b = _add_item(client, "B")
     client.post(
-        "/api/v1/links",
-        json={"from_item_id": a, "to_item_id": b, "link_type": "implements"},
+        "/api/v1/links/manage",
+        json={"action": "add", "from_item_id": a, "to_item_id": b, "link_type": "implements"},
     )
     r = client.post(
-        "/api/v1/links/remove",
-        json={"from_item_id": a, "to_item_id": b, "link_type": "implements"},
+        "/api/v1/links/manage",
+        json={"action": "remove", "from_item_id": a, "to_item_id": b, "link_type": "implements"},
     )
     assert r.status_code == 200, r.text
     assert r.json()["removed"] is True
@@ -48,8 +48,8 @@ def test_item_page_renders_links_section_when_present(client: TestClient) -> Non
     a = _add_item(client, "A")
     b = _add_item(client, "B-target-title")
     client.post(
-        "/api/v1/links",
-        json={"from_item_id": a, "to_item_id": b, "link_type": "references"},
+        "/api/v1/links/manage",
+        json={"action": "add", "from_item_id": a, "to_item_id": b, "link_type": "references"},
     )
     assert client.get(f"/item/{a}").status_code == 200
     links = client.get(f"/api/v1/items/{a}/view").json()["links"]

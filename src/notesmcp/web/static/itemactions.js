@@ -18,7 +18,7 @@
     return t && !isNaN(t.getTime()) && t.getTime() > Date.now() ? t : null;
   }
 
-  /* Snooze, wake and complete are fields of the one item edit: PATCH /items/{id}. */
+  /* Snooze, wake, complete and archive are fields of the one item edit: PATCH /items/{id}. */
   function edit(id, fields) {
     return NM.api("/api/v1/items/" + id, { method: "PATCH", body: fields });
   }
@@ -74,23 +74,19 @@
   var KINDS = {
     done: { fields: { done: true }, back: "undone", past: "Completed" },
     undone: { fields: { done: false }, back: "done", past: "Reopened" },
-    archive: { path: "/archive", back: "restore", past: "Archived" },
-    restore: { path: "/restore", back: "archive", past: "Restored" },
+    archive: { fields: { archived: true }, back: "restore", past: "Archived" },
+    restore: { fields: { archived: false }, back: "archive", past: "Restored" },
   };
   actions.KINDS = KINDS;
-
-  function send(spec, id) {
-    return spec.fields ? edit(id, spec.fields) : NM.api("/api/v1/items/" + id + spec.path, { body: {} });
-  }
 
   /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed. */
   actions.run = function (kind, ids, button) {
     var spec = KINDS[kind];
     return NM.withBusy(button, NM.eachLimited(ids, function (id) {
-      return send(spec, id);
+      return edit(id, spec.fields);
     })).then(function (res) {
       var undo = res.ok.length ? function () {
-        return NM.eachLimited(res.ok, function (id) { return send(KINDS[spec.back], id); });
+        return NM.eachLimited(res.ok, function (id) { return edit(id, KINDS[spec.back].fields); });
       } : null;
       return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
     });

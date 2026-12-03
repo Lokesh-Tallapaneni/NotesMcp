@@ -40,9 +40,9 @@ def test_set_body(setup) -> None:
 def test_archive(setup) -> None:
     c, svc = setup
     item = asyncio.run(svc.add_item(title="t"))
-    r = c.post(f"/api/v1/items/{item.id}/archive")
+    r = c.patch(f"/api/v1/items/{item.id}", json={"archived": True})
     assert r.status_code == 200
-    assert r.json() == {"ok": True}
+    assert r.json()["archived"] is True
 
 
 def test_snooze(setup) -> None:
