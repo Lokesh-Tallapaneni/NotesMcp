@@ -7,8 +7,8 @@
     {
       "name": "local",
       "state": "ok",
-      "age_secs": null,
-      "remote": false
+      "last_sync_age_secs": null,
+      "is_remote": false
     }
   ],
   "sources_attention": 0

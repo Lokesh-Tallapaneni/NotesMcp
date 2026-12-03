@@ -69,7 +69,7 @@ fun RecordRowsDto.toRows() = RecordRows(
             cells = values.drop(1).mapNotNull { (name, value) -> cellOf(name, value) }
         )
     },
-    next = next
+    next = nextCursor
 )
 
 fun RecordPageDto.toDetail(): RecordDetail {

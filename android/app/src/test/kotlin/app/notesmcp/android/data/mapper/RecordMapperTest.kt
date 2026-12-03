@@ -41,7 +41,7 @@ class RecordMapperTest {
     fun `a row is titled by its first summary value and keeps the rest in order`() {
         val dto = json.decodeFromString(
             RecordRowsDto.serializer(),
-            """{"total":30,"shown":2,"next":"c1","rows":[
+            """{"total":30,"truncated":true,"next_cursor":"c1","rows":[
               {"id":"r1","title":"Backend Engineer","salary":120000,"remote":true,
                "company":"Acme","tags":{"count":4,"preview":["a","b"]}},
               {"id":"r2","title":"SRE"}]}"""
@@ -61,7 +61,10 @@ class RecordMapperTest {
 
     @Test
     fun `a last page has no more`() {
-        val page = json.decodeFromString(RecordRowsDto.serializer(), """{"total":1,"shown":1,"next":null,"rows":[]}""")
+        val page = json.decodeFromString(
+            RecordRowsDto.serializer(),
+            """{"total":1,"truncated":false,"next_cursor":null,"rows":[]}"""
+        )
             .toRows()
         assertTrue(!page.hasMore)
         assertNull(page.next)
@@ -113,7 +116,7 @@ class RecordMapperTest {
     fun `search rows name the record, its type and its project`() {
         val dto = json.decodeFromString(
             RecordSearchDto.serializer(),
-            """{"total":1,"shown":1,"rows":[{"id":"r1","title":"Backend Engineer","type":"Job",
+            """{"total":1,"truncated":false,"rows":[{"id":"r1","title":"Backend Engineer","type":"Job",
               "project":{"id":"p1","name":"Job hunt"}}]}"""
         )
         val hit = dto.toHits().single()

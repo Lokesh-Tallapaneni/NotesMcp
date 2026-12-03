@@ -182,12 +182,12 @@ class ReadRepositoryTest {
         val page = fixture("find_items_notes_compact")
         routes["/api/v1/queries/find-items"] = ok(
             page.replace(
-                "\"has_more\": false",
-                "\"has_more\": true"
+                "\"truncated\": false",
+                "\"truncated\": true"
             ).replace("\"next_cursor\": null", "\"next_cursor\": \"abc\"")
         )
         val first = reads.notes()
-        // Second call returns the plain last page: the loop stops when has_more is false.
+        // Second call returns the plain last page: the loop stops when truncated is false.
         routes["/api/v1/queries/find-items"] = ok(page)
         assertTrue(first.refresh() is AppResult.Success)
         assertTrue(first.observe().first()!!.value.isNotEmpty())

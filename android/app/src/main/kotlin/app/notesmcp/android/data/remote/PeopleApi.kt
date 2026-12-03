@@ -11,19 +11,19 @@ import kotlinx.serialization.json.JsonElement
 class PeopleApi(private val client: ApiClient) {
     /** Sets or (with null) clears the assignee; local items take free text, synced items go to their source. */
     suspend fun setAssignee(itemId: String, name: String?): AppResult<Unit> = client.post(
-        "api/v1/items/$itemId/assignee",
+        Endpoints.itemAssignee(itemId),
         ApiClient.defaultJson.encodeToString(AssigneeRequestDto.serializer(), AssigneeRequestDto(name)),
         strategy = JsonElement.serializer()
     ).map { }
 
-    suspend fun me(): AppResult<MeDto> = client.get("api/v1/settings/me", strategy = MeDto.serializer())
+    suspend fun me(): AppResult<MeDto> = client.get(Endpoints.ME, strategy = MeDto.serializer())
 
     suspend fun setMe(name: String): AppResult<MeDto> = client.put(
-        "api/v1/settings/me",
+        Endpoints.ME,
         ApiClient.defaultJson.encodeToString(MeDto.serializer(), MeDto(name)),
         strategy = MeDto.serializer()
     )
 
     suspend fun recentAssignees(): AppResult<AssigneesDto> =
-        client.get("api/v1/queries/assignees", strategy = AssigneesDto.serializer())
+        client.get(Endpoints.ASSIGNEES, strategy = AssigneesDto.serializer())
 }

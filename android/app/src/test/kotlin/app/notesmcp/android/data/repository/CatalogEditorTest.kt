@@ -194,7 +194,7 @@ class CatalogEditorTest {
     @Test
     fun `an admin key switches a rule and syncs one source or all`() = runTest {
         reply(200, Fixtures.load("agents_rules"))
-        reply(200, """{"items_upserted":3,"items_deleted":0,"duration_ms":10,"outcome":"ok","error":null}""")
+        reply(200, syncAnswer("github", "ok"))
         reply(200, Fixtures.load("sources_sync_all_wait"))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SetRule("hold_deletes", true)))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncSource("github")))
@@ -203,20 +203,24 @@ class CatalogEditorTest {
         assertEquals("/api/v1/agents/rules", rule.path)
         assertEquals("""{"rule":"hold_deletes","enabled":true}""", rule.body.readUtf8())
         val one = server.takeRequest()
-        assertEquals("/api/v1/sources/sync-source", one.path)
-        assertEquals("""{"name":"github"}""", one.body.readUtf8())
-        assertEquals("/api/v1/sources/sync-all/wait", server.takeRequest().path)
+        assertEquals("POST", one.method)
+        assertEquals("/api/v1/sources/sync", one.path)
+        assertEquals("""{"source":"github"}""", one.body.readUtf8())
+        val all = server.takeRequest()
+        assertEquals("POST", all.method)
+        assertEquals("/api/v1/sources/sync", all.path)
+        assertEquals("{}", all.body.readUtf8())
     }
 
     @Test
     fun `a sync still running on the server is reported as running`() = runTest {
-        reply(200, """{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"running","error":null}""")
+        reply(200, syncAnswer("github", "running"))
         assertEquals(AppResult.Success(CatalogDone.STILL_RUNNING), editor.perform(CatalogAction.SyncSource("github")))
     }
 
     @Test
     fun `a sync that failed on the server is a failure with its reason`() = runTest {
-        reply(200, """{"outcome":"failed","error":"401 Bad credentials","items_upserted":0}""")
+        reply(200, """{"results":{"github":{"outcome":"failed","error":"401 Bad credentials","items_upserted":0}}}""")
         assertEquals(
             AppError.SyncFailed("failed", "401 Bad credentials"),
             editor.perform(CatalogAction.SyncSource("github")).errorOrNull()
@@ -225,12 +229,21 @@ class CatalogEditorTest {
 
     @Test
     fun `a source that is not set up cannot sync`() = runTest {
-        reply(200, """{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"not_configured","error":null}""")
+        reply(200, syncAnswer("dropbox", "not_configured"))
         assertEquals(
             AppError.SyncFailed("not_configured", null),
             editor.perform(CatalogAction.SyncSource("dropbox")).errorOrNull()
         )
     }
+
+    @Test
+    fun `an answer without the source asked for is a bad response`() = runTest {
+        reply(200, syncAnswer("notion", "ok"))
+        assertTrue(editor.perform(CatalogAction.SyncSource("github")).errorOrNull() is AppError.BadResponse)
+    }
+
+    private fun syncAnswer(name: String, outcome: String) =
+        """{"results":{"$name":{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"$outcome","error":null}}}"""
 
     @Test
     fun `a write key without admin is refused for rules and sync before any request`() = runTest {
@@ -291,8 +304,9 @@ class CatalogEditorTest {
         reply(200, Fixtures.load("tag_create"))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.CreateTag(" #urgent ")))
         val request = server.takeRequest()
-        assertEquals("/api/v1/tags/create", request.path)
-        assertEquals("""{"name":"urgent"}""", request.body.readUtf8())
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/tags/manage", request.path)
+        assertEquals("""{"action":"create","name":"urgent"}""", request.body.readUtf8())
     }
 
     @Test

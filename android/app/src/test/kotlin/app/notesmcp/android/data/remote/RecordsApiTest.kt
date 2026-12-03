@@ -49,7 +49,7 @@ class RecordsApiTest {
 
     @Test
     fun `a type's rows are asked for by project and type name at the largest page`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"total":0,"shown":0,"next":null,"rows":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"total":0,"truncated":false,"next_cursor":null,"rows":[]}"""))
         assertTrue(api.rows("p1", "Job board") is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("/api/v1/records/find", request.requestUrl!!.encodedPath)
@@ -73,7 +73,7 @@ class RecordsApiTest {
 
     @Test
     fun `a search sends the words as the q parameter`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"total":0,"shown":0,"rows":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"total":0,"truncated":false,"rows":[]}"""))
         assertTrue(api.search("back end") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
         assertEquals("/api/v1/record-search", url.encodedPath)
@@ -120,7 +120,7 @@ class RecordsApiTest {
 
     @Test
     fun `picking a record searches one type by text and asks for a few rows`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"total":0,"shown":0,"next":null,"rows":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"total":0,"truncated":false,"next_cursor":null,"rows":[]}"""))
         assertTrue(api.pick("p1", "Company", "goo") is AppResult.Success)
         val body = server.takeRequest().body.readUtf8()
         assertTrue(body, body.contains("\"type_name\":\"Company\""))

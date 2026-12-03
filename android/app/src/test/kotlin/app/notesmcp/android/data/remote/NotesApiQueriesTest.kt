@@ -51,7 +51,7 @@ class NotesApiQueriesTest {
 
     @Test
     fun `the archive asks for archived items too, newest first, and follows the cursor`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
         assertTrue(api.archived("c2") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
         assertEquals("true", url.queryParameter("include_archived"))
@@ -62,7 +62,7 @@ class NotesApiQueriesTest {
 
     @Test
     fun `search is a GET that carries the text in the address`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
         assertTrue(api.search("check B") is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
@@ -73,7 +73,7 @@ class NotesApiQueriesTest {
 
     @Test
     fun `the first archive page sends no cursor`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
         api.archived()
         assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }

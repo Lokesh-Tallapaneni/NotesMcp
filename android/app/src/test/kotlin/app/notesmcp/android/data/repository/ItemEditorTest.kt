@@ -246,26 +246,45 @@ class ItemEditorTest {
     }
 
     @Test
-    fun `priority is sent as the lower case level the server knows`() = runTest {
-        reply(200, Fixtures.load("item_priority"))
+    fun `priority is sent as the lower case level in the item edit`() = runTest {
+        reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPriority(Priority.HIGH)))
         val request = server.takeRequest()
-        assertEquals("/api/v1/items/item1/priority", request.path)
-        assertEquals("""{"level":"high"}""", request.body.readUtf8())
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/items/item1", request.path)
+        assertEquals("""{"priority":"high"}""", request.body.readUtf8())
     }
 
     @Test
-    fun `a repeat is sent as the phrase and a plan as a day and an evening flag`() = runTest {
-        reply(200, """{"repeat":{"rule":"weeks:1","label":"Weekly"}}""")
+    fun `a repeat is sent as the phrase and a plan as a day and an evening flag in the item edit`() = runTest {
+        reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetRepeat("weekly")))
         val repeat = server.takeRequest()
-        assertEquals("/api/v1/items/item1/repeat", repeat.path)
-        assertEquals("""{"rule":"weekly"}""", repeat.body.readUtf8())
-        reply(200, """{"plan":{"day":"2026-11-25","evening":true}}""")
+        assertEquals("PATCH", repeat.method)
+        assertEquals("/api/v1/items/item1", repeat.path)
+        assertEquals("""{"repeat":"weekly"}""", repeat.body.readUtf8())
+        reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan("today", evening = true)))
         val plan = server.takeRequest()
-        assertEquals("/api/v1/items/item1/plan", plan.path)
-        assertEquals("""{"day":"today","evening":true}""", plan.body.readUtf8())
+        assertEquals("PATCH", plan.method)
+        assertEquals("/api/v1/items/item1", plan.path)
+        assertEquals("""{"plan":"today","plan_evening":true}""", plan.body.readUtf8())
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan("none")))
+        assertEquals("""{"plan":"none"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `pin and unpin are the pinned field of the item edit`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Pin))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Unpin))
+        val pin = server.takeRequest()
+        assertEquals("PATCH", pin.method)
+        assertEquals("/api/v1/items/item1", pin.path)
+        assertEquals("""{"pinned":true}""", pin.body.readUtf8())
+        assertEquals("""{"pinned":false}""", server.takeRequest().body.readUtf8())
     }
 
     @Test

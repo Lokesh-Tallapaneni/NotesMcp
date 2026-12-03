@@ -10,12 +10,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7DZAM7YKADT2KBR67CQBHSY",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "urgent",
@@ -30,12 +30,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7DZAMDQ53KEV534FJK8S5SN",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": "medium",
@@ -50,12 +50,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7DZAM8F4M3XKHQK6ND3VPRQ",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -70,12 +70,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
-      "project": "Renamed by probe",
+      "project_name": "Renamed by probe",
       "source": "local",
       "ref": "01M7DZAMKB50NTMB2NC1MSTCSC",
       "waiting_on": 0,
       "holds_up": 3,
-      "tags": [
+      "tag_names": [
         "errands",
         "waiting-on-vendor"
       ],
@@ -91,12 +91,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": null,
-      "project": null,
+      "project_name": null,
       "source": "local",
       "ref": "01M7DZANAY6AGH0V107B1ZV6EK",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "errands"
       ],
       "priority": null,
@@ -111,12 +111,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7DZAM8ZQ2HB08TKA1FHQXYP",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": "medium",
       "updated_at": "2026-11-14T21:27:29.828451+00:00"
     },
@@ -129,12 +129,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7DZAMEC4YEFQM5WZ7VF1YTF",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "urgent",
@@ -149,12 +149,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
-      "project": "Renamed by probe",
+      "project_name": "Renamed by probe",
       "source": "local",
       "ref": "01M7DZAMKV4XCEPNXF587WB3B7",
       "waiting_on": 1,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "errands"
       ],
       "priority": null,
@@ -193,12 +193,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend",
         "probe"
       ],
@@ -214,12 +214,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7DZAMFJQ5AGMW7FGP3A378K",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -234,12 +234,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7DZAM9EPZZ04FQ2TF1PQN1C",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -254,12 +254,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7DZAMG2SNVZGT875MHEY2SX",
       "waiting_on": 1,
       "holds_up": 1,
-      "tags": [],
+      "tag_names": [],
       "priority": "high",
       "updated_at": "2026-11-14T21:27:30.056000+00:00"
     },
@@ -272,12 +272,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7DZAMJ1E066T9GJBRH2E9BH",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-14T21:27:31.114159+00:00"
     },
@@ -290,12 +290,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
-      "project": "Renamed by probe",
+      "project_name": "Renamed by probe",
       "source": "local",
       "ref": "01M7DZAMM7YAN98R6RB1XTQ091",
       "waiting_on": 1,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -310,12 +310,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7DZAM9VXDJ8D8Q6GKY4VEF8",
       "waiting_on": 0,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "low",
@@ -330,12 +330,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": null,
-      "project": null,
+      "project_name": null,
       "source": "local",
       "ref": "01M7E2H1S733QJ2B0YPDR4ET5C",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": "high",
       "updated_at": "2026-11-14T22:23:26.006741+00:00"
     },
@@ -348,12 +348,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
-      "project": "Renamed by probe",
+      "project_name": "Renamed by probe",
       "source": "local",
       "ref": "01M7DZAMPD9DPJKQ9VYHNH7GAG",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "waiting-on-vendor"
       ],
       "priority": "low",

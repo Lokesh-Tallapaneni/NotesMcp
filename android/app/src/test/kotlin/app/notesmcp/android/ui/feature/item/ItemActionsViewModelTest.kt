@@ -35,7 +35,6 @@ class ItemActionsViewModelTest {
     private val canWrite = MutableStateFlow(true)
     private val online = MutableStateFlow(true)
     private val pinned = MutableStateFlow(false)
-    private var pinRefreshes = 0
     private val source = MutableStateFlow<String?>("local")
 
     @Before
@@ -44,7 +43,7 @@ class ItemActionsViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun model() = ItemActionsViewModel("item1", editor, canWrite, online, pinned, source) { pinRefreshes++ }
+    private fun model() = ItemActionsViewModel("item1", editor, canWrite, online, pinned, source)
 
     private suspend fun kotlinx.coroutines.test.TestScope.watch(model: ItemActionsViewModel) {
         backgroundScope.launch { model.state.collect { } }
@@ -157,9 +156,9 @@ class ItemActionsViewModelTest {
     }
 
     @Test
-    fun `pin state comes from the pins and the pins are loaded when the page opens`() = runTest {
+    fun `pin state comes from the item`() = runTest {
         val model = model().also { watch(it) }
-        assertEquals(1, pinRefreshes)
+        assertFalse(model.state.value.pinned)
         pinned.value = true
         runCurrent()
         assertTrue(model.state.value.pinned)

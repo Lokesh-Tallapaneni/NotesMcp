@@ -217,10 +217,7 @@ class OutboxProcessor(
             is AppResult.Failure -> r
             is AppResult.Success -> AppResult.Success(Unit)
         }
-        else -> when (val r = api.setPriority(itemId, followUp.value)) {
-            is AppResult.Failure -> r
-            is AppResult.Success -> AppResult.Success(Unit)
-        }
+        else -> api.setPriority(itemId, followUp.value)
     }
 
     private suspend fun sendProject(start: OutboxEntity): Step {

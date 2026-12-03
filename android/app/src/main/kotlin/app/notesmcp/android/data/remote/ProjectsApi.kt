@@ -22,25 +22,25 @@ class ProjectsApi(private val client: ApiClient) {
         manage(ManageProjectRequestDto("archive", projectId = projectId))
 
     private suspend fun manage(body: ManageProjectRequestDto): AppResult<Unit> =
-        postJson("projects/manage", ManageProjectRequestDto.serializer(), body)
+        postJson(Endpoints.PROJECTS_MANAGE, ManageProjectRequestDto.serializer(), body)
 
     /** Restores one project; its archived sub-projects stay archived, and it lands at the top if its parent is gone. */
     suspend fun unarchive(projectId: String): AppResult<UnarchivedProjectDto> = client.post(
-        "api/v1/projects/unarchive",
+        Endpoints.PROJECTS_UNARCHIVE,
         ApiClient.defaultJson.encodeToString(ProjectIdRequestDto.serializer(), ProjectIdRequestDto(projectId)),
         strategy = UnarchivedProjectDto.serializer()
     )
 
     /** Every project, archived ones included (one page of [ARCHIVED_PAGE]); the caller keeps the archived. */
     suspend fun withArchived(): AppResult<ProjectListDto> = client.post(
-        "api/v1/projects/list",
+        Endpoints.PROJECTS_LIST,
         """{"limit":$ARCHIVED_PAGE,"offset":0,"include_archived":true}""",
         strategy = ProjectListDto.serializer()
     )
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
         client.post(
-            "api/v1/$path",
+            path,
             ApiClient.defaultJson.encodeToString(serializer, body),
             strategy = JsonElement.serializer()
         ).map { }

@@ -100,7 +100,8 @@ data class ItemDetail(
      */
     val blocks: List<MarkdownBlock> = Markdown.blocks(body),
     /** Local free text or the synced source's name; null when nobody. */
-    val assignee: String? = null
+    val assignee: String? = null,
+    val pinned: Boolean = false
 )
 
 data class ProjectSummary(

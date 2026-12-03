@@ -19,7 +19,11 @@ class RelationsApi(private val client: ApiClient) {
         manageLink("remove", fromId, toId, type)
 
     private suspend fun manageLink(action: String, fromId: String, toId: String, type: String): AppResult<Unit> =
-        postJson("links/manage", ManageLinkRequestDto.serializer(), ManageLinkRequestDto(action, fromId, toId, type))
+        postJson(
+            Endpoints.LINKS_MANAGE,
+            ManageLinkRequestDto.serializer(),
+            ManageLinkRequestDto(action, fromId, toId, type)
+        )
 
     /** [blockerId] must be finished before [blockedId] can be. */
     suspend fun addDependency(blockerId: String, blockedId: String): AppResult<Unit> =
@@ -30,14 +34,14 @@ class RelationsApi(private val client: ApiClient) {
 
     private suspend fun manageDependency(action: String, blockerId: String, blockedId: String): AppResult<Unit> =
         postJson(
-            "dependencies/manage",
+            Endpoints.DEPENDENCIES_MANAGE,
             ManageDependencyRequestDto.serializer(),
             ManageDependencyRequestDto(action, blockerId, blockedId)
         )
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
         client.post(
-            "api/v1/$path",
+            path,
             ApiClient.defaultJson.encodeToString(serializer, body),
             strategy = JsonElement.serializer()
         ).map { }

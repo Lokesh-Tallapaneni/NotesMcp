@@ -28,7 +28,7 @@ fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
         isTask = true,
         done = done,
         dueAt = dueAt,
-        projectName = project,
+        projectName = projectName,
         source = source,
         priority = priority,
         updatedAt = updatedAt,
@@ -38,7 +38,7 @@ fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
         assignee = assignee?.trim()?.ifBlank { null }
     )
     val statusRow = ItemStatusEntity(id, parsed.name, daysOverdue, waitingOn, holdsUp)
-    return AppResult.Success(SyncedItem(item, statusRow, tags))
+    return AppResult.Success(SyncedItem(item, statusRow, tagNames))
 }
 
 /** A row that names only id, title and done (Today's "holding up"). Other columns of a known item are kept. */

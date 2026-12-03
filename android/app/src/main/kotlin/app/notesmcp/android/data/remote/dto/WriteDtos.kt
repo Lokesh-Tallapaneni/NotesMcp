@@ -17,25 +17,6 @@ data class CreateItemRequestDto(
 @Serializable
 data class DueRequestDto(val due: String)
 
-@Serializable
-data class PriorityRequestDto(val level: String)
-
-@Serializable
-data class PriorityResultDto(val priority: String? = null)
-
-@Serializable
-data class RepeatRequestDto(val rule: String)
-
-@Serializable
-data class PlanRequestDto(val day: String, val evening: Boolean = false)
-
-/** The server's answer to repeat and plan calls is read for success only. */
-@Serializable
-data class ChangedDto(
-    val repeat: kotlinx.serialization.json.JsonElement? = null,
-    val plan: kotlinx.serialization.json.JsonElement? = null
-)
-
 /** One project change for projects/manage: [action] (create, rename, move or archive) says which fields apply. */
 @Serializable
 data class ManageProjectRequestDto(
@@ -45,12 +26,6 @@ data class ManageProjectRequestDto(
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("idempotency_key") val idempotencyKey: String? = null
 )
-
-@Serializable
-data class CreateTagRequestDto(val name: String)
-
-@Serializable
-data class TagCreatedDto(val name: String, val created: Boolean = true)
 
 /** Edits to an existing item. A null field is left out of the request, so only what changed is sent. */
 @Serializable
@@ -67,6 +42,11 @@ data class ItemPatchDto(
     val done: Boolean? = null,
     val force: Boolean? = null,
     @SerialName("snoozed_until") val snoozedUntil: String? = null,
+    val pinned: Boolean? = null,
+    val priority: String? = null,
+    val plan: String? = null,
+    @SerialName("plan_evening") val planEvening: Boolean? = null,
+    val repeat: String? = null,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null
 )
 
@@ -103,12 +83,17 @@ data class ManageDependencyRequestDto(
 @Serializable
 data class RuleRequestDto(val rule: String, val enabled: Boolean)
 
+/** One sync request: a [source] name, or none for every source. */
 @Serializable
-data class SourceNameRequestDto(val name: String)
+data class SyncRequestDto(val source: String? = null)
 
-/** What `sources/sync-source` says: `ok`, `partial`, `running` (still going), `failed`, `not_configured`, ... */
+/** What a sync says about one source: `ok`, `partial`, `running` (still going), `failed`, `not_configured`, ... */
 @Serializable
 data class SyncResultDto(val outcome: String, val error: String? = null)
+
+/** The sync answer: one result per source that was synced, by source name. */
+@Serializable
+data class SyncResultsDto(val results: Map<String, SyncResultDto> = emptyMap())
 
 @Serializable
 data class BodyTaskRequestDto(val line: Int, val checked: Boolean)

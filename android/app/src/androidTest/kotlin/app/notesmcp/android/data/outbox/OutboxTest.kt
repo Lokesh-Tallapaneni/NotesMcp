@@ -286,16 +286,15 @@ class OutboxTest {
         repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.URGENT))
         on("/api/v1/items") { ok(itemJson("SRV1")) }
         on("/api/v1/items/SRV1", "PATCH") { ok(itemJson("SRV1")) }
-        on("/api/v1/items/SRV1/priority") { ok("""{"priority":"urgent"}""") }
         assertTrue(processor.processAll().finished)
         assertEquals(
-            listOf("POST /api/v1/items", "PATCH /api/v1/items/SRV1", "POST /api/v1/items/SRV1/priority"),
+            listOf("POST /api/v1/items", "PATCH /api/v1/items/SRV1", "PATCH /api/v1/items/SRV1"),
             requests.map {
                 "${it.method} ${it.path}"
             }
         )
         assertTrue(bodies[1].contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
-        assertTrue(bodies[2].contains("\"level\":\"urgent\""))
+        assertTrue(bodies[2].contains("\"priority\":\"urgent\""))
         assertFalse(
             "create must not carry due or priority",
             bodies[0].contains("due") || bodies[0].contains("priority")
@@ -316,14 +315,12 @@ class OutboxTest {
                 ok(itemJson("SRV1"))
             }
         }
-        on("/api/v1/items/SRV1/priority") { ok("""{"priority":"low"}""") }
         processor.processAll()
         assertEquals("the server id is stored before the follow-up fails", "SRV1", row().serverId)
         now = now.plusSeconds(3600)
         assertTrue(processor.processAll().finished)
         assertEquals("the create is never repeated once it was answered", 1, creates().size)
-        assertEquals(2, requests.count { it.method == "PATCH" })
-        assertEquals(1, requests.count { it.path?.endsWith("/priority") == true })
+        assertEquals("the due date is sent twice, then the priority", 3, requests.count { it.method == "PATCH" })
     }
 
     // ---- outcomes
@@ -605,7 +602,7 @@ class OutboxTest {
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
         processor.processAll()
         on("/api/v1/queries/find-items", "GET") {
-            ok("""{"items":[${itemJson("FOUND", "Buy milk")}],"has_more":false}""")
+            ok("""{"items":[${itemJson("FOUND", "Buy milk")}],"truncated":false}""")
         }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
@@ -618,7 +615,7 @@ class OutboxTest {
         repository.createItem(item("Buy milk"))
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/queries/find-items", "GET") { ok("""{"items":[],"has_more":false}""") }
+        on("/api/v1/queries/find-items", "GET") { ok("""{"items":[],"truncated":false}""") }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.NOT_FOUND, (repository.check(id) as AppResult.Success).value)
         assertEquals(1, rows().size)
@@ -631,7 +628,7 @@ class OutboxTest {
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
         processor.processAll()
         on("/api/v1/queries/find-items", "GET") {
-            ok("""{"items":[${itemJson("FOUND", "Buy milk")}],"has_more":false}""")
+            ok("""{"items":[${itemJson("FOUND", "Buy milk")}],"truncated":false}""")
         }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
@@ -727,7 +724,7 @@ class OutboxTest {
     @Test
     fun aTagThatAlreadyExistsCountsAsSuccess() = runBlocking {
         repository.createTag("errand")
-        on("/api/v1/tags/create") { ok("""{"name":"errand","created":false}""") }
+        on("/api/v1/tags/manage") { ok("""{"action":"create","name":"errand","changed":false}""") }
         assertTrue(processor.processAll().finished)
         assertTrue(rows().isEmpty())
     }

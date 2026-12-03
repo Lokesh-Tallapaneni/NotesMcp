@@ -637,6 +637,5 @@
   "truncated": false,
   "total": null,
   "next_offset": null,
-  "next_cursor": null,
-  "has_more": false
+  "next_cursor": null
 }

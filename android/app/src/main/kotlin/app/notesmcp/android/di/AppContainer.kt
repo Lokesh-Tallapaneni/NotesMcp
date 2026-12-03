@@ -336,7 +336,6 @@ class AppContainer(context: Context) {
         todayRepository.refresh()
         countsRepository.refresh()
         if (action.touchesNotes()) readRepository.notes().refresh()
-        if (action == ItemAction.Pin || action == ItemAction.Unpin) readRepository.pins().refresh()
     }
 
     /** After a queued item reaches the server the lists are refreshed so its real row replaces the pending one. */

@@ -11,11 +11,11 @@ class FileApi(private val client: ApiClient) {
         target: File,
         maxBytes: Long,
         onProgress: (Long, Long?) -> Unit
-    ): AppResult<Unit> = client.download("api/v1/attachments/$id/file", target, maxBytes, onProgress)
+    ): AppResult<Unit> = client.download(Endpoints.attachmentFile(id), target, maxBytes, onProgress)
 
     /** A picture a note links to on the web, fetched by the server (never by the phone) into [target]. */
     suspend fun downloadRemoteImage(url: String, target: File, maxBytes: Long): AppResult<Unit> =
-        client.download("api/v1/media", target, maxBytes, { _, _ -> }, mapOf("url" to url))
+        client.download(Endpoints.MEDIA, target, maxBytes, { _, _ -> }, mapOf("url" to url))
 
     /** An attachment named in a note as `attachment:<id>`, into [target]. */
     suspend fun downloadAttachmentImage(id: String, target: File, maxBytes: Long): AppResult<Unit> =

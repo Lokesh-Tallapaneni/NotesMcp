@@ -1,6 +1,8 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
@@ -9,12 +11,10 @@ import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentUploadDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.BodyTaskRequestDto
-import app.notesmcp.android.data.remote.dto.ChangedDto
 import app.notesmcp.android.data.remote.dto.CommentRequestDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
-import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
 import app.notesmcp.android.data.remote.dto.DeleteForeverRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.EmptyArchiveRequestDto
@@ -30,21 +30,16 @@ import app.notesmcp.android.data.remote.dto.ManageProjectRequestDto
 import app.notesmcp.android.data.remote.dto.ManageTagRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
-import app.notesmcp.android.data.remote.dto.PinsDto
-import app.notesmcp.android.data.remote.dto.PlanRequestDto
-import app.notesmcp.android.data.remote.dto.PriorityRequestDto
-import app.notesmcp.android.data.remote.dto.PriorityResultDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
-import app.notesmcp.android.data.remote.dto.RepeatRequestDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
-import app.notesmcp.android.data.remote.dto.SourceNameRequestDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.SyncRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
-import app.notesmcp.android.data.remote.dto.TagCreatedDto
+import app.notesmcp.android.data.remote.dto.SyncResultsDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TasksByProjectDto
@@ -56,25 +51,25 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** The server's read calls, one function per endpoint. Paths are relative to the API prefix. */
+/** The server's read calls, one function per endpoint. Paths come from [Endpoints]. */
 class NotesApi(private val client: ApiClient) {
     suspend fun health(): AppResult<HealthDto> =
-        client.get("health", strategy = HealthDto.serializer(), authenticated = false)
+        client.get(Endpoints.HEALTH, strategy = HealthDto.serializer(), authenticated = false)
 
     suspend fun apiHealth(): AppResult<ApiHealthDto> =
-        client.get("api/v1/health", strategy = ApiHealthDto.serializer())
+        client.get(Endpoints.API_HEALTH, strategy = ApiHealthDto.serializer())
 
     suspend fun connectedKeys(): AppResult<ConnectedKeysDto> =
-        client.get("api/v1/agents/connected-keys", strategy = ConnectedKeysDto.serializer())
+        client.get(Endpoints.AGENT_CONNECTED_KEYS, strategy = ConnectedKeysDto.serializer())
 
     suspend fun whoami(): AppResult<WhoamiDto> =
-        client.get("api/v1/agents/whoami", strategy = WhoamiDto.serializer())
+        client.get(Endpoints.AGENT_WHOAMI, strategy = WhoamiDto.serializer())
 
     suspend fun navCounts(): AppResult<NavCountsDto> =
-        client.get("api/v1/nav/counts", strategy = NavCountsDto.serializer())
+        client.get(Endpoints.NAV_COUNTS, strategy = NavCountsDto.serializer())
 
     /** Today's lists and the extras beside them, from one request. */
-    suspend fun today(): AppResult<TodayAnswer> = client.get("api/v1/today/view", strategy = TodayAnswerReader)
+    suspend fun today(): AppResult<TodayAnswer> = client.get(Endpoints.TODAY, strategy = TodayAnswerReader)
 
     /** One page of the task list; a server without paging ignores [offset] and [limit] and sends its first 2,000. */
     suspend fun tasks(
@@ -84,7 +79,7 @@ class NotesApi(private val client: ApiClient) {
         q: String? = null
     ): AppResult<TaskListDto> =
         client.get(
-            "api/v1/tasks/view",
+            Endpoints.TASKS,
             buildMap {
                 put("include_done", includeDone.toString())
                 if (offset > 0) put("offset", offset.toString())
@@ -104,14 +99,14 @@ class NotesApi(private val client: ApiClient) {
             cursor?.let { put("cursor", it) }
             isTask?.let { put("is_task", it.toString()) }
         }
-        return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
+        return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
 
     /** Every project: the server answers in windows, so keep asking while it names a next offset. */
     suspend fun projects(): AppResult<ProjectListDto> = allPages(
         fetch = { offset ->
             client.post(
-                "api/v1/projects/list",
+                Endpoints.PROJECTS_LIST,
                 """{"limit":$LIST_PAGE,"offset":$offset}""",
                 strategy = ProjectListDto.serializer()
             )
@@ -125,7 +120,7 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun tags(): AppResult<TagListDto> = allPages(
         fetch = { offset ->
-            client.post("api/v1/tags/list", """{"offset":$offset}""", strategy = TagListDto.serializer())
+            client.post(Endpoints.TAGS_LIST, """{"offset":$offset}""", strategy = TagListDto.serializer())
         },
         nextOffset = { it.nextOffset },
         join = { all, page ->
@@ -154,19 +149,19 @@ class NotesApi(private val client: ApiClient) {
     }
 
     suspend fun sources(): AppResult<SourceListDto> =
-        client.get("api/v1/sources", strategy = SourceListDto.serializer())
+        client.get(Endpoints.SOURCES, strategy = SourceListDto.serializer())
 
     suspend fun itemView(id: String): AppResult<ItemViewDto> =
-        client.get("api/v1/items/$id/view", strategy = ItemViewDto.serializer())
+        client.get(Endpoints.itemView(id), strategy = ItemViewDto.serializer())
 
     suspend fun itemHistory(id: String): AppResult<HistoryDto> =
-        client.get("api/v1/items/$id/history", mapOf("limit" to "50"), HistoryDto.serializer())
+        client.get(Endpoints.itemHistory(id), mapOf("limit" to "50"), HistoryDto.serializer())
 
     suspend fun itemComments(id: String): AppResult<CommentsDto> =
-        client.get("api/v1/items/$id/comments", mapOf("limit" to PAGE_SIZE.toString()), CommentsDto.serializer())
+        client.get(Endpoints.itemComments(id), mapOf("limit" to PAGE_SIZE.toString()), CommentsDto.serializer())
 
     suspend fun itemAttachments(id: String): AppResult<AttachmentsDto> =
-        client.get("api/v1/items/$id/attachments", strategy = AttachmentsDto.serializer())
+        client.get(Endpoints.itemAttachments(id), strategy = AttachmentsDto.serializer())
 
     /** One page of notes, newest first; the first page also asks for the total (servers that count it). */
     suspend fun notes(cursor: String? = null): AppResult<ItemPageDto> {
@@ -179,7 +174,7 @@ class NotesApi(private val client: ApiClient) {
             if (cursor == null) put("with_total", "true")
             cursor?.let { put("cursor", it) }
         }
-        return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
+        return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
 
     /** One page of archived items. An older server ignores `archived_only` and sends every item; the caller filters. */
@@ -193,78 +188,66 @@ class NotesApi(private val client: ApiClient) {
             put("limit", ARCHIVE_PAGE.toString())
             cursor?.let { put("cursor", it) }
         }
-        return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
+        return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
 
     suspend fun tasksByProject(): AppResult<TasksByProjectDto> =
-        client.get("api/v1/tasks/by-project", strategy = TasksByProjectDto.serializer())
+        client.get(Endpoints.TASKS_BY_PROJECT, strategy = TasksByProjectDto.serializer())
 
     suspend fun projectView(id: String): AppResult<ProjectViewDto> =
-        client.get("api/v1/projects/$id/view", strategy = ProjectViewDto.serializer())
+        client.get(Endpoints.projectView(id), strategy = ProjectViewDto.serializer())
 
     suspend fun inbox(): AppResult<InboxDto> =
-        client.get("api/v1/inbox/changes", mapOf("limit" to INBOX_PAGE.toString()), InboxDto.serializer())
+        client.get(Endpoints.INBOX_CHANGES, mapOf("limit" to INBOX_PAGE.toString()), InboxDto.serializer())
 
     suspend fun activity(): AppResult<ActivityDto> =
-        client.get("api/v1/activity/feed", mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
+        client.get(Endpoints.ACTIVITY_FEED, mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
 
     /** The whole graph (Tree), or a map view: `view=map`, `project_id=…`, `clusters=1` (servers with map views). */
     suspend fun graph(query: Map<String, String> = emptyMap()): AppResult<GraphDto> =
-        client.get("api/v1/graph", query, GraphDto.serializer())
+        client.get(Endpoints.GRAPH, query, GraphDto.serializer())
 
     suspend fun stats(): AppResult<StatsDto> =
-        client.get("api/v1/queries/stats", mapOf("days" to "14"), StatsDto.serializer())
+        client.get(Endpoints.STATS, mapOf("days" to "14"), StatsDto.serializer())
 
     suspend fun agentKeys(): AppResult<AgentKeysDto> =
-        client.get("api/v1/agents/connected-keys", strategy = AgentKeysDto.serializer())
+        client.get(Endpoints.AGENT_CONNECTED_KEYS, strategy = AgentKeysDto.serializer())
 
     suspend fun agentRules(): AppResult<AgentRulesDto> =
-        client.get("api/v1/agents/rules", strategy = AgentRulesDto.serializer())
+        client.get(Endpoints.AGENT_RULES, strategy = AgentRulesDto.serializer())
 
     suspend fun search(text: String): AppResult<ItemPageDto> = client.get(
-        "api/v1/queries/search",
+        Endpoints.SEARCH,
         mapOf("text" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
         ItemPageDto.serializer()
     )
 
     suspend fun palette(text: String): AppResult<PaletteDto> =
-        client.get("api/v1/palette", mapOf("q" to text), PaletteDto.serializer())
-
-    suspend fun pins(): AppResult<PinsDto> = client.get("api/v1/pins", strategy = PinsDto.serializer())
+        client.get(Endpoints.PALETTE, mapOf("q" to text), PaletteDto.serializer())
 
     suspend fun createItem(request: CreateItemRequestDto): AppResult<ItemDto> = client.post(
-        "api/v1/items",
+        Endpoints.ITEMS,
         ApiClient.defaultJson.encodeToString(CreateItemRequestDto.serializer(), request),
         strategy = ItemDto.serializer()
     )
 
     suspend fun setDue(itemId: String, due: String): AppResult<ItemDto> = client.patch(
-        "api/v1/items/$itemId",
+        Endpoints.item(itemId),
         ApiClient.defaultJson.encodeToString(DueRequestDto.serializer(), DueRequestDto(due)),
         ItemDto.serializer()
     )
 
-    suspend fun setRepeat(itemId: String, rule: String): AppResult<ChangedDto> = client.post(
-        "api/v1/items/$itemId/repeat",
-        ApiClient.defaultJson.encodeToString(RepeatRequestDto.serializer(), RepeatRequestDto(rule)),
-        strategy = ChangedDto.serializer()
-    )
+    suspend fun setRepeat(itemId: String, rule: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(repeat = rule))
 
-    suspend fun setPlan(itemId: String, day: String, evening: Boolean): AppResult<ChangedDto> = client.post(
-        "api/v1/items/$itemId/plan",
-        ApiClient.defaultJson.encodeToString(PlanRequestDto.serializer(), PlanRequestDto(day, evening)),
-        strategy = ChangedDto.serializer()
-    )
+    suspend fun setPlan(itemId: String, day: String, evening: Boolean): AppResult<Unit> =
+        editItem(itemId, ItemPatchDto(plan = day, planEvening = true.takeIf { evening }))
 
-    suspend fun setPriority(itemId: String, level: String): AppResult<PriorityResultDto> = client.post(
-        "api/v1/items/$itemId/priority",
-        ApiClient.defaultJson.encodeToString(PriorityRequestDto.serializer(), PriorityRequestDto(level)),
-        strategy = PriorityResultDto.serializer()
-    )
+    suspend fun setPriority(itemId: String, level: String): AppResult<Unit> =
+        editItem(itemId, ItemPatchDto(priority = level))
 
     suspend fun createProject(name: String, idempotencyKey: String, parentId: String? = null): AppResult<ProjectDto> =
         client.post(
-            "api/v1/projects/manage",
+            Endpoints.PROJECTS_MANAGE,
             ApiClient.defaultJson.encodeToString(
                 ManageProjectRequestDto.serializer(),
                 ManageProjectRequestDto("create", name = name, parentId = parentId, idempotencyKey = idempotencyKey)
@@ -272,11 +255,7 @@ class NotesApi(private val client: ApiClient) {
             strategy = ProjectDto.serializer()
         )
 
-    suspend fun createTag(name: String): AppResult<TagCreatedDto> = client.post(
-        "api/v1/tags/create",
-        ApiClient.defaultJson.encodeToString(CreateTagRequestDto.serializer(), CreateTagRequestDto(name)),
-        strategy = TagCreatedDto.serializer()
-    )
+    suspend fun createTag(name: String): AppResult<Unit> = manageTag("create", name, null)
 
     // The answers to these calls are not read, only whether the server accepted them, so any JSON body is fine.
     // Completing, reopening, snoozing, waking, archiving and restoring are fields of the one item edit.
@@ -294,86 +273,92 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun restore(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(archived = false))
 
-    suspend fun pin(itemId: String): AppResult<Unit> = action("items/$itemId/pin")
+    suspend fun pin(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(pinned = true))
 
-    suspend fun unpin(itemId: String): AppResult<Unit> = action("items/$itemId/unpin")
+    suspend fun unpin(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(pinned = false))
 
     suspend fun editItem(itemId: String, patch: ItemPatchDto): AppResult<Unit> = client.patch(
-        "api/v1/items/$itemId",
+        Endpoints.item(itemId),
         ApiClient.defaultJson.encodeToString(ItemPatchDto.serializer(), patch),
         JsonElement.serializer()
     ).map { }
 
     suspend fun tickBodyTask(itemId: String, line: Int, checked: Boolean): AppResult<Unit> = postJson(
-        "items/$itemId/body/task",
+        Endpoints.itemBodyTask(itemId),
         BodyTaskRequestDto.serializer(),
         BodyTaskRequestDto(line, checked)
     )
 
     suspend fun uploadAttachment(itemId: String, fileName: String, contentBase64: String): AppResult<Unit> = postJson(
-        "items/$itemId/attachments",
+        Endpoints.itemAttachments(itemId),
         AttachmentUploadDto.serializer(),
         AttachmentUploadDto(fileName, contentBase64)
     )
 
     suspend fun deleteAttachment(id: String): AppResult<Unit> =
-        client.delete("api/v1/attachments/$id", JsonElement.serializer()).map { }
+        client.delete(Endpoints.attachment(id), JsonElement.serializer()).map { }
 
     suspend fun addComment(itemId: String, body: String): AppResult<Unit> =
-        postJson("items/$itemId/comments", CommentRequestDto.serializer(), CommentRequestDto(body))
+        postJson(Endpoints.itemComments(itemId), CommentRequestDto.serializer(), CommentRequestDto(body))
 
-    suspend fun acceptChange(changeId: Long): AppResult<Unit> = action("inbox/changes/$changeId/accept")
+    suspend fun acceptChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxAccept(changeId))
 
-    suspend fun revertChange(changeId: Long): AppResult<Unit> = action("inbox/changes/$changeId/revert")
+    suspend fun revertChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRevert(changeId))
 
-    suspend fun acceptAllChanges(): AppResult<Unit> = action("inbox/changes/accept-all")
+    suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.INBOX_ACCEPT_ALL)
 
     suspend fun manageTag(action: String, name: String, newName: String?): AppResult<Unit> =
-        postJson("tags/manage", ManageTagRequestDto.serializer(), ManageTagRequestDto(action, name, newName))
+        postJson(Endpoints.TAGS_MANAGE, ManageTagRequestDto.serializer(), ManageTagRequestDto(action, name, newName))
 
     suspend fun savedViews(): AppResult<SavedViewsDto> =
-        client.get("api/v1/saved-views", strategy = SavedViewsDto.serializer())
+        client.get(Endpoints.SAVED_VIEWS, strategy = SavedViewsDto.serializer())
 
     /** [state] values are strings except the two switches, which the server stores as booleans. */
     suspend fun createSavedView(name: String, state: Map<String, String>): AppResult<Unit> =
-        client.post("api/v1/saved-views", savedViewBody(name, state), strategy = JsonElement.serializer()).map { }
+        client.post(Endpoints.SAVED_VIEWS, savedViewBody(name, state), strategy = JsonElement.serializer()).map { }
 
     suspend fun deleteSavedView(id: String): AppResult<Unit> =
-        client.delete("api/v1/saved-views/$id", JsonElement.serializer()).map { }
+        client.delete(Endpoints.savedView(id), JsonElement.serializer()).map { }
 
     /** Links between items and the edges that make one item wait on another. */
     val relations: RelationsApi = RelationsApi(client)
 
     suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> =
-        postJson("agents/rules", RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))
+        postJson(Endpoints.AGENT_RULES, RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))
 
-    suspend fun syncSource(name: String): AppResult<SyncResultDto> = client.post(
-        "api/v1/sources/sync-source",
-        ApiClient.defaultJson.encodeToString(SourceNameRequestDto.serializer(), SourceNameRequestDto(name)),
-        strategy = SyncResultDto.serializer()
-    )
+    suspend fun syncSource(name: String): AppResult<SyncResultDto> =
+        sync(SyncRequestDto(name)).flatMap { answer ->
+            answer.results[name]?.let { AppResult.Success(it) }
+                ?: AppResult.Failure(AppError.BadResponse("the sync answer has no result for $name"))
+        }
 
     suspend fun deleteArchived(ids: List<String>): AppResult<Unit> =
-        postJson("archive/delete", DeleteForeverRequestDto.serializer(), DeleteForeverRequestDto(ids))
+        postJson(Endpoints.ARCHIVE_DELETE, DeleteForeverRequestDto.serializer(), DeleteForeverRequestDto(ids))
 
     suspend fun emptyArchive(): AppResult<Unit> =
-        postJson("archive/empty", EmptyArchiveRequestDto.serializer(), EmptyArchiveRequestDto("EMPTY ARCHIVE"))
+        postJson(Endpoints.ARCHIVE_EMPTY, EmptyArchiveRequestDto.serializer(), EmptyArchiveRequestDto("EMPTY ARCHIVE"))
 
-    suspend fun syncAllSources(): AppResult<Unit> = action("sources/sync-all/wait")
+    suspend fun syncAllSources(): AppResult<Unit> = sync(SyncRequestDto()).map { }
+
+    private suspend fun sync(request: SyncRequestDto): AppResult<SyncResultsDto> = client.post(
+        Endpoints.SYNC_SOURCES,
+        ApiClient.defaultJson.encodeToString(SyncRequestDto.serializer(), request),
+        strategy = SyncResultsDto.serializer()
+    )
 
     private suspend fun action(path: String): AppResult<Unit> =
-        client.post("api/v1/$path", strategy = JsonElement.serializer()).map { }
+        client.post(path, strategy = JsonElement.serializer()).map { }
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
         client.post(
-            "api/v1/$path",
+            path,
             ApiClient.defaultJson.encodeToString(serializer, body),
             strategy = JsonElement.serializer()
         ).map { }
 
     /** Items created since [createdAfter] (the server's ISO text), compact, to look for one that may already exist. */
     suspend fun createdAfter(createdAfter: String): AppResult<ItemPageDto> = client.get(
-        "api/v1/queries/find-items",
+        Endpoints.FIND_ITEMS,
         mapOf("created_after" to createdAfter, "compact" to "true", "limit" to NOTES_PAGE.toString()),
         ItemPageDto.serializer()
     )

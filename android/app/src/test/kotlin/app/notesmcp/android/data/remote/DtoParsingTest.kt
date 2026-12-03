@@ -28,7 +28,7 @@ class DtoParsingTest {
     fun `item page keeps paging fields`() {
         val page = parse("find_items_page1_limit5", ItemPageDto.serializer())
         assertEquals(5, page.items.size)
-        assertTrue(page.hasMore)
+        assertTrue(page.truncated)
         assertNotNull(page.nextCursor)
         assertEquals("local", page.items.first().source)
     }
@@ -36,7 +36,7 @@ class DtoParsingTest {
     @Test
     fun `item page last page has no cursor`() {
         val page = parse("find_items_notes_compact", ItemPageDto.serializer())
-        assertFalse(page.hasMore)
+        assertFalse(page.truncated)
     }
 
     @Test
@@ -100,7 +100,7 @@ class DtoParsingTest {
 
     @Test
     fun `an activity feed with one purged item does not lose the other rows`() {
-        val json = """{"has_more":false,"events":[
+        val json = """{"truncated":false,"next_offset":null,"events":[
             {"id":1,"item_id":"a","item_title":"Kept","source":"local","op":"add_item"},
             {"id":2,"item_id":"b","item_title":null,"source":null,"op":"refused:archive_item:write","refused":true}]}"""
         val feed = ApiClient.defaultJson.decodeFromString(ActivityDto.serializer(), json)

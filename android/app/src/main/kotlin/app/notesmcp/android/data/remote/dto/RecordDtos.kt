@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/** Every project that has record types, as `/api/v1/records/overview` sends it. */
+/** Every project that has record types, as the record-types overview route sends it. */
 @Serializable
 data class RecordsOverviewDto(val projects: List<RecordProjectDto>)
 
@@ -25,8 +25,8 @@ data class RecordTypeDto(
 @Serializable
 data class RecordRowsDto(
     val total: Int,
-    val shown: Int = 0,
-    val next: String? = null,
+    val truncated: Boolean = false,
+    @SerialName("next_cursor") val nextCursor: String? = null,
     val rows: List<JsonObject> = emptyList()
 )
 
@@ -80,9 +80,13 @@ data class RecordLinkDto(
 @Serializable
 data class RecordViolationDto(val path: String = "", val rule: String = "")
 
-/** Matches of `/api/v1/record-search`. */
+/** Matches of the record-search route. */
 @Serializable
-data class RecordSearchDto(val total: Int = 0, val shown: Int = 0, val rows: List<RecordHitDto> = emptyList())
+data class RecordSearchDto(
+    val total: Int = 0,
+    val truncated: Boolean = false,
+    val rows: List<RecordHitDto> = emptyList()
+)
 
 @Serializable
 data class RecordHitDto(val id: String, val title: String, val type: String, val project: RecordProjectRefDto)

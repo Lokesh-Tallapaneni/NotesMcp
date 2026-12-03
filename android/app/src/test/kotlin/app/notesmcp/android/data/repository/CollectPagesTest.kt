@@ -22,13 +22,13 @@ class CollectPagesTest {
     )
 
     private fun page(items: List<ItemDto>, next: String?) =
-        AppResult.Success(ItemPageDto(items, nextCursor = next, hasMore = next != null))
+        AppResult.Success(ItemPageDto(items, nextCursor = next, truncated = next != null))
 
     private val active = List(150) { item("a$it") }
 
     private val pages = mapOf(
-        null to ItemPageDto(listOf(item("a"), item("b")), total = 5, nextCursor = "c1", hasMore = true),
-        "c1" to ItemPageDto(listOf(item("c"), item("d")), nextCursor = "c2", hasMore = true),
+        null to ItemPageDto(listOf(item("a"), item("b")), total = 5, nextCursor = "c1", truncated = true),
+        "c1" to ItemPageDto(listOf(item("c"), item("d")), nextCursor = "c2", truncated = true),
         "c2" to ItemPageDto(listOf(item("e")))
     )
 

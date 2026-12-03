@@ -63,19 +63,6 @@ class DefaultItemEditor(
         else -> null
     }
 
-    /** Repeat and plan share one answer shape: only success matters to the app. */
-    private suspend fun schedule(itemId: String, action: ItemAction): AppResult<Unit> {
-        val result = when (action) {
-            is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
-            is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
-            else -> return AppResult.Failure(AppError.Validation("action", "is not a schedule change"))
-        }
-        return when (result) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> AppResult.Success(Unit)
-        }
-    }
-
     private suspend fun send(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
         is ItemAction.Complete -> api.markDone(itemId, action.force)
         ItemAction.Reopen -> api.reopen(itemId)
@@ -85,11 +72,9 @@ class DefaultItemEditor(
         ItemAction.Restore -> api.restore(itemId)
         ItemAction.Pin -> api.pin(itemId)
         ItemAction.Unpin -> api.unpin(itemId)
-        is ItemAction.SetPriority -> when (val result = api.setPriority(itemId, action.level.name.lowercase())) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> AppResult.Success(Unit)
-        }
-        is ItemAction.SetRepeat, is ItemAction.SetPlan -> schedule(itemId, action)
+        is ItemAction.SetPriority -> api.setPriority(itemId, action.level.name.lowercase())
+        is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
+        is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
         is ItemAction.Rename ->
             api.editItem(
                 itemId,

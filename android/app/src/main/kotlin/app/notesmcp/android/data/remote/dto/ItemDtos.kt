@@ -25,17 +25,18 @@ data class ItemDto(
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("body_truncated") val bodyTruncated: Boolean = false,
     /** Local free text, or the synced source's assignee name; newer servers. */
-    val assignee: String? = null
+    val assignee: String? = null,
+    /** Pinned to the top of the Notes list; absent on older servers. */
+    val pinned: Boolean = false
 )
 
-/** One page of items. [nextCursor] drives paging; [hasMore] says whether to ask again. */
+/** One page of items. [nextCursor] drives paging; [truncated] says there is more to ask for. */
 @Serializable
 data class ItemPageDto(
     val items: List<ItemDto>,
     val truncated: Boolean = false,
     val total: Int? = null,
-    @SerialName("next_cursor") val nextCursor: String? = null,
-    @SerialName("has_more") val hasMore: Boolean = false
+    @SerialName("next_cursor") val nextCursor: String? = null
 )
 
 /** A task row from the task list and Today views; carries display names the plain item does not. */
@@ -49,12 +50,12 @@ data class TaskRowDto(
     val done: Boolean = false,
     @SerialName("assigned_to_me") val assignedToMe: Boolean = false,
     @SerialName("project_id") val projectId: String? = null,
-    val project: String? = null,
+    @SerialName("project_name") val projectName: String? = null,
     val source: String = "local",
     val ref: String = "",
     @SerialName("waiting_on") val waitingOn: Int = 0,
     @SerialName("holds_up") val holdsUp: Int = 0,
-    val tags: List<String> = emptyList(),
+    @SerialName("tag_names") val tagNames: List<String> = emptyList(),
     val priority: String? = null,
     @SerialName("updated_at") val updatedAt: String = "",
     /** The local assignee (synced rows say only [assignedToMe]); newer servers. */

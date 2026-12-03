@@ -9,12 +9,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CYT8358ETPYX66ZZ0B5",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": null,
@@ -29,12 +29,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D42TAQJXC8QG64TWATG",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": "low",
@@ -49,12 +49,12 @@
       "done": true,
       "assigned_to_me": false,
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
-      "project": "Home renovation",
+      "project_name": "Home renovation",
       "source": "local",
       "ref": "01M7B38D91RCYBMGMXHGFCW52T",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.690268+00:00"
     },
@@ -67,12 +67,12 @@
       "done": true,
       "assigned_to_me": false,
       "project_id": null,
-      "project": null,
+      "project_name": null,
       "source": "local",
       "ref": "01M7B38DS7F8PNY0BQAWMP5ZAK",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.909750+00:00"
     },
@@ -85,12 +85,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": null,
-      "project": null,
+      "project_name": null,
       "source": "local",
       "ref": "01M7B38DYPSYB1H9HGFSNZ99T7",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "errand"
       ],
       "priority": null,
@@ -105,12 +105,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38E2CFRK1W0P5WRKYD43X",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.940403+00:00"
     },
@@ -123,12 +123,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CR2SH15KW7PQAS8DZZC",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "urgent",
@@ -143,12 +143,12 @@
       "done": true,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D4GQ3670PEXTXCWJGNE",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.680303+00:00"
     },
@@ -161,12 +161,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38CZRP8B4CCYVSBNACWBG",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": "medium",
@@ -181,12 +181,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CT0JNEDBV89HYBN77Y4",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -201,12 +201,12 @@
       "done": true,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CZ9AFG61GFDTA2ST41F",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.655451+00:00"
     },
@@ -219,12 +219,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
-      "project": "Home renovation",
+      "project_name": "Home renovation",
       "source": "local",
       "ref": "01M7B38D51GZ2DYW00JH13FFGF",
       "waiting_on": 0,
       "holds_up": 3,
-      "tags": [
+      "tag_names": [
         "errand",
         "waiting-on-vendor"
       ],
@@ -240,12 +240,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CTJWNW7BZBGTMQMMDRW",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": "medium",
       "updated_at": "2026-11-13T18:38:27.671974+00:00"
     },
@@ -258,12 +258,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D0R6CW7015QR94S3E9P",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "urgent",
@@ -278,12 +278,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
-      "project": "Home renovation",
+      "project_name": "Home renovation",
       "source": "local",
       "ref": "01M7B38D6MHB5Q01QQXC36EYGM",
       "waiting_on": 1,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "errand"
       ],
       "priority": null,
@@ -298,12 +298,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D1RKKEZWE1GAC8B464Z",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -318,12 +318,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CV5R91K9YRA8X2BG6NE",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -338,12 +338,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D31A5X7AK4HTZ7X6HY9",
       "waiting_on": 1,
       "holds_up": 1,
-      "tags": [],
+      "tag_names": [],
       "priority": "high",
       "updated_at": "2026-11-13T18:38:27.943028+00:00"
     },
@@ -356,12 +356,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D4BMKKRH6NDF456FXS0",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.889025+00:00"
     },
@@ -374,12 +374,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
-      "project": "Home renovation",
+      "project_name": "Home renovation",
       "source": "local",
       "ref": "01M7B38D732X4EQQP8SV80H2QC",
       "waiting_on": 1,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -394,12 +394,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
       "waiting_on": 0,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "low",
@@ -414,12 +414,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
-      "project": "Home renovation",
+      "project_name": "Home renovation",
       "source": "local",
       "ref": "01M7B38D9ZCK36TJ16H1H1VDRY",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "waiting-on-vendor"
       ],
       "priority": "low",
@@ -434,12 +434,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CXBW4EGHSRP1QDC53PB",
       "waiting_on": 1,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -454,12 +454,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": null,
-      "project": null,
+      "project_name": null,
       "source": "local",
       "ref": "01M7B38DAYEQ4FXF6NQ3KC07YY",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "errand"
       ],
       "priority": null,
@@ -474,12 +474,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
-      "project": "Mobile app launch",
+      "project_name": "Mobile app launch",
       "source": "local",
       "ref": "01M7B38D3M1X2EPEK2BCKBQ9A2",
       "waiting_on": 1,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:27.962164+00:00"
     },
@@ -492,12 +492,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CYB3S3ZJMZTHQAQV0HW",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:27.793564+00:00"
     },
@@ -510,12 +510,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
-      "project": "Home renovation",
+      "project_name": "Home renovation",
       "source": "local",
       "ref": "01M7B38D8FSJJYDY67CSKKJFHF",
       "waiting_on": 1,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "errand"
       ],
       "priority": null,

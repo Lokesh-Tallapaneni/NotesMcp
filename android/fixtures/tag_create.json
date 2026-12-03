@@ -1,4 +1,5 @@
 {
+  "action": "create",
   "name": "dup-tag",
-  "created": true
+  "changed": true
 }

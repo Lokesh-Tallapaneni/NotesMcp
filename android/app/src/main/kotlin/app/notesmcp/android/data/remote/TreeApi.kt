@@ -7,7 +7,7 @@ import app.notesmcp.android.data.remote.dto.TreePageDto
 class TreeApi(private val client: ApiClient) {
     /** Children of [parentId], or the top level: items with children, or with [loose] those without. */
     suspend fun level(parentId: String?, loose: Boolean, offset: Int): AppResult<TreePageDto> = client.get(
-        "api/v1/tree",
+        Endpoints.TREE,
         buildMap {
             parentId?.let { put("parent_id", it) }
             if (loose) put("loose", "true")

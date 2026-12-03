@@ -43,7 +43,7 @@ class DefaultSearchRepositoryTest {
     @Before
     fun setUp() {
         server = MockWebServer().apply { start() }
-        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
         server.enqueue(MockResponse().setBody("""{"items":[]}"""))
         val connection = object : Connection {
             override fun baseUrl(): String = server.url("/").toString()

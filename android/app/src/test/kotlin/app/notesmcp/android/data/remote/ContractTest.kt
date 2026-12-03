@@ -87,7 +87,7 @@ class ContractTest {
         val client = api(key)
         val first = client.findItems(limit = 5).getOrNull()
         assertNotNull(first)
-        assertTrue(first!!.hasMore)
+        assertTrue(first!!.truncated)
         val second = client.findItems(cursor = first.nextCursor, limit = 5).getOrNull()
         assertNotNull(second)
         assertTrue(second!!.items.map { it.id }.intersect(first.items.map { it.id }.toSet()).isEmpty())
