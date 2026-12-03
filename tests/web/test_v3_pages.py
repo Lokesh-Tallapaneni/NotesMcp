@@ -60,7 +60,7 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     assert by_title["Blocker"]["holds_up"] == 1
     assert by_title["Blocked"]["status"] == "waiting"
     assert by_title["Blocked"]["waiting_on"] == 1
-    assert by_title["Plain"]["status"] == "open" and by_title["Plain"]["tags"] == ["errand"]
+    assert by_title["Plain"]["status"] == "open" and by_title["Plain"]["tag_names"] == ["errand"]
     assert data["counts"]["all"] == 3 and data["counts"]["overdue"] == 1
     assert data["counts"]["waiting"] == 1 and data["counts"]["no_due"] == 2
 

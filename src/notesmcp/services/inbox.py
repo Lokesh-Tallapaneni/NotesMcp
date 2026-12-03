@@ -82,7 +82,7 @@ async def _preview(agg: AggregatorService, row: dict[str, Any]) -> dict[str, Any
     body = str(item.get("body") or "").strip()
     return {
         "title": item["title"],
-        "project": project["name"] if project else None,
+        "project_name": project["name"] if project else None,
         "due_at": item.get("due_at"),
         "is_task": bool(item.get("is_task")),
         "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
