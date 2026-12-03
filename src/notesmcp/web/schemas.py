@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, cast
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
@@ -78,6 +78,8 @@ class ItemResponse(BaseModel):
     assignee: str | None = None
     # Pinned to the top of the Notes list; filled on item reads and writes, false elsewhere.
     pinned: bool = False
+    # Set by writes only (an empty list when nothing was skipped); left out of every list row.
+    warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProjectResponse(BaseModel):
@@ -261,12 +263,6 @@ class RecentActivityResponse(BaseModel):
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
-
-
-class ItemWriteResponse(ItemResponse):
-    """An item just written, plus anything in the write that did not take effect."""
-
-    warnings: list[str] = []
 
 
 class ItemWithSnippetResponse(ItemResponse):

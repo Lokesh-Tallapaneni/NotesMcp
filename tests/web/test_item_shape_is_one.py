@@ -21,5 +21,5 @@ def test_a_write_names_its_warnings_and_a_list_row_does_not(client: TestClient) 
     assert patched.json()["warnings"]
     row = client.get("/api/v1/queries/find-items", headers=H).json()["items"][0]
     assert "warnings" not in row
-    hit = client.get("/api/v1/queries/search?q=A", headers=H).json()
+    hit = client.get("/api/v1/queries/search?text=A", headers=H).json()
     assert all("warnings" not in r for r in hit["items"])

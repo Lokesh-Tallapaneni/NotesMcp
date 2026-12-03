@@ -39,7 +39,6 @@ from notesmcp.web.schemas import (
     ItemDetailResponse,
     ItemHistoryResponse,
     ItemResponse,
-    ItemWriteResponse,
     LastChangeResponse,
     RelationshipsResponse,
 )
@@ -49,13 +48,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/items", tags=["items"])
 
 
-async def _written(svc: WriteService, item: Item, body: str | None) -> ItemWriteResponse:
+async def _written(svc: WriteService, item: Item, body: str | None) -> ItemResponse:
     """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
     warnings = (
         await svc.wikilink_warnings(body) if body and isinstance(svc, AggregatorService) else []
     )
     pinned = str(item.id) in await pins.pinned_among(svc, [str(item.id)])
-    return ItemWriteResponse(**serialize_item(item, pinned=pinned).model_dump(), warnings=warnings)
+    return serialize_item(item, pinned=pinned).model_copy(update={"warnings": warnings})
 
 
 _EXPECTED_HELP = (
@@ -218,7 +217,7 @@ async def add_item(
     due: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemWriteResponse:
+) -> ItemResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
     due_at = parse_when(due, day=svc.local_day, field="due") if due else None
     if idempotency_key is not None or priority is not None:
@@ -345,7 +344,7 @@ async def update_item(
     plan_evening: Annotated[bool, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemWriteResponse:
+) -> ItemResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
 
     The one edit route: body, due, project, parent, tags, completion and snooze are all fields
