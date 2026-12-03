@@ -178,7 +178,7 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
         " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
         " NM.api = (url) => { urls.push(url);"
         " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
-        " return Promise.resolve({ items: rows.slice(at, at + 2), has_more: at + 2 < rows.length,"
+        " return Promise.resolve({ items: rows.slice(at, at + 2), truncated: at + 2 < rows.length,"
         " next_cursor: String(at + 2) }); };"
         " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"
         " return p.load().then(() => ({ ids: p.items.map((r) => r.id), next: p.next, urls })); })()"
@@ -711,9 +711,9 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
 @pytest.mark.parametrize(
     ("change", "name", "badge"),
     [
-        ({"actor_kind": "person", "actor_label": "my phone", "actor": "my phone"}, "You", "YO"),
-        ({"actor_kind": "agent", "actor_label": "claude", "actor": "claude"}, "claude", "AI"),
-        ({"actor_kind": "system", "actor_label": "system", "actor": "system"}, "NotesMCP", "NM"),
+        ({"actor_kind": "person", "actor": "my phone"}, "You", "YO"),
+        ({"actor_kind": "agent", "actor": "claude"}, "claude", "AI"),
+        ({"actor_kind": "system", "actor": "system"}, "NotesMCP", "NM"),
     ],
 )
 def test_a_change_is_labelled_by_the_kind_of_actor(
