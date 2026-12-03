@@ -70,9 +70,8 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         "assigned_to_me": 2,
         "last_sync_at": when.isoformat(),
         "last_sync_age_secs": 30,
-        "health": "green",
+        "state": "ok",
         "error": None,
-        "unconfigured": False,
         "warnings": [],
     }
 
@@ -93,6 +92,7 @@ def test_serialize_source_card_none_last_sync_at_emits_null() -> None:
     assert out["last_sync_at"] is None
     assert out["last_sync_age_secs"] is None
     assert out["error"] == "not_configured"
+    assert out["state"] == "ok" and "health" not in out and "unconfigured" not in out
 
 
 def test_serialize_sync_result_passthrough() -> None:

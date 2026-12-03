@@ -225,7 +225,9 @@ async def test_a_cursor_only_works_for_the_query_that_made_it(agg: AggregatorSer
     assert await _rules(
         record_reads.find_records(agg, project, "Job", filters=other, cursor=first["next_cursor"])
     ) == ["invalid_cursor"]
-    again = await record_reads.find_records(agg, project, "Job", limit=1, cursor=first["next_cursor"])
+    again = await record_reads.find_records(
+        agg, project, "Job", limit=1, cursor=first["next_cursor"]
+    )
     assert len(again["rows"]) == 1
 
 

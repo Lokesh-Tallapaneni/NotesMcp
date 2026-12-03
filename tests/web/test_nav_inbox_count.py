@@ -18,7 +18,7 @@ def _page_entries(client: TestClient) -> int:  # noqa: F811
     today = client.get("/api/v1/today/view", headers=H).json()
     nav = client.get("/api/v1/nav/counts", headers=H).json()
     changes = client.get("/api/v1/inbox/changes", headers=H).json()["changes"]
-    sources = [s for s in nav["sources"] if s["state"] in {"setup", "failing", "stale"}]
+    sources = [s for s in nav["sources"] if s["state"] in {"not_configured", "failing", "stale"}]
     return len(changes) + len(sources) + len(today["act_now"]) + len(today["back_from_snooze"])
 
 
