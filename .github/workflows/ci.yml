@@ -29,7 +29,7 @@ jobs:
         env:
           NOTESMCP_SKIP_POSTGRES: ${{ matrix.os == 'windows-latest' && '1' || '' }}
           TESTCONTAINERS_RYUK_DISABLED: 'true'
-        run: uv run pytest -v
+        run: uv run pytest -n auto
 
   docker-smoke:
     # Builds the deployment image and exercises it: public-bind refusal, key scopes, probes,
