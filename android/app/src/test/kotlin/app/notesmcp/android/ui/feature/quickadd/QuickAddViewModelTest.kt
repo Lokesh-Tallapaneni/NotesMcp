@@ -3,10 +3,13 @@ package app.notesmcp.android.ui.feature.quickadd
 import androidx.lifecycle.SavedStateHandle
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.data.outbox.Withdrawal
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.OutboxAction
+import app.notesmcp.android.domain.quickadd.AddedItem
+import app.notesmcp.android.domain.quickadd.AddedPlace
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,9 @@ class QuickAddViewModelTest {
         override suspend fun queueChange(itemId: String, action: ItemAction): AppResult<Unit> = error("not used")
 
         override suspend fun renamePending(localRef: String, title: String): AppResult<Unit> = error("not used")
+
+        override suspend fun withdrawCreate(localRef: String): AppResult<Withdrawal> =
+            AppResult.Success(Withdrawal.Dropped)
 
         override suspend fun discard(id: Long) = Unit
 
@@ -137,5 +143,21 @@ class QuickAddViewModelTest {
         runCurrent()
         assertTrue(vm.state.value.saved)
         assertFalse(vm.state.value.savedOffline)
+    }
+
+    @Test
+    fun `saving names what was added and where it went`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Buy milk"))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertEquals(AddedItem("local:1", "Buy milk", AddedPlace.Inbox, offline = false), vm.state.value.added)
+    }
+
+    @Test
+    fun `a dated task or a note is not called Inbox`() {
+        assertEquals(AddedPlace.Elsewhere, AddedPlace.of(isTask = true, projectName = null, hasDue = true))
+        assertEquals(AddedPlace.Notes, AddedPlace.of(isTask = false, projectName = null, hasDue = false))
+        assertEquals(AddedPlace.InProject("Home"), AddedPlace.of(isTask = false, projectName = "Home", hasDue = false))
     }
 }

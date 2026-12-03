@@ -1,0 +1,265 @@
+package app.notesmcp.android.ui.feature.records
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.model.RecordFieldDef
+import app.notesmcp.android.domain.model.RecordFieldKind
+import app.notesmcp.android.domain.model.RecordRef
+import app.notesmcp.android.domain.model.RecordSaved
+import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.ui.common.ErrorState
+import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.PageHeader
+import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppCheckbox
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** What a field's input needs from the form: the search results and the two things a person can do. */
+private class FormHandle(
+    val matches: Map<String, List<RecordRef>>,
+    val edit: (path: List<String>, input: FieldInput) -> Unit,
+    val search: (field: String, text: String) -> Unit
+)
+
+/** The form that adds a record or changes one: one input per field of the type, built from its definition. */
+@Composable
+fun RecordFormRoute(
+    viewModel: RecordFormViewModel,
+    typeName: String,
+    onBack: () -> Unit,
+    onSaved: (saved: RecordSaved, edited: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val edited = state.editing != null
+    LaunchedEffect(state.saved) {
+        state.saved?.let {
+            onSaved(it, edited)
+            viewModel.savedShown()
+        }
+    }
+    val title = if (edited) R.string.record_edit_title else R.string.record_new_title
+    Column(modifier.fillMaxSize()) {
+        PageHeader(stringResource(title, typeName), onBack = onBack)
+        val loadError = state.loadError
+        val definition = state.definition
+        when {
+            loadError != null -> ErrorState(loadError, viewModel::load)
+            definition == null -> LoadingRows(Modifier.padding(top = Spacing.lg))
+            else -> RecordFormBody(state, definition.fields, viewModel, onBack)
+        }
+    }
+}
+
+@Composable
+private fun RecordFormBody(
+    state: RecordFormState,
+    fields: List<RecordFieldDef>,
+    viewModel: RecordFormViewModel,
+    onBack: () -> Unit
+) {
+    val form = FormHandle(state.matches, viewModel::edit, viewModel::search)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        fields.forEach { field ->
+            FieldEditor(field, listOf(field.name), state.inputs[field.name], form, state.fieldErrors[field.name])
+        }
+        (state.formMessage ?: state.error?.message())?.let { AppText(it, color = AppTheme.colors.signal) }
+        AppButton(
+            stringResource(R.string.action_save),
+            viewModel::submit,
+            style = ButtonStyle.PRIMARY,
+            fillWidth = true,
+            loading = state.saving
+        )
+        AppButton(stringResource(R.string.action_cancel), onBack, style = ButtonStyle.QUIET, fillWidth = true)
+    }
+}
+
+/** One field's input, chosen by the field's kind; [path] is where the input sits (inside a group, deeper). */
+@Composable
+private fun FieldEditor(
+    field: RecordFieldDef,
+    path: List<String>,
+    input: FieldInput?,
+    form: FormHandle,
+    error: String?
+) {
+    val label = field.name.replace('_', ' ').replaceFirstChar { it.uppercase() } + if (field.required) " *" else ""
+    when {
+        field.picksRecords -> RecordPicker(field, label, path, input, form, error)
+        field.kind == RecordFieldKind.BOOLEAN -> Flag(label, path, input, form, error)
+        field.kind == RecordFieldKind.ENUM -> EnumChoice(field, label, path, input, form, error)
+        field.kind == RecordFieldKind.OBJECT -> Group(field, label, path, input, form, error)
+        else -> TextEditor(field, label, path, input, form, error)
+    }
+}
+
+@Composable
+private fun TextEditor(
+    field: RecordFieldDef,
+    label: String,
+    path: List<String>,
+    input: FieldInput?,
+    form: FormHandle,
+    error: String?
+) {
+    val multiLine = field.long || field.kind == RecordFieldKind.LIST
+    AppTextField(
+        value = (input as? FieldInput.Text)?.value.orEmpty(),
+        onValueChange = { form.edit(path, FieldInput.Text(it)) },
+        label = label,
+        placeholder = when (field.kind) {
+            RecordFieldKind.LIST -> stringResource(R.string.record_one_per_line)
+            RecordFieldKind.DATE -> stringResource(R.string.record_date_hint)
+            else -> ""
+        },
+        error = error,
+        singleLine = !multiLine,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (field.kind == RecordFieldKind.NUMBER) KeyboardType.Decimal else KeyboardType.Text
+        )
+    )
+}
+
+@Composable
+private fun Flag(label: String, path: List<String>, input: FieldInput?, form: FormHandle, error: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        AppCheckbox(
+            checked = (input as? FieldInput.Flag)?.checked == true,
+            onCheckedChange = { form.edit(path, FieldInput.Flag(it)) },
+            label = label
+        )
+        AppText(label)
+        error?.let { AppText(it, color = AppTheme.colors.signal) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EnumChoice(
+    field: RecordFieldDef,
+    label: String,
+    path: List<String>,
+    input: FieldInput?,
+    form: FormHandle,
+    error: String?
+) {
+    val chosen = (input as? FieldInput.Text)?.value.orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        AppText(label, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            field.options.forEach { option ->
+                Chip(
+                    option,
+                    selected = option == chosen,
+                    onClick = { form.edit(path, FieldInput.Text(if (option == chosen) "" else option)) }
+                )
+            }
+        }
+        error?.let { AppText(it, color = AppTheme.colors.signal) }
+    }
+}
+
+@Composable
+private fun Group(
+    field: RecordFieldDef,
+    label: String,
+    path: List<String>,
+    input: FieldInput?,
+    form: FormHandle,
+    error: String?
+) {
+    val inner = (input as? FieldInput.Group)?.fields.orEmpty()
+    Column(Modifier.padding(start = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        AppText(label, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+        field.fields.forEach { sub -> FieldEditor(sub, path + sub.name, inner[sub.name], form, null) }
+        error?.let { AppText(it, color = AppTheme.colors.signal) }
+    }
+}
+
+/** A reference field: the records already picked (tap to remove) and a search that adds more. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecordPicker(
+    field: RecordFieldDef,
+    label: String,
+    path: List<String>,
+    input: FieldInput?,
+    form: FormHandle,
+    error: String?
+) {
+    val picked = (input as? FieldInput.Picked)?.records.orEmpty()
+    val name = path.first()
+    val search = rememberSaveable(name) { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        AppText(label, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            picked.forEach { ref ->
+                Chip(
+                    ref.title,
+                    trailing = "×",
+                    description = stringResource(R.string.record_remove, ref.title),
+                    onClick = { form.edit(path, FieldInput.Picked(picked - ref)) }
+                )
+            }
+        }
+        AppTextField(
+            value = search.value,
+            onValueChange = {
+                search.value = it
+                form.search(name, it)
+            },
+            placeholder = stringResource(R.string.record_find, field.referenceTarget.orEmpty()),
+            error = error
+        )
+        Matches(form.matches[name], picked, field.picksMany) { ref ->
+            form.edit(path, FieldInput.Picked(if (field.picksMany) picked + ref else listOf(ref)))
+            search.value = ""
+        }
+    }
+}
+
+@Composable
+private fun Matches(found: List<RecordRef>?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
+    if (found == null) return
+    val open = found.filter { !many || it !in picked }
+    if (open.isEmpty()) {
+        AppText(stringResource(R.string.record_no_match), color = AppTheme.colors.ink3)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        open.forEach { ref -> AppButton(ref.title, { onPick(ref) }, style = ButtonStyle.QUIET, fillWidth = true) }
+    }
+}

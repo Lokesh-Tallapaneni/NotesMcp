@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,40 +25,42 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 /** Totals, open work per project, and created versus done over the last two weeks. */
 @Composable
 fun InsightsRoute(viewModel: ResourceViewModel<Insights>, modifier: Modifier = Modifier) {
-    ResourceRoute(viewModel, stringResource(R.string.insights_title), modifier) { insights ->
-        item(key = "tiles") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Tile(stringResource(R.string.insights_total), insights.total, Modifier.weight(1f))
-                Tile(stringResource(R.string.insights_open), insights.byProject.sumOf { it.open }, Modifier.weight(1f))
-                Tile(stringResource(R.string.insights_done), insights.byProject.sumOf { it.done }, Modifier.weight(1f))
+    ResourceRoute(viewModel, stringResource(R.string.insights_title), modifier) { insights -> insightsRows(insights) }
+}
+
+internal fun LazyListScope.insightsRows(insights: Insights) {
+    item(key = "tiles") {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            Tile(stringResource(R.string.insights_total), insights.total, Modifier.weight(1f))
+            Tile(stringResource(R.string.insights_open), insights.byProject.sumOf { it.open }, Modifier.weight(1f))
+            Tile(stringResource(R.string.insights_done), insights.byProject.sumOf { it.done }, Modifier.weight(1f))
+        }
+    }
+    if (insights.days.isNotEmpty()) {
+        item(key = "chart-title") { SectionHeader(stringResource(R.string.insights_chart)) }
+        item(key = "chart") { ActivityChart(insights.days) }
+    }
+    if (insights.byProject.isNotEmpty()) {
+        item(key = "projects-title") { SectionHeader(stringResource(R.string.insights_by_project)) }
+    }
+    items(insights.byProject.size, key = { "p-$it" }, contentType = { "project" }) { index ->
+        val stat = insights.byProject[index]
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppText(stat.projectName, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
+                AppText(
+                    stringResource(R.string.insights_project_counts, stat.open, stat.done),
+                    style = AppTheme.type.number,
+                    color = AppTheme.colors.ink3
+                )
             }
-        }
-        if (insights.days.isNotEmpty()) {
-            item(key = "chart-title") { SectionHeader(stringResource(R.string.insights_chart)) }
-            item(key = "chart") { ActivityChart(insights.days) }
-        }
-        if (insights.byProject.isNotEmpty()) {
-            item(key = "projects-title") { SectionHeader(stringResource(R.string.insights_by_project)) }
-        }
-        items(insights.byProject.size, key = { "p-$it" }, contentType = { "project" }) { index ->
-            val stat = insights.byProject[index]
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppText(stat.projectName, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
-                    AppText(
-                        stringResource(R.string.insights_project_counts, stat.open, stat.done),
-                        style = AppTheme.type.number,
-                        color = AppTheme.colors.ink3
-                    )
-                }
-                ProgressBar(if (stat.total > 0) stat.done.toFloat() / stat.total else 0f)
-            }
+            ProgressBar(if (stat.total > 0) stat.done.toFloat() / stat.total else 0f)
         }
     }
 }

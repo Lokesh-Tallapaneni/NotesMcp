@@ -4,11 +4,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,12 +51,14 @@ fun AppRichText(
     color: Color = AppTheme.colors.ink,
     maxLines: Int = Int.MAX_VALUE
 ) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     BasicText(
         text = text,
-        modifier = modifier,
+        modifier = modifier.copyLinkOnLongPress(text) { layout },
         style = style.copy(color = color),
         maxLines = maxLines,
-        overflow = overflowFor(maxLines)
+        overflow = overflowFor(maxLines),
+        onTextLayout = { layout = it }
     )
 }
 

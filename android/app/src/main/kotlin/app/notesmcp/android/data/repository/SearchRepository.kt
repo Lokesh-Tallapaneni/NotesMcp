@@ -2,17 +2,23 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.data.local.ItemDao
+import app.notesmcp.android.data.local.ItemEntity
 import app.notesmcp.android.data.mapper.toNoteSummary
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
+import app.notesmcp.android.domain.model.RecordHit
 import app.notesmcp.android.domain.model.SearchResults
 import app.notesmcp.android.domain.note.NoteGroups
 import kotlinx.coroutines.flow.first
 
 private const val LOCAL_LIMIT = 50
+
+/** The records whose text matches; a server that has none to offer answers with a failure. */
+fun interface RecordSearch {
+    suspend fun find(text: String): AppResult<List<RecordHit>>
+}
 
 interface SearchRepository {
     /** Online: the server's search and Jump entries. Offline: saved tasks and notes, marked as saved data. */
@@ -21,9 +27,11 @@ interface SearchRepository {
 
 class DefaultSearchRepository(
     private val api: NotesApi,
-    private val items: ItemDao,
+    /** Saved items whose title matches an escaped LIKE pattern, at most the given number. */
+    private val savedTitles: suspend (String, Int) -> List<ItemEntity>,
     private val notes: Resource<List<NoteSummary>>,
-    private val connectivity: ConnectivityMonitor
+    private val connectivity: ConnectivityMonitor,
+    private val records: RecordSearch = RecordSearch { AppResult.Success(emptyList()) }
 ) : SearchRepository {
     override suspend fun search(text: String): AppResult<SearchResults> {
         if (!connectivity.isOnline) return AppResult.Success(local(text))
@@ -38,7 +46,8 @@ class DefaultSearchRepository(
                             it.toNoteSummary()
                         },
                         jump,
-                        fromSavedData = false
+                        fromSavedData = false,
+                        records = (records.find(text) as? AppResult.Success)?.value.orEmpty()
                     )
                 )
             }
@@ -46,7 +55,7 @@ class DefaultSearchRepository(
     }
 
     private suspend fun local(text: String): SearchResults {
-        val tasks = items.searchTitles("%${escapeLike(text.trim())}%", LOCAL_LIMIT)
+        val tasks = savedTitles("%${escapeLike(text.trim())}%", LOCAL_LIMIT)
             .map {
                 NoteSummary(
                     it.id,

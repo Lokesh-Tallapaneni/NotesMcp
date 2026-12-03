@@ -13,8 +13,6 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ProjectLoad
 import app.notesmcp.android.domain.model.TodayExtras
-import app.notesmcp.android.domain.model.WeekNumbers
-import app.notesmcp.android.ui.common.ActivityChart
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
@@ -27,32 +25,28 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /**
- * Open work by project, the created-versus-done chart, this week, recent edits and pinned notes.
- * Every key starts with "extras-" so none can collide with the task sections above (act, hold, week, snooze).
+ * Open work by project (the busiest few, then a way on to Insights), pinned notes and recent edits. The activity
+ * chart and the week's numbers live on Insights only. Every key starts with "extras-" so none can collide with the
+ * task sections above (act, hold, snooze).
  */
-fun LazyListScope.todayExtraSections(extras: TodayExtras, onOpenItem: (String) -> Unit) {
-    loadSection(extras)
-    chartSection(extras)
-    item(key = "extras-week-title", contentType = "section") { SectionHeader(stringResource(R.string.today_this_week)) }
-    item(key = "extras-week", contentType = "week") { WeekRow(extras.week) }
+fun LazyListScope.todayExtraSections(extras: TodayExtras, onOpenItem: (String) -> Unit, onOpenInsights: () -> Unit) {
+    loadSection(extras, onOpenInsights)
     pinnedSection(extras, onOpenItem)
     recentSection(extras, onOpenItem)
 }
 
-private fun LazyListScope.loadSection(extras: TodayExtras) {
+private const val LOAD_ROWS_SHOWN = 3
+
+private fun LazyListScope.loadSection(extras: TodayExtras, onOpenInsights: () -> Unit) {
     if (extras.byProject.isEmpty()) return
+    val shown = extras.byProject.take(LOAD_ROWS_SHOWN)
     item(key = "extras-load-title", contentType = "section") {
         SectionHeader(stringResource(R.string.today_by_project))
     }
-    items(extras.byProject.size, key = { "extras-load:$it" }, contentType = { "load" }) {
-        ProjectLoadRow(extras.byProject[it])
+    items(shown.size, key = { "extras-load:$it" }, contentType = { "load" }) { ProjectLoadRow(shown[it]) }
+    item(key = "extras-load-more", contentType = "link") {
+        LinkRow(stringResource(R.string.today_see_insights), onOpenInsights)
     }
-}
-
-private fun LazyListScope.chartSection(extras: TodayExtras) {
-    if (extras.days.isEmpty()) return
-    item(key = "extras-chart-title", contentType = "section") { SectionHeader(stringResource(R.string.insights_chart)) }
-    item(key = "extras-chart", contentType = "chart") { ActivityChart(extras.days) }
 }
 
 private fun LazyListScope.pinnedSection(extras: TodayExtras, onOpenItem: (String) -> Unit) {
@@ -93,24 +87,23 @@ private fun ProjectLoadRow(load: ProjectLoad) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppText(load.project, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
-            AppText(
-                stringResource(R.string.today_load_counts, load.open, load.overdue, load.waiting, load.done),
-                style = AppTheme.type.number,
-                color = AppTheme.colors.ink3
-            )
+            AppText(loadText(load), style = AppTheme.type.number, color = AppTheme.colors.ink3)
         }
         ProgressBar(load.progress)
     }
 }
 
+/** One count of a project's load, ready to be said ("3 open"). */
+internal data class LoadCount(val label: Int, val value: Int)
+
+/** Only the counts that are not zero, so a quiet project reads short. */
+internal fun loadCounts(load: ProjectLoad): List<LoadCount> = listOf(
+    LoadCount(R.string.today_load_open, load.open),
+    LoadCount(R.string.today_load_overdue, load.overdue),
+    LoadCount(R.string.today_load_waiting, load.waiting),
+    LoadCount(R.string.today_load_done, load.done)
+).filter { it.value > 0 }
+
 @Composable
-private fun WeekRow(week: WeekNumbers) {
-    Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-        AppText(stringResource(R.string.today_week_done, week.done, week.doneLastWeek), style = AppTheme.type.body)
-        AppText(
-            stringResource(R.string.today_week_open, week.open, week.overdue),
-            style = AppTheme.type.secondary,
-            color = AppTheme.colors.ink3
-        )
-    }
-}
+private fun loadText(load: ProjectLoad): String =
+    loadCounts(load).map { stringResource(it.label, it.value) }.joinToString(" · ")

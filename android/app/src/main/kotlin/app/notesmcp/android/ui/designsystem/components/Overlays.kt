@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -31,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -39,16 +42,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -59,6 +66,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val DIALOG_MAX_WIDTH = 420.dp
 private val TOAST_MAX_WIDTH = 480.dp
@@ -72,6 +80,18 @@ val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 
 /** True while the shell draws the + button over the content's bottom-right corner; toasts then sit above it. */
 val LocalAddButtonShown = compositionLocalOf { false }
+
+/** The height the toast on screen takes above the list's bottom, so a list can scroll its last row clear of it. */
+class ToastClearance {
+    var height by mutableStateOf(0.dp)
+}
+
+/** Set once at the root; null where nothing shares it (a list then keeps only its add-button clearance). */
+val LocalToastClearance = compositionLocalOf<ToastClearance?> { null }
+
+/** The bottom padding a list keeps: room for the + button, plus the toast while one shows. */
+@Composable
+fun listBottomPadding(): Dp = Sizes.fabClearance + (LocalToastClearance.current?.height ?: 0.dp)
 
 /** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
@@ -120,11 +140,18 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     version
     // Above the + button when it is there, so the button never covers the message or its Undo.
     val bottom = if (LocalAddButtonShown.current) Sizes.fabClearance else Spacing.lg
+    val clearance = LocalToastClearance.current
+    val density = LocalDensity.current
+    DisposableEffect(clearance) { onDispose { clearance?.height = 0.dp } }
     Box(
         modifier.fillMaxWidth().navigationBarsPadding().padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
+            Modifier.onSizeChanged { size ->
+                // Nothing on screen measures zero; a toast adds its own height and a gap above the rows.
+                clearance?.height = if (size.height == 0) 0.dp else with(density) { size.height.toDp() } + Spacing.sm
+            },
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -208,20 +235,51 @@ fun AppDialog(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Panel(
-            modifier = modifier.widthIn(max = DIALOG_MAX_WIDTH).padding(Spacing.lg),
-            padding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+    var shown by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val reduced = AppTheme.reduceMotion
+    // Backdrop tap, back and Cancel play the exit (shorter than the entrance) and then report the dismissal.
+    val close: () -> Unit = {
+        if (!closing) {
+            closing = true
+            scope.launch {
+                shown = false
+                delay(Motion.FAST.toLong())
+                onDismiss()
+            }
+        }
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LaunchedEffect(Unit) { shown = true }
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn(Motion.feedback(Motion.BASE)) +
+                scaleIn(Motion.movement(Motion.BASE, reduced), initialScale = DIALOG_SCALE_FROM),
+            exit = fadeOut(Motion.feedback(Motion.FAST)) +
+                scaleOut(Motion.movement(Motion.FAST, reduced), targetScale = DIALOG_SCALE_FROM)
         ) {
-            AppText(title, style = AppTheme.type.dialogTitle)
-            Column(
-                Modifier.padding(top = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                content = content
-            )
+            CompositionLocalProvider(LocalCloseDialog provides close) {
+                Panel(
+                    modifier = modifier.widthIn(max = DIALOG_MAX_WIDTH).padding(Spacing.lg),
+                    padding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+                ) {
+                    AppText(title, style = AppTheme.type.dialogTitle)
+                    Column(
+                        Modifier.padding(top = Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                        content = content
+                    )
+                }
+            }
         }
     }
 }
+
+private const val DIALOG_SCALE_FROM = 0.94f
+
+/** Closes the dialog it is read in with its exit motion; null outside a dialog. */
+val LocalCloseDialog = compositionLocalOf<(() -> Unit)?> { null }
 
 /** Standard two-button confirmation. [danger] colours the confirm action red. */
 @Composable
@@ -237,7 +295,7 @@ fun ConfirmDialog(
     AppDialog(title, onDismiss) {
         AppText(message, color = AppTheme.colors.ink2)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
-            AppButton(cancelLabel, onDismiss, style = ButtonStyle.QUIET)
+            AppButton(cancelLabel, LocalCloseDialog.current ?: onDismiss, style = ButtonStyle.QUIET)
             AppButton(confirmLabel, onConfirm, style = if (danger) ButtonStyle.DANGER else ButtonStyle.PRIMARY)
         }
     }

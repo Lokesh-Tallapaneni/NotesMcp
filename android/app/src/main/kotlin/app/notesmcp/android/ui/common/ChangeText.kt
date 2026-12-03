@@ -80,6 +80,37 @@ private fun ChangeSentence.plainRes(): Int = when (this) {
     else -> R.string.change_edited
 }
 
+/** The line for a run of the same change on many items ("6 items created"): the wording differs from the single one. */
+internal fun ChangeSentence.groupRes(): Int = when (this) {
+    ChangeSentence.Created -> R.string.change_group_created
+    ChangeSentence.Edited, ChangeSentence.EditedNote, is ChangeSentence.Renamed -> R.string.change_group_edited
+    ChangeSentence.MarkedDone -> R.string.change_group_marked_done
+    ChangeSentence.Reopened -> R.string.change_group_reopened
+    is ChangeSentence.DueChanged -> R.string.change_group_due_changed
+    ChangeSentence.DueRemoved -> R.string.change_group_due_removed
+    is ChangeSentence.Snoozed -> R.string.change_group_snoozed
+    ChangeSentence.Woken -> R.string.change_group_woken
+    is ChangeSentence.PriorityChanged -> R.string.change_group_priority_changed
+    ChangeSentence.PriorityRemoved -> R.string.change_group_priority_removed
+    is ChangeSentence.Tagged -> R.string.change_group_tagged
+    is ChangeSentence.Untagged -> R.string.change_group_untagged
+    ChangeSentence.MovedToProject -> R.string.change_group_moved_to_project
+    ChangeSentence.RemovedFromProject -> R.string.change_group_removed_from_project
+    ChangeSentence.MovedUnder -> R.string.change_group_moved_under
+    ChangeSentence.Archived -> R.string.change_group_archived
+    ChangeSentence.Restored -> R.string.change_group_restored
+    ChangeSentence.MadeTask -> R.string.change_group_made_task
+    ChangeSentence.MadeNote -> R.string.change_group_made_note
+    ChangeSentence.AssigneeChanged -> R.string.change_group_assignee
+    ChangeSentence.WaitsOnAdded -> R.string.change_group_waits_on_added
+    ChangeSentence.WaitsOnRemoved -> R.string.change_group_waits_on_removed
+    ChangeSentence.Linked -> R.string.change_group_linked
+    ChangeSentence.Unlinked -> R.string.change_group_unlinked
+    ChangeSentence.Commented -> R.string.change_group_commented
+    ChangeSentence.Pinned -> R.string.change_group_pinned
+    ChangeSentence.Unpinned -> R.string.change_group_unpinned
+}
+
 private fun tags(names: List<String>): String = names.joinToString(" ") { "#$it" }
 
 /** "Fri 27 Nov" in the reader's language. */

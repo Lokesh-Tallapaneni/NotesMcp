@@ -15,6 +15,7 @@ class AddButtonTest {
     @Test
     fun `screens that are not about adding hide it`() {
         listOf(
+            Destination.REVIEW,
             Destination.SEARCH,
             Destination.MAP,
             Destination.INSIGHTS,

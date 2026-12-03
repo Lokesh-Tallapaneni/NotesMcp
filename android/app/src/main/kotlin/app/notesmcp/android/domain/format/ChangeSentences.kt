@@ -5,6 +5,7 @@ import app.notesmcp.android.domain.model.Priority
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 
 /** One thing a change did, as the UI says it: never a field name or a raw timestamp. */
@@ -81,6 +82,19 @@ object ChangeSentences {
         return diff.flatMap { fieldSentences(it, zone) }.distinct().ifEmpty { listOf(ofOp(op)) }
     }
 
+    /**
+     * Whether the changed item is a task, read from what the change did: only a task can be done, dated, snoozed,
+     * prioritised, assigned or wait on another. Null when the change says nothing either way.
+     */
+    fun isTask(op: String, diff: List<DiffLine>): Boolean? {
+        val said = of(op, diff, ZoneOffset.UTC)
+        return when {
+            said.any { it == ChangeSentence.MadeNote } -> false
+            said.any(::isTaskOnly) -> true
+            else -> null
+        }
+    }
+
     /** A change known only by its operation (item history, Today's recent list). */
     fun ofOp(op: String): ChangeSentence = OPS[op] ?: ChangeSentence.Edited
 
@@ -128,6 +142,22 @@ object ChangeSentences {
         } catch (_: DateTimeParseException) {
             null
         }
+    }
+
+    private fun isTaskOnly(sentence: ChangeSentence): Boolean = when (sentence) {
+        ChangeSentence.MarkedDone,
+        ChangeSentence.Reopened,
+        ChangeSentence.DueRemoved,
+        ChangeSentence.Woken,
+        ChangeSentence.PriorityRemoved,
+        ChangeSentence.MadeTask,
+        ChangeSentence.AssigneeChanged,
+        ChangeSentence.WaitsOnAdded,
+        ChangeSentence.WaitsOnRemoved,
+        is ChangeSentence.DueChanged,
+        is ChangeSentence.Snoozed,
+        is ChangeSentence.PriorityChanged -> true
+        else -> false
     }
 
     private val OPS: Map<String, ChangeSentence> = mapOf(

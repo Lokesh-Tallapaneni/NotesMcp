@@ -83,6 +83,22 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migratingFromFiveToSixKeepsNavCountsAndStartsWithNothingToReview() {
+        helper.createDatabase(TEST_DB, 5).use { db ->
+            db.execSQL(
+                "INSERT INTO nav_counts (id, inbox, tasks, notes, today, sourcesAttention) VALUES (0, 3, 4, 5, 6, 0)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 6, true, MIGRATION_5_6).use { db ->
+            db.query("SELECT inbox, review FROM nav_counts WHERE id = 0").use {
+                it.moveToFirst()
+                assertEquals(3, it.getInt(0))
+                assertEquals(0, it.getInt(1))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
     }

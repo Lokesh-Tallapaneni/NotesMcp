@@ -215,7 +215,8 @@ fun ChangeEventDto.toEntry() = ChangeEntry(
     review = null,
     refused = false,
     needed = null,
-    kind = ActorKind.parse(actorKind)
+    kind = ActorKind.parse(actorKind),
+    isTask = isTask ?: preview?.isTask
 )
 
 fun ActivityEventDto.toEntry() = ChangeEntry(
@@ -231,7 +232,8 @@ fun ActivityEventDto.toEntry() = ChangeEntry(
     review = review,
     refused = refused,
     needed = needed,
-    kind = ActorKind.parse(actorKind)
+    kind = ActorKind.parse(actorKind),
+    isTask = isTask
 )
 
 /**

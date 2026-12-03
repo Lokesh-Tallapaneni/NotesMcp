@@ -9,6 +9,8 @@ import app.notesmcp.android.data.outbox.OutboxRepository
 import app.notesmcp.android.domain.edit.PickDate
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.outbox.NewItem
+import app.notesmcp.android.domain.quickadd.AddedItem
+import app.notesmcp.android.domain.quickadd.AddedPlace
 import app.notesmcp.android.domain.quickadd.QuickAdd
 import app.notesmcp.android.domain.quickadd.QuickAddParser
 import java.time.LocalDate
@@ -33,7 +35,9 @@ data class QuickAddUiState(
     /** Whether the server answered; offline the sheet says the item waits on the phone. */
     val online: Boolean = true,
     /** The save happened offline, so the item is queued and not sent yet. */
-    val savedOffline: Boolean = false
+    val savedOffline: Boolean = false,
+    /** What was captured, for the toast that names it and offers Undo. */
+    val added: AddedItem? = null
 )
 
 sealed interface QuickAddEvent {
@@ -146,7 +150,17 @@ class QuickAddViewModel(
             )
             mutable.update {
                 when (result) {
-                    is AppResult.Success -> it.copy(saving = false, saved = true, savedOffline = !it.online)
+                    is AppResult.Success -> it.copy(
+                        saving = false,
+                        saved = true,
+                        savedOffline = !it.online,
+                        added = AddedItem(
+                            localRef = result.value,
+                            title = parsed.title,
+                            place = AddedPlace.of(current.isTask, project?.name, current.isTask && parsed.due != null),
+                            offline = !it.online
+                        )
+                    )
                     is AppResult.Failure -> it.copy(saving = false, error = result.error)
                 }
             }

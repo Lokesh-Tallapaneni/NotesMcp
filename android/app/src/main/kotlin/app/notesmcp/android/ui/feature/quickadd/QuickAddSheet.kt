@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.project.ProjectTree
+import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.Recognised
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.ProjectPicker
@@ -44,19 +45,19 @@ private const val NOTE = "note"
 
 /**
  * The capture sheet: one line of text, what was recognised in it, task or note, an optional project. The field
- * has the cursor as soon as the sheet opens; [onSaved] hears whether the item was saved offline (not sent yet).
+ * has the cursor as soon as the sheet opens; [onSaved] hears what was added and whether it was saved offline.
  */
 @Composable
 fun QuickAddSheet(
     viewModel: QuickAddViewModel,
     visible: Boolean,
     onClose: () -> Unit,
-    onSaved: (offline: Boolean) -> Unit = {}
+    onSaved: (AddedItem) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.saved) {
         if (state.saved) {
-            onSaved(state.savedOffline)
+            state.added?.let(onSaved)
             onClose()
         }
     }

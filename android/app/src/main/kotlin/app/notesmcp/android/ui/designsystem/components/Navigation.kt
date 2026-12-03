@@ -1,6 +1,8 @@
 package app.notesmcp.android.ui.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,15 +27,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
@@ -45,6 +65,26 @@ private val SEGMENT_PADDING = 2.dp
 private val UNDERLINE_HEIGHT = 2.dp
 private val UNDERLINE_INSET = 8.dp
 private val FAB_ELEVATION = 4.dp
+private val EDGE_FADE_WIDTH = 24.dp
+
+/** Which sides of a sideways-scrolling strip still hide content. */
+data class ScrollEdges(val start: Boolean, val end: Boolean)
+
+fun scrollEdges(value: Int, max: Int): ScrollEdges = ScrollEdges(start = value > 0, end = value < max)
+
+/** Fades the strip into [color] on each side that still hides content, since its scrollbar is not shown. */
+private fun Modifier.edgeFades(edges: ScrollEdges, color: Color, width: Float): Modifier = drawWithContent {
+    drawContent()
+    val fadeSize = size.copy(width = width)
+    if (edges.start) {
+        drawRect(Brush.horizontalGradient(listOf(color, Color.Transparent), 0f, width), size = fadeSize)
+    }
+    if (edges.end) {
+        val left = size.width - width
+        val brush = Brush.horizontalGradient(listOf(Color.Transparent, color), left, size.width)
+        drawRect(brush, topLeft = Offset(left, 0f), size = fadeSize)
+    }
+}
 
 /** One entry of a [TabStrip]: label plus an optional count. */
 data class TabItem(val key: String, val label: String, val count: Int? = null)
@@ -62,55 +102,99 @@ fun TabStrip(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
+    val slots = remember { mutableStateMapOf<String, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
     Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        val scroll = rememberScrollState()
+        val edges = scrollEdges(scroll.value, scroll.maxValue)
+        val fade = colors.bg
+        val fadeWidth = with(LocalDensity.current) { EDGE_FADE_WIDTH.toPx() }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .edgeFades(edges, fade, fadeWidth)
+                .horizontalScroll(scroll)
         ) {
-            tabs.forEach { tab ->
-                val selected = tab.key == selectedKey
-                val requester = remember { BringIntoViewRequester() }
-                LaunchedEffect(selected) { if (selected) requester.bringIntoView() }
-                TouchTarget(
-                    onClick = { onSelect(tab.key) },
-                    role = Role.Tab,
-                    modifier = Modifier.bringIntoViewRequester(requester).semantics { this.selected = selected }
-                ) {
-                    Column(Modifier.width(IntrinsicSize.Max), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(
-                            Modifier.padding(horizontal = UNDERLINE_INSET),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically
+            Box(Modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    tabs.forEach { tab ->
+                        val selected = tab.key == selectedKey
+                        val requester = remember { BringIntoViewRequester() }
+                        LaunchedEffect(selected) { if (selected) requester.bringIntoView() }
+                        TouchTarget(
+                            onClick = { onSelect(tab.key) },
+                            role = Role.Tab,
+                            modifier = Modifier.bringIntoViewRequester(requester).semantics { this.selected = selected }
                         ) {
-                            AppText(
-                                tab.label,
-                                style = if (selected) AppTheme.type.tabSelected else AppTheme.type.body,
-                                color = if (selected) colors.ink else colors.ink2,
-                                maxLines = 1
-                            )
-                            if (tab.count != null) CountText(tab.count)
+                            Column(
+                                Modifier.width(IntrinsicSize.Max),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = UNDERLINE_INSET),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AppText(
+                                        tab.label,
+                                        style = if (selected) AppTheme.type.tabSelected else AppTheme.type.body,
+                                        color = if (selected) colors.ink else colors.ink2,
+                                        maxLines = 1
+                                    )
+                                    if (tab.count != null) CountText(tab.count)
+                                }
+                                // The place the indicator sits; it is measured, never drawn.
+                                Box(
+                                    Modifier
+                                        .padding(horizontal = UNDERLINE_INSET, vertical = Spacing.xs)
+                                        .fillMaxWidth()
+                                        .height(UNDERLINE_HEIGHT)
+                                        .onGloballyPositioned { slots[tab.key] = it.boundsInWindow() }
+                                )
+                            }
                         }
-                        val line by animateColorAsState(
-                            if (selected) colors.ink else androidx.compose.ui.graphics.Color.Transparent,
-                            Motion.feedback(),
-                            label = "tabLine"
-                        )
-                        Box(
-                            Modifier
-                                .padding(horizontal = UNDERLINE_INSET, vertical = Spacing.xs)
-                                .fillMaxWidth()
-                                .height(UNDERLINE_HEIGHT)
-                                .background(line)
-                        )
                     }
                 }
+                TabIndicator(slots[selectedKey], origin, colors.ink)
             }
         }
         Divider()
     }
 }
 
-/** Compact joined buttons for choosing one value (List/Board, light/dark/system). */
+/**
+ * The 2 dp ink under the chosen tab. It moves with a graphics-layer transform (no layout per frame), starts where it
+ * was when the chosen tab changes, and is placed without animation the first time.
+ */
+@Composable
+private fun TabIndicator(slot: Rect?, origin: Offset, color: Color) {
+    if (slot == null) return
+    var placed by remember { mutableStateOf(false) }
+    val spec = if (placed) Motion.movement<Float>(Motion.BASE, AppTheme.reduceMotion) else snap()
+    val x by animateFloatAsState(slot.left - origin.x, spec, label = "inkX")
+    val y = slot.top - origin.y
+    val width by animateFloatAsState(slot.width, spec, label = "inkW")
+    LaunchedEffect(Unit) { placed = true }
+    val onePixel = with(LocalDensity.current) { 1f.toDp() }
+    Box(
+        Modifier
+            .width(onePixel)
+            .height(UNDERLINE_HEIGHT)
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(0f, 0f)
+                translationX = x
+                translationY = y
+                scaleX = width
+            }
+            .background(color)
+            .testTag(TAB_INDICATOR_TAG)
+    )
+}
+
+/** Test tag of the sliding tab indicator. */
+const val TAB_INDICATOR_TAG = "tab-indicator"
+
+/** Compact joined buttons for choosing one value (List/Board, light/dark/system); a thumb slides to the chosen one. */
 @Composable
 fun SegmentedControl(
     options: List<Pair<String, String>>,
@@ -119,47 +203,76 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
-    Row(
+    val slots = remember { mutableStateMapOf<String, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(
         modifier
             .clip(Radii.control)
             .background(colors.selected)
-            .padding(SEGMENT_PADDING),
-        horizontalArrangement = Arrangement.spacedBy(SEGMENT_PADDING)
+            .padding(SEGMENT_PADDING)
+            .onGloballyPositioned { origin = it.positionInWindow() }
     ) {
-        options.forEach { (key, label) ->
-            val selected = key == selectedKey
-            val fill by animateColorAsState(
-                if (selected) colors.surface else androidx.compose.ui.graphics.Color.Transparent,
-                Motion.feedback(),
-                label = "seg"
-            )
-            TouchTarget(
-                { onSelect(key) },
-                role = Role.RadioButton,
-                modifier = Modifier.semantics {
-                    this.selected =
-                        selected
-                }
-            ) {
-                Box(
-                    Modifier
-                        .heightIn(min = SEGMENT_HEIGHT)
-                        .clip(Radii.small)
-                        .background(fill)
-                        .padding(horizontal = Spacing.md),
-                    contentAlignment = Alignment.Center
+        SegmentThumb(slots[selectedKey], origin, colors.surface)
+        Row(horizontalArrangement = Arrangement.spacedBy(SEGMENT_PADDING)) {
+            options.forEach { (key, label) ->
+                val selected = key == selectedKey
+                TouchTarget(
+                    { onSelect(key) },
+                    role = Role.RadioButton,
+                    modifier = Modifier.semantics {
+                        this.selected =
+                            selected
+                    }
                 ) {
-                    AppText(
-                        label,
-                        style = if (selected) AppTheme.type.tabSelected else AppTheme.type.secondary,
-                        color = if (selected) colors.ink else colors.ink2,
-                        maxLines = 1
-                    )
+                    Box(
+                        Modifier
+                            .heightIn(min = SEGMENT_HEIGHT)
+                            .clip(Radii.small)
+                            // Measured before the padding: the thumb surrounds the whole option, not just its label.
+                            .onGloballyPositioned { slots[key] = it.boundsInWindow() }
+                            .padding(horizontal = Spacing.md),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppText(
+                            label,
+                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.secondary,
+                            color = if (selected) colors.ink else colors.ink2,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** The raised chip behind the chosen option; it eases its position and width, and is placed at once the first time. */
+@Composable
+private fun SegmentThumb(slot: Rect?, origin: Offset, color: Color) =
+    SlidingChip(slot, origin, color, Radii.small, SEGMENT_THUMB_TAG)
+
+/** A filled shape that eases to the measured slot of the chosen entry, placed at once the first time. */
+@Composable
+internal fun SlidingChip(slot: Rect?, origin: Offset, color: Color, shape: Shape, tag: String) {
+    if (slot == null) return
+    var placed by remember { mutableStateOf(false) }
+    val spec = if (placed) Motion.movement<Float>(Motion.BASE, AppTheme.reduceMotion) else snap()
+    val x by animateFloatAsState(slot.left - origin.x, spec, label = "thumbX")
+    val width by animateFloatAsState(slot.width, spec, label = "thumbW")
+    LaunchedEffect(Unit) { placed = true }
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .offset { IntOffset(x.toInt(), (slot.top - origin.y).toInt()) }
+            .size(with(density) { width.toDp() }, with(density) { slot.height.toDp() })
+            .clip(shape)
+            .background(color)
+            .testTag(tag)
+    )
+}
+
+/** Test tag of the sliding segmented-control thumb. */
+const val SEGMENT_THUMB_TAG = "segment-thumb"
 
 /** The round floating action button used for quick add. */
 @Composable

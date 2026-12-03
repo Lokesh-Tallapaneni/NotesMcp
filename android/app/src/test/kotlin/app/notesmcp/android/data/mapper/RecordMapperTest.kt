@@ -1,0 +1,164 @@
+package app.notesmcp.android.data.mapper
+
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.dto.RecordPageDto
+import app.notesmcp.android.data.remote.dto.RecordRowsDto
+import app.notesmcp.android.data.remote.dto.RecordSearchDto
+import app.notesmcp.android.data.remote.dto.RecordWriteDto
+import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import app.notesmcp.android.domain.model.RecordFieldDef
+import app.notesmcp.android.domain.model.RecordFieldKind
+import app.notesmcp.android.domain.model.RecordRef
+import app.notesmcp.android.domain.model.RecordTypeDefinition
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecordMapperTest {
+    private val json = ApiClient.defaultJson
+
+    @Test
+    fun `an overview lists each project with its types, counts and broken records`() {
+        val dto = json.decodeFromString(
+            RecordsOverviewDto.serializer(),
+            """{"projects":[{"id":"p1","name":"Job hunt","types":[
+              {"name":"Job","purpose":"A role","records":3,"points_to":["Company"],"violations":1,"mode":"enforce"},
+              {"name":"Company","purpose":"","records":2,"points_to":[],"mode":"report"}]}]}"""
+        )
+        val project = dto.toOverview().projects.single()
+        assertEquals("Job hunt", project.name)
+        assertEquals(listOf("Job", "Company"), project.types.map { it.name })
+        assertEquals(3, project.types[0].records)
+        assertEquals(1, project.types[0].violations)
+        assertEquals(0, project.types[1].violations)
+        assertEquals(listOf("Company"), project.types[0].pointsTo)
+        assertTrue(project.types[1].reportsOnly)
+    }
+
+    @Test
+    fun `a row is titled by its first summary value and keeps the rest in order`() {
+        val dto = json.decodeFromString(
+            RecordRowsDto.serializer(),
+            """{"total":30,"shown":2,"next":"c1","rows":[
+              {"id":"r1","title":"Backend Engineer","salary":120000,"remote":true,
+               "company":"Acme","tags":{"count":4,"preview":["a","b"]}},
+              {"id":"r2","title":"SRE"}]}"""
+        )
+        val page = dto.toRows()
+        assertEquals(30, page.total)
+        assertTrue(page.hasMore)
+        val first = page.rows[0]
+        assertEquals("Backend Engineer", first.title)
+        assertEquals(
+            listOf("salary" to "120000", "remote" to "yes", "company" to "Acme", "tags" to "a, b +2"),
+            first.cells.map { it.name to it.text }
+        )
+        assertEquals("SRE", page.rows[1].title)
+        assertTrue(page.rows[1].cells.isEmpty())
+    }
+
+    @Test
+    fun `a last page has no more`() {
+        val page = json.decodeFromString(RecordRowsDto.serializer(), """{"total":1,"shown":1,"next":null,"rows":[]}""")
+            .toRows()
+        assertTrue(!page.hasMore)
+        assertNull(page.next)
+    }
+
+    @Test
+    fun `a record page shows fields in the type's order, then what it points at and what points at it`() {
+        val dto = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"Job hunt"},
+              "type":{"name":"Job","purpose":"A role","version":2,"mode":"enforce","archived":false,
+                "key_fields":["title"],"summary_fields":["title"],
+                "fields":[{"name":"title","kind":"text"},{"name":"salary","kind":"number"},
+                          {"name":"company","kind":"reference"}]},
+              "title":"Backend Engineer",
+              "record":{"id":"r1","title":"Backend Engineer","salary":120000,"company":"c1",
+                "archived":false,"created_at":"x","updated_at":"y"},
+              "references":{"company":[{"id":"c1","title":"Acme","type":"Company"}]},
+              "referenced_by":[{"type":"Contact","field":"works_at","count":12,
+                "items":[{"id":"k1","title":"Sam"}]}],
+              "links":[{"item_id":"i1","title":"Send CV","link_type":"related"}],
+              "violations":[{"path":"salary","rule":"min","expected":">= 1","received":"-5"}]}"""
+        )
+        val detail = dto.toDetail()
+        assertEquals("Backend Engineer", detail.title)
+        assertEquals("Job hunt", detail.projectName)
+        assertEquals("Job", detail.typeName)
+        assertEquals(listOf("title", "salary"), detail.fields.map { it.name })
+        assertEquals("120000", detail.fields[1].text)
+        assertEquals("Acme", detail.references.single().title)
+        assertEquals("company", detail.references.single().field)
+        val group = detail.referencedBy.single()
+        assertEquals(12, group.count)
+        assertEquals(listOf("Sam"), group.items.map { it.title })
+        assertEquals("Send CV", detail.links.single().title)
+        assertEquals("salary", detail.violations.single().path)
+        assertEquals("min", detail.violations.single().rule)
+    }
+
+    @Test
+    fun `a missing required field fails loudly instead of defaulting`() {
+        val result = runCatching {
+            json.decodeFromString(RecordPageDto.serializer(), """{"id":"r1"}""").toDetail()
+        }
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun `search rows name the record, its type and its project`() {
+        val dto = json.decodeFromString(
+            RecordSearchDto.serializer(),
+            """{"total":1,"shown":1,"rows":[{"id":"r1","title":"Backend Engineer","type":"Job",
+              "project":{"id":"p1","name":"Job hunt"}}]}"""
+        )
+        val hit = dto.toHits().single()
+        assertEquals("r1", hit.id)
+        assertEquals("Job", hit.typeName)
+        assertEquals("Job hunt", hit.projectName)
+    }
+
+    @Test
+    fun `a record page carries the type definition, stored values and picked records for editing`() {
+        val dto = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"Job hunt"},
+              "type":{"name":"Job","mode":"enforce","summary_fields":["title"],
+                "fields":[{"name":"title","kind":"text","required":true},{"name":"salary","kind":"number"},
+                          {"name":"remote","kind":"boolean"},{"name":"tags","kind":"list","item":{"name":"i","kind":"text"}},
+                          {"name":"company","kind":"reference","target_type":"Company"}]},
+              "title":"Backend","record":{"id":"r1","title":"Backend","salary":120000,"remote":true,
+                "tags":["a","b"],"company":"c1","gone":null},
+              "references":{"company":[{"id":"c1","title":"Acme","type":"Company"}]}}"""
+        ).toDetail()
+        assertEquals(true, dto.definition.fields.first().required)
+        assertEquals("Company", dto.definition.fields.last().referenceTarget)
+        assertEquals(120000L, dto.values["salary"])
+        assertEquals(true, dto.values["remote"])
+        assertEquals(listOf("a", "b"), dto.values["tags"])
+        assertEquals(null, dto.values["gone"])
+        assertEquals(listOf(RecordRef("c1", "Acme")), dto.picked["company"])
+    }
+
+    @Test
+    fun `a saved record is named by its summary fields, else by its id`() {
+        val def = RecordTypeDefinition(
+            "Job",
+            listOf(
+                RecordFieldDef("title", RecordFieldKind.TEXT),
+                RecordFieldDef("notes", RecordFieldKind.TEXT, long = true)
+            ),
+            summaryFields = emptyList()
+        )
+        val named =
+            RecordWriteDto(json.parseToJsonElement("""{"id":"r1","title":"Backend","notes":"long"}""").jsonObject, true)
+        assertEquals("Backend", named.toSaved(def).title)
+        assertEquals(true, named.toSaved(def).created)
+        val bare = RecordWriteDto(json.parseToJsonElement("""{"id":"r2"}""").jsonObject, false)
+        assertEquals("r2", bare.toSaved(def).title)
+    }
+}

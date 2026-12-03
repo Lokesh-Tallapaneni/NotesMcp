@@ -12,11 +12,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.ChangeLine
+import app.notesmcp.android.domain.format.ChangeSentence
+import app.notesmcp.android.domain.format.ChangeSentences
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.divider
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -87,7 +91,10 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
         note.done -> ItemStatus.DONE
         else -> ItemStatus.OPEN
     }
-    val tags = note.tags.joinToString(" ") { "#$it" }
+    val extraTags = (note.tags.size - ROW_MAX_TAGS).takeIf {
+        it > 0
+    }?.let { stringResource(R.string.row_more_tags, it) }
+    val tags = noteTagLine(note.tags, extraTags)
     val meta = listOfNotNull(
         note.preview.takeIf { it.isNotBlank() },
         tags.takeIf { it.isNotBlank() },
@@ -120,24 +127,68 @@ fun ChangeRow(
     entry: ChangeEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    actions: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val sentences = changeSentences(entry)
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
-        ListRow(
-            RowContent(
-                title = entry.itemTitle,
-                status = ItemStatus.NOTE,
-                meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
-                    .filter { it.isNotBlank() },
-                source = entry.source
-            ),
-            onClick
-        )
+        Row(
+            if (trailing != null) Modifier.divider(AppTheme.colors.line) else Modifier,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ListRow(
+                RowContent(
+                    title = entry.itemTitle,
+                    status = changeStatus(entry),
+                    meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
+                        .filter { it.isNotBlank() },
+                    source = entry.source
+                ),
+                onClick,
+                Modifier.weight(1f),
+                divider = trailing == null
+            )
+            trailing?.invoke()
+        }
         sentences.drop(1).take(MAX_EXTRA_SENTENCES).forEach { MutedText(it) }
         if (entry.refused) MutedText(stringResource(R.string.change_refused))
-        actions?.invoke()
     }
+}
+
+/** More than three of the same plain change in a row, as one line: "6 items created", then the first few titles. */
+@Composable
+fun RepeatedChangeRow(group: ChangeLine.Repeated, modifier: Modifier = Modifier) {
+    val first = group.first
+    val count = group.entries.size
+    val titles = group.entries.take(TITLES_SHOWN).joinToString(", ") { it.itemTitle }
+    val names = if (count > TITLES_SHOWN) {
+        stringResource(R.string.change_repeated_more, titles, count - TITLES_SHOWN)
+    } else {
+        titles
+    }
+    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
+        ListRow(
+            RowContent(
+                title = stringResource(ChangeSentences.ofOp(first.op).groupRes(), count),
+                status = changeStatus(first),
+                meta = listOf(names, actorName(first.actor, first.kind), shortDate(first.at)).filter { it.isNotBlank() }
+            ),
+            onClick = {}
+        )
+    }
+}
+
+private const val TITLES_SHOWN = 3
+
+private fun kindOf(entry: ChangeEntry): Boolean? = entry.isTask ?: ChangeSentences.isTask(entry.op, entry.diff)
+
+/** At most two tags then "+n", the same limit a task row has; a longer list never fills the line. */
+internal fun noteTagLine(tags: List<String>, more: String?): String =
+    (visibleTags(tags, ROW_MAX_TAGS).map { "#$it" } + listOfNotNull(more)).joinToString(" ")
+
+/** The glyph for a change row: a task's ring (filled once the change completed it), else the note page. */
+internal fun changeStatus(entry: ChangeEntry): ItemStatus = when (kindOf(entry)) {
+    true -> if (ChangeSentences.ofOp(entry.op) == ChangeSentence.MarkedDone) ItemStatus.DONE else ItemStatus.OPEN
+    else -> ItemStatus.NOTE
 }
 
 /** A label with its value on one line, for the item page's details. */

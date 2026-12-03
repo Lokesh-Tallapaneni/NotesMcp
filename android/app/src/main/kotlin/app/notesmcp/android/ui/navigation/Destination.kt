@@ -8,11 +8,13 @@ import app.notesmcp.android.R
 enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
     TODAY(R.string.nav_today, R.drawable.ic_today),
     INBOX(R.string.nav_inbox, R.drawable.ic_inbox),
+    REVIEW(R.string.nav_review, R.drawable.ic_review),
     TASKS(R.string.nav_tasks, R.drawable.ic_tasks),
     NOTES(R.string.nav_notes, R.drawable.ic_notes),
     UPCOMING(R.string.nav_upcoming, R.drawable.ic_upcoming),
     PROJECTS(R.string.nav_projects, R.drawable.ic_projects),
     TREE(R.string.nav_tree, R.drawable.ic_tree),
+    RECORDS(R.string.nav_records, R.drawable.ic_records),
     MAP(R.string.nav_map, R.drawable.ic_map),
     INSIGHTS(R.string.nav_insights, R.drawable.ic_insights),
     TAGS(R.string.nav_tags, R.drawable.ic_tags),
@@ -34,19 +36,21 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
 
         /** The Menu sheet: what is not on the bar, grouped as the web sidebar groups it (Workspace, System). */
         fun menuGroups(): List<MenuGroup> = listOf(
-            MenuGroup(null, listOf(UPCOMING, SEARCH)),
-            MenuGroup(R.string.nav_group_workspace, listOf(PROJECTS, TREE, MAP, INSIGHTS, TAGS)),
+            MenuGroup(null, listOf(REVIEW, UPCOMING, SEARCH)),
+            MenuGroup(R.string.nav_group_workspace, listOf(PROJECTS, RECORDS, TREE, MAP, INSIGHTS, TAGS)),
             MenuGroup(R.string.nav_group_system, listOf(ACTIVITY, AGENTS, SOURCES, ARCHIVE))
         )
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
 
         /** Screens where adding an item is not the natural action, so the + button is not drawn over them. */
-        val WITHOUT_ADD_BUTTON = setOf(SEARCH, MAP, INSIGHTS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)
+        val WITHOUT_ADD_BUTTON =
+            setOf(REVIEW, SEARCH, RECORDS, MAP, INSIGHTS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)
 
         /** Whether the + button belongs on [destination], or on [detail] when a page is open over it. */
         fun showsAddButton(destination: Destination, detail: DetailRoute?): Boolean = when (detail) {
-            is DetailRoute.Item, is DetailRoute.Attachment -> false
+            is DetailRoute.Item, is DetailRoute.Attachment, is DetailRoute.Record, is DetailRoute.RecordType,
+            is DetailRoute.RecordForm -> false
             null -> destination !in WITHOUT_ADD_BUTTON
             else -> true
         }
@@ -62,6 +66,15 @@ sealed interface DetailRoute {
 
     data class Project(val id: String) : DetailRoute
 
+    /** One record, opened from a list, a search or another record. */
+    data class Record(val id: String) : DetailRoute
+
+    /** The records of one type in one project. */
+    data class RecordType(val projectId: String, val typeName: String) : DetailRoute
+
+    /** The form that adds a record of a type, or changes [recordId]. */
+    data class RecordForm(val projectId: String, val typeName: String, val recordId: String?) : DetailRoute
+
     /** The Waiting to send list. */
     data object Queue : DetailRoute
 
@@ -76,6 +89,9 @@ sealed interface DetailRoute {
         is Item -> "item:$id"
         is Project -> "project:$id"
         Queue -> "queue"
+        is Record -> "record:$id"
+        is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
+        is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
         is MapCluster -> listOf("map", projectId.orEmpty(), title.replace('\n', ' ')).joinToString(FIELD)
         is Attachment -> listOf("attachment", id, sizeBytes.toString(), mimeType, name.replace('\n', ' '))
             .joinToString(FIELD)
@@ -86,6 +102,9 @@ sealed interface DetailRoute {
             text.startsWith("item:") -> Item(text.removePrefix("item:"))
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
             text == "queue" -> Queue
+            text.startsWith("record:") -> Record(text.removePrefix("record:"))
+            text.startsWith("recordtype$FIELD") -> recordTypeOf(text)
+            text.startsWith("recordform$FIELD") -> recordFormOf(text)
             text.startsWith("map$FIELD") -> text.split(FIELD, limit = MAP_FIELDS).let {
                 MapCluster(it.getOrNull(1)?.ifEmpty { null }, it.getOrNull(2).orEmpty())
             }
@@ -102,6 +121,25 @@ private const val AT_ID = 1
 private const val AT_SIZE = 2
 private const val AT_MIME = 3
 private const val AT_NAME = 4
+
+private const val RECORD_TYPE_FIELDS = 3
+private const val RECORD_FORM_FIELDS = 4
+private const val FORM_ID = 1
+private const val FORM_PROJECT = 2
+private const val FORM_TYPE = 3
+
+/** "recordtype|project|type name": the name is last, so a name with the separator in it still reads back. */
+private fun recordTypeOf(text: String): DetailRoute.RecordType? {
+    val parts = text.split(FIELD, limit = RECORD_TYPE_FIELDS)
+    return if (parts.size == RECORD_TYPE_FIELDS) DetailRoute.RecordType(parts[1], parts[2]) else null
+}
+
+/** "recordform|record id (empty for a new record)|project|type name": the name is last. */
+private fun recordFormOf(text: String): DetailRoute.RecordForm? {
+    val parts = text.split(FIELD, limit = RECORD_FORM_FIELDS)
+    if (parts.size != RECORD_FORM_FIELDS) return null
+    return DetailRoute.RecordForm(parts[FORM_PROJECT], parts[FORM_TYPE], parts[FORM_ID].ifEmpty { null })
+}
 
 /** "attachment|id|size|mime|name": the name is last, so a name with the separator in it still reads back. */
 private fun attachmentOf(text: String): DetailRoute.Attachment? {

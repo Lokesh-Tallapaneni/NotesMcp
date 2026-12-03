@@ -1,6 +1,8 @@
 package app.notesmcp.android.ui.feature.map
 
 import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.TreeApi
@@ -51,13 +53,13 @@ class TreeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(): TreeViewModel {
+    private fun viewModel(clock: AppClock = SystemAppClock): TreeViewModel {
         val connection = object : Connection {
             override fun baseUrl(): String? = server.url("/").toString()
 
             override fun apiKey(): String? = "nmcp_abc.secret"
         }
-        return TreeViewModel(TreeRepository(TreeApi(ApiClient(OkHttpClient(), connection, dispatchers))))
+        return TreeViewModel(TreeRepository(TreeApi(ApiClient(OkHttpClient(), connection, dispatchers))), clock)
     }
 
     private fun page(ids: List<String>, total: Int, next: Int?, loose: Int? = null) = MockResponse().setBody(
@@ -114,5 +116,66 @@ class TreeViewModelTest {
         answers["/api/v1/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
         vm.retry()
         assertEquals(listOf("a"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+    }
+
+    private fun awaitRefreshed(vm: TreeViewModel) {
+        repeat(200) {
+            if (!vm.refreshing.value) return
+            Thread.sleep(10)
+        }
+        error("still refreshing")
+    }
+
+    @Test
+    fun refreshReadsTheRootAndEveryOpenLevelAgainAndKeepsWhatIsOpen() {
+        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        answers["/api/v1/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
+        val vm = viewModel()
+        awaitPaged(vm)
+        vm.toggle("a")
+        awaitPaged(vm)
+        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b", "z"), total = 3, next = null)
+        answers["/api/v1/tree?parent_id=a&limit=200"] = page(listOf("a1", "a2"), total = 2, next = null)
+        vm.refresh()
+        awaitRefreshed(vm)
+        val nodes = awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>()
+        assertEquals(listOf("a" to 0, "a1" to 1, "a2" to 1, "b" to 0, "z" to 0), nodes.map { it.node.id to it.depth })
+        assertTrue("a stays open", nodes.first { it.node.id == "a" }.expanded)
+    }
+
+    @Test
+    fun aRefreshThatFailsKeepsTheTreeOnScreenAndShowsTheError() {
+        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        val vm = viewModel()
+        awaitPaged(vm)
+        answers["/api/v1/tree?limit=200"] = MockResponse().setResponseCode(500).setBody("{\"error\":\"boom\"}")
+        vm.refresh()
+        awaitRefreshed(vm)
+        val after = awaitPaged(vm)
+        assertEquals(listOf("a", "b"), after.lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+        assertTrue("the error is shown", after.error != null)
+        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b", "c"), total = 3, next = null)
+        vm.refresh()
+        awaitRefreshed(vm)
+        val healed = awaitPaged(vm)
+        assertEquals(listOf("a", "b", "c"), healed.lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+        assertEquals(null, healed.error)
+    }
+
+    @Test
+    fun comingBackReadsTheTreeAgainOnlyWhenTheLastReadIsOld() {
+        answers["/api/v1/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
+        var now = java.time.Instant.parse("2026-11-28T10:00:00Z")
+        val vm = viewModel { now }
+        awaitPaged(vm)
+        val before = server.requestCount
+        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        now = now.plusSeconds(10)
+        vm.refreshIfStale()
+        assertEquals("a young read is left alone", before, server.requestCount)
+        now = now.plusSeconds(25)
+        vm.refreshIfStale()
+        awaitRefreshed(vm)
+        assertEquals(listOf("a", "b"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
     }
 }

@@ -1,0 +1,87 @@
+package app.notesmcp.android.data.remote
+
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.dto.RecordPageDto
+import app.notesmcp.android.data.remote.dto.RecordRowsDto
+import app.notesmcp.android.data.remote.dto.RecordSearchDto
+import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
+import app.notesmcp.android.data.remote.dto.RecordWriteDto
+import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** Reads of the user-defined record types and their records (the web Records pages' calls). */
+class RecordsApi(private val client: ApiClient) {
+    suspend fun overview(): AppResult<RecordsOverviewDto> =
+        client.get("api/v1/record-types/overview", strategy = RecordsOverviewDto.serializer())
+
+    /** The first [ROWS_PAGE] records of one type: the server's largest page, in its default order. */
+    suspend fun rows(projectId: String, typeName: String): AppResult<RecordRowsDto> {
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            put("type_name", typeName)
+            put("limit", ROWS_PAGE)
+        }
+        return client.post("api/v1/records/find", body.toString(), strategy = RecordRowsDto.serializer())
+    }
+
+    /** One type's full definition: its fields and rules, the shape of the form. */
+    suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinitionDto> = client.get(
+        "api/v1/record-types",
+        mapOf("project_id" to projectId, "type_name" to typeName),
+        RecordTypeDefinitionDto.serializer()
+    )
+
+    suspend fun page(id: String): AppResult<RecordPageDto> =
+        client.get("api/v1/records/$id", strategy = RecordPageDto.serializer())
+
+    suspend fun search(text: String): AppResult<RecordSearchDto> =
+        client.get("api/v1/record-search", mapOf("q" to text), RecordSearchDto.serializer())
+
+    /** Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. */
+    suspend fun write(
+        projectId: String,
+        typeName: String,
+        values: Map<String, Any?>,
+        recordId: String?
+    ): AppResult<RecordWriteDto> {
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            put("type_name", typeName)
+            recordId?.let { put("record_id", it) }
+            put("values", JsonObject(values.mapValues { (_, value) -> jsonOf(value) }))
+        }
+        return client.post("api/v1/records", body.toString(), strategy = RecordWriteDto.serializer())
+    }
+
+    /** A few records of one type matching [text], for a reference field's picker. */
+    suspend fun pick(projectId: String, typeName: String, text: String): AppResult<RecordRowsDto> {
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            put("type_name", typeName)
+            put("q", text)
+            put("limit", PICK_PAGE)
+        }
+        return client.post("api/v1/records/find", body.toString(), strategy = RecordRowsDto.serializer())
+    }
+
+    private fun jsonOf(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is Boolean -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is String -> JsonPrimitive(value)
+        is List<*> -> JsonArray(value.map(::jsonOf))
+        is Map<*, *> -> JsonObject(value.entries.associate { (key, inner) -> key.toString() to jsonOf(inner) })
+        else -> error("Cannot send ${value::class.simpleName} in a record")
+    }
+
+    private companion object {
+        const val ROWS_PAGE = 100
+        const val PICK_PAGE = 8
+    }
+}

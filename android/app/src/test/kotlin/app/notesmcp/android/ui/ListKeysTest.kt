@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
@@ -48,9 +50,11 @@ import app.notesmcp.android.ui.feature.search.SearchUiState
 import app.notesmcp.android.ui.feature.search.searchRows
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import app.notesmcp.android.ui.feature.tasks.taskSections
+import app.notesmcp.android.ui.feature.today.LoadCount
 import app.notesmcp.android.ui.feature.today.RowSelection
 import app.notesmcp.android.ui.feature.today.TodayUiState
 import app.notesmcp.android.ui.feature.today.contentItems
+import app.notesmcp.android.ui.feature.today.loadCounts
 import app.notesmcp.android.ui.feature.today.todayExtraSections
 import app.notesmcp.android.ui.feature.upcoming.upcomingRows
 import java.time.LocalDate
@@ -149,7 +153,7 @@ class ListKeysTest {
     @Test
     fun `activity events get keys of their own`() {
         val events = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) }
-        assertUnique(framed { activityRows(events, ANY) }, TRICKY.size + 2)
+        assertUnique(framed { activityRows(events.map(ChangeLine::Single), ANY) }, TRICKY.size + 2)
     }
 
     @Test
@@ -223,8 +227,33 @@ class ListKeysTest {
             recent = List(3) { RecentChange("edited", "same", "same", "2026-11-23T10:00:00+00:00") },
             pinned = emptyList()
         )
-        val keys = listed { todayExtraSections(extras, ANY) }
+        val keys = listed { todayExtraSections(extras, ANY, NOTHING) }
         assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
+    fun `Today shows at most three projects, then a way on to Insights`() {
+        val extras = TodayExtras(
+            byProject = List(5) { ProjectLoad("P$it", 1, 0, 0, 0) },
+            days = emptyList(),
+            week = WeekNumbers(0, 0, 0, 0),
+            recent = emptyList(),
+            pinned = emptyList()
+        )
+        val keys = listed { todayExtraSections(extras, ANY, NOTHING) }
+        assertEquals(
+            listOf("extras-load-title", "extras-load:0", "extras-load:1", "extras-load:2", "extras-load-more"),
+            keys
+        )
+    }
+
+    @Test
+    fun `a project load names only the counts that are not zero`() {
+        assertEquals(
+            listOf(LoadCount(R.string.today_load_open, 3), LoadCount(R.string.today_load_overdue, 1)),
+            loadCounts(ProjectLoad("P", 3, 1, 0, 0))
+        )
+        assertEquals(emptyList<LoadCount>(), loadCounts(ProjectLoad("P", 0, 0, 0, 0)))
     }
 
     @Test
@@ -251,8 +280,21 @@ class ListKeysTest {
             sources = TRICKY.map(::source),
             due = TRICKY.map { task(it) }
         )
-        val keys = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(), {}) }
+        val keys = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
         assertUnique(keys, 2 + 3 + TRICKY.size * 3)
+    }
+
+    @Test
+    fun `Inbox changes nobody can review collapse into one line, reviewable ones never do`() {
+        val content = InboxContent(
+            changes = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) },
+            sources = emptyList(),
+            due = emptyList()
+        )
+        val readOnly = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(), {}) }
+        assertUnique(readOnly, 2 + 1 + 1)
+        val writable = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
+        assertUnique(writable, 2 + 1 + TRICKY.size)
     }
 
     @Test

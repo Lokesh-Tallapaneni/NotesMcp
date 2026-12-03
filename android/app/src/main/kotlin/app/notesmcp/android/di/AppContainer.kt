@@ -57,6 +57,7 @@ import app.notesmcp.android.data.repository.LocalDataWiper
 import app.notesmcp.android.data.repository.MapRepository
 import app.notesmcp.android.data.repository.PeopleRepository
 import app.notesmcp.android.data.repository.ReadRepository
+import app.notesmcp.android.data.repository.RecordsRepository
 import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.data.repository.SessionConnection
 import app.notesmcp.android.data.repository.SessionRepository
@@ -125,6 +126,11 @@ class AppContainer(context: Context) {
     val maps: MapRepository by lazy {
         MapRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
     }
+
+    val recordsModule: RecordsModule by lazy {
+        RecordsModule(apiClient, database.snapshotDao(), clock, dispatchers.default, sessionRepository, connectivity)
+    }
+    val records: RecordsRepository get() = recordsModule.repository
 
     val people: PeopleRepository by lazy {
         PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
@@ -216,7 +222,13 @@ class AppContainer(context: Context) {
     }
 
     val searchRepository: SearchRepository by lazy {
-        DefaultSearchRepository(notesApi, database.itemDao(), readRepository.notes(), connectivity)
+        DefaultSearchRepository(
+            notesApi,
+            database.itemDao()::searchTitles,
+            readRepository.notes(),
+            connectivity,
+            records
+        )
     }
 
     private val outboxKick = WorkManagerOutboxKick(context)

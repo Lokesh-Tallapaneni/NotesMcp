@@ -30,6 +30,7 @@ import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -108,7 +109,7 @@ fun <D> ResourceScreen(
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
                         LazyColumn(
                             Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = Sizes.fabClearance)
+                            contentPadding = PaddingValues(bottom = listBottomPadding())
                         ) {
                             resourceRows(state, header, onRefresh, content)
                         }

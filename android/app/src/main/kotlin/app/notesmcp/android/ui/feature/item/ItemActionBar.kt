@@ -42,7 +42,21 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** Which action sheet is open; the sheets are drawn by the screen, outside the scrolling list. */
-enum class ItemSheet { NONE, SNOOZE, MORE, DUE, EDIT, PICK_LINK, PICK_WAITS, COMMENT, MOVE, TAG }
+enum class ItemSheet {
+    NONE,
+    SNOOZE,
+    MORE,
+    DUE,
+    EDIT,
+    PICK_LINK,
+    PICK_WAITS,
+    COMMENT,
+    MOVE,
+    TAG,
+    PRIORITY,
+    PLAN,
+    REPEAT
+}
 
 /** When "now" is, and which zone the server's day is in, for the snooze and due-date choices. */
 data class ClockContext(val now: Instant, val zone: ZoneId)
@@ -205,8 +219,27 @@ private fun ActionSheets(
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
         MoreEdit(detail, open, openLocal)
-        MoreOrganise(detail, state, openLocal, choose)
-        if (detail.isTask) MoreSchedule(open, choose)
+        MoreOrganise(detail, state, open, openLocal, choose)
+        if (detail.isTask) MoreSchedule(open)
+    }
+    BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
+        SheetTitle(stringResource(R.string.item_priority))
+        Priority.entries.forEach { level ->
+            ChoiceButton(stringResource(level.labelRes())) { choose(ItemAction.SetPriority(level)) }
+        }
+    }
+    BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {
+        SheetTitle(stringResource(R.string.plan_title))
+        ChoiceButton(stringResource(R.string.plan_today)) { choose(ItemAction.SetPlan("today")) }
+        ChoiceButton(stringResource(R.string.plan_evening)) { choose(ItemAction.SetPlan("today", true)) }
+        ChoiceButton(stringResource(R.string.plan_tomorrow)) { choose(ItemAction.SetPlan("tomorrow")) }
+        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan("none")) }
+    }
+    BottomSheet(visible = sheet == ItemSheet.REPEAT, onDismiss = close) {
+        SheetTitle(stringResource(R.string.repeat_title))
+        RepeatChoice.entries.forEach { repeat ->
+            ChoiceButton(stringResource(repeat.label)) { choose(ItemAction.SetRepeat(repeat.rule)) }
+        }
     }
     if (sheet == ItemSheet.EDIT) EditDialog(detail, close) { action -> choose(action) }
 }
@@ -215,10 +248,10 @@ private fun ActionSheets(
 @Composable
 private fun MoreEdit(detail: ItemDetail, open: (ItemSheet) -> Unit, openLocal: (ItemSheet) -> Unit) {
     MenuGroupTitle(stringResource(R.string.more_group_edit))
-    MenuItem(stringResource(R.string.action_edit), R.drawable.ic_note, { openLocal(ItemSheet.EDIT) })
-    MenuItem(stringResource(R.string.item_add_link), R.drawable.ic_tree, { open(ItemSheet.PICK_LINK) })
+    MenuItem(stringResource(R.string.action_edit), R.drawable.ic_edit, { openLocal(ItemSheet.EDIT) })
+    MenuItem(stringResource(R.string.item_add_link), R.drawable.ic_link, { open(ItemSheet.PICK_LINK) })
     if (detail.isTask) {
-        MenuItem(stringResource(R.string.item_add_dependency), R.drawable.ic_map, { open(ItemSheet.PICK_WAITS) })
+        MenuItem(stringResource(R.string.item_add_dependency), R.drawable.ic_waits_on, { open(ItemSheet.PICK_WAITS) })
     }
 }
 
@@ -227,6 +260,7 @@ private fun MoreEdit(detail: ItemDetail, open: (ItemSheet) -> Unit, openLocal: (
 private fun MoreOrganise(
     detail: ItemDetail,
     state: ItemActionsUiState,
+    open: (ItemSheet) -> Unit,
     openLocal: (ItemSheet) -> Unit,
     choose: (ItemAction) -> Unit
 ) {
@@ -235,32 +269,21 @@ private fun MoreOrganise(
     MenuItem(stringResource(R.string.item_add_tag), R.drawable.ic_tags, { openLocal(ItemSheet.TAG) })
     MenuItem(
         stringResource(if (state.pinned) R.string.action_unpin else R.string.action_pin),
-        R.drawable.ic_notes,
+        R.drawable.ic_pin,
         { choose(if (state.pinned) ItemAction.Unpin else ItemAction.Pin) }
     )
     if (detail.isTask) {
-        Priority.entries.forEach { level ->
-            MenuItem(
-                stringResource(R.string.priority_set, stringResource(level.labelRes())),
-                R.drawable.ic_insights,
-                { choose(ItemAction.SetPriority(level)) }
-            )
-        }
+        MenuItem(stringResource(R.string.more_priority), R.drawable.ic_priority, { open(ItemSheet.PRIORITY) })
     }
 }
 
 /** Schedule: due date, the plan for a day, and repeating. One place for every "when". */
 @Composable
-private fun MoreSchedule(open: (ItemSheet) -> Unit, choose: (ItemAction) -> Unit) {
+private fun MoreSchedule(open: (ItemSheet) -> Unit) {
     MenuGroupTitle(stringResource(R.string.more_group_schedule))
     MenuItem(stringResource(R.string.due_title), R.drawable.ic_upcoming, { open(ItemSheet.DUE) })
-    MenuItem(stringResource(R.string.plan_today), R.drawable.ic_today, { choose(ItemAction.SetPlan("today")) })
-    MenuItem(stringResource(R.string.plan_evening), R.drawable.ic_today, { choose(ItemAction.SetPlan("today", true)) })
-    MenuItem(stringResource(R.string.plan_tomorrow), R.drawable.ic_today, { choose(ItemAction.SetPlan("tomorrow")) })
-    MenuItem(stringResource(R.string.plan_clear), R.drawable.ic_today, { choose(ItemAction.SetPlan("none")) })
-    RepeatChoice.entries.forEach { repeat ->
-        MenuItem(stringResource(repeat.label), R.drawable.ic_activity, { choose(ItemAction.SetRepeat(repeat.rule)) })
-    }
+    MenuItem(stringResource(R.string.more_plan), R.drawable.ic_today, { open(ItemSheet.PLAN) })
+    MenuItem(stringResource(R.string.more_repeat), R.drawable.ic_repeat, { open(ItemSheet.REPEAT) })
 }
 
 /** A date typed in quick-add words ("fri", "tomorrow", "next week", "2026-12-04"), shown as the day it means. */

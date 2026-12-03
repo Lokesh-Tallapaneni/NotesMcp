@@ -27,6 +27,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val DIALOG_EXIT_WAIT_MS = 3000L
+
 @RunWith(AndroidJUnit4::class)
 class ConnectScreenTest {
     @get:Rule
@@ -166,6 +168,8 @@ class ConnectScreenTest {
     fun cancellingTheQuestionKeepsTheChanges() {
         show(ConnectUiState(address = "a", key = "b", confirmDiscard = 1))
         rule.onNodeWithText("Cancel").performClick()
+        // Cancel plays the dialog's short exit first, then reports.
+        rule.waitUntil(timeoutMillis = DIALOG_EXIT_WAIT_MS) { events.isNotEmpty() }
         assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.CancelDiscard), events)
     }
 

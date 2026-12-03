@@ -4,9 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.repository.TreeRepository
+import app.notesmcp.android.data.sync.FRESH_ENOUGH_MS
 import app.notesmcp.android.domain.model.TreeLevel
 import app.notesmcp.android.domain.model.TreeNode
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -37,13 +43,20 @@ sealed interface TreeUiState {
 }
 
 /** Top-level items with children first; each opens on demand, a page at a time. */
-class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
+class TreeViewModel(private val repository: TreeRepository, private val clock: AppClock = SystemAppClock) :
+    ViewModel() {
     private val levels = MutableStateFlow<Map<String, TreeLevel>>(emptyMap())
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
     private val loading = MutableStateFlow<Set<String>>(emptySet())
     private val mode = MutableStateFlow<TreeUiState>(TreeUiState.Loading)
 
+    private val refreshingNow = MutableStateFlow(false)
+    private var readAt: java.time.Instant? = null
+
     val state: StateFlow<TreeUiState> = mode
+
+    /** True while [refresh] is reading; the tree on screen stays until the new data is in. */
+    val refreshing: StateFlow<Boolean> = refreshingNow
 
     init {
         viewModelScope.launch { load(ROOT, previous = null) }
@@ -53,6 +66,31 @@ class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
     fun retry() {
         mode.value = TreeUiState.Loading
         viewModelScope.launch { load(ROOT, previous = null) }
+    }
+
+    /**
+     * Reads the first level and every open level again. What is on screen stays put until the new data arrives, and a
+     * level that cannot be read keeps its old lines with the error shown above them (never an empty tree).
+     */
+    fun refresh() {
+        if (refreshingNow.value || mode.value !is TreeUiState.Paged) return
+        refreshingNow.value = true
+        lastError = null
+        viewModelScope.launch {
+            try {
+                val keys = listOf(ROOT) + expanded.value.filter { it in levels.value }
+                coroutineScope { keys.map { async { load(it, previous = null, keepOnFailure = true) } }.awaitAll() }
+            } finally {
+                refreshingNow.value = false
+                publish()
+            }
+        }
+    }
+
+    /** Called when the Tree comes on screen: reads it again only if the last read is older than [FRESH_ENOUGH_MS]. */
+    fun refreshIfStale() {
+        val last = readAt ?: return
+        if (clock.now().toEpochMilli() - last.toEpochMilli() >= FRESH_ENOUGH_MS) refresh()
     }
 
     /** Opens or closes an item (or the "No parent" row), reading its first page the first time. */
@@ -69,15 +107,20 @@ class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
         viewModelScope.launch { load(key, level) }
     }
 
-    private suspend fun load(key: String, previous: TreeLevel?) {
+    private suspend fun load(key: String, previous: TreeLevel?, keepOnFailure: Boolean = false) {
         loading.update { it + key }
         publish()
         val parent = key.takeUnless { it == ROOT || it == LOOSE }
         val result = repository.level(parent, loose = key == LOOSE, previous = previous)
         loading.update { it - key }
         when (result) {
-            is AppResult.Success -> levels.update { it + (key to result.value) }
-            is AppResult.Failure -> if (key == ROOT && previous == null && fallsBack(result.error)) {
+            is AppResult.Success -> {
+                levels.update { it + (key to result.value) }
+                if (key == ROOT) readAt = clock.now()
+            }
+            is AppResult.Failure -> if (keepOnFailure) {
+                lastError = result.error
+            } else if (key == ROOT && previous == null && fallsBack(result.error)) {
                 mode.value = TreeUiState.Fallback
                 return
             } else if (key == ROOT && previous == null) {

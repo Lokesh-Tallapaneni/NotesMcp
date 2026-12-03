@@ -166,6 +166,7 @@
 
     <!-- M2: navigation -->
     <string name="nav_inbox">Inbox</string>
+    <string name="nav_review">Review</string>
     <string name="nav_notes">Notes</string>
     <string name="nav_upcoming">Upcoming</string>
     <string name="nav_projects">Projects</string>
@@ -173,6 +174,7 @@
     <string name="nav_map">Map</string>
     <string name="nav_insights">Insights</string>
     <string name="nav_tags">Tags</string>
+    <string name="nav_records">Records</string>
     <string name="nav_activity">Activity</string>
     <string name="nav_agents">Agents</string>
     <string name="nav_sources">Sources</string>
@@ -187,13 +189,9 @@
         <item quantity="one">%1$d unread</item>
         <item quantity="other">%1$d unread</item>
     </plurals>
-    <plurals name="nav_count_tasks">
-        <item quantity="one">%1$d open task</item>
-        <item quantity="other">%1$d open tasks</item>
-    </plurals>
-    <plurals name="nav_count_notes">
-        <item quantity="one">%1$d note</item>
-        <item quantity="other">%1$d notes</item>
+    <plurals name="nav_count_review">
+        <item quantity="one">%1$d change to review</item>
+        <item quantity="other">%1$d changes to review</item>
     </plurals>
     <plurals name="nav_count_sources">
         <item quantity="one">%1$d needs attention</item>
@@ -242,6 +240,7 @@
     <string name="item_created">Created</string>
     <string name="item_updated">Updated</string>
     <string name="item_external">Link</string>
+    <string name="link_copied">Link copied</string>
     <string name="item_progress">%1$d of %2$d done</string>
     <string name="item_subtasks">Subtasks</string>
     <string name="item_waits_on">Waits on</string>
@@ -267,6 +266,33 @@
     <!-- Tags, sources, archive, activity, inbox, agents -->
     <string name="tags_title">Tags</string>
     <string name="tags_empty">No tags yet.</string>
+    <string name="records_title">Records</string>
+    <string name="records_empty">No record types yet. Define one from the web app or an agent.</string>
+    <string name="records_type_empty">No records of this type yet.</string>
+    <string name="records_cut_off">Showing %1$d of %2$d. Open the web app to see the rest.</string>
+    <string name="record_title">Record</string>
+    <string name="record_points_to">Points to</string>
+    <string name="record_pointed_at_by">%1$s (%2$s)</string>
+    <string name="record_linked_items">Linked items</string>
+    <string name="record_breaks">Breaks these rules</string>
+    <string name="record_new_title">New %1$s</string>
+    <string name="record_edit_title">Edit %1$s</string>
+    <string name="record_add_type">Add %1$s</string>
+    <string name="record_find">Find %1$s</string>
+    <string name="record_remove">Remove %1$s</string>
+    <string name="record_one_per_line">One per line</string>
+    <string name="record_date_hint">YYYY-MM-DD</string>
+    <string name="record_no_match">No match</string>
+    <string name="record_added">Added %1$s: %2$s</string>
+    <string name="record_saved">Saved %1$s: %2$s</string>
+    <plurals name="records_count">
+        <item quantity="one">%1$d record</item>
+        <item quantity="other">%1$d records</item>
+    </plurals>
+    <plurals name="records_breaking">
+        <item quantity="one">%1$d breaks a rule</item>
+        <item quantity="other">%1$d break a rule</item>
+    </plurals>
     <string name="sources_title">Sources</string>
     <string name="sources_items">%1$d items</string>
     <string name="sources_synced">Synced</string>
@@ -282,6 +308,34 @@
     <string name="archive_empty">Nothing archived.</string>
     <string name="activity_title">Activity</string>
     <string name="activity_empty">No changes yet.</string>
+    <string name="change_group_created">%1$d items created</string>
+    <string name="change_group_edited">%1$d items edited</string>
+    <string name="change_group_marked_done">%1$d items marked done</string>
+    <string name="change_group_reopened">%1$d items reopened</string>
+    <string name="change_group_due_changed">%1$d items with a new due date</string>
+    <string name="change_group_due_removed">%1$d items with the due date removed</string>
+    <string name="change_group_snoozed">%1$d items snoozed</string>
+    <string name="change_group_woken">%1$d items woken</string>
+    <string name="change_group_priority_changed">%1$d items with a new priority</string>
+    <string name="change_group_priority_removed">%1$d items with the priority removed</string>
+    <string name="change_group_tagged">%1$d items tagged</string>
+    <string name="change_group_untagged">%1$d items untagged</string>
+    <string name="change_group_moved_to_project">%1$d items moved to a project</string>
+    <string name="change_group_removed_from_project">%1$d items taken out of their project</string>
+    <string name="change_group_moved_under">%1$d items moved under another item</string>
+    <string name="change_group_archived">%1$d items archived</string>
+    <string name="change_group_restored">%1$d items restored</string>
+    <string name="change_group_made_task">%1$d notes made into tasks</string>
+    <string name="change_group_made_note">%1$d tasks made into notes</string>
+    <string name="change_group_assignee">%1$d items with a new assignee</string>
+    <string name="change_group_waits_on_added">%1$d items now wait on another item</string>
+    <string name="change_group_waits_on_removed">%1$d items no longer wait on another item</string>
+    <string name="change_group_linked">%1$d items linked</string>
+    <string name="change_group_unlinked">%1$d items unlinked</string>
+    <string name="change_group_commented">%1$d items commented on</string>
+    <string name="change_group_pinned">%1$d items pinned</string>
+    <string name="change_group_unpinned">%1$d items unpinned</string>
+    <string name="change_repeated_more">%1$s and %2$d more</string>
     <string name="change_created">Created</string>
     <string name="change_edited">Edited</string>
     <string name="change_edited_note">Edited the note</string>
@@ -345,6 +399,12 @@
     <string name="insights_by_project">Open work by project</string>
     <string name="insights_project_counts">%1$d open · %2$d done</string>
     <string name="map_title">Map</string>
+    <string name="map_view_list">List</string>
+    <string name="map_view_graph">Graph</string>
+    <plurals name="map_graph_description">
+        <item quantity="one">Dependency graph with %1$d task. Drag to move, pinch to zoom, tap a task to open it.</item>
+        <item quantity="other">Dependency graph with %1$d tasks. Drag to move, pinch to zoom, tap a task to open it.</item>
+    </plurals>
     <plurals name="map_clusters_note">
         <item quantity="one">%1$d task with dependencies, by project. Open one to see its map.</item>
         <item quantity="other">%1$d tasks with dependencies, by project. Open one to see its map.</item>
@@ -360,6 +420,7 @@
     <string name="map_empty_body">The map shows tasks that hold others up. Open a task, then More and Add a dependency, to make one wait on another.</string>
     <string name="map_holds_up">holds up %1$d</string>
     <string name="tree_title">Tree</string>
+    <string name="action_refresh">Refresh</string>
     <string name="two_pane_pick_task">Select a task to see it here.</string>
     <string name="two_pane_pick_note">Select a note to read it here.</string>
     <string name="tree_no_parent">No parent</string>
@@ -386,12 +447,14 @@
     <string name="search_jump">Jump to</string>
     <string name="search_results">Results</string>
     <string name="search_none">Nothing found.</string>
+    <string name="search_records">Records</string>
     <string name="search_from_saved">From saved data. Connect to search everything.</string>
 
     <!-- M3: quick add and the queue -->
     <string name="quick_add_title">New item</string>
-    <string name="quick_add_added">Added to Inbox</string>
-    <string name="quick_add_added_offline">Added. Not sent yet</string>
+    <string name="quick_add_added">Added: %1$s</string>
+    <string name="quick_add_added_to">Added to %1$s: %2$s</string>
+    <string name="quick_add_added_offline">Added, not sent yet: %1$s</string>
     <string name="quick_add_offline_hint">You\'re offline. This will be sent when you\'re back.</string>
     <string name="quick_add_placeholder">Call Sam fri #payments !high</string>
     <string name="quick_add_task">Task</string>
@@ -489,7 +552,9 @@
     <string name="more_group_organise">Organise</string>
     <string name="more_group_schedule">Schedule</string>
     <string name="due_clear">No due date</string>
-    <string name="priority_set">Priority: %1$s</string>
+    <string name="more_priority">Priority…</string>
+    <string name="more_plan">Plan…</string>
+    <string name="more_repeat">Repeat…</string>
     <string name="edit_title_label">Title</string>
     <string name="edit_body_label">Notes</string>
     <string name="edit_body_truncated">This note is long, so only its title can be edited here.</string>
@@ -509,7 +574,6 @@
     <string name="notice_done_comment">Comment added.</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
-    <string name="inbox_accept">Keep</string>
     <string name="inbox_revert">Undo</string>
     <string name="inbox_accept_all">Keep all</string>
     <string name="inbox_notice_accepted">Kept.</string>
@@ -583,10 +647,11 @@
     <string name="tag_delete_title">Delete #%1$s?</string>
     <string name="tag_delete_message">It is removed from every item that uses it. The items stay.</string>
     <string name="today_by_project">Open work by project</string>
-    <string name="today_load_counts">%1$d open · %2$d overdue · %3$d waiting · %4$d done</string>
-    <string name="today_this_week">This week</string>
-    <string name="today_week_done">%1$d done (%2$d the week before)</string>
-    <string name="today_week_open">%1$d open, %2$d overdue</string>
+    <string name="today_load_open">%1$d open</string>
+    <string name="today_load_overdue">%1$d overdue</string>
+    <string name="today_load_waiting">%1$d waiting</string>
+    <string name="today_load_done">%1$d done</string>
+    <string name="today_see_insights">See insights</string>
     <string name="today_pinned">Pinned notes</string>
     <string name="today_recent">Recent changes</string>
     <string name="reminder_channel">Task reminders</string>
@@ -699,6 +764,8 @@
     <string name="settings_wallpaper">Wallpaper colours</string>
     <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
     <string name="settings_wallpaper_old">Needs Android 12 or later.</string>
+    <string name="plan_title">Plan</string>
+    <string name="repeat_title">Repeat</string>
     <string name="plan_today">Plan for today</string>
     <string name="plan_evening">Plan for this evening</string>
     <string name="plan_tomorrow">Plan for tomorrow</string>

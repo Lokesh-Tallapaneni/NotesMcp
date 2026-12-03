@@ -25,6 +25,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
+/** What taking back a capture comes to, given how far its create got. */
+sealed interface Withdrawal {
+    /** Never sent: the queued create was removed and nothing exists on the server. */
+    data object Dropped : Withdrawal
+
+    /** The server has the item: archive it. */
+    data class Sent(val serverId: String) : Withdrawal
+
+    /** Sent or being sent, with no answer yet: ask again once the result is in. */
+    data object InFlight : Withdrawal
+}
+
+internal fun withdrawalFor(state: String, firstSentAt: Long?, serverId: String?): Withdrawal = when {
+    serverId != null -> Withdrawal.Sent(serverId)
+    firstSentAt == null && state == OutboxState.PENDING.name -> Withdrawal.Dropped
+    else -> Withdrawal.InFlight
+}
+
 /** Asks the background worker to send the queue soon. */
 fun interface OutboxKick {
     fun kick()
@@ -57,6 +75,13 @@ interface OutboxRepository {
 
     /** Pending items are the one thing that can be edited offline, because they exist only on the phone. */
     suspend fun renamePending(localRef: String, title: String): AppResult<Unit>
+
+    /**
+     * Takes back a capture: a create that has not been sent is dropped, one that reached the server returns the
+     * server's id so the caller can archive it, and one being sent right now is [Withdrawal.InFlight]: the caller
+     * waits for the result. Fails with NotFound when nothing is queued under [localRef].
+     */
+    suspend fun withdrawCreate(localRef: String): AppResult<Withdrawal>
 
     suspend fun discard(id: Long)
 
@@ -196,6 +221,13 @@ class DefaultOutboxRepository(
             items.renamePending(localRef, title.trim(), Instant.ofEpochMilli(now()).toString())
         }
         return AppResult.Success(Unit)
+    }
+
+    override suspend fun withdrawCreate(localRef: String): AppResult<Withdrawal> {
+        val row = outbox.byLocalRef(localRef) ?: return AppResult.Failure(AppError.NotFound)
+        val withdrawal = withdrawalFor(row.state, row.firstSentAt, row.serverId)
+        if (withdrawal == Withdrawal.Dropped) discard(row.id)
+        return AppResult.Success(withdrawal)
     }
 
     override suspend fun discard(id: Long) {

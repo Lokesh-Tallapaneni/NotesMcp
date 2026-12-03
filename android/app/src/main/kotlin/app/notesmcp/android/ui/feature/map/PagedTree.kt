@@ -23,6 +23,7 @@ import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppIcon
@@ -32,6 +33,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -52,6 +54,8 @@ fun PagedTreeRoute(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    WhileVisible(viewModel) { viewModel.refreshIfStale() }
     when (val current = state) {
         TreeUiState.Fallback -> TreeRoute(fallback, onOpen, modifier)
         is TreeUiState.Failed -> Column(modifier.fillMaxSize()) {
@@ -68,26 +72,37 @@ fun PagedTreeRoute(
             TreeTitle()
             LoadingRows()
         }
-        is TreeUiState.Paged -> LazyColumn(modifier.fillMaxSize()) {
-            item(key = "title", contentType = "title") { TreeTitle() }
-            current.error?.let { error ->
-                item(key = "error", contentType = "banner") {
-                    Banner(error.message(), tone = BannerTone.ERROR, modifier = Modifier.padding(Spacing.lg))
+        is TreeUiState.Paged -> PullToRefreshBox(refreshing, viewModel::refresh, modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                item(key = "title", contentType = "title") { TreeTitle(refreshing, viewModel::refresh) }
+                current.error?.let { error ->
+                    item(key = "error", contentType = "banner") {
+                        Banner(error.message(), tone = BannerTone.ERROR, modifier = Modifier.padding(Spacing.lg))
+                    }
                 }
+                if (current.lines.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tree_empty)) }
+                treeLines(current, viewModel, onOpen)
             }
-            if (current.lines.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tree_empty)) }
-            treeLines(current, viewModel, onOpen)
         }
     }
 }
 
 @Composable
-private fun TreeTitle() {
-    AppText(
-        stringResource(R.string.tree_title),
-        Modifier.padding(start = Spacing.lg, top = Spacing.lg, bottom = Spacing.sm),
-        style = AppTheme.type.pageTitleCompact
-    )
+private fun TreeTitle(refreshing: Boolean = false, onRefresh: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.md, top = Spacing.lg, bottom = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppText(stringResource(R.string.tree_title), Modifier.weight(1f), style = AppTheme.type.pageTitleCompact)
+        if (onRefresh != null) {
+            AppButton(
+                stringResource(R.string.action_refresh),
+                onRefresh,
+                style = ButtonStyle.LINK,
+                loading = refreshing
+            )
+        }
+    }
 }
 
 private fun LazyListScope.treeLines(state: TreeUiState.Paged, viewModel: TreeViewModel, onOpen: (String) -> Unit) {

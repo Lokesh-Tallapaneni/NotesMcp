@@ -1,11 +1,10 @@
 package app.notesmcp.android.ui.feature.inbox
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.ChangeGroups
+import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.InboxTab
@@ -22,7 +23,9 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.common.ChangeRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.RepeatedChangeRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
@@ -36,9 +39,14 @@ import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
+import app.notesmcp.android.ui.designsystem.components.sourceName
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rememberTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.rowMotion
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** Everything waiting for you, in one list with filter tabs, and Accept / Revert on agent changes (spec 9.2). */
 @Composable
@@ -46,17 +54,22 @@ fun InboxRoute(
     viewModel: ResourceViewModel<InboxContent>,
     actions: InboxActionsViewModel,
     onOpen: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialTab: InboxTab = InboxTab.ALL
 ) {
-    var tab by rememberSaveable { mutableStateOf(InboxTab.ALL.name) }
+    var tab by rememberSaveable { mutableStateOf(initialTab.name) }
     val review by actions.state.collectAsStateWithLifecycle()
-    Box(modifier) {
-        ResourceRoute(viewModel, stringResource(R.string.inbox_title)) { content ->
-            val selected = InboxTab.valueOf(tab)
-            inboxTabs(content, selected) { tab = it.name }
-            inboxSections(content, selected, onOpen, review, actions::onEvent)
+    val slide = rememberTabSlide(InboxTab.valueOf(tab).ordinal)
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
+    CompositionLocalProvider(LocalTabSlide provides slide.modifier) {
+        Box(modifier) {
+            ResourceRoute(viewModel, stringResource(R.string.inbox_title)) { content ->
+                val selected = InboxTab.valueOf(tab)
+                inboxTabs(content, selected) { tab = it.name }
+                inboxSections(content, selected, onOpen, review, actions::onEvent, zone)
+            }
+            ReviewToast(review.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
         }
-        ReviewToast(review.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -82,7 +95,8 @@ internal fun LazyListScope.inboxSections(
     tab: InboxTab,
     onOpen: (String) -> Unit,
     review: InboxActionsUiState,
-    onReview: (InboxActionsEvent) -> Unit
+    onReview: (InboxActionsEvent) -> Unit,
+    zone: ZoneId = ZoneOffset.UTC
 ) {
     val changes = if (tab == InboxTab.ALL || tab == InboxTab.CHANGES) content.changes else emptyList()
     val sources = if (tab == InboxTab.ALL || tab == InboxTab.SOURCES) content.sources else emptyList()
@@ -90,7 +104,7 @@ internal fun LazyListScope.inboxSections(
     if (changes.isEmpty() && sources.isEmpty() && due.isEmpty()) {
         item(key = "empty") { MutedText(stringResource(R.string.inbox_empty)) }
     }
-    changeSection(changes, onOpen, review, onReview)
+    changeSection(changes, onOpen, review, onReview, zone)
     sourceSection(sources)
     dueSection(due, onOpen)
 }
@@ -99,7 +113,8 @@ private fun LazyListScope.changeSection(
     changes: List<ChangeEntry>,
     onOpen: (String) -> Unit,
     review: InboxActionsUiState,
-    onReview: (InboxActionsEvent) -> Unit
+    onReview: (InboxActionsEvent) -> Unit,
+    zone: ZoneId
 ) {
     if (changes.isEmpty()) return
     val available = review.canWrite && review.online && !review.busy
@@ -119,44 +134,57 @@ private fun LazyListScope.changeSection(
             }
         }
     }
-    items(changes.size, key = { "change:${changes[it].id}" }, contentType = { "change" }) { index ->
-        val change = changes[index]
-        val reviewable = review.canWrite && change.actor != review.ownLabel
-        val buttons: (@Composable () -> Unit)? = if (reviewable) {
-            { ReviewButtons(change.id, available, explain, onReview) }
-        } else {
-            null
+    // A change you can still undo stays on its own line; the ones you cannot review group when they repeat.
+    val reviewable = { change: ChangeEntry -> review.canWrite && change.actor != review.ownLabel }
+    changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
+        // Keep is the default, done once with Keep all; a row only offers the exception.
+        { UndoButton(change.id, available, explain, onReview) }
+    }
+}
+
+private fun LazyListScope.changeLines(
+    lines: List<ChangeLine>,
+    onOpen: (String) -> Unit,
+    reviewable: (ChangeEntry) -> Boolean,
+    undoFor: (ChangeEntry) -> (@Composable () -> Unit)
+) {
+    items(
+        lines.size,
+        key = { index ->
+            when (val line = lines[index]) {
+                is ChangeLine.Single -> "change:${line.first.id}"
+                is ChangeLine.Repeated -> "changes:${line.first.id}"
+            }
+        },
+        contentType = { index -> if (lines[index] is ChangeLine.Single) "change" else "changes" }
+    ) { index ->
+        when (val line = lines[index]) {
+            is ChangeLine.Repeated -> RepeatedChangeRow(line, LocalTabSlide.current)
+            is ChangeLine.Single -> {
+                val change = line.first
+                val undo = if (reviewable(change)) undoFor(change) else null
+                ChangeRow(change, onClick = {
+                    onOpen(change.itemId)
+                }, modifier = LocalTabSlide.current, trailing = undo)
+            }
         }
-        ChangeRow(change, onClick = { onOpen(change.itemId) }, actions = buttons)
     }
 }
 
 @Composable
-private fun ReviewButtons(
+private fun UndoButton(
     changeId: Long,
     available: Boolean,
     explain: () -> Unit,
     onReview: (InboxActionsEvent) -> Unit
 ) {
-    Row(
-        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.inbox_accept),
-                { onReview(InboxActionsEvent.Accept(changeId)) },
-                style = ButtonStyle.PRIMARY,
-                enabled = available
-            )
-        }
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.inbox_revert),
-                { onReview(InboxActionsEvent.Revert(changeId)) },
-                enabled = available
-            )
-        }
+    Guarded(available, explain) {
+        AppButton(
+            stringResource(R.string.inbox_revert),
+            { onReview(InboxActionsEvent.Revert(changeId)) },
+            style = ButtonStyle.QUIET,
+            enabled = available
+        )
     }
 }
 
@@ -187,14 +215,14 @@ private fun LazyListScope.sourceSection(sources: List<SourceSummary>) {
         val source = sources[index]
         ListRow(
             RowContent(
-                source.name,
+                sourceName(source.name),
                 ItemStatus.OVERDUE,
                 listOfNotNull(
                     source.error ?: stringResource(R.string.sources_needs_setup)
                 )
             ),
             onClick = {},
-            modifier = Modifier.padding(horizontal = Spacing.md)
+            modifier = LocalTabSlide.current.padding(horizontal = Spacing.md)
         )
     }
 }

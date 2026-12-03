@@ -59,10 +59,13 @@ import app.notesmcp.android.ui.designsystem.components.LocalRowTextCache
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.components.rememberRowTextCache
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rememberTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
@@ -204,13 +207,15 @@ private fun ContentBody(
     var filtering by rememberSaveable { mutableStateOf(false) }
     // A new filter result is revealed a few rows per frame, so the frame that applies it stays short.
     val rowLimit = progressiveRowLimit(state.query)
+    // Rows enter from the side of the tab just chosen; a reload or a filter never starts it.
+    val slide = rememberTabSlide(state.tabs.indexOfFirst { it.tab == state.query.tab })
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         // The route's cache when there is one (tests draw the screen alone), else one for this list.
         val rowCache = LocalRowTextCache.current ?: rememberRowTextCache()
-        CompositionLocalProvider(LocalRowTextCache provides rowCache) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
+        CompositionLocalProvider(LocalRowTextCache provides rowCache, LocalTabSlide provides slide.modifier) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listBottomPadding())) {
                 item(key = "title", contentType = "title") {
                     SelectionHeader(batch, onBatch, onOpenSheet) {
                         Title(state) {

@@ -3,6 +3,11 @@ package app.notesmcp.android.ui.feature.map
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -12,6 +17,7 @@ import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.MapCluster
 import app.notesmcp.android.domain.model.MapOverview
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.task.GraphLayouts
 import app.notesmcp.android.domain.task.GraphViews
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -20,6 +26,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
@@ -41,9 +48,10 @@ fun MapRoute(
     modifier: Modifier = Modifier,
     onOpenCluster: (MapCluster) -> Unit = {}
 ) {
+    var graphMode by rememberSaveable { mutableStateOf(false) }
     ResourceRoute(viewModel, stringResource(R.string.map_title), modifier) { overview ->
         when (overview) {
-            is MapOverview.Board -> mapRows(overview.graph, onOpen)
+            is MapOverview.Board -> mapBoard(overview.graph, graphMode, { graphMode = it }, onOpen)
             is MapOverview.Clusters -> clusterRows(overview, onOpenCluster)
         }
     }
@@ -64,6 +72,41 @@ fun MapClusterRoute(
         mapRows(graph, onOpen, ClusterScope(homeProject))
     }
 }
+
+/** The map as the list or as the graph, with a switch between them when there is something to show. */
+internal fun LazyListScope.mapBoard(
+    graph: Graph,
+    graphMode: Boolean,
+    onMode: (Boolean) -> Unit,
+    onOpen: (String) -> Unit
+) {
+    val hasEdges = GraphViews.blockers(graph).isNotEmpty()
+    if (hasEdges) {
+        item(key = "view-switch", contentType = "switch") {
+            SegmentedControl(
+                listOf(
+                    VIEW_LIST to stringResource(R.string.map_view_list),
+                    VIEW_GRAPH to stringResource(R.string.map_view_graph)
+                ),
+                if (graphMode) VIEW_GRAPH else VIEW_LIST,
+                { onMode(it == VIEW_GRAPH) },
+                Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+            )
+        }
+    }
+    if (graphMode && hasEdges) {
+        item(key = "graph", contentType = "graph") {
+            val layout = remember(graph) { GraphLayouts.layered(graph) }
+            GraphCanvas(layout, onOpen, Modifier.fillParentMaxHeight(GRAPH_HEIGHT_FRACTION))
+        }
+    } else {
+        mapRows(graph, onOpen)
+    }
+}
+
+private const val VIEW_LIST = "list"
+private const val VIEW_GRAPH = "graph"
+private const val GRAPH_HEIGHT_FRACTION = 0.8f
 
 internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenCluster: (MapCluster) -> Unit) {
     item(key = "clusters-note", contentType = "note") {
