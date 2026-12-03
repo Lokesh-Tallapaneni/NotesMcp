@@ -68,14 +68,38 @@ class ItemEditorTest {
     private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
     @Test
-    fun `completing sends no force flag and then refreshes what shows the item`() = runTest {
+    fun `completing is one edit that sets done and then refreshes what shows the item`() = runTest {
         reply(200, Fixtures.load("item_done"))
         val result = editor.perform("item1", ItemAction.Complete())
         assertEquals(AppResult.Success(Unit), result)
         val request = server.takeRequest()
-        assertEquals("/api/v1/items/item1/done", request.path)
-        assertEquals("{}", request.body.readUtf8())
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/items/item1", request.path)
+        assertEquals("""{"done":true}""", request.body.readUtf8())
         assertEquals(listOf("item1" to ItemAction.Complete()), refreshed)
+    }
+
+    @Test
+    fun `completing anyway carries the force flag`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        editor.perform("item1", ItemAction.Complete(force = true))
+        assertEquals("""{"done":true,"force":true}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `reopening, snoozing and waking are each one edit of the same item`() = runTest {
+        val sent = listOf(
+            ItemAction.Reopen to """{"done":false}""",
+            ItemAction.Snooze("2026-11-20T09:00:00+00:00") to """{"snoozed_until":"2026-11-20T09:00:00+00:00"}""",
+            ItemAction.Unsnooze to """{"snoozed_until":""}"""
+        )
+        sent.forEach { (action, body) ->
+            reply(200, Fixtures.load("item_done"))
+            editor.perform("item1", action)
+            val request = server.takeRequest()
+            assertEquals("PATCH /api/v1/items/item1", "${request.method} ${request.path}")
+            assertEquals(body, request.body.readUtf8())
+        }
     }
 
     @Test
@@ -120,7 +144,7 @@ class ItemEditorTest {
         reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Complete(force = true)))
         server.takeRequest()
-        assertEquals("""{"force":true}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"done":true,"force":true}""", server.takeRequest().body.readUtf8())
     }
 
     @Test

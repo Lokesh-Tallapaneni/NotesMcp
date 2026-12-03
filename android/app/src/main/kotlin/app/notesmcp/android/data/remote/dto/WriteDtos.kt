@@ -49,12 +49,6 @@ data class CreateTagRequestDto(val name: String)
 @Serializable
 data class TagCreatedDto(val name: String, val created: Boolean = true)
 
-@Serializable
-data class DoneRequestDto(val force: Boolean = false)
-
-@Serializable
-data class SnoozeRequestDto(val until: String)
-
 /** Edits to an existing item. A null field is left out of the request, so only what changed is sent. */
 @Serializable
 data class ItemPatchDto(
@@ -66,6 +60,9 @@ data class ItemPatchDto(
     @SerialName("clear_project") val clearProject: Boolean? = null,
     @SerialName("add_tags") val addTags: List<String>? = null,
     @SerialName("remove_tags") val removeTags: List<String>? = null,
+    val done: Boolean? = null,
+    val force: Boolean? = null,
+    @SerialName("snoozed_until") val snoozedUntil: String? = null,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null
 )
 

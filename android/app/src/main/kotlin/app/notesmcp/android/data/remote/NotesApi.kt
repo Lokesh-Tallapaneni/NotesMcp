@@ -18,7 +18,6 @@ import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
 import app.notesmcp.android.data.remote.dto.DeleteForeverRequestDto
 import app.notesmcp.android.data.remote.dto.DependencyRequestDto
-import app.notesmcp.android.data.remote.dto.DoneRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.EmptyArchiveRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
@@ -43,7 +42,6 @@ import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.RepeatRequestDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
-import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.SourceNameRequestDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -281,15 +279,16 @@ class NotesApi(private val client: ApiClient) {
     )
 
     // The answers to these calls are not read, only whether the server accepted them, so any JSON body is fine.
+    // Completing, reopening, snoozing and waking are fields of the one item edit.
     suspend fun markDone(itemId: String, force: Boolean): AppResult<Unit> =
-        postJson("items/$itemId/done", DoneRequestDto.serializer(), DoneRequestDto(force))
+        editItem(itemId, ItemPatchDto(done = true, force = true.takeIf { force }))
 
-    suspend fun reopen(itemId: String): AppResult<Unit> = action("items/$itemId/undone")
+    suspend fun reopen(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(done = false))
 
     suspend fun snooze(itemId: String, until: String): AppResult<Unit> =
-        postJson("items/$itemId/snooze", SnoozeRequestDto.serializer(), SnoozeRequestDto(until))
+        editItem(itemId, ItemPatchDto(snoozedUntil = until))
 
-    suspend fun unsnooze(itemId: String): AppResult<Unit> = action("items/$itemId/unsnooze")
+    suspend fun unsnooze(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(snoozedUntil = ""))
 
     suspend fun archive(itemId: String): AppResult<Unit> = action("items/$itemId/archive")
 
