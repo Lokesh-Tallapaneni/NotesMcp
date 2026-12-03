@@ -24,7 +24,7 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
     keep = _make(client, "Keep me", tags=["ops"])
     gone = _make(client, "Archive me")
     client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=H)
-    client.post("/api/v1/tags/create", json={"name": "unused"}, headers=H)
+    client.post("/api/v1/tags/manage", json={"action": "create", "name": "unused"}, headers=H)
     r = client.get("/api/v1/export", headers=H)
     assert r.status_code == 200
     assert r.headers["content-disposition"].startswith('attachment; filename="notesmcp-export-')
@@ -38,7 +38,7 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
 def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa: F811
     a = _make(client, "Blocker", is_task=True)
     b = _make(client, "Blocked", is_task=True)
-    client.post(f"/api/v1/items/{a}/pin", json={}, headers=H)
+    client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
     client.post(
         "/api/v1/dependencies/manage",
         json={"action": "add", "blocker_id": a, "blocked_id": b},

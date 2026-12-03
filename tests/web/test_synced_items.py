@@ -112,14 +112,14 @@ def test_a_bulk_query_that_matches_nothing_changes_nothing(client: TestClient) -
 
 def test_a_synced_item_can_be_pinned_and_unpinned_locally(client: TestClient) -> None:
     item = _synced_item(client)
-    assert client.post(f"{P}/items/{item}/pin", json={}, headers=H).status_code == 200
-    assert item in client.get(f"{P}/pins", headers=H).json()["ids"]
-    assert client.post(f"{P}/items/{item}/unpin", json={}, headers=H).status_code == 200
-    assert item not in client.get(f"{P}/pins", headers=H).json()["ids"]
+    assert client.patch(f"{P}/items/{item}", json={"pinned": True}, headers=H).status_code == 200
+    assert client.get(f"{P}/items/{item}", headers=H).json()["item"]["pinned"] is True
+    assert client.patch(f"{P}/items/{item}", json={"pinned": False}, headers=H).status_code == 200
+    assert client.get(f"{P}/items/{item}", headers=H).json()["item"]["pinned"] is False
 
 
 def test_pinning_an_unknown_item_is_not_found(client: TestClient) -> None:
-    assert client.post(f"{P}/items/NOPE/pin", json={}, headers=H).status_code == 404
+    assert client.patch(f"{P}/items/NOPE", json={"pinned": True}, headers=H).status_code == 404
 
 
 # --- an upload to a synced item stays on this server ------------------------------------------

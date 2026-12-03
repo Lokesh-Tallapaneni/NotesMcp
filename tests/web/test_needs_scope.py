@@ -23,9 +23,7 @@ ADMIN = [
 WRITE = [
     ("POST", f"{P}/saved-views"),
     ("DELETE", f"{P}/saved-views/none"),
-    ("POST", f"{P}/items/none/pin"),
-    ("POST", f"{P}/items/none/unpin"),
-    ("POST", f"{P}/items/none/priority"),
+    ("PATCH", f"{P}/items/none"),
     ("POST", f"{P}/projects/none/updates"),
     ("POST", f"{P}/projects/none/target"),
     ("POST", f"{P}/inbox/changes/accept-all"),

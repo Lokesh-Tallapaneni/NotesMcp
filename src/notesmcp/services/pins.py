@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services._shared import require_item
+from notesmcp.services.types import WriteService
 
 
 async def pinned_ids(agg: AggregatorService) -> list[str]:
     """Ids of pinned items, most recently pinned first."""
     return await agg.cache.list_pinned_ids()
+
+
+async def pinned_among(svc: WriteService, ids: Iterable[str]) -> set[str]:
+    """Which of ``ids`` are pinned, from one lookup (nothing is pinned outside the aggregator)."""
+    if not isinstance(svc, AggregatorService):
+        return set()
+    return set(ids) & set(await pinned_ids(svc))
 
 
 async def pin(agg: AggregatorService, item_id: str) -> None:

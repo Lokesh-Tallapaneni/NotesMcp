@@ -60,6 +60,7 @@ class ItemRowsMixin:
         snoozed_between: tuple[datetime, datetime] | None = None,
         has_due: bool | None = None,
         archived_only: bool = False,
+        pinned: bool | None = None,
         after: tuple[str, str] | None = None,
         created_after: datetime | None = None,
         done_after: datetime | None = None,
@@ -94,6 +95,8 @@ class ItemRowsMixin:
         if assigned_to_me is not None:
             wheres.append("assigned_to_me = ?")
             params.append(int(assigned_to_me))
+        if pinned is not None:
+            wheres.append(f"id {'' if pinned else 'NOT '}IN (SELECT item_id FROM pinned_items)")
         if archived_only:
             wheres.append("archived = 1")
         elif not include_archived:

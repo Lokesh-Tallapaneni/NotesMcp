@@ -21,31 +21,35 @@ def _make(client: TestClient, title: str = "T") -> str:  # noqa: F811
 
 
 def _set(client: TestClient, item: str, level: str):  # noqa: F811
-    return client.post(f"/api/v1/items/{item}/priority", json={"level": level}, headers=H)
+    return client.patch(f"/api/v1/items/{item}", json={"priority": level}, headers=H)
+
+
+def _priorities(client: TestClient) -> dict[str, str]:  # noqa: F811
+    return json.loads(client.get("/api/v1/export", headers=H).body)["priorities"]
 
 
 @pytest.mark.parametrize("level", ["urgent", "high", "medium", "low"])
 def test_each_level_can_be_set_and_is_listed(client: TestClient, level: str) -> None:  # noqa: F811
     item = _make(client)
-    assert _set(client, item, level).json() == {"priority": level}
-    assert client.get("/api/v1/priorities", headers=H).json()["priorities"] == {item: level}
+    assert _set(client, item, level).status_code == 200
+    assert _priorities(client) == {item: level}
 
 
 def test_changing_the_level_replaces_it_and_none_clears_it(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
     _set(client, item, "low")
     _set(client, item, "urgent")
-    assert client.get("/api/v1/priorities", headers=H).json()["priorities"] == {item: "urgent"}
-    assert _set(client, item, "none").json() == {"priority": None}
-    assert client.get("/api/v1/priorities", headers=H).json()["priorities"] == {}
+    assert _priorities(client) == {item: "urgent"}
+    assert _set(client, item, "none").status_code == 200
+    assert _priorities(client) == {}
 
 
 @pytest.mark.parametrize("level", ["", "critical", "HIGH", "1"])
 def test_an_unknown_level_is_rejected_and_nothing_changes(client: TestClient, level: str) -> None:  # noqa: F811
     item = _make(client)
     r = _set(client, item, level)
-    assert r.status_code in {400, 422} and "level" in r.text
-    assert client.get("/api/v1/priorities", headers=H).json()["priorities"] == {}
+    assert r.status_code in {400, 422} and "priority" in r.text
+    assert _priorities(client) == {}
 
 
 def test_an_unknown_item_is_a_404(client: TestClient) -> None:  # noqa: F811
@@ -74,13 +78,13 @@ def test_the_export_includes_priorities(client: TestClient) -> None:  # noqa: F8
 def test_a_read_only_key_cannot_set_a_priority(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
     token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
-    r = client.post(
-        f"/api/v1/items/{item}/priority",
-        json={"level": "high"},
+    r = client.patch(
+        f"/api/v1/items/{item}",
+        json={"priority": "high"},
         headers={**H, "Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 403
-    assert client.get("/api/v1/priorities", headers=H).json()["priorities"] == {}
+    assert _priorities(client) == {}
 
 
 def test_purging_an_archived_item_drops_its_priority(client: TestClient) -> None:  # noqa: F811
@@ -90,7 +94,7 @@ def test_purging_an_archived_item_drops_its_priority(client: TestClient) -> None
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
     deleted = client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
     assert deleted.json()["deleted"] == [item]
-    assert client.get("/api/v1/priorities", headers=H).json()["priorities"] == {keeper: "low"}
+    assert _priorities(client) == {keeper: "low"}
 
 
 def test_a_saved_view_can_order_by_priority(client: TestClient) -> None:  # noqa: F811

@@ -21,7 +21,10 @@ def _field_error(response: object, field: str) -> None:
 def test_a_tag_name_of_100_chars_is_kept_and_101_is_refused(client: TestClient) -> None:
     ok = client.post("/api/v1/items", json={"title": "t", "tags": ["a" * 100]}, headers=H)
     assert ok.status_code == 200
-    _field_error(client.post("/api/v1/tags/create", json={"name": "b" * 101}, headers=H), "tags")
+    _field_error(
+        client.post("/api/v1/tags/manage", json={"action": "create", "name": "b" * 101}, headers=H),
+        "tags",
+    )
     _field_error(
         client.post("/api/v1/items", json={"title": "t", "tags": ["c" * 101]}, headers=H), "tags"
     )

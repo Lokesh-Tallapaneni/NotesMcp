@@ -161,7 +161,7 @@ async def test_pins_need_a_real_item_and_unpinning_is_harmless(agg: AggregatorSe
 async def test_priorities_set_clear_and_reject(agg: AggregatorService) -> None:
     item = await _item(agg)
     assert await priorities.set_priority(agg, item, "high") == "high"
-    assert await priorities.all_priorities(agg) == {item: "high"}
+    assert await agg.cache.get_priorities() == {item: "high"}
     assert await priorities.set_priority(agg, item, "none") is None
     with pytest.raises(ValidationError):
         await priorities.set_priority(agg, item, "critical")

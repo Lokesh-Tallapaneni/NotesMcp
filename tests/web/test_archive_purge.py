@@ -38,11 +38,12 @@ def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
         json={"action": "add", "blocker_id": other, "blocked_id": item},
         headers=H,
     )
-    client.post(f"/api/v1/items/{item}/pin", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)
     r = client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
     assert r.status_code == 200 and r.json() == {"deleted": [item], "skipped": []}
     assert _gone(client, item)
-    assert client.get("/api/v1/pins", headers=H).json()["ids"] == []
+    pinned = client.get("/api/v1/queries/find-items", params={"pinned": "true"}, headers=H)
+    assert pinned.json()["items"] == []
     assert client.get(f"/api/v1/items/{other}", headers=H).status_code == 200
 
 

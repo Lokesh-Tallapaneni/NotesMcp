@@ -24,6 +24,7 @@ from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.security.scope import require_scope
+from notesmcp.services import pins
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.inbox import actor_kind, review_status
@@ -53,7 +54,8 @@ async def _written(svc: WriteService, item: Item, body: str | None) -> ItemWrite
     warnings = (
         await svc.wikilink_warnings(body) if body and isinstance(svc, AggregatorService) else []
     )
-    return ItemWriteResponse(**serialize_item(item).model_dump(), warnings=warnings)
+    pinned = str(item.id) in await pins.pinned_among(svc, [str(item.id)])
+    return ItemWriteResponse(**serialize_item(item, pinned=pinned).model_dump(), warnings=warnings)
 
 
 _EXPECTED_HELP = (
@@ -95,7 +97,9 @@ async def get_item(
         )
     return ItemDetailResponse(
         last_changed=last_changed,
-        item=serialize_item(view.item),
+        item=serialize_item(
+            view.item, pinned=str(view.item.id) in await pins.pinned_among(svc, [str(view.item.id)])
+        ),
         project_name=view.project_name,
         tag_names=list(view.tag_names),
         blockers=[str(b) for b in view.blockers],
@@ -304,6 +308,13 @@ async def toggle_body_task(
         "hold-deletes rule), false restores it. Applied before every other field\n"
         "- snoozed_until: hide the item from default reads until then (ISO 8601 or words like "
         "'tomorrow 9am'); pass \"\" to wake it\n"
+        "- pinned: true pins the item to the top of the Notes list, false unpins it\n"
+        '- priority: urgent, high, medium or low; "none" clears it\n'
+        "- plan: plan a task for 'today', 'tomorrow' or a date (not a deadline); \"none\" clears "
+        "it; plan_evening=true puts it in the evening\n"
+        "- repeat: make a task repeat (daily, weekly, monthly, yearly, every weekday, every 2 "
+        'weeks); completing it creates the next copy; "none" stops it. A bad pin, priority, '
+        "plan or repeat changes nothing\n"
         "- expected_updated_at: the item's updated_at you last read; the edit is refused with a "
         "409 conflict if someone else changed the item since\n"
         "- add_tags / remove_tags: tag names (lowercased, auto-created)\n"
@@ -329,6 +340,11 @@ async def update_item(
     done: Annotated[bool | None, Body(None, embed=True)] = None,
     force: Annotated[bool, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
+    pinned: Annotated[bool | None, Body(None, embed=True)] = None,
+    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    plan: Annotated[str | None, Body(None, embed=True)] = None,
+    plan_evening: Annotated[bool, Body(False, embed=True)] = False,
+    repeat: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemWriteResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
@@ -356,6 +372,11 @@ async def update_item(
         done=done,
         force=force,
         snoozed_until=snoozed_until,
+        pinned=pinned,
+        priority=priority,
+        plan=plan,
+        plan_evening=plan_evening,
+        repeat=repeat,
     )
     return await _written(svc, item, body)
 

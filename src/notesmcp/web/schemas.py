@@ -76,6 +76,8 @@ class ItemResponse(BaseModel):
     tag_names: list[str] | None = None
     # Local items: free text; synced items: the source's assignee name; null when unassigned.
     assignee: str | None = None
+    # Pinned to the top of the Notes list; filled on item reads and writes, false elsewhere.
+    pinned: bool = False
 
 
 class ProjectResponse(BaseModel):

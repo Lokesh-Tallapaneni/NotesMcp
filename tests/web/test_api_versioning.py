@@ -19,7 +19,6 @@ RENAMED = [
     ("get", "/api/v1/nav/counts", "/api/nav-counts"),
     ("get", "/api/v1/agents/connected-keys", "/api/connected-keys"),
     ("get", "/api/v1/agents/rules", "/api/agent-rules"),
-    ("get", "/api/v1/pins", "/api/pinned"),
     ("get", "/api/v1/sources/sync-rules", "/api/sync-rules"),
     ("get", "/api/v1/queries/find-items", "/api/find-items"),
     ("get", "/api/v1/queries/search", "/api/search"),
@@ -30,7 +29,6 @@ RENAMED = [
 KEPT = [
     ("get", "/api/v1/health"),
     ("get", "/api/v1/export"),
-    ("get", "/api/v1/priorities"),
     ("get", "/api/v1/saved-views"),
     ("get", "/api/v1/inbox/changes"),
     ("get", "/api/v1/sources"),
@@ -77,10 +75,8 @@ def test_the_item_subresource_routers_share_the_items_prefix(
     client: TestClient,  # noqa: F811
 ) -> None:
     item = client.post("/api/v1/items", json={"title": "T"}, headers=H).json()["id"]
-    assert client.post(f"/api/v1/items/{item}/pin", json={}, headers=H).json() == {"pinned": True}
-    assert client.post(
-        f"/api/v1/items/{item}/priority", json={"level": "high"}, headers=H
-    ).json() == {"priority": "high"}
+    edited = client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)
+    assert edited.json()["pinned"] is True
     assert client.get(f"/api/v1/items/{item}/links", headers=H).status_code == 200
     assert client.get(f"/api/v1/items/{item}/attachments", headers=H).status_code == 200
     assert client.get(f"/api/v1/items/{item}/view", headers=H).status_code == 200

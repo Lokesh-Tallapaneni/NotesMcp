@@ -37,6 +37,11 @@ REMOVED = [
     ("post", f"{ITEM}/labels/remove"),
     ("post", f"{ITEM}/archive"),
     ("post", f"{ITEM}/restore"),
+    ("post", f"{ITEM}/pin"),
+    ("post", f"{ITEM}/unpin"),
+    ("post", f"{ITEM}/priority"),
+    ("post", f"{ITEM}/plan"),
+    ("post", f"{ITEM}/repeat"),
 ]
 
 # Item writes that take no conflict check, and why.
@@ -44,11 +49,6 @@ NO_CONFLICT_CHECK = {
     "/api/v1/items/{item_id}/comments": "appends; nothing is overwritten",
     "/api/v1/items/{item_id}/attachments": "appends; nothing is overwritten",
     "/api/v1/items/{item_id}/duplicate": "reads the source and creates a new item",
-    "/api/v1/items/{item_id}/pin": "a personal overlay, not the item row",
-    "/api/v1/items/{item_id}/unpin": "a personal overlay, not the item row",
-    "/api/v1/items/{item_id}/plan": "a personal overlay, not the item row",
-    "/api/v1/items/{item_id}/priority": "a personal overlay, not the item row",
-    "/api/v1/items/{item_id}/repeat": "a personal overlay, not the item row",
     "/api/v1/items/{item_id}/assignee": "known gap: pushes to the source without a check",
     "/api/v1/items/{item_id}/label": "known gap: pushes to the source without a check",
     "/api/v1/items/{item_id}/status": "known gap: pushes to the source without a check",

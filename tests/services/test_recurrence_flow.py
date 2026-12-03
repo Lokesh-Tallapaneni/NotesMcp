@@ -108,12 +108,10 @@ async def test_s07_notes_and_unreadable_rules_are_refused(agg: AggregatorService
     assert await agg.cache.get_recurrences() == {}
 
 
-async def test_s08_the_list_labels_every_repeating_task(agg: AggregatorService) -> None:
+async def test_s08_the_rule_is_stored_by_key(agg: AggregatorService) -> None:
     task = await agg.add_item(title="Gym", is_task=True)
     await recurrence.set_recurrence(agg, str(task.id), "every weekday")
-    assert await recurrence.all_recurrences(agg) == {
-        str(task.id): {"rule": "weekdays:1", "label": "Every weekday"}
-    }
+    assert await agg.cache.get_recurrences() == {str(task.id): "weekdays:1"}
 
 
 async def _aggregator_in(zone: str, now: datetime) -> AggregatorService:

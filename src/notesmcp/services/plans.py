@@ -30,23 +30,35 @@ def resolve_day(text: str, today: date) -> date:
     return day
 
 
-async def all_plans(agg: AggregatorService) -> dict[str, dict[str, object]]:
-    """The plan of every planned task."""
-    return await agg.cache.get_plans()
+async def check_plan(
+    agg: AggregatorService,
+    item_id: str,
+    day: str,
+    *,
+    is_task: bool | None = None,
+    done: bool | None = None,
+) -> date | None:
+    """The day to plan for (None clears the plan), or the reason this item cannot be planned.
+
+    ``is_task`` and ``done`` are what the item will be once the same edit is applied.
+    """
+    row = await require_item(agg, item_id)
+    if not (bool(row["is_task"]) if is_task is None else is_task):
+        raise ValidationError(field="plan", reason="only tasks can be planned; this is a note")
+    if day.strip().lower() == CLEAR:
+        return None
+    if bool(row["done"]) if done is None else done:
+        raise ValidationError(field="plan", reason="this task is done; reopen it to plan it")
+    return resolve_day(day, agg.local_day.today())
 
 
 async def set_plan(
     agg: AggregatorService, item_id: str, day: str, *, evening: bool = False
 ) -> dict[str, Any]:
     """Plan an open task for a day (``none`` clears it) and return what is now stored."""
-    row = await require_item(agg, item_id)
-    if not bool(row["is_task"]):
-        raise ValidationError(field="plan", reason="only tasks can be planned; this is a note")
-    if day.strip().lower() == CLEAR:
+    chosen = await check_plan(agg, item_id, day)
+    if chosen is None:
         await agg.cache.set_plan(item_id, None)
         return {"plan": None}
-    if bool(row["done"]):
-        raise ValidationError(field="plan", reason="this task is done; reopen it to plan it")
-    chosen = resolve_day(day, agg.local_day.today())
     await agg.cache.set_plan(item_id, chosen.isoformat(), evening=evening)
     return {"plan": {"day": chosen.isoformat(), "evening": evening}}

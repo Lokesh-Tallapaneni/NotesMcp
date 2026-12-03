@@ -83,7 +83,10 @@ def test_a_refused_write_is_not_shown_as_the_items_last_change(client: TestClien
     editor = _key(client, "person", "write", "editor")
     client.patch(f"/api/v1/items/{item}", json={"title": "edited"}, headers=editor)
     viewer = _key(client, "person", "read", "viewer")
-    assert client.post(f"/api/v1/items/{item}/pin", json={}, headers=viewer).status_code == 403
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=viewer).status_code
+        == 403
+    )
     last = client.get(f"/api/v1/items/{item}/view", headers=H).json()["last_changed"]
     assert last["actor"] == "editor"
     assert not last["op"].startswith("refused")

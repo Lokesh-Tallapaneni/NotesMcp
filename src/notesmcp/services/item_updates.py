@@ -10,6 +10,8 @@ from notesmcp.core.dates import DATE_HELP, parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_names, require_text
+from notesmcp.services import pins, plans, priorities, recurrence
+from notesmcp.services._shared import require_item
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 
@@ -81,6 +83,30 @@ async def _check_before_applying(
         await require_aggregator(svc, what="parent_id").check_parent(item_id, as_item_id(parent_id))
 
 
+async def _check_overlays(
+    svc: WriteService,
+    item_id: ItemId,
+    *,
+    pinned: bool | None,
+    priority: str | None,
+    plan: str | None,
+    repeat: str | None,
+    is_task: bool | None,
+    done: bool | None,
+) -> None:
+    """Refuse a pin, priority, plan or repeat that cannot be applied, before any write."""
+    if pinned is None and priority is None and plan is None and repeat is None:
+        return
+    agg = require_aggregator(svc, what="pinned, priority, plan and repeat")
+    await require_item(agg, str(item_id))
+    if priority is not None:
+        priorities.check_priority(priority)
+    if plan is not None:
+        await plans.check_plan(agg, str(item_id), plan, is_task=is_task, done=done)
+    if repeat is not None:
+        await recurrence.check_recurrence(agg, str(item_id), repeat, is_task=is_task)
+
+
 async def update_item_fields(
     svc: WriteService,
     item_id: str,
@@ -100,12 +126,18 @@ async def update_item_fields(
     done: bool | None = None,
     force: bool = False,
     snoozed_until: str | None = None,
+    pinned: bool | None = None,
+    priority: str | None = None,
+    plan: str | None = None,
+    plan_evening: bool = False,
+    repeat: str | None = None,
 ) -> Item:
     """Change only the supplied fields of ``item_id`` and return the item as it now stands.
 
     Everything is validated before the first write. Archiving and completion are the changes a
     rule can still refuse (a hold-deletes rule, a note, open blockers), so they are applied first,
-    archive then done, and the first one carries the conflict check.
+    archive then done, and the first one carries the conflict check. Pin, priority, plan and
+    repeat are overlays kept on this server; they are applied last, through their own services.
     """
     iid = as_item_id(item_id)
     # Empty string on due / project_id = "clear this field", per the tool
@@ -129,6 +161,16 @@ async def update_item_fields(
         project_id=project_id,
         parent_id=parent_id,
         tags=[*(add_tags or []), *(remove_tags or [])],
+    )
+    await _check_overlays(
+        svc,
+        iid,
+        pinned=pinned,
+        priority=priority,
+        plan=plan,
+        repeat=repeat,
+        is_task=is_task,
+        done=done,
     )
     if archived is not None:
         await _set_archived(svc, iid, archived, expected_updated_at)
@@ -164,5 +206,15 @@ async def update_item_fields(
         await svc.snooze(iid, parsed_snooze)
     elif snoozed_until == "":
         await svc.unsnooze(iid)
+    if pinned is not None or priority is not None or plan is not None or repeat is not None:
+        agg = require_aggregator(svc, what="pinned, priority, plan and repeat")
+        if pinned is not None:
+            await (pins.pin if pinned else pins.unpin)(agg, item_id)
+        if priority is not None:
+            await priorities.set_priority(agg, item_id, priority)
+        if plan is not None:
+            await plans.set_plan(agg, item_id, plan, evening=plan_evening)
+        if repeat is not None:
+            await recurrence.set_recurrence(agg, item_id, repeat)
     # Every change above is already persisted; return the item as it now stands.
     return (await svc.get_item(iid)).item
