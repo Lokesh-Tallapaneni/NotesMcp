@@ -101,7 +101,9 @@ async def test_update_item_conflict_carries_the_current_value() -> None:
     }
 
 
-@pytest.mark.parametrize("tool", ["add_comment", "set_assignee", "set_remote_status", "manage_label"])
+@pytest.mark.parametrize(
+    "tool", ["add_comment", "set_assignee", "set_remote_status", "manage_label"]
+)
 async def test_remote_write_tools_take_expected_updated_at(tool: str) -> None:
     server = await make_server(await make_service())
     resp = await server.handle_message(

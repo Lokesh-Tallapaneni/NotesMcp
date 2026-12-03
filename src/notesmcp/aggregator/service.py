@@ -417,14 +417,28 @@ class AggregatorService:
     set_due = Delegate("_writes", WritesCollaborator.set_due)
 
     async def add_comment(
-        self, item_id: ItemId, body: str, *, idempotency_key: str | None = None
+        self,
+        item_id: ItemId,
+        body: str,
+        *,
+        idempotency_key: str | None = None,
+        expected_updated_at: datetime | None = None,
     ) -> None:
-        await self._writes.add_comment(item_id, body, idempotency_key=idempotency_key)
+        await self._writes.add_comment(
+            item_id,
+            body,
+            idempotency_key=idempotency_key,
+            expected_updated_at=expected_updated_at,
+        )
 
     set_assignee = Delegate("_writes", WritesCollaborator.set_assignee)
 
-    async def set_remote_status(self, item_id: ItemId, status: str) -> None:
-        await self._writes.set_remote_status(item_id, status)
+    async def set_remote_status(
+        self, item_id: ItemId, status: str, *, expected_updated_at: datetime | None = None
+    ) -> None:
+        await self._writes.set_remote_status(
+            item_id, status, expected_updated_at=expected_updated_at
+        )
 
     add_remote_label = Delegate("_writes", WritesCollaborator.add_remote_label)
 
