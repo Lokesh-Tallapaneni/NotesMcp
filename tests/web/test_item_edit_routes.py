@@ -35,6 +35,8 @@ REMOVED = [
     ("post", "/api/v1/tags/remove"),
     ("post", f"{ITEM}/labels"),
     ("post", f"{ITEM}/labels/remove"),
+    ("post", f"{ITEM}/archive"),
+    ("post", f"{ITEM}/restore"),
 ]
 
 # Item writes that take no conflict check, and why.

@@ -108,8 +108,15 @@ async def test_a_snooze_in_the_past_is_refused_and_no_other_field_changes() -> N
 
 @pytest.mark.parametrize(
     "fields",
-    [{"done": True}, {"done": False}, {"snoozed_until": "2099-01-01"}, {"snoozed_until": ""}],
-    ids=["done", "undone", "snooze", "unsnooze"],
+    [
+        {"done": True},
+        {"done": False},
+        {"snoozed_until": "2099-01-01"},
+        {"snoozed_until": ""},
+        {"archived": True},
+        {"archived": False},
+    ],
+    ids=["done", "undone", "snooze", "unsnooze", "archive", "restore"],
 )
 async def test_a_stale_state_edit_is_a_409_with_the_current_value(fields: dict[str, Any]) -> None:
     server, _, task = await _task(moving_clock=True)
@@ -122,10 +129,42 @@ async def test_a_stale_state_edit_is_a_409_with_the_current_value(fields: dict[s
     assert payload["details"]["current_updated_at"] == edited["updated_at"]
 
 
-@pytest.mark.parametrize("tool", ["complete_item", "snooze", "unsnooze"])
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "complete_item",
+        "snooze",
+        "unsnooze",
+        "archive_item",
+        "restore_item",
+        "link_items",
+        "unlink_items",
+    ],
+)
 async def test_the_single_purpose_state_tools_are_gone(tool: str) -> None:
     server = await make_server(await make_service(clock=_fixed_clock))
     resp = await server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     names = {t["name"] for t in resp["result"]["tools"]}
     assert "update_item" in names
     assert tool not in names
+
+
+async def test_archived_true_archives_and_false_restores() -> None:
+    server, _, task = await _task()
+    archived = await mcp_call(server, "update_item", item_id=task["id"], archived=True)
+    assert archived["archived"] is True
+    restored = await mcp_call(server, "update_item", item_id=task["id"], archived=False)
+    assert restored["archived"] is False
+
+
+async def test_an_archive_and_another_field_apply_together() -> None:
+    server, _, task = await _task()
+    out = await mcp_call(server, "update_item", item_id=task["id"], archived=True, title="gone")
+    assert out["archived"] is True and out["title"] == "gone"
+
+
+async def test_manage_link_is_the_one_link_tool() -> None:
+    server = await make_server(await make_service(clock=_fixed_clock))
+    resp = await server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    names = {t["name"] for t in resp["result"]["tools"]}
+    assert "manage_link" in names
