@@ -87,30 +87,6 @@ async def set_remote_status(
     return OkResponse()
 
 
-# HTTP-only (folded into manage_label on the MCP surface).
-@router.post("/{item_id}/labels")
-async def add_remote_label(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-    item_id: str,
-    label: Annotated[str, Body(embed=True)],
-) -> ItemResponse:
-    """Add a remote label and mirror as local tag."""
-    item = await svc.add_remote_label(as_item_id(item_id), label)
-    return serialize_item(item)
-
-
-# HTTP-only (folded into manage_label on the MCP surface).
-@router.post("/{item_id}/labels/remove")
-async def remove_remote_label(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-    item_id: str,
-    label: Annotated[str, Body(embed=True)],
-) -> ItemResponse:
-    """Remove a remote label and drop the matching local tag."""
-    item = await svc.remove_remote_label(as_item_id(item_id), label)
-    return serialize_item(item)
-
-
 @router.post(
     "/{item_id}/label",
     expose_as_mcp_tool=True,

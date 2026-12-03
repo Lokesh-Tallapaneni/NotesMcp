@@ -173,7 +173,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
         "/api/v1/items", json={"title": "t", "is_task": True}, headers=_bearer(laptop)
     ).json()["id"]
     client.patch(f"/api/v1/items/{iid}", json={"title": "t2"}, headers=_bearer(desktop))
-    client.post(f"/api/v1/items/{iid}/done", json={}, headers=_bearer(laptop))
+    client.patch(f"/api/v1/items/{iid}", json={"done": True}, headers=_bearer(laptop))
     changes = asyncio.run(client.app.state.service.cache.list_item_changes(iid))
     assert [c["actor_label"] for c in changes] == [
         "claude-laptop",

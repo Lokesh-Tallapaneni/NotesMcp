@@ -42,7 +42,7 @@ def test_counts_cover_done_overdue_and_waiting(client: TestClient) -> None:  # n
     blocker = _item(client, "Blocker", proj, days=5)
     blocked = _item(client, "Blocked", proj)
     finished = _item(client, "Finished", proj)
-    client.post(f"/api/v1/items/{finished}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{finished}", json={"done": True}, headers=H)
     client.post(
         "/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked}, headers=H
     )

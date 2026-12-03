@@ -18,10 +18,14 @@
     return t && !isNaN(t.getTime()) && t.getTime() > Date.now() ? t : null;
   }
 
+  /* Snooze, wake and complete are fields of the one item edit: PATCH /items/{id}. */
+  function edit(id, fields) {
+    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: fields });
+  }
+
   actions.undoSnooze = function (id, previous) {
     var back = futureOrNull(previous);
-    if (back) return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: back.toISOString() } });
-    return NM.api("/api/v1/items/" + id + "/unsnooze", { body: {} });
+    return edit(id, { snoozed_until: back ? back.toISOString() : "" });
   };
 
   actions.snooze = function (items, until) {
@@ -32,7 +36,7 @@
       ids.push(id);
     });
     return NM.eachLimited(ids, function (id) {
-      return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: until.toISOString() } });
+      return edit(id, { snoozed_until: until.toISOString() });
     }).then(function (res) {
       var ok = res.ok.map(function (id) { return { id: id, previous: before[id] }; });
       var undo = null;
@@ -68,21 +72,25 @@
 
   /* Complete, Reopen, Archive and Restore: one call per id (at most four at once) and the call that reverses it. */
   var KINDS = {
-    done: { path: "/done", back: "/undone", past: "Completed" },
-    undone: { path: "/undone", back: "/done", past: "Reopened" },
-    archive: { path: "/archive", back: "/restore", past: "Archived" },
-    restore: { path: "/restore", back: "/archive", past: "Restored" },
+    done: { fields: { done: true }, back: "undone", past: "Completed" },
+    undone: { fields: { done: false }, back: "done", past: "Reopened" },
+    archive: { path: "/archive", back: "restore", past: "Archived" },
+    restore: { path: "/restore", back: "archive", past: "Restored" },
   };
   actions.KINDS = KINDS;
+
+  function send(spec, id) {
+    return spec.fields ? edit(id, spec.fields) : NM.api("/api/v1/items/" + id + spec.path, { body: {} });
+  }
 
   /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed. */
   actions.run = function (kind, ids, button) {
     var spec = KINDS[kind];
     return NM.withBusy(button, NM.eachLimited(ids, function (id) {
-      return NM.api("/api/v1/items/" + id + spec.path, { body: {} });
+      return send(spec, id);
     })).then(function (res) {
       var undo = res.ok.length ? function () {
-        return NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + spec.back, { body: {} }); });
+        return NM.eachLimited(res.ok, function (id) { return send(KINDS[spec.back], id); });
       } : null;
       return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
     });

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.core.clock import LocalDay
-from notesmcp.core.dates import DATE_HELP, parse_when
+from notesmcp.core.dates import DATE_HELP, parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_names, require_text
@@ -44,6 +44,16 @@ def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
         raise ValidationError(field="due", reason=DATE_HELP) from exc
 
 
+def _parse_snooze(snoozed_until: str | None, svc: WriteService) -> datetime | None:
+    """The time to snooze until, or None to wake the item; a time that is not ahead is refused."""
+    if snoozed_until is None or snoozed_until == "":
+        return None
+    until = require_when("snoozed_until", snoozed_until, day=svc.local_day)
+    if until <= svc.local_day.now():
+        raise ValidationError(field="snoozed_until", reason="must be in the future")
+    return until
+
+
 async def _check_before_applying(
     svc: WriteService,
     item_id: ItemId,
@@ -75,8 +85,15 @@ async def update_item_fields(
     clear_due: bool,
     clear_project: bool,
     expected_updated_at: str | None,
+    done: bool | None = None,
+    force: bool = False,
+    snoozed_until: str | None = None,
 ) -> Item:
-    """Change only the supplied fields of ``item_id`` and return the item as it now stands."""
+    """Change only the supplied fields of ``item_id`` and return the item as it now stands.
+
+    Everything is validated before the first write. Completion is the one change a business rule
+    can still refuse (a note, open blockers), so it is applied first and carries the conflict check.
+    """
     iid = as_item_id(item_id)
     # Empty string on due / project_id = "clear this field", per the tool
     # description. Sugar for the explicit clear_due / clear_project booleans.
@@ -91,6 +108,7 @@ async def update_item_fields(
     # ItemService it bumps updated_at spuriously (breaks order_by=updated).
     # Parse before changing anything so a bad date cannot leave an edit half applied.
     parsed_due = None if clear_due else _parse_due(due, svc.local_day)
+    parsed_snooze = _parse_snooze(snoozed_until, svc)
     expected = parse_expected(expected_updated_at)
     await _check_before_applying(
         svc,
@@ -99,6 +117,13 @@ async def update_item_fields(
         parent_id=parent_id,
         tags=[*(add_tags or []), *(remove_tags or [])],
     )
+    if done is not None:
+        target, checked = with_expected(svc, expected_updated_at)
+        if done:
+            await target.mark_done(iid, force=force, **checked)
+        else:
+            await target.mark_undone(iid, **checked)
+        expected = None  # that write carried the check, and the row has moved on since
     if expected is not None:
         # Verify against the current row up front so a stale caller changes nothing at all.
         agg = require_aggregator(svc, what="expected_updated_at")
@@ -119,5 +144,9 @@ async def update_item_fields(
         await svc.add_tags(iid, list(add_tags))
     if remove_tags:
         await svc.remove_tags(iid, list(remove_tags))
+    if parsed_snooze is not None:
+        await svc.snooze(iid, parsed_snooze)
+    elif snoozed_until == "":
+        await svc.unsnooze(iid)
     # Every change above is already persisted; return the item as it now stands.
     return (await svc.get_item(iid)).item

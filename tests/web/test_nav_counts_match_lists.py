@@ -32,7 +32,7 @@ def _listed_notes(client: TestClient) -> int:  # noqa: F811
 def _snooze(client: TestClient, item: str) -> None:  # noqa: F811
     until = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     assert (
-        client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H).status_code
+        client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H).status_code
         == 200
     )
 

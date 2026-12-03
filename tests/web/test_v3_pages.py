@@ -64,7 +64,7 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
 
 def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noqa: F811
     done = _make(client, "Finished")
-    client.post(f"/api/v1/items/{done}/done", json={})
+    client.patch(f"/api/v1/items/{done}", json={"done": True})
     gone = _make(client, "Archived")
     client.post(f"/api/v1/items/{gone}/archive", json={})
     client.post("/api/v1/items", json={"title": "A note", "is_task": False})
@@ -140,7 +140,7 @@ def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None: 
     _make(client, "Sooner", due=(now + timedelta(days=1)).isoformat())
     _make(client, "No date")
     done = _make(client, "Done", due=(now + timedelta(days=2)).isoformat())
-    client.post(f"/api/v1/items/{done}/done", json={})
+    client.patch(f"/api/v1/items/{done}", json={"done": True})
     start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     r = client.get(
         "/api/v1/queries/find-items",

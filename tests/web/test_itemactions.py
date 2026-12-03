@@ -24,15 +24,16 @@ FAKE = """
 var server = { calls: [], refuse: {}, failUnsnooze: false };
 NM.api = function (path, opts) {
   var body = opts && opts.body;
-  server.calls.push({ path: path, body: body });
-  var m = path.match(/items\/([^/]+)\/(snooze|unsnooze)$/);
-  if (!m) return Promise.reject(new Error("unexpected " + path));
-  if (m[2] === "snooze" && server.refuse[m[1]]) return Promise.reject(new Error(server.refuse[m[1]]));
-  if (m[2] === "unsnooze" && server.failUnsnooze) return Promise.reject(new Error("boom"));
+  var m = path.match(/items\/([^/]+)$/);
+  if (!m || !opts || opts.method !== "PATCH" || !body || body.snoozed_until === undefined) return Promise.reject(new Error("unexpected " + path));
+  var wake = body.snoozed_until === "";
+  server.calls.push({ path: path, body: body, label: m[1] + "/" + (wake ? "unsnooze" : "snooze") });
+  if (!wake && server.refuse[m[1]]) return Promise.reject(new Error(server.refuse[m[1]]));
+  if (wake && server.failUnsnooze) return Promise.reject(new Error("boom"));
   return Promise.resolve({ id: m[1] });
 };
 var at = function (ms) { return new Date(Date.now() + ms); };
-var paths = function () { return server.calls.map(function (c) { return c.path.replace("/api/v1/items/", ""); }); };
+var paths = function () { return server.calls.map(function (c) { return c.label || c.path.replace("/api/v1/items/", ""); }); };
 """
 
 
@@ -84,7 +85,7 @@ var prev = at(3 * 86400000).toISOString();
 var r = await NM.itemActions.snooze([{ id: "a", snoozed_until: prev }], at(86400000));
 server.calls.length = 0;
 await r.undo();
-return { prev: prev, call: server.calls[0].path.replace("/api/v1/items/", ""), until: server.calls[0].body && server.calls[0].body.until };
+return { prev: prev, call: server.calls[0].label, until: server.calls[0].body && server.calls[0].body.snoozed_until };
 """)
     assert out["call"] == "a/snooze" and out["until"] == out["prev"]
 
@@ -171,12 +172,21 @@ var k = NM.itemActions.KINDS, back = {};
 Object.keys(k).forEach(function (n) { back[n] = k[n].back; });
 return back;
 """)
-    assert out == {
-        "done": "/undone",
-        "undone": "/done",
-        "archive": "/restore",
-        "restore": "/archive",
-    }
+    assert out == {"done": "undone", "undone": "done", "archive": "restore", "restore": "archive"}
+
+
+def test_done_and_undone_are_one_patch_each_and_undo_reopens() -> None:
+    out = run("""
+var seen = [];
+NM.api = function (path, opts) { seen.push({ path: path, method: opts.method, body: opts.body }); return Promise.resolve({}); };
+var r = await NM.itemActions.run("done", ["a"]);
+await r.undo();
+return seen;
+""")
+    assert out == [
+        {"path": "/api/v1/items/a", "method": "PATCH", "body": {"done": True}},
+        {"path": "/api/v1/items/a", "method": "PATCH", "body": {"done": False}},
+    ]
 
 
 def test_b9_report_names_count_failures_and_offers_undo_only_for_changes() -> None:

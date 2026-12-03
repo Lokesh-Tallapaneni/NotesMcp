@@ -41,7 +41,7 @@ def test_each_task_reports_overdue_waiting_open_or_done(client: TestClient) -> N
     client.post(
         "/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked}, headers=H
     )
-    client.post(f"/api/v1/items/{finished}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{finished}", json={"done": True}, headers=H)
     got = _statuses(client, late, blocker, blocked, plain, finished)
     assert got[late]["status"] == "overdue" and got[late]["days_overdue"] >= 3
     assert got[blocked]["status"] == "waiting" and got[blocked]["waiting_on"] == 1

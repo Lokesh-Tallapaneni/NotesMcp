@@ -1375,7 +1375,7 @@ def _show_done(seeded: Seeded) -> dict[str, object]:
         made = page.request.post(
             f"{base}/api/v1/items", data={"title": "Wrapped up", "is_task": True}, headers=hdr
         ).json()["id"]
-        page.request.post(f"{base}/api/v1/items/{made}/done", data={}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"done": True}, headers=hdr)
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["hidden"] = page.locator(".task", has_text="Wrapped up").count()
@@ -1962,7 +1962,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
 
 async def test_agent_rules_toggle_persist_and_roll_back_on_failure(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_rules_ui(seeded))
-    assert out["defaults"] == [False, False, True]
+    assert out["defaults"] == [True, False, True]
     assert out["persisted"] is True and out["rolled_back"] is True
 
 
@@ -2674,7 +2674,7 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
         made = phone.request.post(
             f"{base}/api/v1/items", data={"title": "Phone done", "is_task": True}, headers=hdr
         ).json()["id"]
-        phone.request.post(f"{base}/api/v1/items/{made}/done", data={}, headers=hdr)
+        phone.request.patch(f"{base}/api/v1/items/{made}", data={"done": True}, headers=hdr)
         phone.goto(f"{base}/tasks")
         phone.wait_for_selector(".task[data-id]")
         out["inline_hidden"] = (

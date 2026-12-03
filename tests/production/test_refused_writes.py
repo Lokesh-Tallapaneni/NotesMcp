@@ -32,17 +32,17 @@ def _refusals(client: TestClient) -> list[dict]:  # noqa: F811
 
 def test_a_read_only_key_closing_an_item_is_refused_and_recorded(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    r = client.post(f"/api/v1/items/{item}/done", json={}, headers=_reader(client))
+    r = client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=_reader(client))
     assert r.status_code == 403
     (event,) = _refusals(client)
-    assert event["actor"] == "ci-agent" and event["op"] == "refused:mark_done:write"
+    assert event["actor"] == "ci-agent" and event["op"] == "refused:update_item:write"
     assert event["needed"] == "write" and event["item_title"] == "PCI scan fixes"
     assert event["diff"] is None and event["revertable"] is False
 
 
 def test_nothing_changed_on_the_item(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=_reader(client))
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=_reader(client))
     assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["done"] is False
 
 
@@ -57,7 +57,7 @@ def test_an_edit_and_an_archive_are_named_by_what_was_attempted(client: TestClie
 
 def test_a_refusal_is_not_a_pending_review(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=_reader(client))
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=_reader(client))
     assert client.get("/api/v1/inbox/changes", headers=H).json()["changes"] == []
     assert client.get("/api/v1/nav/counts", headers=H).json()["inbox"] == 0
 
@@ -73,8 +73,10 @@ def test_a_key_that_may_write_is_not_recorded_as_refused(client: TestClient) -> 
     token = asyncio.run(
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
-    r = client.post(
-        f"/api/v1/items/{item}/done", json={}, headers={**H, "Authorization": f"Bearer {token}"}
+    r = client.patch(
+        f"/api/v1/items/{item}",
+        json={"done": True},
+        headers={**H, "Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 200 and _refusals(client) == []
 

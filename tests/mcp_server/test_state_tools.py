@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.core.errors import ToolError
-from notesmcp.web.api.state import set_due
 from tests.mcp_server._helpers import (
     McpToolError,
     add_item_via_service,
@@ -25,7 +24,7 @@ async def test_mark_done() -> None:
     svc = await make_service(clock=_fixed_clock)
     server = await make_server(svc)
     task = await add_item_via_service(svc, title="t", is_task=True)
-    done = await mcp_call(server, "complete_item", item_id=task["id"])
+    done = await mcp_call(server, "update_item", item_id=task["id"], done=True)
     assert done["done"] is True
 
 
@@ -34,7 +33,7 @@ async def test_mark_done_on_note_raises() -> None:
     server = await make_server(svc)
     note = await add_item_via_service(svc, title="note", is_task=False)
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "complete_item", item_id=note["id"])
+        await mcp_call(server, "update_item", item_id=note["id"], done=True)
     assert ctx.value.code == "validation"
 
 
@@ -47,7 +46,7 @@ async def test_mark_done_blocked() -> None:
         server, "manage_dependency", action="add", blocker_id=a["id"], blocked_id=b["id"]
     )
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "complete_item", item_id=b["id"])
+        await mcp_call(server, "update_item", item_id=b["id"], done=True)
     assert ctx.value.code == "blocked_by_dependencies"
 
 
@@ -55,15 +54,19 @@ async def test_snooze_iso() -> None:
     svc = await make_service(clock=_fixed_clock)
     server = await make_server(svc)
     task = await add_item_via_service(svc, title="t", is_task=True)
-    out = await mcp_call(server, "snooze", item_id=task["id"], until="2026-05-18T09:00:00+00:00")
+    out = await mcp_call(
+        server, "update_item", item_id=task["id"], snoozed_until="2026-05-18T09:00:00+00:00"
+    )
     assert out["snoozed_until"].startswith("2026-05-18")
 
 
 async def test_set_due_clear() -> None:
     svc = await make_service(clock=_fixed_clock)
+    server = await make_server(svc)
     task = await add_item_via_service(svc, title="t", is_task=True)
-    await set_due(svc, item_id=task["id"], due="2026-05-20T09:00:00+00:00")
-    cleared = (await set_due(svc, item_id=task["id"], due=None)).model_dump()
+    due = await mcp_call(server, "update_item", item_id=task["id"], due="2026-05-20T09:00:00+00:00")
+    assert due["due_at"] is not None
+    cleared = await mcp_call(server, "update_item", item_id=task["id"], due="")
     assert cleared["due_at"] is None
 
 

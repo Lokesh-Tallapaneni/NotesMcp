@@ -54,9 +54,12 @@ def test_an_agent_restoring_an_archived_item_lands_in_the_inbox_and_can_be_rever
 def test_an_agent_unsnoozing_lands_in_the_inbox_and_can_be_reverted(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
     until = (datetime.now(UTC) + timedelta(days=2)).isoformat()
-    client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
     agent = _key(client, "agent", "write", "bot")
-    assert client.post(f"/api/v1/items/{item}/unsnooze", json={}, headers=agent).status_code == 200
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"snoozed_until": ""}, headers=agent).status_code
+        == 200
+    )
     change = next(
         c for c in client.get("/api/v1/inbox/changes").json()["changes"] if c["op"] == "unsnooze"
     )

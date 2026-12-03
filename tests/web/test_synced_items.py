@@ -60,7 +60,7 @@ def test_a_tag_used_by_a_synced_item_cannot_be_renamed_here(client: TestClient) 
 
 def test_a_tag_used_only_by_local_items_can_be_renamed(client: TestClient) -> None:
     item = _local(client, "mine")
-    client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["local-label"]}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"add_tags": ["local-label"]}, headers=H)
     r = client.post(
         f"{P}/tags/manage",
         json={"action": "rename", "name": "local-label", "new_name": "renamed-label"},
@@ -73,7 +73,7 @@ def test_a_tag_used_only_by_local_items_can_be_renamed(client: TestClient) -> No
 
 
 def _shared_tag(client: TestClient, local: str, synced: str) -> str:
-    added = client.post(f"{P}/tags/add", json={"item_id": local, "tags": ["shared"]}, headers=H)
+    added = client.patch(f"{P}/items/{local}", json={"add_tags": ["shared"]}, headers=H)
     tag_id = str(added.json()["tag_ids"][0])
     asyncio.run(_cache(client).add_item_tag(item_id=synced, tag_id=tag_id))
     return tag_id

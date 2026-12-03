@@ -116,7 +116,7 @@ def test_move_to_a_parent_that_does_not_exist_is_still_not_found(client: TestCli
 
 def test_bulk_move_with_an_empty_project_matches_null(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Tagged")
-    added = client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["bulk-root"]}, headers=H)
+    added = client.patch(f"{P}/items/{item}", json={"add_tags": ["bulk-root"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
     null = client.post(
         f"{P}/bulk/apply",
@@ -143,7 +143,7 @@ def test_renaming_a_tag_logs_one_activity_entry(client: TestClient) -> None:  # 
     first = _make(client, "One")
     second = _make(client, "Two")
     for item in (first, second):
-        client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["rename-me"]}, headers=H)
+        client.patch(f"{P}/items/{item}", json={"add_tags": ["rename-me"]}, headers=H)
     client.post(
         f"{P}/tags/manage",
         json={"action": "rename", "name": "rename-me", "new_name": "renamed"},
@@ -200,7 +200,7 @@ def test_accepting_a_refused_request_entry_is_a_conflict(client: TestClient) -> 
 
 def test_a_search_hit_lists_the_item_tag_ids(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Findable zebra note")
-    added = client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["striped"]}, headers=H)
+    added = client.patch(f"{P}/items/{item}", json={"add_tags": ["striped"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
     hits = client.get(f"{P}/queries/search", params={"text": "zebra"}, headers=H).json()["items"]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[tag_id]]
@@ -254,16 +254,16 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
 
 def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Still here")
-    client.post(f"{P}/items/{item}/done", json={}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"done": True}, headers=H)
     events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
     assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
 
 
 def test_activity_marks_an_item_that_is_gone_as_not_openable(client: TestClient) -> None:  # noqa: F811
     gone = _make(client, "Will vanish")
-    client.post(f"{P}/items/{gone}/done", json={}, headers=H)
+    client.patch(f"{P}/items/{gone}", json={"done": True}, headers=H)
     kept = _make(client, "Stays")
-    client.post(f"{P}/items/{kept}/done", json={}, headers=H)
+    client.patch(f"{P}/items/{kept}", json={"done": True}, headers=H)
     cache = client.app.state.service.cache
 
     async def drop() -> None:

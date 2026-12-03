@@ -175,7 +175,7 @@ def _seed(client: TestClient) -> dict[str, str]:
         ids[title] = client.post(
             "/api/v1/items", json={"title": title, **extra}, headers=HEADERS
         ).json()["id"]
-    client.post(f"/api/v1/items/{ids['login page done']}/done", json={}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{ids['login page done']}", json={"done": True}, headers=HEADERS)
     return ids
 
 

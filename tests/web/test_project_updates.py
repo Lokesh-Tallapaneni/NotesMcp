@@ -147,7 +147,7 @@ def test_the_burnup_counts_scope_and_done_per_week(client: TestClient) -> None: 
     client.post(
         "/api/v1/items", json={"title": "B", "is_task": True, "project_id": proj}, headers=H
     )
-    client.post(f"/api/v1/items/{a}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{a}", json={"done": True}, headers=H)
     burn = _view(client, proj)["burnup"]
     assert len(burn) == 4
     assert burn[-1]["scope"] == 2 and burn[-1]["done"] == 1

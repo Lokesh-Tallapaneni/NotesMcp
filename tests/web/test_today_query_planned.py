@@ -50,7 +50,7 @@ def test_a_planned_task_that_is_also_due_today_is_listed_once(client: TestClient
 def test_a_done_task_leaves_the_planned_bucket(client: TestClient) -> None:  # noqa: F811
     item = _task(client, "Finished")
     client.post(f"/api/v1/items/{item}/plan", json={"day": "today"}, headers=HEADERS)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=HEADERS)
     assert _titles(client, "planned_today") == []
 
 

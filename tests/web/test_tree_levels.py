@@ -31,7 +31,7 @@ def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
     epic = _item(client, "Epic")
     story = _item(client, "Story", epic)
     done = _item(client, "Done task", story)
-    client.post(f"/api/v1/items/{done}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{done}", json={"done": True}, headers=H)
     late = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     _item(client, "Late task", story, due=late)
     _item(client, "Quiet epic")

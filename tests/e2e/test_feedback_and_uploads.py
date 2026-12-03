@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._item_routes import ITEM_EDITS, only_patch  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -24,13 +25,13 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/item/{item_id}")
         # M-23: a slow action shows the busy mark only after 300 ms
         stuck: list[Any] = []
-        page.route("**/api/v1/items/*/done", lambda r: stuck.append(r))
+        page.route(ITEM_EDITS, only_patch(lambda r: stuck.append(r)))
         complete = page.get_by_role("button", name="Complete")
         complete.click()
         out["busy_at_once"] = complete.get_attribute("aria-busy")
         page.wait_for_timeout(500)
         out["busy_later"] = complete.get_attribute("aria-busy")
-        page.unroute("**/api/v1/items/*/done")
+        page.unroute(ITEM_EDITS)
         # M-21: a too-long body reads as a sentence with the limit
         page.get_by_role("button", name="Edit").first.click() if page.get_by_role(
             "button", name="Edit"

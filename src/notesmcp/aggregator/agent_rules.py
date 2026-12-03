@@ -18,7 +18,7 @@ DELETE_OPS = frozenset({"archive_item", "delete_tag", "archive_project"})
 
 # rule -> (default, what it does when it holds)
 RULES: dict[str, tuple[bool, str]] = {
-    HOLD_SYNCED_EDITS: (False, "Hold agent edits to synced items"),
+    HOLD_SYNCED_EDITS: (True, "Hold agent edits to synced items"),
     HOLD_DELETES: (False, "Hold deletes and archives by agents"),
     AGENTS_CREATE_NOTES: (True, "Let agents create local notes freely"),
 }

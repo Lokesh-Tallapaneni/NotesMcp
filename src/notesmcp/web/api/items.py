@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.dates import parse_when, require_when
+from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
@@ -262,91 +262,6 @@ async def add_item(
     return await _written(svc, item, body)
 
 
-# HTTP-only (folded into complete_item on the MCP surface).
-@router.post("/{item_id}/done")
-async def mark_done(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-    force: Annotated[bool, Body(False, embed=True)] = False,
-) -> ItemResponse:
-    """Complete a task; honour blockers unless ``force`` is truthy."""
-    return serialize_item(await svc.mark_done(as_item_id(item_id), force=force))
-
-
-# HTTP-only (folded into complete_item on the MCP surface).
-@router.post("/{item_id}/undone")
-async def mark_undone(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-) -> ItemResponse:
-    """Re-open a completed task."""
-    return serialize_item(await svc.mark_undone(as_item_id(item_id)))
-
-
-@router.post(
-    "/{item_id}/complete",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Toggle a task's completion. Default marks it done; pass undo=true to "
-        "re-open. Marking done refuses a note (non-task) or a task with "
-        "unresolved blockers unless force=true. Example: finish task → "
-        "{item_id}; reopen → {item_id, undo: true}. " + _EXPECTED_HELP
-    ),
-)
-async def complete_item(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-    undo: Annotated[bool, Body(False, embed=True)] = False,
-    force: Annotated[bool, Body(False, embed=True)] = False,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemResponse:
-    """Consolidated done/undone toggle (mark_done/mark_undone stay HTTP-only)."""
-    iid = as_item_id(item_id)
-    target, expected = with_expected(svc, expected_updated_at)
-    if undo:
-        return serialize_item(await target.mark_undone(iid, **expected))
-    return serialize_item(await target.mark_done(iid, force=bool(force), **expected))
-
-
-@router.post(
-    "/{item_id}/snooze",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Hide item from default reads until a future time. 'until' accepts "
-        "ISO 8601 (e.g. 2026-05-18T09:00:00+00:00) or natural language "
-        "(e.g. 'tomorrow 9am'). " + _EXPECTED_HELP
-    ),
-)
-async def snooze(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-    until: Annotated[str, Body(embed=True)],
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemResponse:
-    """Snooze an item until the parsed ``until`` timestamp."""
-    when = require_when("until", until, day=svc.local_day)
-    target, expected = with_expected(svc, expected_updated_at)
-    return serialize_item(await target.snooze(as_item_id(item_id), when, **expected))
-
-
-@router.post(
-    "/{item_id}/unsnooze",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Clear an item's snooze so it surfaces in default reads again. "
-        "No-op when the item wasn't snoozed. Example: {item_id}. " + _EXPECTED_HELP
-    ),
-)
-async def unsnooze(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemResponse:
-    """Wake a snoozed item immediately."""
-    target, expected = with_expected(svc, expected_updated_at)
-    return serialize_item(await target.unsnooze(as_item_id(item_id), **expected))
-
-
 @router.post(
     "/{item_id}/duplicate",
     expose_as_mcp_tool=True,
@@ -365,24 +280,6 @@ async def duplicate(
 ) -> ItemResponse:
     """Clone the given item's editable fields into a new local item."""
     return serialize_item(await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix))
-
-
-# HTTP-only PATCH (folded into update_item on the MCP surface).
-@router.patch("/{item_id}/body")
-async def set_body(
-    svc: Annotated[WriteService, Depends(get_service)],
-    item_id: str,
-    body: Annotated[str, Body(embed=True)],
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemResponse:
-    """Replace an item's body in one call."""
-    expected = parse_expected(expected_updated_at)
-    if expected is not None:
-        agg = require_aggregator(svc, what="expected_updated_at")
-        return serialize_item(
-            await agg.set_body(as_item_id(item_id), body, expected_updated_at=expected)
-        )
-    return serialize_item(await svc.set_body(as_item_id(item_id), body))
 
 
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
@@ -431,9 +328,6 @@ async def archive_item(
     return OkResponse()
 
 
-# update_item registers on both PATCH (canonical) and POST (deprecation alias).
-# The MCP tool rides only the FIRST decorator (PATCH) — otherwise Veloce would
-# try to register the same tool name twice.
 @router.patch(
     "/{item_id}",
     expose_as_mcp_tool=True,
@@ -443,6 +337,10 @@ async def archive_item(
         "- due: ISO 8601 or natural language ('next friday'); pass \"\" to clear\n"
         '- project_id: move to a project; pass "" to clear\n'
         '- parent_id: nest under another item (single parent); pass "" to clear\n'
+        "- done: true completes a task, false re-opens it; a note or a task with open blockers "
+        "is refused unless force=true. Completion is applied first\n"
+        "- snoozed_until: hide the item from default reads until then (ISO 8601 or words like "
+        "'tomorrow 9am'); pass \"\" to wake it\n"
         "- expected_updated_at: the item's updated_at you last read; the edit is refused with a "
         "409 conflict if someone else changed the item since\n"
         "- add_tags / remove_tags: tag names (lowercased, auto-created)\n"
@@ -451,7 +349,6 @@ async def archive_item(
         "{item_id, body: '...', add_tags: ['urgent']}."
     ),
 )
-@router.post("/{item_id}")
 async def update_item(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -465,14 +362,16 @@ async def update_item(
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     clear_due: Annotated[bool, Body(False, embed=True)] = False,
     clear_project: Annotated[bool, Body(False, embed=True)] = False,
+    done: Annotated[bool | None, Body(None, embed=True)] = None,
+    force: Annotated[bool, Body(False, embed=True)] = False,
+    snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemWriteResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
 
-    Consolidates the former set_body/set_due/set_project/add_tags/remove_tags
-    tools (still available as HTTP routes). Field changes apply in a fixed
-    order so the returned item reflects every mutation; each delegates to the
-    existing service method, so there is no duplicated business logic.
+    The one edit route: body, due, project, parent, tags, completion and snooze are all fields
+    here. Field changes apply in a fixed order so the returned item reflects every mutation; each
+    delegates to the existing service method, so there is no duplicated business logic.
     """
     require_scope("write")  # an edit that names no field would otherwise reach no guarded call
     item = await update_item_fields(
@@ -489,6 +388,9 @@ async def update_item(
         clear_due=clear_due,
         clear_project=clear_project,
         expected_updated_at=expected_updated_at,
+        done=done,
+        force=force,
+        snoozed_until=snoozed_until,
     )
     return await _written(svc, item, body)
 

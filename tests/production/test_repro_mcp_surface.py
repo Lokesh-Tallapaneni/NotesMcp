@@ -72,7 +72,8 @@ def test_core_instructions_and_descriptions_name_only_published_tools(
 
 
 def test_core_has_the_everyday_state_tools() -> None:
-    assert {"unsnooze", "archive_item", "restore_item", "agent_whoami"} <= CORE_TOOLS
+    assert {"update_item", "archive_item", "restore_item", "agent_whoami"} <= CORE_TOOLS
+    assert not {"complete_item", "snooze", "unsnooze"} & CORE_TOOLS
 
 
 def _descriptions(client: TestClient) -> dict[str, str]:

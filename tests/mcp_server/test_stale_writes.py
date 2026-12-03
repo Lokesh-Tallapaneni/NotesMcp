@@ -33,10 +33,10 @@ async def _stale_item(server: MCPServer) -> tuple[str, str, str]:
 
 
 CALLS: list[tuple[str, dict[str, Any]]] = [
-    ("complete_item", {}),
-    ("complete_item", {"undo": True}),
-    ("snooze", {"until": "2099-01-01"}),
-    ("unsnooze", {}),
+    ("update_item", {"done": True}),
+    ("update_item", {"done": False}),
+    ("update_item", {"snoozed_until": "2099-01-01"}),
+    ("update_item", {"snoozed_until": ""}),
     ("archive_item", {}),
     ("restore_item", {}),
 ]

@@ -31,6 +31,14 @@ def _view(page: Any, item_id: str) -> dict[str, Any]:
     )
 
 
+def _record_snooze_edit(request: Any, calls: list[str]) -> None:
+    """Note each PATCH that changes snoozed_until as the old per-verb path it replaced."""
+    body = request.post_data_json if request.method == "PATCH" else None
+    if isinstance(body, dict) and "snoozed_until" in body:
+        verb = "unsnooze" if body["snoozed_until"] == "" else "snooze"
+        calls.append(f"{request.url.split('/api/v1')[-1]}/{verb}")
+
+
 def _choose_tomorrow(page: Any) -> None:
     page.locator("#snooze-menu button.menu-item").nth(1).click()
 
@@ -43,11 +51,7 @@ def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
         calls: list[str] = []
         page.on(
             "request",
-            lambda r: (
-                calls.append(r.url.split("/api/v1")[-1])
-                if r.method == "POST" and "/api/v1/" in r.url
-                else None
-            ),
+            lambda r: _record_snooze_edit(r, calls),
         )
         page.goto(f"{seeded.base_url}/today")
         row = page.locator(".row", has_text="Overdue S01").first
@@ -59,7 +63,7 @@ def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.locator(".toast .btn").click()
         expect(page.locator("#act .row", has_text="Overdue S01")).to_have_count(1)
         out["after_undo"] = _view(page, item_id)["snoozed_until"]
-        out["calls"] = [c for c in calls if "snooze" in c]
+        out["calls"] = list(calls)
         browser.close()
     return out
 

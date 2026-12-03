@@ -7,13 +7,10 @@ from typing import Annotated, Any, Literal
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.ids import as_item_id
-from notesmcp.operations.serialization import serialize_item
 from notesmcp.services.insights import tag_counts
 from notesmcp.services.pagination import clip_offset, paged_window
 from notesmcp.web.deps import WriteService, get_aggregator, get_service, needs_scope
 from notesmcp.web.schemas import (
-    ItemResponse,
     TagCountResponse,
     TagManageResponse,
     TagsListResponse,
@@ -92,28 +89,6 @@ async def create_tag(
     """Create an unused local tag (the name is normalised like any other tag)."""
     tag, created = await agg.create_tag(name)
     return {"name": tag.name, "created": created}
-
-
-# HTTP-only (folded into update_item on the MCP surface).
-@router.post("/add")
-async def add_tags(
-    item_id: Annotated[str, Body(embed=True)],
-    tags: Annotated[list[str], Body(embed=True)],
-    svc: Annotated[WriteService, Depends(get_service)],
-) -> ItemResponse:
-    """Add tags to ``item_id``."""
-    return serialize_item(await svc.add_tags(as_item_id(item_id), list(tags)))
-
-
-# HTTP-only (folded into update_item on the MCP surface).
-@router.post("/remove")
-async def remove_tags(
-    item_id: Annotated[str, Body(embed=True)],
-    tags: Annotated[list[str], Body(embed=True)],
-    svc: Annotated[WriteService, Depends(get_service)],
-) -> ItemResponse:
-    """Remove tags from ``item_id``."""
-    return serialize_item(await svc.remove_tags(as_item_id(item_id), list(tags)))
 
 
 __all__ = ["router"]

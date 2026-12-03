@@ -32,12 +32,11 @@ def test_at_most_50_tags_per_call(client: TestClient, count: int) -> None:
     names = [f"t{n}" for n in range(count)]
     item = _item(client)
     created = client.post("/api/v1/items", json={"title": "t", "tags": names}, headers=H)
-    added = client.post("/api/v1/tags/add", json={"item_id": item, "tags": names}, headers=H)
     patched = client.patch(f"/api/v1/items/{item}", json={"add_tags": names}, headers=H)
     if count == 50:
-        assert {created.status_code, added.status_code, patched.status_code} == {200}
+        assert {created.status_code, patched.status_code} == {200}
     else:
-        for response in (created, added, patched):
+        for response in (created, patched):
             _field_error(response, "tags")
 
 

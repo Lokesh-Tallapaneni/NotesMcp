@@ -55,7 +55,7 @@ def test_future_undated_and_finished_items_do_not_count(client: TestClient) -> N
     _make(client, "later", due=(now + timedelta(days=5)).isoformat())
     _make(client, "undated")
     done = _make(client, "finished", due=(now - timedelta(days=2)).isoformat())
-    client.post(f"/api/v1/items/{done}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{done}", json={"done": True}, headers=H)
     assert _badge(client) == _page_entries(client) == 0
 
 
@@ -71,6 +71,6 @@ def test_everything_adds_up_together(client: TestClient) -> None:  # noqa: F811
     now = datetime.now(UTC)
     _make(client, "late", due=(now - timedelta(days=1)).isoformat())
     woke = _make(client, "woke today")
-    client.post(f"/api/v1/items/{woke}/snooze", json={"until": now.isoformat()}, headers=H)
+    client.patch(f"/api/v1/items/{woke}", json={"snoozed_until": now.isoformat()}, headers=H)
     client.patch(f"/api/v1/items/{woke}", json={"title": "woke edited"}, headers=_agent(client))
     assert _badge(client) == _page_entries(client) >= 2

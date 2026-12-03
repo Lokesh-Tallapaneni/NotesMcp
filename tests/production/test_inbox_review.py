@@ -73,7 +73,7 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=HEADERS)
     agent = _agent(client)
     client.patch(f"/api/v1/items/{item}", json={"clear_due": True}, headers=agent)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=agent)
     client.patch(f"/api/v1/items/{item}", json={"add_tags": ["x"]}, headers=agent)
     changes = {c["op"]: c for c in _changes(client)}
     for op in ("add_tags", "mark_done", "update_item", "set_due"):

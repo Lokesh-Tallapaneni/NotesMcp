@@ -121,9 +121,9 @@ async def test_a_refused_mcp_write_is_logged_once(
     server, svc = live
     item = await _new_item(server)
     key = await ak.mint(svc.cache, label="reader", scope="read")
-    result = await _call(server, key.token, "complete_item", {"item_id": item})
+    result = await _call(server, key.token, "update_item", {"item_id": item, "done": True})
     assert result.get("isError") is True
-    assert (await _history_ops(server, item)).count("refused:mark_done:write") == 1
+    assert (await _history_ops(server, item)).count("refused:update_item:write") == 1
 
 
 async def test_a_refused_http_write_is_logged_once(
@@ -132,13 +132,14 @@ async def test_a_refused_http_write_is_logged_once(
     server, svc = live
     item = await _new_item(server)
     key = await ak.mint(svc.cache, label="reader", scope="read")
-    r = await server.post(
-        f"/api/v1/items/{item}/done",
-        json={},
+    r = await server.request(
+        "PATCH",
+        f"/api/v1/items/{item}",
+        json={"done": True},
         headers={"X-NotesMCP-API-Key": key.token, "X-Requested-With": "NotesMCP"},
     )
     assert r.status_code == 403
-    assert (await _history_ops(server, item)).count("refused:mark_done:write") == 1
+    assert (await _history_ops(server, item)).count("refused:update_item:write") == 1
 
 
 async def test_a_write_key_leaves_no_refusal_entry(
@@ -147,7 +148,7 @@ async def test_a_write_key_leaves_no_refusal_entry(
     server, svc = live
     item = await _new_item(server)
     key = await ak.mint(svc.cache, label="writer", scope="write")
-    result = await _call(server, key.token, "complete_item", {"item_id": item})
+    result = await _call(server, key.token, "update_item", {"item_id": item, "done": True})
     assert not result.get("isError")
     assert not [op for op in await _history_ops(server, item) if op.startswith("refused:")]
 

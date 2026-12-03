@@ -64,13 +64,13 @@ def test_an_archived_blocker_does_not_stop_a_task_being_completed(
     task = _make(client, "the task")
     _depends(client, blocker, task)
     client.post(f"/api/v1/items/{blocker}/archive", json={}, headers=H)
-    assert client.post(f"/api/v1/items/{task}/done", json={}, headers=H).status_code == 200
+    assert client.patch(f"/api/v1/items/{task}", json={"done": True}, headers=H).status_code == 200
 
 
 def test_an_open_blocker_still_stops_it(client: TestClient) -> None:  # noqa: F811
     blocker = _make(client, "open blocker")
     task = _make(client, "the task")
     _depends(client, blocker, task)
-    refused = client.post(f"/api/v1/items/{task}/done", json={}, headers=H)
+    refused = client.patch(f"/api/v1/items/{task}", json={"done": True}, headers=H)
     assert refused.status_code == 409
     assert refused.json()["code"] == "blocked_by_dependencies"

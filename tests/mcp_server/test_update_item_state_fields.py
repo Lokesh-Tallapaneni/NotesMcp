@@ -35,10 +35,11 @@ async def _raw(server: MCPServer, tool: str, **arguments: Any) -> tuple[bool, di
     return bool(result.get("isError")), json.loads(result["content"][0]["text"])
 
 
-async def _task() -> tuple[MCPServer, Any, dict[str, Any]]:
-    svc = await make_service(clock=_fixed_clock)
+async def _task(*, moving_clock: bool = False) -> tuple[MCPServer, Any, dict[str, Any]]:
+    """A server with one task; a frozen clock unless the test needs edits to change updated_at."""
+    svc = await make_service() if moving_clock else await make_service(clock=_fixed_clock)
     server = await make_server(svc)
-    return server, svc, await add_item_via_service(svc, title="t", is_task=True)
+    return server, svc, await mcp_call(server, "add_item", title="t", is_task=True)
 
 
 async def test_done_true_completes_and_done_false_reopens() -> None:
@@ -111,7 +112,7 @@ async def test_a_snooze_in_the_past_is_refused_and_no_other_field_changes() -> N
     ids=["done", "undone", "snooze", "unsnooze"],
 )
 async def test_a_stale_state_edit_is_a_409_with_the_current_value(fields: dict[str, Any]) -> None:
-    server, _, task = await _task()
+    server, _, task = await _task(moving_clock=True)
     old = task["updated_at"]
     edited = await mcp_call(server, "update_item", item_id=task["id"], title="t2")
     is_error, payload = await _raw(

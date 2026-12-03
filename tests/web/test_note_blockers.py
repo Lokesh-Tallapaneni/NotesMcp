@@ -33,7 +33,7 @@ def test_a_task_can_still_block_another_task(client: TestClient) -> None:  # noq
     blocker = _make(client, "first", task=True)
     task = _make(client, "second", task=True)
     assert _depend(client, blocker, task).status_code == 200
-    refused = client.post(f"/api/v1/items/{task}/done", json={}, headers=H)
+    refused = client.patch(f"/api/v1/items/{task}", json={"done": True}, headers=H)
     assert refused.status_code == 409
 
 
@@ -44,4 +44,4 @@ def test_a_note_blocker_that_already_exists_does_not_stop_completion(
     task = _make(client, "the task", task=True)
     assert _depend(client, note, task).status_code == 200
     client.patch(f"/api/v1/items/{note}", json={"is_task": False}, headers=H)
-    assert client.post(f"/api/v1/items/{task}/done", json={}, headers=H).status_code == 200
+    assert client.patch(f"/api/v1/items/{task}", json={"done": True}, headers=H).status_code == 200

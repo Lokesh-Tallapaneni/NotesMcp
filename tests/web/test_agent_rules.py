@@ -188,6 +188,7 @@ def test_hold_synced_edits_also_holds_remote_only_writes(client: TestClient) -> 
 
 def test_remote_only_writes_reach_the_provider_when_the_rule_is_off(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
+    _set(client, "hold_synced_edits", False)
     item = ItemId(_synced_item(client))
     # No github source is configured here, so reaching the provider ends in read_only.
     assert _held(client, svc.add_comment(item, "hi")) == "ReadOnlyError"

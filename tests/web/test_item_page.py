@@ -109,7 +109,7 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
     )
     ok = client.post("/api/v1/items", json={"title": "Fine", "is_task": True}).json()["id"]
     done = client.post("/api/v1/items", json={"title": "Done", "is_task": True}).json()["id"]
-    client.post(f"/api/v1/items/{done}/done", json={})
+    client.patch(f"/api/v1/items/{done}", json={"done": True})
     target = client.post("/api/v1/items", json={"title": "Target", "is_task": True}).json()["id"]
     for blocker in (late, ok):
         client.post("/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": target})

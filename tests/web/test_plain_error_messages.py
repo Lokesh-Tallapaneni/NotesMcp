@@ -15,7 +15,7 @@ def _note(client: TestClient) -> str:  # noqa: F811
 
 
 def test_completing_a_note_explains_that_only_tasks_can_be_done(client: TestClient) -> None:  # noqa: F811
-    response = client.post(f"/api/v1/items/{_note(client)}/done", json={}, headers=H)
+    response = client.patch(f"/api/v1/items/{_note(client)}", json={"done": True}, headers=H)
     assert response.status_code == 422
     assert response.json()["code"] == "validation"
     assert "turn it into a task" in response.json()["message"].lower()
@@ -42,4 +42,4 @@ def test_a_good_request_is_unaffected_by_the_wording_changes(client: TestClient)
     item = str(
         client.post("/api/v1/items", json={"title": "t", "is_task": True}, headers=H).json()["id"]
     )
-    assert client.post(f"/api/v1/items/{item}/done", json={}, headers=H).status_code == 200
+    assert client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H).status_code == 200
