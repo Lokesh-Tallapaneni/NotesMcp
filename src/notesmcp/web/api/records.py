@@ -1,18 +1,18 @@
 """Record types and records: define a project's data shapes, write records, read them back.
 
 Four routes are also MCP tools (``record_types``, ``find_records``, ``write_record``,
-``link_record``); defining and editing types, archiving and deleting stay HTTP-only.
+``link_record``); changing types and records goes through two HTTP-only manage routes.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import RecordValidationError
+from notesmcp.core.errors import RecordValidationError, ValidationError
 from notesmcp.core.records import RecordTypeDef
 from notesmcp.security.scope import current_actor, require_scope
 from notesmcp.services import record_pages, record_reads, records
@@ -79,43 +79,47 @@ async def record_types_overview(agg: _Agg) -> RecordPayload:
     return RecordPayload.of(await record_pages.overview(agg))
 
 
-@types_router.post("", dependencies=[needs_scope("write")])
-async def define_record_type(
-    agg: _Agg,
-    project_id: Annotated[str, Body(embed=True)],
-    definition: Annotated[dict[str, Any], Body(embed=True)],
-) -> RecordPayload:
-    """Define a record type from its JSON definition."""
-    row = await type_service.define_type(agg, project_id, _definition(definition), author=_author())
-    return RecordPayload.of(row)
+def _needed(value: Any, field: str, action: str) -> Any:
+    if value is None:
+        raise ValidationError(field=field, reason=f"required for action={action}")
+    return value
 
 
-@types_router.post("/{type_id}", dependencies=[needs_scope("write")])
-async def edit_record_type(
+@types_router.post("/manage", dependencies=[needs_scope("write")])
+async def manage_record_type(
     agg: _Agg,
-    type_id: str,
-    definition: Annotated[dict[str, Any], Body(embed=True)],
+    action: Annotated[Literal["define", "edit", "mode", "archive"], Body(embed=True)],
+    project_id: Annotated[str | None, Body(None, embed=True)] = None,
+    type_id: Annotated[str | None, Body(None, embed=True)] = None,
+    definition: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     confirm_breaking: Annotated[bool, Body(False, embed=True)] = False,
-) -> RecordPayload:
-    """Replace a type's definition; a breaking edit that affects records needs confirmation."""
-    row = await type_service.edit_type(
-        agg, type_id, _definition(definition), author=_author(), confirm_breaking=confirm_breaking
-    )
-    return RecordPayload.of(row)
+    mode: Annotated[str | None, Body(None, embed=True)] = None,
+) -> RecordPayload | dict[str, bool]:
+    """Define a record type, replace its definition, switch report/enforce, or archive it.
 
-
-@types_router.post("/{type_id}/mode", dependencies=[needs_scope("write")])
-async def set_record_type_mode(
-    agg: _Agg, type_id: str, mode: Annotated[str, Body(embed=True)]
-) -> RecordPayload:
-    """Switch a type between report and enforce; enforce is refused while records break it."""
-    return RecordPayload.of(await type_service.set_mode(agg, type_id, mode, author=_author()))
-
-
-@types_router.post("/{type_id}/archive", dependencies=[needs_scope("write")])
-async def archive_record_type(agg: _Agg, type_id: str) -> dict[str, bool]:
-    """Hide a record type and its records from default reads."""
-    await type_service.archive_type(agg, type_id)
+    define needs project_id and definition; edit needs type_id and definition (a breaking edit
+    that affects records needs confirm_breaking); mode needs type_id and mode; archive needs
+    type_id.
+    """
+    if action == "define":
+        project = _needed(project_id, "project_id", action)
+        parsed = _definition(_needed(definition, "definition", action))
+        return RecordPayload.of(
+            await type_service.define_type(agg, project, parsed, author=_author())
+        )
+    type_ref = _needed(type_id, "type_id", action)
+    if action == "edit":
+        parsed = _definition(_needed(definition, "definition", action))
+        row = await type_service.edit_type(
+            agg, type_ref, parsed, author=_author(), confirm_breaking=confirm_breaking
+        )
+        return RecordPayload.of(row)
+    if action == "mode":
+        chosen = _needed(mode, "mode", action)
+        return RecordPayload.of(
+            await type_service.set_mode(agg, type_ref, chosen, author=_author())
+        )
+    await type_service.archive_type(agg, type_ref)
     return {"ok": True}
 
 
@@ -228,19 +232,20 @@ async def link_record(
     return {"ok": True}
 
 
-@router.post("/{record_id}/archive", dependencies=[needs_scope("write")])
-async def archive_record(
-    agg: _Agg, record_id: str, archived: Annotated[bool, Body(True, embed=True)] = True
+@router.post("/manage", dependencies=[needs_scope("write")])
+async def manage_record(
+    agg: _Agg,
+    action: Annotated[Literal["archive", "restore", "delete"], Body(embed=True)],
+    record_id: Annotated[str, Body(embed=True)],
 ) -> dict[str, bool]:
-    """Hide a record from default reads, or bring it back."""
-    await records.archive_record(agg, record_id, archived)
-    return {"ok": True}
+    """Archive a record (hidden from default reads), restore it, or delete it.
 
-
-@router.post("/{record_id}/delete", dependencies=[needs_scope("write")])
-async def delete_record(agg: _Agg, record_id: str) -> dict[str, bool]:
-    """Delete a record nothing points at; a referenced one is refused with its dependents named."""
-    await records.delete_record(agg, record_id)
+    A record that others point at is refused on delete, with its dependents named.
+    """
+    if action == "delete":
+        await records.delete_record(agg, record_id)
+    else:
+        await records.archive_record(agg, record_id, action == "archive")
     return {"ok": True}
 
 
