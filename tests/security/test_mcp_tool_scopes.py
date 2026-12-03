@@ -150,3 +150,16 @@ async def test_a_write_key_leaves_no_refusal_entry(
     result = await _call(server, key.token, "complete_item", {"item_id": item})
     assert not result.get("isError")
     assert not [op for op in await _history_ops(server, item) if op.startswith("refused:")]
+
+
+@pytest.mark.parametrize("fields", [{"done": True}, {"snoozed_until": "2099-01-01"}], ids=str)
+async def test_a_refused_update_item_state_edit_is_logged_once(
+    live: tuple[LiveServer, AggregatorService], fields: dict[str, Any]
+) -> None:
+    server, svc = live
+    item = await _new_item(server)
+    key = await ak.mint(svc.cache, label="reader", scope="read")
+    result = await _call(server, key.token, "update_item", {"item_id": item, **fields})
+    assert result.get("isError") is True
+    refusals = [op for op in await _history_ops(server, item) if op.startswith("refused:")]
+    assert len(refusals) == 1, refusals

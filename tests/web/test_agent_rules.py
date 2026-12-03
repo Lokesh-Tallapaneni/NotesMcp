@@ -38,7 +38,7 @@ def _as_agent(client: TestClient, coro):  # noqa: F811
 
 def test_the_rules_have_defaults_and_can_be_switched(client: TestClient) -> None:  # noqa: F811
     assert _rules(client) == {
-        "hold_synced_edits": False,
+        "hold_synced_edits": True,
         "hold_deletes": False,
         "agents_create_notes": True,
     }
