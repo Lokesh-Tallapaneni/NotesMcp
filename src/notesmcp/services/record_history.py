@@ -40,8 +40,9 @@ async def list_violations(
     """Records that break the type's current rules, with what each one breaks."""
     handle = await require_type(agg, project_id, type_name)
     size = min(max(limit, 1), MAX_PAGE)
+    start = max(offset, 0)
     stored, total = await agg.cache.list_violations(
-        handle.row["id"], rule=rule, path=path, limit=size, offset=max(offset, 0)
+        handle.row["id"], rule=rule, path=path, limit=size, offset=start
     )
     rows = []
     for item in stored:
@@ -57,7 +58,13 @@ async def list_violations(
                 "summary": await compact_record(agg, handle, record),
             }
         )
-    return {"total": total, "shown": len(rows), "rows": rows}
+    more = start + len(stored) < total
+    return {
+        "total": total,
+        "truncated": more,
+        "next_offset": start + len(stored) if more else None,
+        "rows": rows,
+    }
 
 
 def _signature(errors: Sequence[Mapping[str, Any]]) -> str:
@@ -130,7 +137,7 @@ async def list_failures(
         project_id, type_name, limit=min(max(limit, 1), MAX_PAGE)
     )
     entries = [{key: value for key, value in row.items() if key != "signature"} for row in rows]
-    return {"total": total, "shown": len(entries), "entries": entries}
+    return {"total": total, "truncated": total > len(entries), "entries": entries}
 
 
 async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:

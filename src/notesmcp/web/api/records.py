@@ -128,7 +128,8 @@ async def manage_record_type(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Read records of one type in small pages: compact rows (the type's summary fields), "
-        "total and a next cursor. Optional: record_id for one full record; filters "
+        "total, truncated and next_cursor (pass it back as cursor). Optional: record_id for one "
+        "full record; filters "
         "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains; sort; fields; include "
         "(a reference field to expand, or 'referenced_by'); q (words to find in text fields); "
         "limit (default 25)."
