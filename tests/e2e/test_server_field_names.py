@@ -31,9 +31,27 @@ def _sources_page(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         cards = [
             {"name": "github", "is_remote": True, "state": "not_configured", "items_total": 0},
-            {"name": "notion", "is_remote": True, "state": "failing", "items_total": 3, "error": "boom"},
-            {"name": "todoist", "is_remote": True, "state": "stale", "items_total": 2, "last_sync_age_secs": 7200},
-            {"name": "azure", "is_remote": True, "state": "ok", "items_total": 1, "last_sync_age_secs": 60},
+            {
+                "name": "notion",
+                "is_remote": True,
+                "state": "failing",
+                "items_total": 3,
+                "error": "boom",
+            },
+            {
+                "name": "todoist",
+                "is_remote": True,
+                "state": "stale",
+                "items_total": 2,
+                "last_sync_age_secs": 7200,
+            },
+            {
+                "name": "azure",
+                "is_remote": True,
+                "state": "ok",
+                "items_total": 1,
+                "last_sync_age_secs": 60,
+            },
             {"name": "local", "is_remote": False, "state": "ok", "items_total": 4},
         ]
         _fulfil(page, "**/api/v1/sources", {"sources": cards})
@@ -63,7 +81,12 @@ def _sidebar_sources(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         counts = page.request.get(f"{seeded.base_url}/api/v1/nav/counts").json()
         counts["sources"] = [
-            {"name": "github", "state": "not_configured", "is_remote": True, "last_sync_age_secs": None},
+            {
+                "name": "github",
+                "state": "not_configured",
+                "is_remote": True,
+                "last_sync_age_secs": None,
+            },
             {"name": "notion", "state": "ok", "is_remote": True, "last_sync_age_secs": 600},
             {"name": "local", "state": "ok", "is_remote": False, "last_sync_age_secs": None},
         ]
@@ -99,7 +122,9 @@ def _activity_paging(seeded: Seeded) -> dict[str, Any]:
             route.fulfill(
                 status=200,
                 content_type="application/json",
-                body=json.dumps({"events": [], "names": {}, "truncated": len(seen) == 1, "next_offset": 50}),
+                body=json.dumps(
+                    {"events": [], "names": {}, "truncated": len(seen) == 1, "next_offset": 50}
+                ),
             )
 
         page.route("**/api/v1/activity/feed**", feed)
