@@ -13,11 +13,11 @@ from notesmcp.core.errors import (
     ConflictError,
     NotFoundError,
     RecordValidationError,
-    ValidationError,
 )
 from notesmcp.core.models import LinkType
 from notesmcp.core.record_model import validate_record
 from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
+from notesmcp.services import record_history
 from notesmcp.services._shared import require_item, require_project
 from notesmcp.services.record_types import TypeHandle, require_type
 
@@ -36,12 +36,15 @@ class WriteResult:
 def _encode(data: Mapping[str, Any], what: str) -> str:
     try:
         text = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    except RecursionError as exc:
+        expected = f"at most {limits.MAX_RECORD_BYTES} bytes and shallow nesting"
+        raise RecordValidationError.single(what, "too_large", expected) from exc
     except (TypeError, ValueError) as exc:
-        raise ValidationError(field="values", reason=f"{what} must be plain JSON") from exc
-    if len(text.encode()) > limits.MAX_RECORD_BYTES:
-        raise ValidationError(
-            field="values", reason=f"a record is at most {limits.MAX_RECORD_BYTES} bytes"
-        )
+        raise RecordValidationError.single(what, "invalid_json", "plain JSON values") from exc
+    size = len(text.encode())
+    if size > limits.MAX_RECORD_BYTES:
+        expected = f"at most {limits.MAX_RECORD_BYTES} bytes"
+        raise RecordValidationError.single(what, "too_large", expected, f"{size} bytes")
     return text
 
 
@@ -76,13 +79,16 @@ async def _reference_errors(
     agg: AggregatorService, project_id: str, definition: RecordTypeDef, data: Mapping[str, Any]
 ) -> list[RecordError]:
     errors: list[RecordError] = []
+    found: dict[str, tuple[dict[str, Any] | None, str]] = {}
     for field, path, target_id in _reference_ids(definition, data):
-        target = await agg.cache.get_record(target_id)
+        if target_id not in found:
+            target = await agg.cache.get_record(target_id)
+            target_type = await agg.cache.get_record_type(target["type_id"]) if target else None
+            found[target_id] = (target, target_type["name"] if target_type else "")
+        target, name = found[target_id]
         if target is None or target["project_id"] != project_id:
             errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
             continue
-        target_type = await agg.cache.get_record_type(target["type_id"])
-        name = target_type["name"] if target_type else ""
         declared = field.item.target_type if field.kind is FieldKind.LIST and field.item else None
         declared = declared or field.target_type
         if declared is not None and name.lower() != declared.lower():
@@ -118,8 +124,8 @@ async def _locate(
     elif upsert:
         key = normalize_key(handle.definition, values)
         if key is None:
-            raise ValidationError(
-                field="upsert", reason="an upsert needs a unique key and every key field set"
+            raise RecordValidationError.single(
+                "upsert", "key_required", "a unique key with every key field set"
             )
         existing = await agg.cache.find_record_by_key(handle.row["id"], key)
     else:
@@ -194,6 +200,9 @@ async def _write_locked(
                 f"a {handle.row['name']} with this key already exists: {clash['id']}"
             )
     record = await _persist(agg, handle, project_id, existing, stored, key_norm, author)
+    await agg.cache.set_record_violations(
+        record["id"], handle.row["id"], int(handle.row["version"]), list(violations)
+    )
     return WriteResult(record, existing is None, violations)
 
 
@@ -224,12 +233,25 @@ async def write_record(
     """Create, update (by id) or upsert (by unique key) one record; ``values`` is a patch."""
     await require_project(agg, project_id)
     try:
+        try:
+            return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
+        except ConflictError:
+            if not upsert or record_id is not None:
+                raise
+        # Another call took the key between our lookup and insert: join the record it made.
         return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
-    except ConflictError:
-        if not upsert or record_id is not None:
-            raise
-    # Another call took the key between our lookup and insert: join the record it made.
-    return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
+    except RecordValidationError as exc:
+        await record_history.log_failure(
+            agg,
+            project_id,
+            type_name,
+            values,
+            record_id=record_id,
+            upsert=upsert,
+            errors=exc.errors,
+            author=author,
+        )
+        raise
 
 
 async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[str, Any]:
@@ -273,7 +295,9 @@ async def link_record(
         kind = LinkType(link_type).value
     except ValueError as exc:
         allowed = ", ".join(t.value for t in LinkType)
-        raise ValidationError(field="link_type", reason=f"must be one of {allowed}") from exc
+        raise RecordValidationError.single(
+            "link_type", "invalid_link_type", f"one of {allowed}", link_type
+        ) from exc
     await _require_any_record(agg, record_id)
     await require_item(agg, item_id)
     if remove:

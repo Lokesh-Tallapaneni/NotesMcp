@@ -1,0 +1,92 @@
+"""Searching every project's records by the words in their text fields."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from veloce import TestClient
+
+from tests.records_shapes import book_types, job_types
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+def _project(client: TestClient, name: str) -> str:  # noqa: F811
+    return str(client.post("/api/v1/projects/create", json={"name": name}, headers=H).json()["id"])
+
+
+def _define(client: TestClient, project: str, types: dict[str, Any], *names: str) -> None:  # noqa: F811
+    for name in names:
+        body = {"project_id": project, "definition": types[name].to_json()}
+        assert client.post("/api/v1/record-types", json=body, headers=H).status_code == 200
+
+
+def _write(client: TestClient, project: str, type_name: str, values: dict) -> str:  # noqa: F811
+    body = {"project_id": project, "type_name": type_name, "values": values}
+    return str(client.post("/api/v1/records", json=body, headers=H).json()["record"]["id"])
+
+
+def _world(client: TestClient) -> dict[str, str]:  # noqa: F811
+    jobs, books = _project(client, "Jobs"), _project(client, "Books")
+    _define(client, jobs, job_types("enforce"), "Company", "Contact", "Job")
+    _define(client, books, book_types("enforce"), "Author", "Tag", "Book")
+    google = _write(
+        client, jobs, "Company", {"name": "Google", "notes": "Interviewed in Mountain View"}
+    )
+    _write(client, jobs, "Company", {"name": "Stripe"})
+    _write(client, jobs, "Job", {"title": "Backend Engineer", "company": google})
+    dune = _write(client, books, "Book", {"title": "Dune"})
+    return {"jobs": jobs, "books": books, "google": google, "dune": dune}
+
+
+def _search(client: TestClient, q: str, **extra: Any) -> dict[str, Any]:  # noqa: F811
+    query = "&".join([f"q={q}", *(f"{k}={v}" for k, v in extra.items())])
+    return dict(client.get(f"/api/v1/record-search?{query}", headers=H).json())
+
+
+def test_a_search_finds_records_in_any_project_by_their_text(client: TestClient) -> None:  # noqa: F811
+    world = _world(client)
+    found = _search(client, "GOOGLE")
+    assert found["total"] == 1
+    row = found["rows"][0]
+    assert row == {
+        "id": world["google"],
+        "title": "Google",
+        "type": "Company",
+        "project": {"id": world["jobs"], "name": "Jobs"},
+    }
+    assert _search(client, "dune")["rows"][0]["project"]["name"] == "Books"
+    assert _search(client, "mountain")["rows"][0]["title"] == "Google"
+
+
+def test_a_search_is_limited_and_says_how_many_matched(client: TestClient) -> None:  # noqa: F811
+    _world(client)
+    found = _search(client, "e", limit=2)
+    assert found["shown"] == 2 and found["total"] > 2
+
+
+def test_a_blank_or_unmatched_search_returns_nothing(client: TestClient) -> None:  # noqa: F811
+    _world(client)
+    assert _search(client, "zebra") == {"total": 0, "shown": 0, "rows": []}
+    assert _search(client, "%20%20")["rows"] == []
+
+
+def test_an_archived_record_does_not_turn_up(client: TestClient) -> None:  # noqa: F811
+    world = _world(client)
+    client.post(f"/api/v1/records/{world['dune']}/archive", json={}, headers=H)
+    assert _search(client, "dune")["rows"] == []
+
+
+def test_a_record_in_a_type_with_no_text_fields_is_never_a_result(client: TestClient) -> None:  # noqa: F811
+    project = _project(client, "Numbers")
+    definition = {"name": "Count", "purpose": "", "fields": [{"name": "n", "kind": "number"}]}
+    client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": definition}, headers=H
+    )
+    client.post(
+        "/api/v1/records",
+        json={"project_id": project, "type_name": "Count", "values": {"n": 5}},
+        headers=H,
+    )
+    assert _search(client, "5")["rows"] == []

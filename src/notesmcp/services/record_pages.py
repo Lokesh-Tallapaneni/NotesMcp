@@ -1,0 +1,164 @@
+"""What the record pages read: every project's types, and one record with its context."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import NotFoundError
+from notesmcp.core.records import FieldKind, RecordTypeDef
+from notesmcp.services.record_reads import _is_reference, _Reader, record_view
+from notesmcp.services.record_types import describe_types
+
+REFERRERS_SHOWN = 10
+
+
+async def overview(agg: AggregatorService) -> dict[str, Any]:
+    """Each project that has record types, with its types in the short form and their mode."""
+    projects: list[dict[str, Any]] = []
+    for project_id in await agg.cache.list_record_type_projects():
+        project = await agg.cache.get_project_row(project_id)
+        if project is None or project["archived"]:
+            continue
+        modes = {t["name"]: t["mode"] for t in await agg.cache.list_record_types(project_id)}
+        described = await describe_types(agg, project_id)
+        types = [{**entry, "mode": modes[entry["name"]]} for entry in described["types"]]
+        projects.append({"id": project_id, "name": project["name"], "types": types})
+    projects.sort(key=lambda p: str(p["name"]).lower())
+    return {"projects": projects}
+
+
+async def search_records(agg: AggregatorService, text: str, limit: int = 10) -> dict[str, Any]:
+    """Records of every project whose text fields contain the words, a few per type."""
+    words = text.strip()
+    if not words:
+        return {"total": 0, "shown": 0, "rows": []}
+    size = min(max(limit, 1), 50)
+    rows: list[dict[str, Any]] = []
+    total = 0
+    for project_id in await agg.cache.list_record_type_projects():
+        project = await agg.cache.get_project_row(project_id)
+        if project is None or project["archived"]:
+            continue
+        for type_row in await agg.cache.list_record_types(project_id):
+            definition = RecordTypeDef.from_json(type_row["schema"])
+            names = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
+            if not names:
+                continue
+            found, count = await agg.cache.list_records(
+                type_row["id"],
+                filters=[],
+                sort=None,
+                limit=size,
+                offset=0,
+                include_archived=False,
+                search=(words, names),
+            )
+            total += count
+            reader = _Reader(agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]})
+            for record in found:
+                if len(rows) < size:
+                    rows.append(
+                        {
+                            "id": record["id"],
+                            "title": await reader.title(record),
+                            "type": type_row["name"],
+                            "project": {"id": project_id, "name": project["name"]},
+                        }
+                    )
+    return {"total": total, "shown": len(rows), "rows": rows}
+
+
+async def record_page(agg: AggregatorService, record_id: str) -> dict[str, Any]:
+    """One record with its type, resolved references, what points at it, links and violations."""
+    record = await agg.cache.get_record(record_id)
+    type_row = await agg.cache.get_record_type(record["type_id"]) if record else None
+    if record is None or type_row is None:
+        raise NotFoundError(f"record not found: {record_id}")
+    definition = RecordTypeDef.from_json(type_row["schema"])
+    project = await agg.cache.get_project_row(record["project_id"])
+    reader = _Reader(agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]})
+    return {
+        "id": record_id,
+        "project": {"id": record["project_id"], "name": project["name"] if project else ""},
+        "type": {
+            "name": type_row["name"],
+            "purpose": type_row["purpose"],
+            "version": type_row["version"],
+            "mode": type_row["mode"],
+            "archived": type_row["archived"],
+            "key_fields": list(definition.key_fields),
+            "summary_fields": list(definition.summary_fields),
+            "fields": definition.to_json()["fields"],
+        },
+        "title": await reader.title(record),
+        "record": record_view(record),
+        "references": await _references(agg, reader, definition, record),
+        "referenced_by": await _referenced_by(agg, reader, record_id),
+        "links": await _links(agg, record_id),
+        "violations": await agg.cache.get_record_violations(record_id),
+    }
+
+
+async def _references(
+    agg: AggregatorService, reader: _Reader, definition: RecordTypeDef, record: dict[str, Any]
+) -> dict[str, list[dict[str, str]]]:
+    found: dict[str, list[dict[str, str]]] = {}
+    for field in definition.fields:
+        if not _is_reference(field):
+            continue
+        value = record["data"].get(field.name)
+        ids = value if isinstance(value, list) else [value]
+        entries = []
+        for target_id in [i for i in ids if isinstance(i, str)]:
+            target = await agg.cache.get_record(target_id)
+            if target is None:
+                continue
+            await reader.definition(target["type_id"])
+            entries.append(
+                {
+                    "id": target_id,
+                    "title": await reader.title(target),
+                    "type": reader.type_names.get(target["type_id"], ""),
+                }
+            )
+        found[field.name] = entries
+    return found
+
+
+async def _referenced_by(
+    agg: AggregatorService, reader: _Reader, record_id: str
+) -> list[dict[str, Any]]:
+    groups = []
+    for group in await agg.cache.count_referrers_by_field(record_id):
+        await reader.definition(group["type_id"])
+        rows, _ = await agg.cache.list_referrers(
+            record_id,
+            limit=REFERRERS_SHOWN,
+            include_archived=False,
+            type_id=group["type_id"],
+            field=group["field"],
+        )
+        groups.append(
+            {
+                "type": reader.type_names.get(group["type_id"], ""),
+                "field": group["field"],
+                "count": group["count"],
+                "items": [
+                    {"id": row["record_id"], "title": await reader.title_of(row["record_id"])}
+                    for row in rows
+                ],
+            }
+        )
+    return groups
+
+
+async def _links(agg: AggregatorService, record_id: str) -> list[dict[str, str]]:
+    links = []
+    for link in await agg.cache.list_record_item_links(record_id):
+        item = await agg.cache.get_item_row(link["item_id"])
+        if item is not None:
+            links.append(
+                {"item_id": link["item_id"], "title": item["title"], "link_type": link["link_type"]}
+            )
+    return links

@@ -131,6 +131,8 @@ class Settings(BaseSettings):
     # The most characters one record read may return; a larger one comes back empty with a hint
     # naming the filter or limit to add.
     records_max_response_chars: int = 20_000
+    # How long a rejected record write stays in the failure log before it ages out.
+    records_failure_retention_days: int = 30
     # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
     # session is a write-scope agent with its own per-process prefix.
     api_key: str | None = None

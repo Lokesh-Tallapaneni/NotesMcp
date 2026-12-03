@@ -48,12 +48,13 @@
     var d = found, tasks = d.items.filter(function (i) { return i.is_task; }), notes = d.items.filter(function (i) { return !i.is_task; });
     var chips = [["all", "Everything", d.items.length], ["tasks", "Tasks", tasks.length], ["notes", "Notes", notes.length]];
     if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
+    if (d.records && d.records.length) chips.push(["records", "Records", d.records.length]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
     $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
     var head = '<div class="s-a38e67e"><div class="tabs s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
       return '<button type="button" class="tab" role="tab" data-search-in="' + ch[0] + '" aria-selected="' + (searchIn === ch[0]) + '">' + ch[1] + '<span class="count">' + ch[2] + "</span></button>";
     }).join("") + '</div><label class="meta s-5b2be1d">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div class="s-a2f6666">' + freshness(d.searched_sources) + "</div>";
-    var shown = (searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items).slice();
+    var shown = (searchIn === "records" ? [] : searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items).slice();
     if (searchSort === "edited") shown.sort(function (a, b) { return String(b.updated_at || "") < String(a.updated_at || "") ? -1 : 1; });
     else if (searchSort === "due") shown.sort(function (a, b) { return String(a.due_at || "9999") < String(b.due_at || "9999") ? -1 : 1; });
     var body = "";
@@ -62,6 +63,11 @@
       body += '<div class="panel s-5ebb1a6"><div class="meta">Top result</div><div class="s-8a84800"><div><span class="s-3aab4a2">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title s-448b698" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta s-96ad609">' + [NM.srcTag(top.source, ""), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       body += section("Tasks", t) + section("Notes", n);
+    }
+    if ((searchIn === "all" || searchIn === "records") && d.records && d.records.length) {
+      body += '<div class="panel" data-section="records"><div class="u-pad-16"><h2 class="h2">Records <span class="meta">' + d.records_total + "</span></h2>" + d.records.map(function (r) {
+        return '<div class="row"><div class="grow"><a class="title" href="/record/' + encodeURIComponent(r.id) + '">' + NM.esc(r.title) + '</a><div class="meta">' + NM.esc(r.type) + " \u00b7 " + NM.esc(r.project.name) + "</div></div></div>";
+      }).join("") + "</div></div>";
     }
     if ((searchIn === "all" || searchIn === "remote") && d.remote_hits.length) {
       body += '<div class="panel s-ecdd34b"><div class="s-20fee6b"><h2 class="h2">Not synced yet</h2><span class="meta">Found by searching the source directly</span></div><p class="meta s-54eb290">These match but are not in NotesMCP because they sit in something you do not sync.</p>' + d.remote_hits.map(function (h, k) {
@@ -80,8 +86,13 @@
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div class="u-pad-16"><div class="skeleton s-a9c5e7e"></div></div>';
-    return NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true", { method: "POST", body: {} }).then(function (d) {
+    return Promise.all([
+      NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true", { method: "POST", body: {} }),
+      NM.api("/api/v1/record-search?q=" + encodeURIComponent(q) + "&limit=10")
+    ]).then(function (both) {
       if (mine !== newest) return;
+      var d = both[0];
+      d.records = both[1].rows; d.records_total = both[1].total;
       d.query = q; found = d; searchIn = "all"; renderSearch();
       var ids = d.items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; });
       if (ids.length) NM.statuses(ids).then(function (infos) { if (found === d) { d.statuses = infos; renderSearch(); } });

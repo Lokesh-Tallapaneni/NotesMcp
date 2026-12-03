@@ -164,8 +164,9 @@ async def test_describe_types_level_one_is_short(agg: AggregatorService) -> None
 
 async def test_describe_types_level_two_returns_one_type_only(agg: AggregatorService) -> None:
     project = await _project(agg)
-    await _define_jobs(agg, project)
+    rows = await _define_jobs(agg, project)
     described = await record_types.describe_types(agg, project, "job")
+    assert described["id"] == rows["Job"]["id"]
     assert described["name"] == "Job" and described["version"] == 1
     assert described["key_fields"] == ["company", "title"]
     assert described["summary_fields"] == ["title", "company", "status"]

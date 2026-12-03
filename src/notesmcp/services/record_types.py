@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -29,7 +29,15 @@ _TIGHTEN_UP = ("minimum", "min_length", "min_items")
 _TIGHTEN_DOWN = ("maximum", "max_length", "max_items")
 
 # A (type id, version) pair names one immutable definition, so a shared cache cannot go stale.
+MAX_CACHED_MODELS = 256
 _MODELS: dict[tuple[str, int], type[BaseModel]] = {}
+
+
+def remember_model(key: tuple[str, int], model: type[BaseModel]) -> None:
+    """Keep a compiled model, dropping the oldest ones past the cap."""
+    while len(_MODELS) >= MAX_CACHED_MODELS:
+        _MODELS.pop(next(iter(_MODELS)))
+    _MODELS[key] = model
 
 
 @dataclass(slots=True, frozen=True)
@@ -46,7 +54,8 @@ def _handle(row: dict[str, Any]) -> TypeHandle:
     key = (row["id"], int(row["version"]))
     model = _MODELS.get(key)
     if model is None:
-        model = _MODELS[key] = compile_record_model(definition)
+        model = compile_record_model(definition)
+        remember_model(key, model)
     return TypeHandle(row=row, definition=definition, model=model)
 
 
@@ -63,7 +72,10 @@ def _references(fields: tuple[FieldDef, ...], prefix: str = "") -> list[tuple[st
 
 
 async def _schema_problems(
-    agg: AggregatorService, project_id: str, type_def: RecordTypeDef
+    agg: AggregatorService,
+    project_id: str,
+    type_def: RecordTypeDef,
+    keep: frozenset[str] = frozenset(),
 ) -> list[RecordError]:
     problems = check_schema(type_def)
     name = type_def.name.strip()
@@ -71,7 +83,11 @@ async def _schema_problems(
         problems.append(
             RecordError("name", "invalid_name", f"1 to {MAX_TYPE_NAME_CHARS} characters", name)
         )
-    existing = {t["name"].lower(): t["name"] for t in await agg.cache.list_record_types(project_id)}
+    rows = await agg.cache.list_record_types(project_id, include_archived=True)
+    # An archived type stays a valid target only for references the type already had.
+    existing = {
+        t["name"].lower(): t["name"] for t in rows if not t["archived"] or t["name"].lower() in keep
+    }
     existing[name.lower()] = name
     for path, target in _references(type_def.fields):
         if target.lower() not in existing:
@@ -189,19 +205,17 @@ async def _new_keys(
     return keys
 
 
-async def _count_violations(agg: AggregatorService, type_id: str, type_def: RecordTypeDef) -> int:
+async def _validate_all(
+    agg: AggregatorService, type_id: str, type_def: RecordTypeDef
+) -> dict[str, list[dict[str, Any]]]:
+    """What every record breaking ``type_def`` breaks, by record id."""
     model = compile_record_model(type_def)
-    violating, offset = 0, 0
-    while True:
-        rows, total = await agg.cache.list_records(
-            type_id, filters=[], sort=None, limit=_PAGE, offset=offset, include_archived=True
-        )
-        violating += sum(
-            1 for r in rows if validate_record(type_def, r["data"], model=model).errors
-        )
-        offset += _PAGE
-        if offset >= total:
-            return violating
+    broken: dict[str, list[dict[str, Any]]] = {}
+    for record in await _all_records(agg, type_id):
+        errors = validate_record(type_def, record["data"], model=model).errors
+        if errors:
+            broken[record["id"]] = [e.as_dict() for e in errors]
+    return broken
 
 
 async def define_type(
@@ -215,16 +229,17 @@ async def define_type(
         raise ConflictError(
             f"a project holds at most {limits.MAX_RECORD_TYPES_PER_PROJECT} record types"
         )
-    return await agg.cache.create_record_type(
-        project_id=project_id,
-        name=type_def.name.strip(),
-        purpose=type_def.purpose,
-        schema_json=json.dumps(type_def.to_json()),
-        summary_fields=list(type_def.summary_fields),
-        key_fields=list(type_def.key_fields),
-        mode=type_def.mode,
-        author=author,
-    )
+    async with agg.cache.transaction():
+        return await agg.cache.create_record_type(
+            project_id=project_id,
+            name=type_def.name.strip(),
+            purpose=type_def.purpose,
+            schema_json=json.dumps(type_def.to_json()),
+            summary_fields=list(type_def.summary_fields),
+            key_fields=list(type_def.key_fields),
+            mode=type_def.mode,
+            author=author,
+        )
 
 
 async def _require_row(agg: AggregatorService, type_id: str) -> dict[str, Any]:
@@ -246,25 +261,16 @@ async def edit_type(
     row = await _require_row(agg, type_id)
     if type_def.name != row["name"]:
         _raise_if([RecordError("name", "immutable_name", row["name"], type_def.name)])
-    _raise_if(await _schema_problems(agg, row["project_id"], type_def))
-    compile_record_model(type_def)
     old = RecordTypeDef.from_json(row["schema"])
+    keep = frozenset(target.lower() for _, target in _references(old.fields))
+    _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
+    compile_record_model(type_def)
     changes = _diff(old, type_def)
     breaking = [sentence for is_breaking, sentence in changes if is_breaking]
-    if breaking:
-        affected = await _count_violations(agg, type_id, type_def)
-        listed = "; ".join(breaking)
-        if affected and type_def.mode == "enforce":
-            raise ConflictError(
-                f"this edit would break {affected} record(s) ({listed}); "
-                "switch the type to report mode first, then edit"
-            )
-        if affected and not confirm_breaking:
-            raise ConflictError(
-                f"this edit would break {affected} record(s) ({listed}); confirm to apply it"
-            )
     summary = "; ".join(sentence for _, sentence in changes) or "No changes"
     async with agg.cache.transaction():
+        broken = await _validate_all(agg, type_id, type_def)
+        _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
         rekey = None
         if old.key_fields != type_def.key_fields:
             rekey = await _new_keys(agg, type_id, type_def)
@@ -279,7 +285,47 @@ async def edit_type(
         )
         if rekey is not None:
             await agg.cache.rekey_records(type_id, rekey)
+        version = int(updated["version"])
+        await agg.cache.replace_type_violations(type_id, version, broken)
+        await agg.cache.stamp_validated_version(type_id, version)
     return updated
+
+
+def _check_edit_allowed(
+    old: RecordTypeDef,
+    new: RecordTypeDef,
+    breaking: list[str],
+    affected: int,
+    confirmed: bool,
+) -> None:
+    """Refuse an edit that would break records unless it is confirmed or the type only reports."""
+    if not affected:
+        return
+    listed = "; ".join(breaking)
+    if breaking and new.mode == "enforce":
+        raise ConflictError(
+            f"this edit would break {affected} record(s) ({listed}); "
+            "switch the type to report mode first, then edit"
+        )
+    if breaking and not confirmed:
+        raise ConflictError(
+            f"this edit would break {affected} record(s) ({listed}); confirm to apply it"
+        )
+    if new.mode == "enforce" and old.mode != "enforce":
+        raise ConflictError(
+            f"{affected} record(s) break this type; fix them first, or keep it in report mode"
+        )
+
+
+async def set_mode(
+    agg: AggregatorService, type_id: str, mode: str, *, author: str
+) -> dict[str, Any]:
+    """Switch a type between report and enforce; enforce is refused while records break it."""
+    if mode not in ("report", "enforce"):
+        raise RecordValidationError.single("mode", "invalid_mode", "report or enforce", mode)
+    row = await _require_row(agg, type_id)
+    current = RecordTypeDef.from_json(row["schema"])
+    return await edit_type(agg, type_id, replace(current, mode=mode), author=author)  # type: ignore[arg-type]
 
 
 async def archive_type(agg: AggregatorService, type_id: str) -> None:
@@ -302,10 +348,12 @@ async def describe_types(
     """Level one lists the project's types briefly; naming a type returns its full definition."""
     await require_project(agg, project_id)
     counts = await agg.cache.count_records(project_id)
+    broken = await agg.cache.count_violations(project_id)
     if type_name is not None:
         handle = await require_type(agg, project_id, type_name)
         row, definition = handle.row, handle.definition
-        return {
+        described: dict[str, Any] = {
+            "id": row["id"],
             "name": row["name"],
             "purpose": row["purpose"],
             "version": row["version"],
@@ -315,18 +363,22 @@ async def describe_types(
             "fields": definition.to_json()["fields"],
             "records": counts.get(row["id"], 0),
         }
+        if broken.get(row["id"]):
+            described["violations"] = broken[row["id"]]
+        return described
     rows = await agg.cache.list_record_types(project_id)
     names = {r["name"].lower(): r["name"] for r in rows}
     types = []
     for row in rows:
         definition = RecordTypeDef.from_json(row["schema"])
         targets = {names.get(t.lower(), t) for _, t in _references(definition.fields)}
-        types.append(
-            {
-                "name": row["name"],
-                "purpose": row["purpose"],
-                "records": counts.get(row["id"], 0),
-                "points_to": sorted(targets),
-            }
-        )
+        entry: dict[str, Any] = {
+            "name": row["name"],
+            "purpose": row["purpose"],
+            "records": counts.get(row["id"], 0),
+            "points_to": sorted(targets),
+        }
+        if broken.get(row["id"]):
+            entry["violations"] = broken[row["id"]]
+        types.append(entry)
     return {"types": types}

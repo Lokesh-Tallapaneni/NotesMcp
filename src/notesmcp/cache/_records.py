@@ -42,7 +42,10 @@ def _record_row(row: aiosqlite.Row) -> dict[str, Any]:
 
 
 def _where(
-    type_id: str, filters: Sequence[tuple[str, str, Any]], include_archived: bool
+    type_id: str,
+    filters: Sequence[tuple[str, str, Any]],
+    include_archived: bool,
+    search: tuple[str, Sequence[str]] | None = None,
 ) -> tuple[str, list[Any]]:
     clauses = ["type_id = ?"]
     params: list[Any] = [type_id]
@@ -55,6 +58,14 @@ def _where(
         else:
             clauses.append(f"{column} {_COMPARE[op]} ?")
         params.extend([_path(field), int(value) if isinstance(value, bool) else value])
+    if search is not None and search[1]:
+        text, names = search
+        marks = ",".join("?" * len(names))
+        clauses.append(
+            "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
+            f"AND key IN ({marks}) AND instr(lower(value), lower(?)) > 0)"
+        )
+        params.extend([*names, text])
     return " AND ".join(clauses), params
 
 
@@ -105,10 +116,7 @@ class RecordsMixin:
             )
         except sqlite3.IntegrityError as e:
             raise ConflictError(f"a record type named {name!r} already exists here") from e
-        await conn.execute(
-            "INSERT INTO record_type_versions VALUES (?, 1, ?, 'Created', ?, ?)",
-            (type_id, schema_json, author, now),
-        )
+        await self._write_type_version(type_id, 1, schema_json, "Created", author, now)
         created = await self.get_record_type(type_id)
         assert created is not None
         return created
@@ -116,6 +124,12 @@ class RecordsMixin:
     async def get_record_type(self, type_id: str) -> dict[str, Any] | None:
         row = await self._one("SELECT * FROM record_types WHERE id = ?", (type_id,))
         return None if row is None else _type_row(row)
+
+    async def list_record_type_projects(self) -> list[str]:
+        """Ids of the projects that have at least one active record type."""
+        sql = "SELECT DISTINCT project_id FROM record_types WHERE archived = 0"
+        async with self._require_conn().execute(sql) as cur:
+            return [str(row["project_id"]) async for row in cur]
 
     async def find_record_type(self, project_id: str, name: str) -> dict[str, Any] | None:
         """The active type with this name in the project, matched case-insensitively."""
@@ -158,9 +172,8 @@ class RecordsMixin:
         )
         updated = await self.get_record_type(type_id)
         assert updated is not None
-        await conn.execute(
-            "INSERT INTO record_type_versions VALUES (?, ?, ?, ?, ?, ?)",
-            (type_id, updated["version"], schema_json, summary, author, now),
+        await self._write_type_version(
+            type_id, int(updated["version"]), schema_json, summary, author, now
         )
         return updated
 
@@ -239,10 +252,15 @@ class RecordsMixin:
         limit: int,
         offset: int,
         include_archived: bool,
+        search: tuple[str, Sequence[str]] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Rows and the total match count; filter and sort field names are validated by callers."""
+        """Rows and the total match count; filter and sort field names are validated by callers.
+
+        ``search`` is ``(words, text field names)``: a record matches when one of those fields
+        contains the words, ignoring case.
+        """
         conn = self._require_conn()
-        where, params = _where(type_id, filters, include_archived)
+        where, params = _where(type_id, filters, include_archived, search)
         async with conn.execute(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
         order, order_params = "created_at, id", []
@@ -288,21 +306,42 @@ class RecordsMixin:
             [(record_id, field, target) for field, target in refs],
         )
 
+    async def _write_type_version(
+        self, type_id: str, version: int, schema_json: str, summary: str, author: str, now: str
+    ) -> None:
+        await self._require_conn().execute(
+            "INSERT INTO record_type_versions VALUES (?, ?, ?, ?, ?, ?)",
+            (type_id, version, schema_json, summary, author, now),
+        )
+
     async def list_referrers(
-        self, record_id: str, *, limit: int
+        self,
+        record_id: str,
+        *,
+        limit: int,
+        include_archived: bool = True,
+        type_id: str | None = None,
+        field: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Records pointing at this record, as ``{record_id, field, type_id}``, and the total."""
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT COUNT(*) AS n FROM record_refs WHERE target_id = ?", (record_id,)
-        ) as cur:
+        where, params = "r.target_id = ?", [record_id]
+        if not include_archived:
+            where += " AND x.archived = 0"
+        if type_id is not None:
+            where += " AND x.type_id = ?"
+            params.append(type_id)
+        if field is not None:
+            where += " AND r.field = ?"
+            params.append(field)
+        join = "FROM record_refs r JOIN records x ON x.id = r.record_id"
+        async with conn.execute(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
         sql = (
             "SELECT r.record_id AS record_id, r.field AS field, x.type_id AS type_id "
-            "FROM record_refs r JOIN records x ON x.id = r.record_id "
-            "WHERE r.target_id = ? ORDER BY x.created_at, x.id LIMIT ?"
+            f"{join} WHERE {where} ORDER BY x.created_at, x.id LIMIT ?"
         )
-        async with conn.execute(sql, (record_id, limit)) as cur:
+        async with conn.execute(sql, [*params, limit]) as cur:
             return [dict(row) async for row in cur], total
 
     async def count_referrers_by_field(self, record_id: str) -> list[dict[str, Any]]:

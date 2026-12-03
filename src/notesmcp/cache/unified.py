@@ -34,6 +34,7 @@ from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._purge import PurgeMixin
+from notesmcp.cache._record_history import RecordHistoryMixin
 from notesmcp.cache._records import RecordsMixin
 from notesmcp.cache._recurrence import RecurrenceMixin
 from notesmcp.cache._relationships import RelationshipsMixin
@@ -73,6 +74,7 @@ class UnifiedCache(
     PlansMixin,
     PrioritiesMixin,
     RecordsMixin,
+    RecordHistoryMixin,
     RecurrenceMixin,
     PurgeMixin,
     SavedViewsMixin,

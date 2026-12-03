@@ -365,6 +365,7 @@ def _normalize_part(field: FieldDef | None, value: Any) -> str | None:
         text = unicodedata.normalize("NFKC", value).strip()
         if not text:
             return None
+        text = text.replace("%", "%25").replace(KEY_SEPARATOR, "%1F")
         return text if field is not None and field.kind is FieldKind.REFERENCE else text.casefold()
     return repr(value)
 

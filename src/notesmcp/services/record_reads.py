@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError, RecordValidationError
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services.record_types import TypeHandle, require_type
 
@@ -30,6 +31,15 @@ _FILTERABLE = frozenset(
 )
 _OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains"})
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains"]
+
+
+def _is_reference(field: FieldDef | None) -> bool:
+    """A reference field, or a list whose items are references."""
+    if field is None:
+        return False
+    if field.kind is FieldKind.REFERENCE:
+        return True
+    return field.kind is FieldKind.LIST and field.item is not None and _is_reference(field.item)
 
 
 @dataclass(slots=True, frozen=True)
@@ -86,7 +96,7 @@ class _Reader:
             field, value = definition.field(name), record["data"].get(name)
             if field is None or value is None:
                 continue
-            if field.kind is FieldKind.REFERENCE:
+            if _is_reference(field):
                 row[name] = await self.reference(field, value)
             elif isinstance(value, str) and len(value) > CLIP_CHARS:
                 row[name] = value[:CLIP_CHARS] + "…"
@@ -121,14 +131,16 @@ class _Reader:
 
     async def referenced_by(self, record_id: str) -> list[dict[str, Any]]:
         counts = await self.agg.cache.count_referrers_by_field(record_id)
-        referrers, _ = await self.agg.cache.list_referrers(record_id, limit=_REFERRER_SCAN)
         entries = []
         for group in counts:
-            titles: list[str] = []
-            for row in referrers:
-                same_group = (row["type_id"], row["field"]) == (group["type_id"], group["field"])
-                if same_group and len(titles) < PREVIEW_ITEMS:
-                    titles.append(await self.title_of(row["record_id"]))
+            referrers, _ = await self.agg.cache.list_referrers(
+                record_id,
+                limit=PREVIEW_ITEMS,
+                include_archived=False,
+                type_id=group["type_id"],
+                field=group["field"],
+            )
+            titles = [await self.title_of(row["record_id"]) for row in referrers]
             await self.definition(group["type_id"])
             entries.append(
                 {
@@ -139,6 +151,16 @@ class _Reader:
                 }
             )
         return entries
+
+
+async def compact_record(
+    agg: AggregatorService, handle: TypeHandle, record: Mapping[str, Any]
+) -> dict[str, Any]:
+    """One record as the compact row a list shows: its id and the type's summary fields."""
+    reader = _Reader(
+        agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
+    )
+    return await reader.compact(handle.definition, record, handle.definition.summary_fields)
 
 
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -152,25 +174,43 @@ def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _decode_cursor(cursor: str | None) -> int:
+def _fingerprint(*parts: Any) -> str:
+    """A short digest of the query a cursor belongs to."""
+    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def _decode_cursor(cursor: str | None, fingerprint: str) -> int:
     if cursor is None:
         return 0
     try:
-        label, _, number = base64.urlsafe_b64decode(cursor.encode()).decode().partition(":")
-        offset = int(number)
+        label, offset_text, query = base64.urlsafe_b64decode(cursor.encode()).decode().split(":")
+        offset = int(offset_text)
     except (ValueError, UnicodeError) as exc:
-        raise ValidationError(field="cursor", reason="not a cursor from an earlier read") from exc
-    if label != "o" or offset < 0:
-        raise ValidationError(field="cursor", reason="not a cursor from an earlier read")
+        raise _bad_cursor() from exc
+    if label != "o" or offset < 0 or query != fingerprint:
+        raise _bad_cursor()
     return offset
 
 
-def _encode_cursor(offset: int) -> str:
-    return base64.urlsafe_b64encode(f"o:{offset}".encode()).decode()
+def _bad_cursor() -> RecordValidationError:
+    return RecordValidationError.single(
+        "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
+    )
 
 
-def _field_names(definition: RecordTypeDef) -> str:
-    return ", ".join(f.name for f in definition.fields)
+def _encode_cursor(offset: int, fingerprint: str) -> str:
+    return base64.urlsafe_b64encode(f"o:{offset}:{fingerprint}".encode()).decode()
+
+
+def _names(definition: RecordTypeDef) -> list[str]:
+    return [f.name for f in definition.fields]
+
+
+def _unknown_field(definition: RecordTypeDef, path: str, name: str) -> RecordValidationError:
+    names = _names(definition)
+    return RecordValidationError.single(
+        path, "unknown_field", f"one of: {', '.join(names)}", name, names
+    )
 
 
 def _check_filters(
@@ -181,37 +221,46 @@ def _check_filters(
         field = definition.field(condition.field)
         where = f"filters[{index}]"
         if field is None or field.kind not in _FILTERABLE:
-            reason = f"unknown field {condition.field!r}; fields are: {_field_names(definition)}"
-            raise ValidationError(field=f"{where}.field", reason=reason)
+            raise _unknown_field(definition, f"{where}.field", condition.field)
         if condition.op not in _OPERATORS or (
             condition.op == "contains" and field.kind is not FieldKind.TEXT
         ):
-            raise ValidationError(
-                field=f"{where}.op", reason="use eq, ne, lt, lte, gt, gte, or contains on text"
+            raise RecordValidationError.single(
+                f"{where}.op",
+                "invalid_operator",
+                "eq, ne, lt, lte, gt, gte, or contains on text",
+                condition.op,
             )
         if not isinstance(condition.value, str | int | float | bool):
-            raise ValidationError(
-                field=f"{where}.value", reason="must be one text, number or true/false value"
+            raise RecordValidationError.single(
+                f"{where}.value",
+                "invalid_value",
+                "one text, number or true/false value",
+                _short(condition.value),
             )
         checked.append((condition.field, condition.op, condition.value))
     return checked
 
 
-def _check_names(
-    definition: RecordTypeDef, names: Sequence[str], where: str, allowed: Sequence[str] = ()
-) -> None:
+def _short(value: Any) -> Any:
+    return (
+        value
+        if value is None or isinstance(value, str | int | float | bool)
+        else type(value).__name__
+    )
+
+
+def _check_names(definition: RecordTypeDef, names: Sequence[str], where: str) -> None:
     for name in names:
-        if name not in allowed and definition.field(name) is None:
-            reason = f"unknown field {name!r}; fields are: {_field_names(definition)}"
-            raise ValidationError(field=where, reason=reason)
+        if definition.field(name) is None:
+            raise _unknown_field(definition, where, name)
 
 
 def _check_include(definition: RecordTypeDef, include: Sequence[str]) -> None:
     for name in include:
-        field = definition.field(name)
-        if name != "referenced_by" and (field is None or field.kind is not FieldKind.REFERENCE):
-            raise ValidationError(
-                field="include", reason=f"{name!r} is not a reference field; or use 'referenced_by'"
+        if name != "referenced_by" and not _is_reference(definition.field(name)):
+            raise RecordValidationError.single(
+                "include", "invalid_include", "a reference field, or 'referenced_by'", name
             )
 
 
@@ -259,8 +308,12 @@ async def find_records(
     limit: int = limits.RECORD_DEFAULT_LIMIT,
     cursor: str | None = None,
     include_archived: bool = False,
+    q: str | None = None,
 ) -> dict[str, Any]:
-    """Read records of one type as small rows; ``record_id`` returns one full record instead."""
+    """Read records of one type as small rows; ``record_id`` returns one full record instead.
+
+    ``q`` keeps the records whose text fields contain those words (any case).
+    """
     handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _check_include(definition, include)
@@ -269,11 +322,17 @@ async def find_records(
         response = await _one(reader, handle, record_id, include)
     else:
         if limit < 1:
-            raise ValidationError(field="limit", reason="must be at least 1")
+            raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
         _check_names(definition, [sort] if sort else [], "sort")
         _check_names(definition, fields or [], "fields")
         conditions = _check_filters(definition, filters)
-        offset = _decode_cursor(cursor)
+        words = (q or "").strip()
+        text_fields = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
+        query = _fingerprint(
+            handle.row["id"], conditions, sort, descending, include_archived, words
+        )
+
+        offset = _decode_cursor(cursor, query)
         size = min(limit, limits.RECORD_MAX_LIMIT)
         stored, total = await agg.cache.list_records(
             handle.row["id"],
@@ -282,6 +341,7 @@ async def find_records(
             limit=size,
             offset=offset,
             include_archived=include_archived,
+            search=(words, text_fields) if words else None,
         )
         names = list(fields) if fields else list(definition.summary_fields)
         rows = []
@@ -292,7 +352,7 @@ async def find_records(
         response = {
             "total": total,
             "shown": len(rows),
-            "next": _encode_cursor(offset + len(stored)) if more else None,
+            "next": _encode_cursor(offset + len(stored), query) if more else None,
             "rows": rows,
         }
     cap = agg.settings.records_max_response_chars

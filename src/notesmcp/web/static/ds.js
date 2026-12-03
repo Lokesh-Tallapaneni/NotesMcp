@@ -157,6 +157,7 @@
           var e = new Error(NM.errorText(r.status, data));
           e.status = r.status;
           e.code = data && data.code;
+          e.details = data && data.details;
           throw e;
         }
         return data;
