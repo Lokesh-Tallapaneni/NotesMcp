@@ -219,9 +219,16 @@ def test_record_types_and_records_change_through_the_manage_routes() -> None:
     )
 
 
+def test_the_all_agents_messages_are_the_messages_read_without_a_peer() -> None:
+    assert one("NM.server.agents.messages(30)") == _call(
+        "/api/v1/agents/messages?limit=30", None, None
+    )
+
+
 def test_the_removed_client_methods_are_gone() -> None:
     gone = [
         "pins.list",
+        "agents.thread",
         "sources.syncSource",
         "sources.syncAllAndWait",
         "records.createType",
