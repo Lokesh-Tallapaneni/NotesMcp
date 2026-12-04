@@ -700,6 +700,135 @@ class TaskStatusesResponse(RootModel[dict[str, TaskStatusResponse]]):
 
 
 # ---------------------------------------------------------------------------
+# Today page and navigation
+# ---------------------------------------------------------------------------
+
+
+class PlanResponse(WireModel):
+    """The day a task is planned for, and whether it is an evening plan."""
+
+    day: str
+    evening: bool
+
+
+class PlannedTaskRowResponse(TaskRowResponse):
+    plan: PlanResponse
+
+
+class HoldingUpResponse(WireModel):
+    """One task in the longest chain of tasks waiting on each other."""
+
+    id: str
+    title: str
+    done: bool
+
+
+class TodayWeekResponse(WireModel):
+    done: int
+    done_last_week: int
+    done_unreviewed: int
+    overdue: int
+    open: int
+
+
+class ProjectTallyResponse(WireModel):
+    """Open, overdue, waiting and done task counts for one project name."""
+
+    project: str
+    open: int
+    overdue: int
+    waiting: int
+    done: int
+
+
+class RecentEntryResponse(WireModel):
+    kind: str
+    item_id: str
+    item_title: str
+    at: str
+
+
+class BackFromSnoozeResponse(WireModel):
+    id: str
+    title: str
+    source: str
+    done: bool
+
+
+class PinnedNoteResponse(WireModel):
+    id: str
+    title: str
+    updated_at: str
+
+
+class TodayViewResponse(WireModel):
+    """Everything the Today page renders."""
+
+    date: str
+    act_now: list[TaskRowResponse]
+    overdue_total: int
+    overdue_hidden: int
+    planned: list[PlannedTaskRowResponse]
+    planned_evening: list[PlannedTaskRowResponse]
+    holding_up: list[HoldingUpResponse]
+    rest_of_week: list[TaskRowResponse]
+    week: TodayWeekResponse
+    by_project: list[ProjectTallyResponse]
+    created_per_day: dict[str, int]
+    done_per_day: dict[str, int]
+    recent: list[RecentEntryResponse]
+    back_from_snooze: list[BackFromSnoozeResponse]
+    pinned_notes: list[PinnedNoteResponse]
+
+
+class DayEntryResponse(WireModel):
+    id: str
+    title: str
+    due_at: str | None
+
+
+class SlippedEntryResponse(DayEntryResponse):
+    # True when the task was due (not just planned) on or before today.
+    deadline: bool
+
+
+class CloseTheDayResponse(WireModel):
+    date: str
+    done: list[DayEntryResponse]
+    slipped: list[SlippedEntryResponse]
+    tomorrow: list[DayEntryResponse]
+
+
+class NavSourceResponse(WireModel):
+    name: str
+    state: str
+    last_sync_age_secs: int | None
+    is_remote: bool
+
+
+class NavCountsResponse(WireModel):
+    """Sidebar badges and the per-source status list."""
+
+    inbox: int
+    review: int
+    unsorted: int
+    tasks: int
+    notes: int
+    today: int
+    sources: list[NavSourceResponse]
+    sources_attention: int
+    timezone: str
+    timezone_source: str
+
+
+class NavAboutResponse(WireModel):
+    """The newest release heading and its bullet lines (empty when there is no note)."""
+
+    release: str
+    notes: list[str]
+
+
+# ---------------------------------------------------------------------------
 # Small utility responses
 # ---------------------------------------------------------------------------
 
@@ -843,10 +972,14 @@ __all__ = [
     "AgentRecvResponse",
     "AgentRegisterResponse",
     "AgentResponse",
+    "BackFromSnoozeResponse",
     "BackendSyncResponse",
     "BulkResultResponse",
+    "CloseTheDayResponse",
+    "DayEntryResponse",
     "ErrorResponse",
     "HealthCheckResponse",
+    "HoldingUpResponse",
     "ItemDetailResponse",
     "ItemQueryRequest",
     "ItemResponse",
@@ -854,15 +987,24 @@ __all__ = [
     "LinkOkResponse",
     "LinkedItemResponse",
     "LinksListResponse",
+    "NavAboutResponse",
+    "NavCountsResponse",
+    "NavSourceResponse",
     "NextDueResponse",
     "OkDetailResponse",
     "OkResponse",
+    "PinnedNoteResponse",
+    "PlanResponse",
+    "PlannedTaskRowResponse",
     "ProjectResponse",
+    "ProjectTallyResponse",
     "ProjectTaskFiguresResponse",
     "ProjectsListResponse",
     "RecentActivityResponse",
+    "RecentEntryResponse",
     "ReviewResponse",
     "SkippedItemResponse",
+    "SlippedEntryResponse",
     "SourceCardResponse",
     "SourceStatusResponse",
     "SourcesListResponse",
@@ -876,6 +1018,8 @@ __all__ = [
     "TasksByProjectResponse",
     "TasksViewResponse",
     "TodayResponse",
+    "TodayViewResponse",
+    "TodayWeekResponse",
     "UnlinkResponse",
     "WireModel",
 ]
