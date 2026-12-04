@@ -37,12 +37,4 @@ async def post_update(
     return await service.post_update(agg, project_id, body=body, health=health, author=author)
 
 
-@router.post("/{project_id}/target", dependencies=[needs_scope("write")])
-async def set_target(
-    agg: _Agg, project_id: str, target: Annotated[str | None, Body(None, embed=True)] = None
-) -> dict[str, str | None]:
-    """Set the project's target date (a date or plain words); null clears it."""
-    return {"target_at": await service.set_target(agg, project_id, target)}
-
-
 __all__ = ["router"]

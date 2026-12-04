@@ -11,6 +11,8 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.models import Project
 from notesmcp.operations.serialization import serialize_project
+from notesmcp.security.scope import require_scope
+from notesmcp.services import project_updates
 from notesmcp.services import projects as projects_service
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
@@ -20,6 +22,7 @@ from notesmcp.web.schemas import (
     ProjectResponse,
     ProjectRestoreResponse,
     ProjectsListResponse,
+    ProjectTargetResponse,
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -104,19 +107,22 @@ async def unarchive_project(
         "- action=rename: requires project_id and name\n"
         '- action=move: needs project_id; parent_id re-parents (omit/"" = root)\n'
         "- action=archive: requires project_id; items remain but hide from default reads\n"
+        "- action=target: requires project_id; target is a date or plain words ('2030-06-30', "
+        "'end of next month'); omit or pass \"\" to clear it; returns {target_at}\n"
         "Example: create → {action: 'create', name: 'Q3'}."
     ),
 )
 async def manage_project(
     svc: Annotated[WriteService, Depends(get_service)],
-    action: Annotated[Literal["create", "rename", "move", "archive"], Body(embed=True)],
+    action: Annotated[Literal["create", "rename", "move", "archive", "target"], Body(embed=True)],
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     clear_parent: Annotated[bool, Body(False, embed=True)] = False,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ProjectResponse | OkResponse:
-    """Consolidated project verb (create/rename/move/archive stay HTTP-only)."""
+    target: Annotated[str | None, Body(None, embed=True)] = None,
+) -> ProjectResponse | OkResponse | ProjectTargetResponse:
+    """Consolidated project verb (create/rename/move/archive/target)."""
     # Empty string on parent_id = root, as the tool description promises.
     # Sugar for the explicit clear_parent boolean; also normalises the create
     # path so `parent_id=""` doesn't fall through to a NotFoundError on
@@ -124,6 +130,10 @@ async def manage_project(
     if parent_id == "":
         parent_id = None
         clear_parent = True
+    if action == "target":
+        require_scope("write")  # the target is written to the cache directly, not by a guarded call
+    if target is not None and action != "target":
+        raise ValidationError(field="target", reason="only applies to action=target")
     if action == "create":
         if not name:
             raise ValidationError(field="name", reason="required for action=create")
@@ -134,6 +144,11 @@ async def manage_project(
     if not project_id:
         raise ValidationError(field="project_id", reason=f"required for action={action}")
     pid = ProjectId(project_id)
+    if action == "target":
+        agg = require_aggregator(svc, what="a project target")
+        return ProjectTargetResponse(
+            target_at=await project_updates.set_target(agg, project_id, target)
+        )
     if action == "rename":
         if not name:
             raise ValidationError(field="name", reason="required for action=rename")

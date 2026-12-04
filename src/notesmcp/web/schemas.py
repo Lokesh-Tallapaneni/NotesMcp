@@ -93,6 +93,12 @@ class ProjectResponse(BaseModel):
     updated_at: IsoDatetime
 
 
+class ProjectTargetResponse(BaseModel):
+    """A project's stored target date (ISO), or null once cleared."""
+
+    target_at: str | None
+
+
 class ProjectRestoreResponse(ProjectResponse):
     """A restored project; ``moved_to_root`` is true when its parent was archived or gone."""
 
