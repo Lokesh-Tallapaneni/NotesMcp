@@ -101,9 +101,7 @@ async def test_update_item_conflict_carries_the_current_value() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "tool", ["add_comment", "set_assignee", "set_remote_status", "manage_label"]
-)
+@pytest.mark.parametrize("tool", ["add_comment", "update_item"])
 async def test_remote_write_tools_take_expected_updated_at(tool: str) -> None:
     server = await make_server(await make_service())
     resp = await server.handle_message(
@@ -113,11 +111,23 @@ async def test_remote_write_tools_take_expected_updated_at(tool: str) -> None:
     assert "expected_updated_at" in schemas[tool]["properties"]
 
 
+async def test_the_remote_field_tools_are_gone_and_update_item_takes_their_fields() -> None:
+    server = await make_server(await make_service())
+    resp = await server.handle_message(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    )
+    schemas = {t["name"]: t["inputSchema"] for t in resp["result"]["tools"]}
+    assert not {"set_assignee", "set_remote_status", "manage_label"} & set(schemas)
+    assert {"assignee", "status", "add_labels", "remove_labels"} <= set(
+        schemas["update_item"]["properties"]
+    )
+
+
 async def test_a_stale_local_assignee_is_a_409_with_the_current_value() -> None:
     server = await make_server(await make_service())
     item_id, old, current = await _stale_item(server)
     is_error, payload = await _raw(
-        server, "set_assignee", item_id=item_id, assignee="bob", expected_updated_at=old
+        server, "update_item", item_id=item_id, assignee="bob", expected_updated_at=old
     )
     assert is_error and payload["code"] == "conflict"
     assert payload["details"]["current_updated_at"] == current

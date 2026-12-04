@@ -1,7 +1,7 @@
 """One route edits an item's fields; the single-purpose edit routes are gone.
 
 Completion, snooze, due, project, body and tags are all fields of ``PATCH /items/{id}``. Routes
-that are not field edits (assignee, labels, status, comments, duplicate, the body checkbox,
+that are not field edits (comments, duplicate, the body checkbox,
 archive and restore) stay, and every item write either takes ``expected_updated_at`` or is listed
 here with the reason it does not.
 """
@@ -91,7 +91,7 @@ def _item_writes(spec: dict[str, Any]) -> dict[str, bool]:
 
 def test_every_item_write_takes_the_conflict_check_or_is_listed(client: TestClient) -> None:
     writes = _item_writes(client.get("/openapi.json").json())
-    assert len(writes) >= 8, "the OpenAPI walk found too few item writes"
+    assert len(writes) >= 5, "the OpenAPI walk found too few item writes"
     unchecked = sorted(
         key
         for key, has in writes.items()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
@@ -984,6 +984,24 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
             field_updates={"updated_at": self._clock().isoformat()},
             remote_kwargs={},
         )
+
+    async def check_provider_writes(
+        self,
+        item_id: ItemId,
+        ops: Sequence[str],
+        *,
+        assignee: str | None = None,
+        expected_updated_at: datetime | None = None,
+    ) -> None:
+        """Refuse, before anything is written, provider writes that the item or a rule rules out."""
+        row = await self._require_item(str(item_id))
+        for op in ops:
+            if op == "set_assignee" and is_local(str(row["source"])):
+                validate_assignee(assignee)
+                continue
+            self._require_provider_item(row, op)
+            await self._guard_row(row, op)
+        self._check_expected(row, expected_updated_at)
 
     async def set_remote_status(
         self, item_id: ItemId, status: str, *, expected_updated_at: datetime | None = None

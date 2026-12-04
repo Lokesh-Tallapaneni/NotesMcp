@@ -48,11 +48,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/items", tags=["items"])
 
 
-async def _written(svc: WriteService, item: Item, body: str | None) -> ItemResponse:
+async def _written(
+    svc: WriteService, item: Item, body: str | None, notes: list[str] | None = None
+) -> ItemResponse:
     """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
     warnings = (
         await svc.wikilink_warnings(body) if body and isinstance(svc, AggregatorService) else []
-    )
+    ) + (notes or [])
     pinned = str(item.id) in await pins.pinned_among(svc, [str(item.id)])
     return serialize_item(item, pinned=pinned).model_copy(update={"warnings": warnings})
 
@@ -343,6 +345,10 @@ async def update_item(
     plan: Annotated[str | None, Body(None, embed=True)] = None,
     plan_evening: Annotated[bool, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
+    assignee: Annotated[str | None, Body(None, embed=True)] = None,
+    status: Annotated[str | None, Body(None, embed=True)] = None,
+    add_labels: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    remove_labels: Annotated[list[str] | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
@@ -352,6 +358,7 @@ async def update_item(
     delegates to the existing service method, so there is no duplicated business logic.
     """
     require_scope("write")  # an edit that names no field would otherwise reach no guarded call
+    notes: list[str] = []
     item = await update_item_fields(
         svc,
         item_id,
@@ -375,8 +382,13 @@ async def update_item(
         plan=plan,
         plan_evening=plan_evening,
         repeat=repeat,
+        assignee=assignee,
+        status=status,
+        add_labels=add_labels,
+        remove_labels=remove_labels,
+        warnings=notes,
     )
-    return await _written(svc, item, body)
+    return await _written(svc, item, body, notes)
 
 
 @router.get("/{item_id}/view")

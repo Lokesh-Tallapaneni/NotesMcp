@@ -433,6 +433,8 @@ class AggregatorService:
 
     set_assignee = Delegate("_writes", WritesCollaborator.set_assignee)
 
+    check_provider_writes = Delegate("_writes", WritesCollaborator.check_provider_writes)
+
     async def set_remote_status(
         self, item_id: ItemId, status: str, *, expected_updated_at: datetime | None = None
     ) -> None:

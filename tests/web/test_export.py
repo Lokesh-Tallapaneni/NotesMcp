@@ -96,7 +96,7 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
         json={"action": "add", "from_item_id": first["id"], "to_item_id": second["id"]},
         headers=H,
     )
-    client.post(f"/api/v1/items/{first['id']}/assignee", json={"assignee": "Sam"}, headers=H)
+    client.patch(f"/api/v1/items/{first['id']}", json={"assignee": "Sam"}, headers=H)
     pid = client.post(
         "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
     ).json()["id"]

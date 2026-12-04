@@ -1404,8 +1404,8 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         # Local tasks count as mine once my name is set and a task carries it.
         page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
         tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"]
-        page.request.post(
-            f"{base}/api/v1/items/{tasks[0]['id']}/assignee",
+        page.request.patch(
+            f"{base}/api/v1/items/{tasks[0]['id']}",
             data={"assignee": "sam lee"},
             headers=hdr,
         )
