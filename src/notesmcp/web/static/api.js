@@ -25,7 +25,7 @@
       setRule: function (rule, enabled) { return post("/agents/rules", { rule: rule, enabled: enabled }); },
       list: function () { return get("/agents/list"); },
       connectedKeys: function () { return get("/agents/connected-keys"); },
-      thread: function (limit) { return get("/agents/thread?limit=" + limit); },
+      messages: function (limit) { return get("/agents/messages?limit=" + limit); },
       broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
     },
     archive: {

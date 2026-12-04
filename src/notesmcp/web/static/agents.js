@@ -12,7 +12,7 @@
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="n nums s-4bdfdaa">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
   function fetchAgents() {
-    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.thread(30), NM.server.agents.rules()]);
+    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules()]);
   }
   function paintAgents(r) {
     var d = r[0], k = r[1], now = Date.now(), thread = r[2].messages.slice().reverse(), rules = r[3].rules;
