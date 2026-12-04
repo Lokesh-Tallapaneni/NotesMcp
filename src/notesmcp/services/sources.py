@@ -8,8 +8,10 @@ import re
 from dataclasses import dataclass
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.provider import HEALTH_STATE
+from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
+from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
 
 logger = logging.getLogger(__name__)
@@ -84,6 +86,82 @@ class DisconnectResult:
 def env_overrides(schema: CredentialSchema) -> list[str]:
     """Fields whose ``NOTESMCP_*`` variable is set: the server uses it, not the saved value."""
     return [f.key for f in schema.fields if os.environ.get(f.env_var)]
+
+
+def credential_schema_for(name: str, source: object) -> CredentialSchema | None:
+    """The credential schema of a registered source (blob has one per backend)."""
+    instance_schema = getattr(source, "CREDENTIAL_SCHEMA", None)
+    if isinstance(instance_schema, CredentialSchema):
+        return instance_schema
+    from notesmcp.sources.blob import (
+        DROPBOX_CREDENTIAL_SCHEMA,
+        GDRIVE_CREDENTIAL_SCHEMA,
+        S3_CREDENTIAL_SCHEMA,
+    )
+
+    return {
+        "dropbox": DROPBOX_CREDENTIAL_SCHEMA,
+        "s3": S3_CREDENTIAL_SCHEMA,
+        "gdrive": GDRIVE_CREDENTIAL_SCHEMA,
+    }.get(name)
+
+
+@dataclass(frozen=True, slots=True)
+class SavedCredentials:
+    """The outcome of a credential save that the provider accepted."""
+
+    health: HealthCheck
+    cleared: list[str]
+    env_overrides: list[str]
+
+
+async def save_credentials(
+    agg: AggregatorService,
+    schema: CredentialSchema,
+    submitted: dict[str, str | None],
+    *,
+    to_clear: frozenset[str] = frozenset(),
+) -> SavedCredentials:
+    """Test the credentials against the provider, store them and rebuild the source.
+
+    A missing value keeps the stored one; fields in ``to_clear`` are removed. The provider's own
+    error text is logged by class only and never returned, as it can carry tokens or URLs.
+    """
+    name = schema.source
+    store = agg.credential_store
+    stored = await store.readable_for(name)
+    merged = {
+        f.key: None if f.key in to_clear else submitted.get(f.key) or stored.get(f.key)
+        for f in schema.fields
+    }
+    try:
+        health = await key_service.trial_check(agg, name, merged)
+    except Exception as exc:
+        logger.warning(
+            "settings_trial_failed", extra={"source": name, "exc_class": type(exc).__name__}
+        )
+        raise ValidationError(
+            field="credentials",
+            reason=f"The provider could not be checked ({type(exc).__name__}). Try again.",
+        ) from exc
+    if not health.healthy:
+        raise ValidationError(
+            field="credentials",
+            reason=(
+                f"The provider did not accept these credentials ({health.exc_class}). "
+                "Check them and try again."
+            ),
+        )
+    for key, value in submitted.items():
+        if value is not None:
+            await store.set(name, key, value)
+    for key in to_clear:
+        await store.delete(name, key)
+    await agg.rebuild_source(name)
+    overrides = env_overrides(schema)
+    if overrides:
+        logger.warning("settings_env_overrides_saved", extra={"source": name, "fields": overrides})
+    return SavedCredentials(health=health, cleared=sorted(to_clear), env_overrides=overrides)
 
 
 async def disconnect_source(

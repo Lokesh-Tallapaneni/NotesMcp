@@ -72,7 +72,8 @@ def test_post_trial_raises_returns_error(
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", boom, raising=True)
     r = authed_client_unlocked.post("/settings/local", data={}, follow_redirects=False)
     assert r.status_code == 400
-    assert "Test failed" in r.text
+    assert "could not be checked (RuntimeError)" in r.text
+    assert "network down" not in r.text
 
 
 def test_post_trial_green_persists_and_rebuilds(

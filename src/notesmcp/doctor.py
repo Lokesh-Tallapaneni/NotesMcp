@@ -28,12 +28,12 @@ def secret_fields() -> frozenset[str]:
     Derived from every registered source's credential schema (fields of kind ``secret``), so a
     new source's token is redacted without anyone remembering to list it here.
     """
+    from notesmcp.services.sources import credential_schema_for
     from notesmcp.sources._registry import all_sources
-    from notesmcp.web.pages.settings.sources import _schema_for
 
     found = set(_GENERIC_SECRET_FIELDS)
     for entry in all_sources():
-        schema = _schema_for(entry.name, entry.cls)
+        schema = credential_schema_for(entry.name, entry.cls)
         if schema is None:
             continue
         for f in schema.fields:

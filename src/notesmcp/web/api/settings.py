@@ -33,7 +33,6 @@ from notesmcp.services.settings import (
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.pages.settings.security import _current_master_key
-from notesmcp.web.pages.settings.sources import _schema_for
 from notesmcp.web.schemas import (
     ApiKeyRowResponse,
     ApiKeysResponse,
@@ -79,7 +78,7 @@ async def settings_sources(svc: _Agg) -> SettingsSourcesResponse:
     locked = store.is_locked
     cards: list[dict[str, Any]] = []
     for name, src in sorted(dict(svc.iter_sources()).items()):
-        schema = _schema_for(name, src)
+        schema = source_service.credential_schema_for(name, src)
         if schema is None:
             continue
         saved: dict[str, str] = {} if locked else await store.readable_for(schema.source)
@@ -114,43 +113,17 @@ async def settings_save_source(
     """
     require_scope("admin")  # before anything is tested or stored, not after
     schema = _editable_schema(svc, name)
-    store = svc.credential_store
-    to_clear = _fields_to_clear(schema, values, clear or [])
+    to_clear = frozenset(_fields_to_clear(schema, values, clear or []))
     submitted = {f.key: (values.get(f.key) or "").strip() or None for f in schema.fields}
-    stored = await store.readable_for(name)
-    merged = {
-        f.key: None if f.key in to_clear else submitted[f.key] or stored.get(f.key)
-        for f in schema.fields
-    }
-    try:
-        health = await key_service.trial_check(svc, name, merged)
-    except Exception as exc:
-        logger.warning("settings_trial_failed", extra={"source": name})
-        raise ValidationError(field="credentials", reason=f"{type(exc).__name__}: {exc}") from exc
-    if not health.healthy:
-        raise ValidationError(
-            field="credentials",
-            reason=(
-                f"The provider did not accept these credentials ({health.exc_class}). "
-                "Check them and try again."
-            ),
-        )
-    for key, value in submitted.items():
-        if value is not None:
-            await store.set(name, key, value)
-    for key in to_clear:
-        await store.delete(name, key)
-    await svc.rebuild_source(name)
-    overrides = source_service.env_overrides(schema)
-    if overrides:
-        logger.warning("settings_env_overrides_saved", extra={"source": name, "fields": overrides})
+    saved = await source_service.save_credentials(svc, schema, submitted, to_clear=to_clear)
     return SaveSourceResponse(
         ok=True,
-        latency_ms=health.latency_ms,
-        cleared=sorted(to_clear),
-        warnings=list(health.warnings),
+        latency_ms=saved.health.latency_ms,
+        cleared=saved.cleared,
+        warnings=list(saved.health.warnings),
         env_overrides=[
-            EnvOverrideResponse(field=key, env_var=schema.field(key).env_var) for key in overrides
+            EnvOverrideResponse(field=key, env_var=schema.field(key).env_var)
+            for key in saved.env_overrides
         ],
     )
 
@@ -184,7 +157,7 @@ def _editable_schema(svc: AggregatorService, name: str) -> CredentialSchema:
         raise ValidationError(field="name", reason=f"unknown source: {name}")
     if svc.credential_store.is_locked:
         raise ConfigError("Your source credentials are locked: set NOTESMCP_MASTER_KEY.")
-    schema = _schema_for(name, sources[name])
+    schema = source_service.credential_schema_for(name, sources[name])
     if schema is None:
         raise ValidationError(field="name", reason=f"no credential schema for {name}")
     return schema

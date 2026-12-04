@@ -8,8 +8,8 @@ from typing import Annotated, Any
 from veloce import APIRouter, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.services import api_keys as key_service
+from notesmcp.core.errors import ValidationError
+from notesmcp.services import sources as source_service
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import settings_error
@@ -17,29 +17,6 @@ from notesmcp.web.pages.settings.security import settings_error
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["settings", "sources"])
-
-
-def _schema_for(name: str, src: Any) -> CredentialSchema | None:
-    """Resolve the CredentialSchema for any registered source.
-
-    Sources except blob expose a class-level CREDENTIAL_SCHEMA. Blob has three
-    module-level schemas, one per backend. UnconfiguredSource carries the schema
-    on the instance.
-    """
-    instance_schema = getattr(src, "CREDENTIAL_SCHEMA", None)
-    if isinstance(instance_schema, CredentialSchema):
-        return instance_schema
-    from notesmcp.sources.blob import (
-        DROPBOX_CREDENTIAL_SCHEMA,
-        GDRIVE_CREDENTIAL_SCHEMA,
-        S3_CREDENTIAL_SCHEMA,
-    )
-
-    return {
-        "dropbox": DROPBOX_CREDENTIAL_SCHEMA,
-        "s3": S3_CREDENTIAL_SCHEMA,
-        "gdrive": GDRIVE_CREDENTIAL_SCHEMA,
-    }.get(name)
 
 
 @router.get("/settings")
@@ -77,8 +54,7 @@ async def settings_source_post(
             "Your source credentials are locked: set NOTESMCP_MASTER_KEY to enable saves.",
         )
 
-    src = sources[source_name]
-    schema = _schema_for(source_name, src)
+    schema = source_service.credential_schema_for(source_name, sources[source_name])
     if schema is None:
         return settings_error(request, f"No credential schema for source {source_name!r}.")
 
@@ -86,35 +62,14 @@ async def settings_source_post(
     submitted: dict[str, str | None] = {
         f.key: (form.get(f.key) or "").strip() or None for f in schema.fields
     }
-
-    # Empty submitted field falls back to stored value so operators can update one at a time.
-    stored = await store.readable_for(source_name)
-    merged: dict[str, str | None] = {}
-    for f in schema.fields:
-        v = submitted.get(f.key)
-        merged[f.key] = v if v else stored.get(f.key)
-
     try:
-        health = await key_service.trial_check(svc, source_name, merged)
-    except Exception as exc:
-        logger.warning(
-            "settings_trial_failed",
-            extra={"source": source_name, "exc_class": type(exc).__name__},
-        )
-        return settings_error(request, f"Test failed: {type(exc).__name__}: {exc}")
-    if not health.healthy:
-        msg = health.exc_class or "unhealthy"
-        return settings_error(request, f"Provider health check failed: {msg}")
-
-    for k, v in submitted.items():
-        if v is not None:
-            await store.set(source_name, k, v)
-
-    await svc.rebuild_source(source_name)
+        saved = await source_service.save_credentials(svc, schema, submitted)
+    except ValidationError as exc:
+        return settings_error(request, exc.reason)
 
     return templates.TemplateResponse(
         "settings/_saved.html",
-        {"request": request, "source": source_name, "health": health},
+        {"request": request, "source": source_name, "health": saved.health},
     )
 
 

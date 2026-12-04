@@ -220,13 +220,13 @@ async def test_master_key_file_counts_as_unlocked(
 
 def test_every_source_secret_is_redacted_and_plain_fields_are_not() -> None:
     from notesmcp.doctor import _redact, secret_fields
+    from notesmcp.services.sources import credential_schema_for
     from notesmcp.sources._registry import all_sources
-    from notesmcp.web.pages.settings.sources import _schema_for
 
     secrets = secret_fields()
     checked = 0
     for entry in all_sources():
-        schema = _schema_for(entry.name, entry.cls)
+        schema = credential_schema_for(entry.name, entry.cls)
         assert schema is not None
         for f in schema.fields:
             key = f.env_var.removeprefix("NOTESMCP_").lower()
