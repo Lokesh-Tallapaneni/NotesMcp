@@ -24,6 +24,7 @@ from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
+from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.clock import Clock
@@ -53,7 +54,6 @@ from notesmcp.core.models import (
     validate_body,
     validate_title,
 )
-from notesmcp.core.recurrence import next_due, parse_rule
 from notesmcp.security.scope import (
     ScopeError,
     current_actor,
@@ -308,7 +308,7 @@ def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
     before=_snapshot_before,
     on_refused=_record_refusal,
 )
-class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
+class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrites):
     """All item / project / tag / link / dependency mutations plus row writers."""
 
     def __init__(
@@ -332,6 +332,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         # Checking a project name and writing it must not interleave with another such pair.
         self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
+        # Checking for a follow-up and creating it must not interleave with another completion.
+        self._spawn_lock = asyncio.Lock()
 
     # --- row-write helpers ---------------------------------------------
 
@@ -794,43 +796,13 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         await asyncio.shield(self._spawn_next_occurrence(done))
         return done
 
-    async def _spawn_next_occurrence(self, done: Item) -> None:
-        """Completing a repeating task creates the next one, due at the next occurrence."""
-        key = str(done.id)
-        rule_text = (await self._cache.get_recurrences([key])).get(key)
-        if rule_text is None or await self._cache.get_spawn(key) is not None:
-            return
-        rule = parse_rule(rule_text)
-        now = self._clock()
-        due = next_due(rule, done.due_at or now, after=now, zone=self._zone)
-        names = {str(r["id"]): str(r["name"]) for r in await self._cache.list_tag_rows()}
-        priority = (await self._cache.get_priorities([key])).get(key)
-        follow_up = await self.add_item(
-            title=done.title,
-            body=done.body,
-            project_id=done.project_id,
-            tags=[names[str(t)] for t in done.tag_ids if str(t) in names],
-            is_task=True,
-            due_at=due,
-            priority=priority,
-        )
-        await self._cache.set_recurrence(str(follow_up.id), rule.key())
-        await self._cache.record_spawn(key, str(follow_up.id))
-
-    async def _withdraw_next_occurrence(self, item_id: ItemId) -> None:
-        """Reopening a repeating task takes back the follow-up its completion created."""
-        key = str(item_id)
-        follow_up = await self._cache.get_spawn(key)
-        if follow_up is None:
-            return
-        row = await self._cache.get_item_row(follow_up)
-        if row is not None and not bool(row["done"]) and not bool(row["archived"]):
-            await self.archive_item(ItemId(follow_up))
-        await self._cache.clear_spawn(key)
-
     async def mark_undone(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> Item:
+        follow_up = await self._open_follow_up(item_id)
+        if follow_up is not None:
+            # Taking the follow-up back archives it: a held archive must stop the reopen too.
+            await guard(self._cache, "archive_item", item_id=follow_up, synced=False, is_note=False)
         now = self._clock()
         reopened = await self._apply_mutation(
             item_id,
