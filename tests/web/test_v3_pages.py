@@ -197,11 +197,11 @@ def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F
         "/api/v1/projects/manage",
         json={"action": "rename", "project_id": created["id"], "name": "Beta"},
     )
-    names = [p["name"] for p in client.post("/api/v1/projects/list", json={}).json()["projects"]]
+    names = [p["name"] for p in client.get("/api/v1/projects").json()["projects"]]
     assert names == ["Beta"]
     client.post("/api/v1/projects/manage", json={"action": "archive", "project_id": created["id"]})
-    assert client.post("/api/v1/projects/list", json={}).json()["projects"] == []
-    everything = client.post("/api/v1/projects/list", json={"include_archived": True}).json()
+    assert client.get("/api/v1/projects").json()["projects"] == []
+    everything = client.get("/api/v1/projects?include_archived=true").json()
     assert everything["projects"][0]["archived"] is True
 
 
@@ -226,7 +226,7 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
         client.post("/api/v1/tags/manage", json={"action": "delete", "name": "uno"}).status_code
         == 200
     )
-    names = {t["name"] for t in client.post("/api/v1/tags/list", json={}).json()["tags"]}
+    names = {t["name"] for t in client.get("/api/v1/tags").json()["tags"]}
     assert names == {"two"}
 
 

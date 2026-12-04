@@ -20,7 +20,7 @@ CALLS: list[tuple[str, str, dict[str, object] | None]] = [
     ("GET", f"/api/v1/items/{ID}/relationships", None),
     ("GET", f"/api/v1/queries/find-items?ids={ID}", None),
     ("GET", "/api/v1/queries/find-items?source=github&external_id=a%2Fb%231", None),
-    ("POST", "/api/v1/queries/summarize", {"group_by": ["source"]}),
+    ("GET", "/api/v1/queries/summarize?group_by=source", None),
     ("GET", "/api/v1/queries/stats", None),
     ("POST", "/api/v1/tags/manage", {"action": "delete", "name": "x"}),
 ]

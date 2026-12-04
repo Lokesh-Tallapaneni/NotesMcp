@@ -24,7 +24,7 @@ def _move(client: TestClient, project: str, parent: str | None):  # noqa: F811
 
 
 def _parent_of(client: TestClient, project: str) -> str | None:  # noqa: F811
-    listing = client.post("/api/v1/projects/list", json={"include_archived": True}, headers=H)
+    listing = client.get("/api/v1/projects?include_archived=true", headers=H)
     row = next(p for p in listing.json()["projects"] if p["id"] == project)
     return row.get("parent_id")
 

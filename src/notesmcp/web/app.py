@@ -123,7 +123,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
     "/api/v1/settings/api-keys": FixedWindow(limit=30, window=60),
-    "/api/v1/settings/api-keys/{prefix}/revoke": FixedWindow(limit=30, window=60),
+    "/api/v1/settings/api-keys/{prefix}": FixedWindow(limit=30, window=60),
     "/api/v1/settings/master-key": FixedWindow(limit=10, window=60),
     "/api/v1/settings/sign-in-password": FixedWindow(limit=10, window=60),
     "/api/v1/settings/connect-ai": FixedWindow(limit=20, window=60),

@@ -23,8 +23,8 @@ router = APIRouter(prefix="/tags", tags=["tags"])
 _LIST_TAGS_PAGE_SIZE = 200
 
 
-@router.post(
-    "/list",
+@router.get(
+    "",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List tags with their item counts. Returns "
@@ -39,7 +39,7 @@ _LIST_TAGS_PAGE_SIZE = 200
 )
 async def list_tags(
     svc: Annotated[WriteService, Depends(get_service)],
-    offset: Annotated[int, Body(0, embed=True)] = 0,
+    offset: int = 0,
 ) -> TagsListResponse:
     """List tags with item counts, paginated in windows of 200."""
     tags = await svc.list_tags()

@@ -11,8 +11,8 @@ H = {"X-Requested-With": "NotesMCP"}
 
 # (method, new path, old path) — one or more per domain, including every renamed endpoint family.
 RENAMED = [
-    ("post", "/api/v1/tags/list", "/api/list-tags"),
-    ("post", "/api/v1/projects/list", "/api/list-projects"),
+    ("get", "/api/v1/tags", "/api/list-tags"),
+    ("get", "/api/v1/projects", "/api/list-projects"),
     ("get", "/api/v1/tasks/view", "/api/tasks-view"),
     ("get", "/api/v1/today/view", "/api/today-view"),
     ("get", "/api/v1/graph", "/api/graph-view"),

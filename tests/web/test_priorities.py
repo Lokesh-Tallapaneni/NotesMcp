@@ -92,7 +92,7 @@ def test_purging_an_archived_item_drops_its_priority(client: TestClient) -> None
     _set(client, item, "high")
     _set(client, keeper, "low")
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
-    deleted = client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
+    deleted = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
     assert deleted.json()["deleted"] == [item]
     assert _priorities(client) == {keeper: "low"}
 

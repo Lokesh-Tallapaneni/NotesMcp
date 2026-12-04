@@ -13,6 +13,9 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _post(client: TestClient, path: str, **body: Any):  # noqa: F811
+    if path == "list":
+        archived = "true" if body.get("include_archived") else "false"
+        return client.get(f"/api/v1/projects?include_archived={archived}", headers=H)
     if path in {"create", "rename", "move", "archive"}:
         path, body = "manage", {"action": path, **body}
     return client.post(f"/api/v1/projects/{path}", json=body, headers=H)

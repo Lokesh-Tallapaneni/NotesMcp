@@ -316,7 +316,7 @@ async def find_items(
     )
 
 
-@router.post(
+@router.get(
     "/summarize",
     expose_as_mcp_tool=True,
     mcp_description=(
@@ -330,9 +330,9 @@ async def find_items(
 )
 async def summarize(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    group_by: Annotated[list[str], Body(embed=True)],
-    source: Annotated[str | None, Body(None, embed=True)] = None,
-    is_task: Annotated[bool | None, Body(None, embed=True)] = None,
+    group_by: list[str],
+    source: str | None = None,
+    is_task: bool | None = None,
 ) -> SummaryResponse:
     """Counts grouped by one or two dimensions."""
     require_source(agg, source)
@@ -479,7 +479,7 @@ async def import_remote(
     return serialize_item((await svc.get_item(as_item_id(item_id))).item)
 
 
-@router.post(
+@router.get(
     "/agent-context",
     expose_as_mcp_tool=True,
     mcp_description=(
@@ -495,8 +495,8 @@ async def import_remote(
 )
 async def agent_context(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
-    limit: Annotated[int | None, Body(None, embed=True)] = None,
-    compact: Annotated[bool, Body(False, embed=True)] = False,
+    limit: int | None = None,
+    compact: bool = False,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
     ctx = await svc.agent_context(limit=None if limit is None else clip_limit(limit))

@@ -205,7 +205,7 @@ def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) 
     _set(client, "hold_deletes", True)
     assert _held(client, svc.manage_tag("delete", "old")) == "hold_deletes"
     assert _held(client, svc.archive_project(project)) == "hold_deletes"
-    tags = {t["name"] for t in client.post("/api/v1/tags/list", json={}, headers=H).json()["tags"]}
+    tags = {t["name"] for t in client.get("/api/v1/tags", headers=H).json()["tags"]}
     assert "old" in tags
 
 

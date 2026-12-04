@@ -18,7 +18,7 @@ def _fill(client: TestClient, count: int) -> None:  # noqa: F811
 
 
 def _page(client: TestClient, offset: int = 0) -> dict:  # noqa: F811
-    return client.post("/api/v1/tags/list", json={"offset": offset}, headers=H).json()
+    return client.get(f"/api/v1/tags?offset={offset}", headers=H).json()
 
 
 def test_the_busiest_tag_is_first_even_when_its_name_sorts_last(client: TestClient) -> None:  # noqa: F811

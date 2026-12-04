@@ -812,19 +812,13 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_role("button", name="Cancel").click()
         dialog.wait_for(state="hidden")
         out["after_cancel"] = sorted(
-            t["name"]
-            for t in page.request.post(f"{base}/api/v1/tags/list", data={}, headers=hdr).json()[
-                "tags"
-            ]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
         )
         page.get_by_role("button", name="Merge", exact=True).click()
         dialog.get_by_role("button", name="Merge", exact=True).click()
         page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
         out["after_merge"] = sorted(
-            t["name"]
-            for t in page.request.post(f"{base}/api/v1/tags/list", data={}, headers=hdr).json()[
-                "tags"
-            ]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
         )
         browser.close()
     return out

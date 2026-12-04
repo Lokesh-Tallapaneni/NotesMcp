@@ -23,7 +23,6 @@ WRITES = ("post", "put", "patch")
 SKIP = {
     "/api/v1/settings/master-key",
     "/api/v1/settings/sign-in-password",
-    "/api/v1/settings/sessions/revoke",
 }
 
 

@@ -28,8 +28,8 @@ from notesmcp.web.schemas import (
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-@router.post(
-    "/list",
+@router.get(
+    "",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all projects. Pass include_archived=true to also list archived "
@@ -42,9 +42,9 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 )
 async def list_projects(
     svc: Annotated[WriteService, Depends(get_service)],
-    include_archived: Annotated[bool, Body(False, embed=True)] = False,
-    limit: Annotated[int, Body(100, embed=True)] = 100,
-    offset: Annotated[int, Body(0, embed=True)] = 0,
+    include_archived: bool = False,
+    limit: int = 100,
+    offset: int = 0,
 ) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
     limit = clip_limit(limit)

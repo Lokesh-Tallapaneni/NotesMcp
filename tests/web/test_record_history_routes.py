@@ -78,14 +78,10 @@ def test_a_rejected_write_is_logged_and_can_be_dismissed(client: TestClient) -> 
     assert log["total"] == 1
     entry = log["entries"][0]
     assert entry["payload"]["values"] == {"n": -1} and entry["errors"][0]["rule"] == "minimum"
-    dismiss = client.post(
-        f"/api/v1/record-history/failures/{entry['id']}/dismiss", json={}, headers=H
-    )
+    dismiss = client.delete(f"/api/v1/record-history/failures/{entry['id']}", headers=H)
     assert dismiss.status_code == 200
     assert _get(client, "failures", project_id=project).json()["total"] == 0
-    again = client.post(
-        f"/api/v1/record-history/failures/{entry['id']}/dismiss", json={}, headers=H
-    )
+    again = client.delete(f"/api/v1/record-history/failures/{entry['id']}", headers=H)
     assert again.status_code == 404
 
 
@@ -123,9 +119,7 @@ def test_a_read_only_key_can_read_the_history_but_not_change_anything(
     failures = client.get(f"/api/v1/record-history/failures?project_id={project}", headers=reader)
     assert failures.status_code == 200
     entry = failures.json()["entries"][0]["id"]
-    dismiss = client.post(
-        f"/api/v1/record-history/failures/{entry}/dismiss", json={}, headers=reader
-    )
+    dismiss = client.delete(f"/api/v1/record-history/failures/{entry}", headers=reader)
     assert dismiss.status_code == 403
     mode = client.post(
         "/api/v1/record-types/manage",

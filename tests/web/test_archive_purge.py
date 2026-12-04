@@ -39,7 +39,7 @@ def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
         headers=H,
     )
     client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)
-    r = client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
+    r = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
     assert r.status_code == 200 and r.json() == {"deleted": [item], "skipped": []}
     assert _gone(client, item)
     pinned = client.get("/api/v1/queries/find-items", params={"pinned": "true"}, headers=H)
@@ -51,15 +51,13 @@ def test_an_item_that_is_not_archived_is_never_deleted(client: TestClient) -> No
     live = client.post("/api/v1/items", json={"title": "Live", "is_task": True}, headers=H).json()[
         "id"
     ]
-    r = client.post("/api/v1/archive/delete", json={"ids": [live]}, headers=H).json()
+    r = client.delete(f"/api/v1/archive/items?ids={live}", headers=H).json()
     assert r["deleted"] == [] and r["skipped"] == [{"id": live, "reason": "not archived"}]
     assert not _gone(client, live)
 
 
 def test_unknown_ids_are_skipped_not_errors(client: TestClient) -> None:  # noqa: F811
-    r = client.post(
-        "/api/v1/archive/delete", json={"ids": ["01NOSUCHITEM000000000000"]}, headers=H
-    ).json()
+    r = client.delete("/api/v1/archive/items?ids=01NOSUCHITEM000000000000", headers=H).json()
     assert r["deleted"] == [] and r["skipped"][0]["reason"] == "not found"
 
 
@@ -75,29 +73,21 @@ def test_a_synced_archived_item_is_skipped_with_a_reason(client: TestClient) -> 
             archived=True,
         )
     )
-    r = client.post(
-        "/api/v1/archive/delete", json={"ids": ["01SYNCED0000000000000000A"]}, headers=H
-    ).json()
+    r = client.delete("/api/v1/archive/items?ids=01SYNCED0000000000000000A", headers=H).json()
     assert r["deleted"] == [] and "delete it at the source" in r["skipped"][0]["reason"]
 
 
 def test_an_empty_or_oversized_id_list_is_rejected(client: TestClient) -> None:  # noqa: F811
-    assert client.post("/api/v1/archive/delete", json={"ids": []}, headers=H).status_code in {
-        400,
-        422,
-    }
-    too_many = [f"id{i}" for i in range(501)]
-    assert client.post("/api/v1/archive/delete", json={"ids": too_many}, headers=H).status_code in {
-        400,
-        422,
-    }
+    assert client.delete("/api/v1/archive/items", headers=H).status_code in {400, 422}
+    too_many = "&".join(f"ids=id{i}" for i in range(501))
+    assert client.delete(f"/api/v1/archive/items?{too_many}", headers=H).status_code in {400, 422}
 
 
 def test_emptying_the_archive_needs_the_exact_phrase(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
-    wrong = client.post("/api/v1/archive/empty", json={"confirm": "yes"}, headers=H)
+    wrong = client.delete("/api/v1/archive?confirm=yes", headers=H)
     assert wrong.status_code in {400, 422} and not _gone(client, item)
-    ok = client.post("/api/v1/archive/empty", json={"confirm": "EMPTY ARCHIVE"}, headers=H)
+    ok = client.delete("/api/v1/archive?confirm=EMPTY%20ARCHIVE", headers=H)
     assert ok.status_code == 200 and ok.json()["deleted"] == [item] and _gone(client, item)
 
 
@@ -106,9 +96,8 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
     token = asyncio.run(
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
-    r = client.post(
-        "/api/v1/archive/delete",
-        json={"ids": [item]},
+    r = client.delete(
+        f"/api/v1/archive/items?ids={item}",
         headers={**H, "Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 403 and not _gone(client, item)
@@ -116,7 +105,7 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
 
 def test_deleting_leaves_a_purge_entry_in_the_activity_log(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
-    client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
+    client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
     events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
     assert any(e["op"] == "purge_item" and e["item_id"] == item for e in events)
 

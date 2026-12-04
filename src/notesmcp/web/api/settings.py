@@ -391,7 +391,7 @@ async def settings_keys_mint(
     return {"prefix": minted.prefix, "label": minted.label, "token": minted.token, "kind": kind}
 
 
-@router.post("/api-keys/{prefix}/revoke")
+@router.delete("/api-keys/{prefix}")
 async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
     if not await key_service.revoke(svc, prefix=prefix):
         from notesmcp.core.errors import NotFoundError
@@ -403,7 +403,7 @@ async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
 # --- sessions ---------------------------------------------------------------------------------
 
 
-@router.post("/sessions/revoke")
+@router.delete("/sessions")
 async def settings_sessions_revoke(request: Request) -> dict[str, Any]:
     """Sign out every browser signed in to Settings, this one included."""
     from notesmcp.security.middleware import revoke_sessions
@@ -422,7 +422,7 @@ async def settings_password_state(request: Request) -> dict[str, Any]:
     return {"set": store is not None and await store.password_hash() is not None}
 
 
-@router.post("/sign-in-password")
+@router.put("/sign-in-password")
 async def settings_password_set(
     request: Request,
     current: Annotated[str, Body("", embed=True)],

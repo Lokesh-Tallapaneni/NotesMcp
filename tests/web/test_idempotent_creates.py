@@ -15,7 +15,7 @@ def _post(client: TestClient, path: str, body: dict[str, object]):  # noqa: F811
 
 
 def _project_count(client: TestClient) -> int:  # noqa: F811
-    return int(_post(client, "/api/v1/projects/list", {}).json()["total"])
+    return int(client.get("/api/v1/projects", headers=H).json()["total"])
 
 
 def test_item_retry_returns_the_first_item(client: TestClient) -> None:  # noqa: F811

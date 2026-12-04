@@ -14,7 +14,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _tags(client: TestClient) -> dict[str, int]:  # noqa: F811
-    body = client.post("/api/v1/tags/list", json={}, headers=H).json()
+    body = client.get("/api/v1/tags", headers=H).json()
     return {t["name"]: t["item_count"] for t in body["tags"]}
 
 
