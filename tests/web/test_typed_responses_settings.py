@@ -1,0 +1,133 @@
+"""The settings routes publish named response fields (docs/api-schema-gaps.md)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.web.app import create_app
+from tests.web._openapi import fields, list_item, response_schema
+from tests.web.conftest import _build_aggregator
+
+H = {"X-Requested-With": "NotesMCP"}
+API = "/api/v1/settings"
+
+ENV = {"field", "env_var"}
+CASES: list[tuple[str, str, set[str]]] = [
+    ("/sources", "get", {"locked", "sources"}),
+    ("/sources/{name}", "post", {"ok", "latency_ms", "cleared", "warnings", "env_overrides"}),
+    (
+        "/sources/{name}",
+        "delete",
+        {"ok", "removed_fields", "items_purged", "items_kept", "configured", "env_overrides"},
+    ),
+    ("/mcp", "get", {"toolset", "core_tools", "http_config", "stdio_config"}),
+    ("/connect-ai", "get", {"clients"}),
+    ("/connect-ai", "post", {"client", "title", "where", "format", "text", "key_prefix", "note"}),
+    (
+        "/connect-phone",
+        "post",
+        {"reachable", "address", "link", "qr_svg", "other_addresses", "key_prefix", "note"},
+    ),
+    (
+        "/security",
+        "get",
+        {
+            "allowed_origins",
+            "allowed_ips",
+            "require_master_key_for_dashboard",
+            "trust_proxy_headers",
+        },
+    ),
+    (
+        "/security",
+        "put",
+        {
+            "allowed_origins",
+            "allowed_ips",
+            "require_master_key_for_dashboard",
+            "trust_proxy_headers",
+        },
+    ),
+    ("/me", "get", {"name"}),
+    ("/me", "put", {"name"}),
+    ("/api-keys", "get", {"keys"}),
+    ("/api-keys", "post", {"prefix", "label", "token", "kind"}),
+    ("/api-keys/{prefix}", "delete", {"ok"}),
+    ("/sessions", "delete", {"ok"}),
+    ("/sign-in-password", "get", {"set"}),
+    ("/sign-in-password", "put", {"ok", "relogin"}),
+    ("/master-key", "get", {"source", "path"}),
+    ("/master-key", "post", {"ok", "relogin"}),
+]
+
+
+@pytest.fixture(scope="module")
+def client() -> Iterator[TestClient]:
+    yield TestClient(create_app(service=asyncio.run(_build_aggregator())))
+
+
+@pytest.fixture(scope="module")
+def spec(client: TestClient) -> dict[str, Any]:
+    out: dict[str, Any] = client.get("/openapi.json").json()
+    return out
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "expected"), CASES, ids=[f"{m} {p}" for p, m, _ in CASES]
+)
+def test_every_settings_route_names_its_fields(
+    spec: dict[str, Any], path: str, method: str, expected: set[str]
+) -> None:
+    schema = response_schema(spec, f"{API}{path}", method)
+    assert set(fields(spec, schema)) == expected
+
+
+def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
+    sources = response_schema(spec, f"{API}/sources", "get")
+    card = list_item(spec, fields(spec, sources)["sources"])
+    assert set(fields(spec, card)) == {"name", "title", "fields"}
+    field = fields(spec, list_item(spec, fields(spec, card)["fields"]))
+    assert set(field) == {"key", "label", "kind", "required", "help", "env_var", "state"}
+    keys = response_schema(spec, f"{API}/api-keys", "get")
+    key = fields(spec, list_item(spec, fields(spec, keys)["keys"]))
+    assert set(key) == {
+        "prefix",
+        "label",
+        "scope",
+        "kind",
+        "created_at",
+        "last_used_at",
+        "expires_at",
+        "revoked_at",
+        "expired",
+    }
+    clients = response_schema(spec, f"{API}/connect-ai", "get")
+    one = fields(spec, list_item(spec, fields(spec, clients)["clients"]))
+    assert set(one) == {"id", "title", "where"}
+
+
+def test_the_answers_are_unchanged(client: TestClient) -> None:
+    assert set(client.get(f"{API}/me", headers=H).json()) == {"name"}
+    assert set(client.get(f"{API}/security", headers=H).json()) == {
+        "allowed_origins",
+        "allowed_ips",
+        "require_master_key_for_dashboard",
+        "trust_proxy_headers",
+    }
+    assert client.get(f"{API}/sign-in-password", headers=H).json() == {"set": False}
+    assert set(client.get(f"{API}/master-key", headers=H).json()) == {"source", "path"}
+    assert set(client.get(f"{API}/mcp", headers=H).json()) >= {"toolset", "core_tools"}
+    assert {c["id"] for c in client.get(f"{API}/connect-ai", headers=H).json()["clients"]}
+    minted = client.post(
+        f"{API}/api-keys", json={"label": "t", "scope": "read", "kind": "agent"}, headers=H
+    ).json()
+    assert set(minted) == {"prefix", "label", "token", "kind"}
+    listed = client.get(f"{API}/api-keys", headers=H).json()["keys"]
+    assert any(k["prefix"] == minted["prefix"] for k in listed)
+    assert client.delete(f"{API}/api-keys/{minted['prefix']}", headers=H).json() == {"ok": True}
+    assert "sources" in client.get(f"{API}/sources", headers=H).json()
