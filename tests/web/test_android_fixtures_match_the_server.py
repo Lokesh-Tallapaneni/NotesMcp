@@ -1,0 +1,110 @@
+"""The answers the Android app is written against still have the field names the server sends.
+
+``android/fixtures`` holds recorded server answers that the app's unit tests decode. Each one below
+is matched with the live route that produced it: every field the recorded answer has must still be
+in the live answer (top level, and the rows of a list when both sides have rows). A server rename
+such as ``title`` to ``item_title`` therefore fails here, not on a phone. Fields a route leaves out
+when empty are listed in ``OPTIONAL``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.web.app import create_app
+from tests.web.conftest import _build_aggregator
+
+FIXTURES = Path(__file__).resolve().parents[2] / "android" / "fixtures"
+H = {"X-Requested-With": "NotesMCP"}
+
+# (fixture, route): the live route that answers what the fixture recorded.
+CASES = [
+    ("today_view", "/api/v1/today/view"),
+    ("tasks_view", "/api/v1/tasks/view"),
+    ("nav_counts", "/api/v1/nav/counts"),
+    ("sources", "/api/v1/sources"),
+    ("projects_list", "/api/v1/projects"),
+    ("tags_list", "/api/v1/tags"),
+    ("saved_views", "/api/v1/saved-views"),
+    ("queries_stats", "/api/v1/queries/stats"),
+    ("find_items_page1_limit5", "/api/v1/queries/find-items?limit=5"),
+    ("inbox_changes", "/api/v1/inbox/changes"),
+    ("activity_feed", "/api/v1/activity/feed"),
+]
+
+# Fields whose keys are data (dates, ids, status words, changed field names), not fixed field names.
+MAPS = {
+    "counts",
+    "totals",
+    "diff",
+    "created_per_day",
+    "done_per_day",
+    "by_project",
+    "by_source",
+    "by_status",
+    "by_tag",
+}
+# Fields a route only sends when it has something to say.
+OPTIONAL = {"next_offset", "next_cursor", "total", "error", "last_error", "warnings", "snippet"}
+
+
+@pytest.fixture(scope="module")
+def client() -> Iterator[TestClient]:
+    c = TestClient(create_app(service=asyncio.run(_build_aggregator())))
+    project = c.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Seed"}, headers=H
+    ).json()["id"]
+    for n in range(3):
+        c.post(
+            "/api/v1/items",
+            json={"title": f"Task {n}", "is_task": True, "project_id": project, "tags": ["t"]},
+            headers=H,
+        )
+    note = c.post("/api/v1/items", json={"title": "Note"}, headers=H).json()["id"]
+    c.patch(f"/api/v1/items/{note}", json={"pinned": True}, headers=H)
+    yield c
+
+
+def _missing(recorded: Any, live: Any, where: str) -> list[str]:
+    out: list[str] = []
+    if isinstance(recorded, dict) and isinstance(live, dict):
+        for key, value in recorded.items():
+            if key in MAPS:
+                continue
+            if key not in live:
+                if key not in OPTIONAL:
+                    out.append(f"{where}.{key}")
+                continue
+            out += _missing(value, live[key], f"{where}.{key}")
+    elif isinstance(recorded, list) and isinstance(live, list) and recorded and live:
+        merged: dict[str, Any] = {}
+        for row in live:
+            if isinstance(row, dict):
+                merged.update(row)
+        if isinstance(recorded[0], dict) and merged:
+            out += _missing(recorded[0], merged, f"{where}[]")
+    return out
+
+
+@pytest.mark.parametrize(("fixture", "route"), CASES, ids=[c[0] for c in CASES])
+def test_the_recorded_answer_has_only_fields_the_server_still_sends(
+    client: TestClient, fixture: str, route: str
+) -> None:
+    recorded = json.loads((FIXTURES / f"{fixture}.json").read_text(encoding="utf-8"))
+    r = client.get(route, headers=H)
+    assert r.status_code == 200, r.text[:200]
+    gone = _missing(recorded, r.json(), fixture)
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_the_check_catches_a_renamed_field_at_any_depth() -> None:
+    recorded = {"title": "x", "rows": [{"a": 1, "b": 2}], "totals": {"gone": 1}}
+    live = {"item_title": "x", "rows": [{"a": 1}], "totals": {}}
+    assert _missing(recorded, live, "r") == ["r.title", "r.rows[].b"]
