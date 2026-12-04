@@ -69,7 +69,7 @@ def test_the_tree_level_names_its_fields(spec: dict[str, Any]) -> None:
 def test_the_graph_publishes_its_three_shapes(spec: dict[str, Any]) -> None:
     op = spec["paths"][f"{API}/graph"]["get"]["responses"]["200"]
     schema = op["content"]["application/json"]["schema"]
-    shapes = [set(fields(spec, resolve(spec, s))) for s in schema["anyOf"]]
+    shapes = [set(fields(spec, resolve(spec, s))) for s in schema["oneOf"]]
     assert {"nodes", "blocks"} in shapes
     assert {"view", "nodes", "blocks", "total"} in shapes
     assert {"view", "total", "threshold", "clusters"} in shapes
