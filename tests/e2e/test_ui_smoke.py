@@ -1134,6 +1134,35 @@ async def test_pinned_notes_sit_at_the_top_and_stay_pinned(seeded: Seeded) -> No
     assert "Pinned" not in out["heads_after_unpin"]  # type: ignore[operator]
 
 
+def _pin_order(seeded: Seeded) -> list[str]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        ids = {
+            t: page.request.post(f"{base}/api/v1/items", data={"title": t}, headers=hdr).json()[
+                "id"
+            ]
+            for t in ("Pinned earlier", "Pinned later")
+        }
+        for title in ("Pinned later", "Pinned earlier"):
+            page.request.patch(
+                f"{base}/api/v1/items/{ids[title]}", data={"pinned": True}, headers=hdr
+            )
+            page.wait_for_timeout(30)
+        page.goto(f"{base}/notes")
+        page.locator(".note-row").first.wait_for()
+        rows = page.locator(".note-row b").all_inner_texts()
+        browser.close()
+    return rows
+
+
+async def test_the_most_recent_pin_is_first_in_the_pinned_group(seeded: Seeded) -> None:
+    rows = await asyncio.to_thread(_in_browser_thread, lambda: _pin_order(seeded))
+    assert rows[:2] == ["Pinned earlier", "Pinned later"], rows
+
+
 def _hover_card(seeded: Seeded) -> dict[str, object]:
     out: dict[str, object] = {}
     hdr = {"X-Requested-With": "NotesMCP"}
