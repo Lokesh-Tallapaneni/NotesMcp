@@ -176,7 +176,7 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
         "items_total/assigned_to_me/last_sync_age_secs/state (ok, stale, failing, not_configured)\n"
         "- detail=status: one source's diagnostic snapshot (needs name; no API call; "
         "items_total and error are the card names)\n"
-        "- detail=health: force a live API ping for one source (needs name)\n"
+        "- detail=health: force a live API ping for one source (needs name; admin key)\n"
         "Example: overview → {}; ping github → {detail: 'health', name: 'github'}."
     ),
 )
@@ -195,6 +195,9 @@ async def sources(
     if detail == "status":
         return serialize_source_status(await agg.source_status(name))
     if detail == "health":
+        # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
+        # dependency, so MCP callers are covered too).
+        require_scope("admin")
         hc = await agg.source_health_check(name)
         return HealthCheckResponse(
             healthy=hc.healthy,

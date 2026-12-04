@@ -309,7 +309,8 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
         "context recovery on session start (e.g. 'what did Codex and I "
         "discuss last time?'). Paginate with before_message_id (pass the "
         "oldest id from a previous page). The next_cursor in the response "
-        "is the right value for the next page's before_message_id."
+        "is the right value for the next page's before_message_id. Without with_prefix an "
+        "admin key reads every agent's messages."
     ),
 )
 async def agent_list_messages(

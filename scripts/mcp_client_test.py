@@ -358,6 +358,7 @@ def _print(msg: str) -> None:
 
 _results: list[tuple[str, bool, str]] = []
 _tool_count: int = 0
+_missing_tools: list[str] = []
 
 
 def ok(step: str, detail: str) -> None:
@@ -405,7 +406,7 @@ def run_scenario() -> None:
     # ---- Step b (setup): create project "Work" -----------------------------
     step = "b-project"
     try:
-        resp = call_tool("create_project", {"name": "Work"})
+        resp = call_tool("manage_project", {"action": "create", "name": "Work"})
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -463,7 +464,10 @@ def run_scenario() -> None:
     # ---- Step d: add dependency --------------------------------------------
     step = "d"
     try:
-        resp = call_tool("add_dependency", {"blocker_id": BLOCKER_ID, "blocked_id": TASK_ID})
+        resp = call_tool(
+            "manage_dependency",
+            {"action": "add", "blocker_id": BLOCKER_ID, "blocked_id": TASK_ID},
+        )
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -477,7 +481,7 @@ def run_scenario() -> None:
     # ---- Step e: mark_done on blocked task must fail -----------------------
     step = "e"
     try:
-        resp = call_tool("mark_done", {"item_id": TASK_ID})
+        resp = call_tool("update_item", {"item_id": TASK_ID, "done": True})
         err = get_tool_error(resp)
         if err and err.get("code") == "blocked_by_dependencies":
             ok(step, "correctly rejected: {}".format(err["message"]))
@@ -496,7 +500,7 @@ def run_scenario() -> None:
     # ---- Step f: mark_done on blocker should succeed -----------------------
     step = "f"
     try:
-        resp = call_tool("mark_done", {"item_id": BLOCKER_ID})
+        resp = call_tool("update_item", {"item_id": BLOCKER_ID, "done": True})
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -510,7 +514,7 @@ def run_scenario() -> None:
     # ---- Step g: mark_done on task now unblocked ---------------------------
     step = "g"
     try:
-        resp = call_tool("mark_done", {"item_id": TASK_ID})
+        resp = call_tool("update_item", {"item_id": TASK_ID, "done": True})
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -524,7 +528,7 @@ def run_scenario() -> None:
     # ---- Step h: set_due natural language ----------------------------------
     step = "h"
     try:
-        resp = call_tool("set_due", {"item_id": TASK_ID, "due": "tomorrow 5pm"})
+        resp = call_tool("update_item", {"item_id": TASK_ID, "due": "tomorrow 5pm"})
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -539,7 +543,10 @@ def run_scenario() -> None:
     # ---- Step i: snooze note -----------------------------------------------
     step = "i"
     try:
-        resp = call_tool("snooze", {"item_id": NOTE_ID, "until": "2099-01-01T00:00:00+00:00"})
+        resp = call_tool(
+            "update_item",
+            {"item_id": NOTE_ID, "snoozed_until": "2099-01-01T00:00:00+00:00"},
+        )
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -555,7 +562,7 @@ def run_scenario() -> None:
     # ---- Step j: add_tags --------------------------------------------------
     step = "j"
     try:
-        resp = call_tool("add_tags", {"item_id": TASK_ID, "tags": ["urgent", "review"]})
+        resp = call_tool("update_item", {"item_id": TASK_ID, "add_tags": ["urgent", "review"]})
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
@@ -685,11 +692,11 @@ def run_scenario() -> None:
     except Exception as exc:
         fail(step, str(exc))
 
-    # ---- Step o: inbox() ---------------------------------------------------
+    # ---- Step o: find_items(no_project=true) ---------------------------------------------------
     # BUG NOTE: inbox() returns list[dict] directly, same bug as search().
     step = "o"
     try:
-        resp = call_tool("inbox", {})
+        resp = call_tool("find_items", {"no_project": True})
         if is_protocol_error(resp):
             err_text = get_protocol_error_text(resp)
             fail(
@@ -779,14 +786,14 @@ def run_scenario() -> None:
     # ---- Step r: archive_item(NOTE_ID) -------------------------------------
     step = "r"
     try:
-        resp = call_tool("archive_item", {"item_id": NOTE_ID})
+        resp = call_tool("update_item", {"item_id": NOTE_ID, "archived": True})
         err = get_tool_error(resp)
         if err:
             fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
-            assert result == {"ok": True}, f"expected {{ok: true}}, got {result}"
-            ok(step, "archive_item returned {ok: true}")
+            assert result.get("archived") is True, f"expected archived=true, got {result}"
+            ok(step, "update_item archived=true")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -859,7 +866,7 @@ def run_scenario() -> None:
     # ---- Step v: negative -- wrong type / too-short ULID ------------------
     step = "v"
     try:
-        resp = call_tool("mark_done", {"item_id": "01XXXX"})
+        resp = call_tool("update_item", {"item_id": "01XXXX", "done": True})
         if is_protocol_error(resp):
             content = get_protocol_error_text(resp)
             ok(
@@ -908,108 +915,98 @@ def run_scenario() -> None:
     # ---- Step y: ready_to_work ---------------------------------------------
     step = "y"
     try:
-        resp = call_tool("ready_to_work")
+        resp = call_tool("find_items", {"ready_only": True})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "ready_to_work returned items")
+            ok(step, "find_items ready_only returned items")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step z: stale_tasks -----------------------------------------------
     step = "z"
     try:
-        resp = call_tool("stale_tasks", {"min_age_days": 14})
+        resp = call_tool(
+            "find_items", {"is_task": True, "done": False, "updated_before": "2000-01-01"}
+        )
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "stale_tasks returned items")
-    except Exception as exc:
-        fail(step, str(exc))
-
-    # ---- Step aa: backend_info ---------------------------------------------
-    step = "aa"
-    try:
-        resp = call_tool("backend_info")
-        err = get_tool_error(resp)
-        if err:
-            fail(step, f"FAIL: {err}")
-        else:
-            ok(step, "backend_info returned {backend, identity, is_remote}")
+            ok(step, "find_items updated_before returned items")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step bb: list_sources ---------------------------------------------
     step = "bb"
     try:
-        resp = call_tool("list_sources")
+        resp = call_tool("sources", {})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "list_sources returned card list")
+            ok(step, "sources returned card list")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step cc: source_status local --------------------------------------
     step = "cc"
     try:
-        resp = call_tool("source_status", {"name": "local"})
+        resp = call_tool("sources", {"detail": "status", "name": "local"})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "source_status local returned status dict")
+            ok(step, "sources status local returned status dict")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step dd: sync_source local ----------------------------------------
     step = "dd"
     try:
-        resp = call_tool("sync_source", {"name": "local"})
+        resp = call_tool("sync", {"source": "local"})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "sync_source local returned outcome")
+            ok(step, "sync local returned outcome")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step ee: sync_all -------------------------------------------------
     step = "ee"
     try:
-        resp = call_tool("sync_all")
+        resp = call_tool("sync", {})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "sync_all returned results map")
+            ok(step, "sync all returned results map")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step ff: source_health_check local --------------------------------
     step = "ff"
     try:
-        resp = call_tool("source_health_check", {"name": "local"})
+        resp = call_tool("sources", {"detail": "health", "name": "local"})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "source_health_check local healthy")
+            ok(step, "sources health local healthy")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step gg: find_assigned_to_me --------------------------------------
     step = "gg"
     try:
-        resp = call_tool("find_assigned_to_me")
+        resp = call_tool("find_items", {"assigned_to_me": True})
         err = get_tool_error(resp)
         if err:
             fail(step, f"FAIL: {err}")
         else:
-            ok(step, "find_assigned_to_me returned items list")
+            ok(step, "find_items assigned_to_me returned items list")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -1334,53 +1331,44 @@ def main() -> int:
             "get_item",
             "update_item",
             "find_items",
+            "get_items",
             "search",
-            "mark_done",
-            "mark_undone",
-            "set_due",
-            "snooze",
-            "add_tags",
-            "remove_tags",
-            "archive_item",
-            "add_dependency",
-            "remove_dependency",
-            "create_project",
-            "rename_project",
-            "archive_project",
-            "move_project",
-            "list_projects",
-            "set_project",
-            "inbox",
+            "summarize",
+            "stats",
             "today",
             "review",
-            "set_body",
-            "blob_sync",
-            "blob_sync_status",
-            "github_sync",
-            "github_sync_status",
-            "todoist_sync",
-            "todoist_sync_status",
-            "azure_sync",
-            "azure_sync_status",
-            "notion_sync",
-            "notion_sync_status",
-            "list_tags",
             "recent_activity",
-            "ready_to_work",
-            "stale_tasks",
-            "backend_info",
-            "list_sources",
-            "source_status",
-            "sync_source",
-            "sync_all",
-            "source_health_check",
-            "find_assigned_to_me",
+            "sources",
+            "sync",
+            "bulk_apply",
+            "manage_dependency",
+            "manage_link",
+            "manage_project",
+            "manage_tag",
+            "list_projects",
+            "get_project",
+            "list_tags",
+            "item_history",
+            "get_comments",
+            "add_comment",
+            "get_item_relationships",
+            "duplicate",
+            "list_links",
+            "set_assignee",
+            "set_remote_status",
+            "manage_label",
+            "find_by_external",
+            "import_remote",
+            "agent_context",
+            "record_types",
+            "write_record",
+            "find_records",
+            "link_record",
+            "health",
         }
-        if _tool_count == 45:
-            _print("  PASS: exactly 45 tools")
-        else:
-            _print(f"  FAIL: expected 45, got {_tool_count}")
+        _print(f"  {_tool_count} tools advertised")
         missing = expected_tools - set(tool_names)
+        _missing_tools.extend(sorted(missing))
         if missing:
             _print(f"  MISSING tools: {sorted(missing)}")
 
@@ -1455,8 +1443,8 @@ def main() -> int:
                 _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
-    tools_ok = _tool_count == 45
-    # Steps a-v (22) + w-aa (5) + bb-hh (7 aggregator) = 34 lettered steps.
+    tools_ok = _tool_count > 0 and not _missing_tools
+    # Steps a-v (22) + w-z (4) + bb-hh (7 aggregator) = 33 lettered steps.
     # ii (dashboard) and jj (/api/v1/sources) are optional web probes.
     excluded = ("b-project", "ii", "jj")
     lettered_steps = [s for s, _, _ in _results if s not in excluded]
@@ -1465,14 +1453,14 @@ def main() -> int:
 
     _print(f"{lettered_pass}/{lettered_total} passed")
 
-    all_passed = tools_ok and lettered_pass == lettered_total and lettered_total == 34
+    all_passed = tools_ok and lettered_pass == lettered_total and lettered_total == 33
 
     if all_passed:
         _print("READY FOR CLAUDE CODE")
         return 0
     else:
         if not tools_ok:
-            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 45")
+            _print(f"BLOCKED: tools/list is missing {_missing_tools}")
         if lettered_pass != lettered_total:
             _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1

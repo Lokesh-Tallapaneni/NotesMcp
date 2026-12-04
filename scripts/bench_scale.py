@@ -123,7 +123,7 @@ def _calls(ids: dict[str, str]) -> list[Call]:
         Call("item comments", "GET", f"/api/v1/items/{item}/comments"),
         Call("attachments list", "GET", f"/api/v1/items/{item}/attachments"),
         Call("task statuses", "GET", f"/api/v1/tasks/statuses?ids={task},{item}"),
-        Call("pins", "GET", "/api/v1/pins"),
+        Call("pins", "GET", "/api/v1/queries/find-items?pinned=true"),
         Call("saved views", "GET", "/api/v1/saved-views"),
         Call("export", "GET", "/api/v1/export"),
     ]

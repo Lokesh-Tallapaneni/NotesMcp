@@ -143,7 +143,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/api/v1/sources/azure/sync": FixedWindow(limit=30, window=60),
     "/api/v1/sources/notion/sync": FixedWindow(limit=30, window=60),
     "/api/v1/sources/blob/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/sync-all": FixedWindow(limit=10, window=60),
+    "/api/v1/sources/sync": FixedWindow(limit=10, window=60),
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.

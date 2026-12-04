@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -279,6 +280,24 @@ async def _record_change(
         by_agent=is_agent(actor),
         diff=diff,
     )
+
+
+def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
+    """The cached provider payload with its ``due`` recurrence set to what was just written."""
+    try:
+        payload = json.loads(str(raw_payload)) if raw_payload else {}
+    except ValueError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    due = payload.get("due")
+    due = dict(due) if isinstance(due, dict) else {}
+    if phrase is None:
+        due["is_recurring"] = False
+    else:
+        due.update(is_recurring=True, string=phrase)
+    payload["due"] = due
+    return json.dumps(payload)
 
 
 @guard_methods(
@@ -903,12 +922,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "add_comment")
         await self._guard_row(row, "add_comment")
-        self._check_expected(row, expected_updated_at)
         key = validate_idempotency_key(idempotency_key) if idempotency_key is not None else None
         request_hash = _fingerprint({"item_id": str(item_id), "body": body})
         async with self._locks[str(row["source"])]:
             if key is not None and await self._replayed_target("comment", key, request_hash):
                 return
+            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
             await self._remote_write(row, op="add_comment", body=body)
             if key is not None:
                 await self._remember_key("comment", key, str(item_id), request_hash)
@@ -998,6 +1017,9 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         await self._guard_row(row, "set_remote_repeat")
         async with self._locks[str(row["source"])]:
             await self._remote_write(row, op="set_repeat", phrase=phrase)
+            await self._write_cache_row(
+                {**row, "raw_payload": _payload_with_repeat(row.get("raw_payload"), phrase)}
+            )
 
     async def _remote_label_write(
         self,
