@@ -34,6 +34,26 @@ from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.pages.settings.security import _current_master_key
 from notesmcp.web.pages.settings.sources import _schema_for
+from notesmcp.web.schemas import (
+    ApiKeyRowResponse,
+    ApiKeysResponse,
+    ConnectAiResponse,
+    ConnectClientResponse,
+    ConnectClientsResponse,
+    ConnectPhoneResponse,
+    DisconnectSourceResponse,
+    EnvOverrideResponse,
+    MasterKeyInfoResponse,
+    McpSettingsResponse,
+    MintedKeyResponse,
+    MyNameResponse,
+    OkResponse,
+    PasswordStateResponse,
+    ReloginResponse,
+    SaveSourceResponse,
+    SecuritySettingsResponse,
+    SettingsSourcesResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +73,7 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("/sources")
-async def settings_sources(svc: _Agg) -> dict[str, Any]:
+async def settings_sources(svc: _Agg) -> SettingsSourcesResponse:
     """One card per enabled source: its credential fields and whether each is set."""
     store = svc.credential_store
     locked = store.is_locked
@@ -78,7 +98,7 @@ async def settings_sources(svc: _Agg) -> dict[str, Any]:
                 }
             )
         cards.append({"name": name, "title": schema.title, "fields": fields})
-    return {"locked": locked, "sources": cards}
+    return SettingsSourcesResponse.model_validate({"locked": locked, "sources": cards})
 
 
 @router.post("/sources/{name}")
@@ -87,7 +107,7 @@ async def settings_save_source(
     name: str,
     values: Annotated[dict[str, str], Body(embed=True)],
     clear: Annotated[list[str] | None, Body(None, embed=True)] = None,
-) -> dict[str, Any]:
+) -> SaveSourceResponse:
     """Test the credentials against the provider, store them, and rebuild the source.
 
     A blank value keeps the stored one; an optional field listed in ``clear`` is removed.
@@ -124,15 +144,15 @@ async def settings_save_source(
     overrides = source_service.env_overrides(schema)
     if overrides:
         logger.warning("settings_env_overrides_saved", extra={"source": name, "fields": overrides})
-    return {
-        "ok": True,
-        "latency_ms": health.latency_ms,
-        "cleared": sorted(to_clear),
-        "warnings": list(health.warnings),
-        "env_overrides": [
-            {"field": key, "env_var": schema.field(key).env_var} for key in overrides
+    return SaveSourceResponse(
+        ok=True,
+        latency_ms=health.latency_ms,
+        cleared=sorted(to_clear),
+        warnings=list(health.warnings),
+        env_overrides=[
+            EnvOverrideResponse(field=key, env_var=schema.field(key).env_var) for key in overrides
         ],
-    }
+    )
 
 
 @router.delete("/sources/{name}")
@@ -140,21 +160,22 @@ async def settings_disconnect_source(
     svc: _Agg,
     name: str,
     purge_items: bool = False,
-) -> dict[str, Any]:
+) -> DisconnectSourceResponse:
     """Remove a source's stored credentials; its cached items are kept unless purged."""
     require_scope("admin")
     schema = _editable_schema(svc, name)
     result = await source_service.disconnect_source(svc, schema, purge_items=purge_items)
-    return {
-        "ok": True,
-        "removed_fields": result.removed_fields,
-        "items_purged": result.items_purged,
-        "items_kept": result.items_kept,
-        "configured": svc.is_configured(name),
-        "env_overrides": [
-            {"field": key, "env_var": schema.field(key).env_var} for key in result.env_fields
+    return DisconnectSourceResponse(
+        ok=True,
+        removed_fields=result.removed_fields,
+        items_purged=result.items_purged,
+        items_kept=result.items_kept,
+        configured=svc.is_configured(name),
+        env_overrides=[
+            EnvOverrideResponse(field=key, env_var=schema.field(key).env_var)
+            for key in result.env_fields
         ],
-    }
+    )
 
 
 def _editable_schema(svc: AggregatorService, name: str) -> CredentialSchema:
@@ -187,15 +208,15 @@ def _fields_to_clear(
 
 
 @router.get("/mcp")
-async def settings_mcp(request: Request, svc: _Agg) -> dict[str, Any]:
+async def settings_mcp(request: Request, svc: _Agg) -> McpSettingsResponse:
     """The published tool profile and ready-to-paste client configs (read-only: set at startup)."""
     from notesmcp.mcp_surface import CORE_TOOLS
 
     base = str(request.base_url).rstrip("/")
-    return {
-        "toolset": svc.settings.mcp_toolset,
-        "core_tools": len(CORE_TOOLS),
-        "http_config": {
+    return McpSettingsResponse(
+        toolset=svc.settings.mcp_toolset,
+        core_tools=len(CORE_TOOLS),
+        http_config={
             "mcpServers": {
                 "notesmcp": {
                     "type": "http",
@@ -204,22 +225,24 @@ async def settings_mcp(request: Request, svc: _Agg) -> dict[str, Any]:
                 }
             }
         },
-        "stdio_config": {
-            "mcpServers": {"notesmcp": {"command": "uv", "args": ["run", "notesmcp"]}}
-        },
-    }
+        stdio_config={"mcpServers": {"notesmcp": {"command": "uv", "args": ["run", "notesmcp"]}}},
+    )
 
 
 @router.get("/connect-ai")
-async def settings_connect_ai_clients() -> dict[str, Any]:
+async def settings_connect_ai_clients() -> ConnectClientsResponse:
     """The AI tools the Connect wizard knows how to set up."""
-    return {"clients": [{"id": c.id, "title": c.title, "where": c.where} for c in connect.CLIENTS]}
+    return ConnectClientsResponse(
+        clients=[
+            ConnectClientResponse(id=c.id, title=c.title, where=c.where) for c in connect.CLIENTS
+        ]
+    )
 
 
 @router.post("/connect-ai")
 async def settings_connect_ai(
     request: Request, svc: _Agg, client: Annotated[str, Body(embed=True)]
-) -> dict[str, Any]:
+) -> ConnectAiResponse:
     """Create a key for one AI tool; the setup text carries it, shown once."""
     chosen = connect.client_for(client)
     if chosen is None:
@@ -228,19 +251,19 @@ async def settings_connect_ai(
         svc, label=connect.label_for(chosen), scope="write", expires_at=None, kind="agent"
     )
     base = str(request.base_url).rstrip("/")
-    return {
-        "client": chosen.id,
-        "title": chosen.title,
-        "where": chosen.where,
-        "format": chosen.format,
-        "text": connect.snippet(chosen, base, minted.token),
-        "key_prefix": minted.prefix,
-        "note": "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo.",
-    }
+    return ConnectAiResponse(
+        client=chosen.id,
+        title=chosen.title,
+        where=chosen.where,
+        format=chosen.format,
+        text=connect.snippet(chosen, base, minted.token),
+        key_prefix=minted.prefix,
+        note="Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo.",
+    )
 
 
 @router.post("/connect-phone")
-async def settings_connect_phone(request: Request, svc: _Agg) -> dict[str, Any]:
+async def settings_connect_phone(request: Request, svc: _Agg) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
 
     No key is made when a phone cannot reach the server (it listens on this computer only). A key
@@ -250,19 +273,19 @@ async def settings_connect_phone(request: Request, svc: _Agg) -> dict[str, Any]:
     candidates = connect_phone.reachable_addresses(bind_host, connect_phone.local_addresses())
     base, reachable = connect_phone.phone_base_url(str(request.base_url), candidates)
     if not reachable:
-        return {
-            "reachable": False,
-            "address": base,
-            "link": None,
-            "qr_svg": None,
-            "other_addresses": [],
-            "key_prefix": None,
-            "note": (
+        return ConnectPhoneResponse(
+            reachable=False,
+            address=base,
+            link=None,
+            qr_svg=None,
+            other_addresses=[],
+            key_prefix=None,
+            note=(
                 "A phone cannot reach this server: it listens on this computer only. Start it with "
                 "NOTESMCP_WEB_HOST=0.0.0.0 (or your Tailscale address), open Settings from that "
                 "address, and try again. No key was created."
             ),
-        }
+        )
     for key in await key_service.list_keys(svc):
         if (
             key.label == connect_phone.PHONE_LABEL
@@ -274,27 +297,27 @@ async def settings_connect_phone(request: Request, svc: _Agg) -> dict[str, Any]:
         svc, label=connect_phone.PHONE_LABEL, scope="write", expires_at=None, kind="person"
     )
     link = connect_phone.deep_link(base, minted.token)
-    return {
-        "link": link,
-        "qr_svg": connect_phone.qr_svg(link),
-        "address": base,
-        "reachable": True,
-        "other_addresses": [connect_phone.with_host(base, a) for a in candidates],
-        "key_prefix": minted.prefix,
-        "note": "Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera.",
-    }
+    return ConnectPhoneResponse(
+        link=link,
+        qr_svg=connect_phone.qr_svg(link),
+        address=base,
+        reachable=True,
+        other_addresses=[connect_phone.with_host(base, a) for a in candidates],
+        key_prefix=minted.prefix,
+        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera.",
+    )
 
 
 # --- access control ---------------------------------------------------------------------------
 
 
-def _security_payload(cfg: AppSettings) -> dict[str, Any]:
-    return {
-        "allowed_origins": list(cfg.allowed_origins),
-        "allowed_ips": list(cfg.allowed_ips),
-        "require_master_key_for_dashboard": cfg.require_master_key_for_dashboard,
-        "trust_proxy_headers": cfg.trust_proxy_headers,
-    }
+def _security_payload(cfg: AppSettings) -> SecuritySettingsResponse:
+    return SecuritySettingsResponse(
+        allowed_origins=list(cfg.allowed_origins),
+        allowed_ips=list(cfg.allowed_ips),
+        require_master_key_for_dashboard=cfg.require_master_key_for_dashboard,
+        trust_proxy_headers=cfg.trust_proxy_headers,
+    )
 
 
 def _store(request: Request) -> Any:
@@ -305,7 +328,7 @@ def _store(request: Request) -> Any:
 
 
 @router.get("/security")
-async def settings_security_get(request: Request) -> dict[str, Any]:
+async def settings_security_get(request: Request) -> SecuritySettingsResponse:
     return _security_payload(await _store(request).snapshot())
 
 
@@ -316,7 +339,7 @@ async def settings_security_put(
     allowed_ips: Annotated[list[str], Body(embed=True)],
     require_master_key_for_dashboard: Annotated[bool, Body(embed=True)],
     trust_proxy_headers: Annotated[bool, Body(embed=True)],
-) -> dict[str, Any]:
+) -> SecuritySettingsResponse:
     from notesmcp.security.middleware import _client_ip
 
     cfg = build_security_settings(
@@ -334,36 +357,36 @@ async def settings_security_put(
 
 
 @router.get("/me")
-async def settings_me_get(svc: _Agg) -> dict[str, str]:
-    return await item_service.my_name(svc)
+async def settings_me_get(svc: _Agg) -> MyNameResponse:
+    return MyNameResponse(**await item_service.my_name(svc))
 
 
 @router.put("/me", dependencies=[needs_scope("write")])
-async def settings_me_put(svc: _Agg, name: Annotated[str, Body(embed=True)]) -> dict[str, str]:
-    return await item_service.set_my_name(svc, name)
+async def settings_me_put(svc: _Agg, name: Annotated[str, Body(embed=True)]) -> MyNameResponse:
+    return MyNameResponse(**await item_service.set_my_name(svc, name))
 
 
 # --- API keys ---------------------------------------------------------------------------------
 
 
 @router.get("/api-keys")
-async def settings_keys_list(svc: _Agg) -> dict[str, Any]:
-    return {
-        "keys": [
-            {
-                "prefix": k.prefix,
-                "label": k.label,
-                "scope": k.scope,
-                "kind": k.kind,
-                "created_at": k.created_at,
-                "last_used_at": k.last_used_at,
-                "expires_at": k.expires_at,
-                "revoked_at": k.revoked_at,
-                "expired": k.is_expired,
-            }
+async def settings_keys_list(svc: _Agg) -> ApiKeysResponse:
+    return ApiKeysResponse(
+        keys=[
+            ApiKeyRowResponse(
+                prefix=k.prefix,
+                label=k.label,
+                scope=k.scope,
+                kind=k.kind,
+                created_at=k.created_at,
+                last_used_at=k.last_used_at,
+                expires_at=k.expires_at,
+                revoked_at=k.revoked_at,
+                expired=k.is_expired,
+            )
             for k in await key_service.list_keys(svc)
         ]
-    }
+    )
 
 
 @router.post("/api-keys")
@@ -373,7 +396,7 @@ async def settings_keys_mint(
     scope: Annotated[str, Body(embed=True)] = "write",
     expires_days: Annotated[int | None, Body(None, embed=True)] = None,
     kind: Annotated[str, Body(embed=True)] = "agent",
-) -> dict[str, Any]:
+) -> MintedKeyResponse:
     """Mint a key; the token is returned once and never stored in clear."""
     if not label.strip():
         raise ValidationError(field="label", reason="label is required")
@@ -388,38 +411,40 @@ async def settings_keys_mint(
         )
     except ValueError as exc:
         raise ValidationError(field="scope", reason=str(exc)) from exc
-    return {"prefix": minted.prefix, "label": minted.label, "token": minted.token, "kind": kind}
+    return MintedKeyResponse(
+        prefix=minted.prefix, label=minted.label, token=minted.token, kind=kind
+    )
 
 
 @router.delete("/api-keys/{prefix}")
-async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
+async def settings_keys_revoke(svc: _Agg, prefix: str) -> OkResponse:
     if not await key_service.revoke(svc, prefix=prefix):
         from notesmcp.core.errors import NotFoundError
 
         raise NotFoundError(f"no key with prefix {prefix!r}")
-    return {"ok": True}
+    return OkResponse()
 
 
 # --- sessions ---------------------------------------------------------------------------------
 
 
 @router.delete("/sessions")
-async def settings_sessions_revoke(request: Request) -> dict[str, Any]:
+async def settings_sessions_revoke(request: Request) -> OkResponse:
     """Sign out every browser signed in to Settings, this one included."""
     from notesmcp.security.middleware import revoke_sessions
 
     await revoke_sessions(request)
-    return {"ok": True}
+    return OkResponse()
 
 
 # --- sign-in password ---------------------------------------------------------------------------
 
 
 @router.get("/sign-in-password")
-async def settings_password_state(request: Request) -> dict[str, Any]:
+async def settings_password_state(request: Request) -> PasswordStateResponse:
     """Whether a sign-in password is set (the master key signs in until one is)."""
     store = app_state.settings_store(request)
-    return {"set": store is not None and await store.password_hash() is not None}
+    return PasswordStateResponse(set=store is not None and await store.password_hash() is not None)
 
 
 @router.put("/sign-in-password")
@@ -428,7 +453,7 @@ async def settings_password_set(
     current: Annotated[str, Body("", embed=True)],
     new_password: Annotated[str, Body(embed=True)],
     confirm: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ReloginResponse:
     """Set or change the sign-in password. Every browser is signed out afterwards."""
     store = app_state.settings_store(request)
     if store is None:
@@ -444,19 +469,18 @@ async def settings_password_set(
     except PasswordRefused as refused:
         raise ValidationError(field=refused.field, reason=refused.reason) from refused
     await store.set_password_hash(encoded)
-    return {"ok": True, "relogin": True}
+    return ReloginResponse(ok=True, relogin=True)
 
 
 # --- master key -------------------------------------------------------------------------------
 
 
 @router.get("/master-key")
-async def settings_master_key_get(request: Request) -> dict[str, Any]:
+async def settings_master_key_get(request: Request) -> MasterKeyInfoResponse:
     mk = app_state.master_key(request)
-    return {
-        "source": getattr(mk, "source", "env"),
-        "path": str(getattr(mk, "path", "") or ""),
-    }
+    return MasterKeyInfoResponse(
+        source=str(getattr(mk, "source", "env")), path=str(getattr(mk, "path", "") or "")
+    )
 
 
 @router.post("/master-key")
@@ -466,7 +490,7 @@ async def settings_master_key_rotate(
     current: Annotated[str, Body(embed=True)],
     new_key: Annotated[str, Body(embed=True)],
     confirm: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ReloginResponse:
     store = svc.credential_store
     if store.is_locked:
         raise ConfigError("Your source credentials are locked: cannot rotate the master key.")
@@ -484,7 +508,7 @@ async def settings_master_key_rotate(
             field=refused.field, reason=_ROTATION_REASONS[refused.kind]
         ) from refused
     app_state.set_master_key(request, master_key)
-    return {"ok": True, "relogin": True}
+    return ReloginResponse(ok=True, relogin=True)
 
 
 __all__ = ["router"]
