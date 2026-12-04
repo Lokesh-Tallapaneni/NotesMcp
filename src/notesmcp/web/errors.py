@@ -26,7 +26,8 @@ from notesmcp.core.errors import (
 )
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
-from notesmcp.security.scope import ScopeError, is_agent
+from notesmcp.security.scope import ScopeError
+from notesmcp.services import changes
 from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
 from notesmcp.web import state as app_state
 
@@ -57,15 +58,13 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
     if not isinstance(service, AggregatorService):
         return
     try:
-        if await service.cache.get_item_row(item_id) is None:
-            return  # a refusal on an id that does not exist would only pad the change log
-        await service.cache.record_item_change(
+        await changes.record_refused_write(
+            service,
             item_id=item_id,
-            op=f"refused:{op}:{exc.needed}",
-            actor_prefix=actor.prefix,
-            actor_label=actor.label,
+            op=op,
+            needed=exc.needed,
+            actor=actor,
             request_id=str(rid) if (rid := request.state.get("request_id")) else None,
-            by_agent=is_agent(actor),
         )
     except Exception:
         logger.exception("refusal_log_failed", extra={"item_id": item_id})

@@ -29,9 +29,10 @@ from notesmcp.services import (
 from tests.web.conftest import _build_aggregator
 
 SRC = Path(services_pkg.__file__).resolve().parent.parent
-WEB_ROUTES = [SRC / "web" / "api", SRC / "web" / "pages"]
-# The websocket handler owns a long-lived connection and hands the cache to the wake registry.
-TRANSPORT_EXCEPTIONS = {"agents_ws.py"}
+WEB_ROOT = SRC / "web"
+# These modules hand the cache on by design: the websocket owns a long-lived connection and gives
+# it to the wake registry, deps.py is the dependency provider, app.py wires the gates.
+TRANSPORT_EXCEPTIONS = {"agents_ws.py", "deps.py", "app.py"}
 
 
 @pytest.fixture
@@ -57,14 +58,48 @@ def _uses_cache(path: Path) -> list[str]:
     ]
 
 
+def _web_modules() -> list[Path]:
+    return list(WEB_ROOT.rglob("*.py"))
+
+
 def test_routes_and_pages_never_reach_into_the_cache() -> None:
     offenders = [
-        hit
-        for root in WEB_ROUTES
-        for f in root.rglob("*.py")
-        if f.name not in TRANSPORT_EXCEPTIONS
-        for hit in _uses_cache(f)
+        hit for f in _web_modules() if f.name not in TRANSPORT_EXCEPTIONS for hit in _uses_cache(f)
     ]
+    assert offenders == []
+
+
+def test_the_web_layer_runs_no_sql_even_where_it_holds_the_cache() -> None:
+    offenders = [
+        f"{f.name}:{n.lineno}"
+        for f in _web_modules()
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8")))
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "connect"
+        and isinstance(n.func.value, ast.Attribute)
+        and n.func.value.attr == "cache"
+    ]
+    assert offenders == []
+
+
+def test_only_the_agent_routes_take_the_raw_cache_from_deps() -> None:
+    users = {
+        f.name
+        for f in _web_modules()
+        if f.name != "deps.py" and "get_cache_and_wake" in f.read_text(encoding="utf-8")
+    }
+    assert users == {"agents.py"}
+
+
+def test_the_cache_class_is_only_imported_for_typing_outside_deps() -> None:
+    offenders = []
+    for f in _web_modules():
+        if f.name == "deps.py":
+            continue
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.ImportFrom) and any(a.name == "UnifiedCache" for a in n.names):
+                offenders.append(f"{f.name}:{n.lineno}")
     assert offenders == []
 
 

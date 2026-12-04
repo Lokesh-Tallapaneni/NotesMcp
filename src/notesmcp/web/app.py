@@ -44,6 +44,7 @@ from notesmcp.security.api_key_middleware import (
 )
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services.sources import health_report
 from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
@@ -427,12 +428,8 @@ async def _readiness(app: Veloce) -> Response:
     counts = {"ok": 0, "stale": 0, "failing": 0, "never_synced": 0, "not_configured": 0}
     try:
         if isinstance(service, AggregatorService):
-            async with service.cache.connect() as conn:
-                await conn.execute("SELECT 1")
-            for card in await service.list_sources():
-                if not card.is_remote:
-                    continue
-                counts[card.state] += 1
+            for state in (await health_report(service)).sources.values():
+                counts[state] += 1
     except Exception:
         logger.exception("readiness_check_failed")
         return JSONResponse(
