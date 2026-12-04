@@ -225,6 +225,65 @@ def test_the_all_agents_messages_are_the_messages_read_without_a_peer() -> None:
     )
 
 
+def _req(path: str, method: str | None = None, body: Any = None) -> dict[str, Any]:
+    return {"path": "/api/v1" + path, "method": method, "body": body}
+
+
+def test_assignee_and_target_ride_the_consolidated_routes() -> None:
+    assert one("NM.server.items.assignee('i1', 'ann')") == _req(
+        "/items/i1", "PATCH", {"assignee": "ann"}
+    )
+    assert one("NM.server.items.assignee('i1', null)") == _req(
+        "/items/i1", "PATCH", {"assignee": ""}
+    )
+    assert one("NM.server.projects.setTarget('p1', '2026-12-31')") == _req(
+        "/projects/manage", None, {"action": "target", "project_id": "p1", "target": "2026-12-31"}
+    )
+    assert one("NM.server.projects.setTarget('p1', null)") == _req(
+        "/projects/manage", None, {"action": "target", "project_id": "p1", "target": None}
+    )
+
+
+def test_search_is_find_items_with_text() -> None:
+    assert one("NM.server.queries.search('a b', 8, 'off')") == _req(
+        "/queries/find-items?text=a%20b&limit=8&remote=off"
+    )
+    assert one("NM.server.queries.search('x', 50, 'auto', true)") == _req(
+        "/queries/find-items?text=x&limit=50&remote=auto&compact=true"
+    )
+
+
+def test_list_reads_are_gets_with_query_strings() -> None:
+    assert one("NM.server.projects.list({ include_archived: true, limit: 500 })") == _req(
+        "/projects?include_archived=true&limit=500"
+    )
+    assert one("NM.server.projects.list({ limit: 200 })") == _req("/projects?limit=200")
+    assert one("NM.server.tags.list({ offset: 200 })") == _req("/tags?offset=200")
+    assert one("NM.server.tags.list({})") == _req("/tags")
+    assert one(
+        "NM.server.queries.summarize({ group_by: ['tag', 'status'], is_task: true })"
+    ) == _req("/queries/summarize?group_by=tag&group_by=status&is_task=true")
+    assert one("NM.server.queries.summarize({ group_by: ['source'] })") == _req(
+        "/queries/summarize?group_by=source"
+    )
+
+
+def test_removals_use_delete_and_the_password_a_put() -> None:
+    assert one("NM.server.archive.empty('EMPTY ARCHIVE')") == _req(
+        "/archive?confirm=EMPTY%20ARCHIVE", "DELETE"
+    )
+    assert one("NM.server.archive.remove(['a', 'b'])") == _req(
+        "/archive/items?ids=a&ids=b", "DELETE"
+    )
+    assert one("NM.server.settings.revokeApiKey('nmk_x')") == _req(
+        "/settings/api-keys/nmk_x", "DELETE"
+    )
+    assert one("NM.server.settings.revokeSessions()") == _req("/settings/sessions", "DELETE")
+    assert one("NM.server.settings.setSignInPassword({ password: 'p' })") == _req(
+        "/settings/sign-in-password", "PUT", {"password": "p"}
+    )
+
+
 def test_the_removed_client_methods_are_gone() -> None:
     gone = [
         "pins.list",
