@@ -137,3 +137,16 @@ def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClien
     ).json()
     assert {"items_total", "error"} <= set(card) & set(status)
     assert not {"items_cached", "last_error"} & set(status)
+
+
+def test_a_remote_source_that_has_never_synced_says_so() -> None:
+    client = _client_with_stuck_source()
+    cards = client.get("/api/v1/sources", headers=H).json()["sources"]
+    assert [(c["name"], c["state"]) for c in cards] == [("slow", "never_synced")]
+    counts = client.get("/api/v1/nav/counts", headers=H).json()
+    assert counts["sources"][0]["state"] == "never_synced"
+
+
+def test_the_local_source_is_ok_without_ever_syncing(client: TestClient) -> None:
+    cards = client.get("/api/v1/sources", headers=H).json()["sources"]
+    assert [(c["name"], c["state"]) for c in cards] == [("local", "ok")]
