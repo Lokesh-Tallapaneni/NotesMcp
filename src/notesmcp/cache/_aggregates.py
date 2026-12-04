@@ -50,7 +50,9 @@ class AggregatesMixin:
 
         def _require_conn(self) -> aiosqlite.Connection: ...
 
-        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
+        def transaction(
+            self, *, commit: bool = True
+        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
 
         _change_writes: int
 

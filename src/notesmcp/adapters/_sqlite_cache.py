@@ -29,6 +29,7 @@ import logging
 import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
@@ -101,6 +102,11 @@ def _wrap_integrity_to_conflict(
     return wrapper
 
 
+_active_transaction: ContextVar[tuple[object, aiosqlite.Connection] | None] = ContextVar(
+    "notesmcp_sqlite_transaction", default=None
+)
+
+
 class SqliteCacheBase:
     """Shared async aiosqlite lifecycle plus per-backend filtered reads and deps."""
 
@@ -118,6 +124,9 @@ class SqliteCacheBase:
 
     async def open(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = await self._open_connection()
+
+    async def _open_connection(self) -> aiosqlite.Connection:
         conn = await aiosqlite.connect(self._path, isolation_level=None)
         conn.row_factory = aiosqlite.Row
         await conn.execute("PRAGMA journal_mode=WAL")
@@ -127,20 +136,40 @@ class SqliteCacheBase:
         # SQLITE_BUSY immediately — the web app, background sync, and MCP
         # callers all write to the same file concurrently.
         await conn.execute("PRAGMA busy_timeout=5000")
-        self._conn = conn
+        await self._prepare_connection(conn)
+        return conn
+
+    async def _prepare_connection(self, conn: aiosqlite.Connection) -> None:
+        """Hook for per-connection setup such as registering SQL functions."""
 
     @asynccontextmanager
-    async def transaction(self) -> AsyncIterator[aiosqlite.Connection]:
-        """Run several statements atomically: all land or none do (the connection autocommits)."""
+    async def transaction(self, *, commit: bool = True) -> AsyncIterator[aiosqlite.Connection]:
+        """Run several statements atomically: all land or none do (``commit=False``: none).
+
+        A file database runs the block on its own connection, which this cache's methods pick up
+        for the code inside the block (and tasks it starts), so writes from other tasks never join
+        the transaction and are never undone by its rollback. ``:memory:`` has one connection only.
+        """
         async with self._tx_lock:
-            conn = self._require_conn()
-            await conn.execute("BEGIN IMMEDIATE")
+            shared = self._require_conn()
+            dedicated = None if str(self._path) == ":memory:" else await self._open_connection()
+            conn = dedicated or shared
+            token = None
             try:
-                yield conn
-            except BaseException:
-                await conn.execute("ROLLBACK")
-                raise
-            await conn.execute("COMMIT")
+                await conn.execute("BEGIN IMMEDIATE")
+                if dedicated is not None:
+                    token = _active_transaction.set((self, dedicated))
+                try:
+                    yield conn
+                except BaseException:
+                    await conn.execute("ROLLBACK")
+                    raise
+                await conn.execute("COMMIT" if commit else "ROLLBACK")
+            finally:
+                if token is not None:
+                    _active_transaction.reset(token)
+                if dedicated is not None:
+                    await dedicated.close()
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -209,6 +238,9 @@ class SqliteCacheBase:
             return [row[0] async for row in cur]
 
     def _require_conn(self) -> aiosqlite.Connection:
+        active = _active_transaction.get()
+        if active is not None and active[0] is self:
+            return active[1]
         if self._conn is None:
             raise AdapterError(backend=self._BACKEND, message=self._NOT_OPEN_MESSAGE)
         return self._conn

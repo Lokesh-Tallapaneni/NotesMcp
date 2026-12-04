@@ -105,10 +105,9 @@ class UnifiedCache(
         """Call ``listener`` (never awaited, must not raise) after each recorded item change."""
         self._change_listener = listener
 
-    async def open(self) -> None:
-        await super().open()
-        await register_time_functions(self._require_conn())
-        await register_text_functions(self._require_conn())
+    async def _prepare_connection(self, conn: aiosqlite.Connection) -> None:
+        await register_time_functions(conn)
+        await register_text_functions(conn)
 
     async def migrate(self) -> None:
         await self._align_legacy_unified_columns()
@@ -235,17 +234,16 @@ class UnifiedCache(
         search index points at a table that is not there), otherwise ``None``. Nothing is kept: no
         row, no change-log entry, no search entry.
         """
-        conn = self._require_conn()
         probe = "write-probe"
-        await conn.execute("BEGIN IMMEDIATE")
-        try:
-            await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
-            await conn.execute("UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe))
-            await conn.execute("DELETE FROM items WHERE id = ?", (probe,))
-        except sqlite3.Error as exc:
-            return str(exc)
-        finally:
-            await conn.execute("ROLLBACK")
+        async with self.transaction(commit=False) as conn:
+            try:
+                await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
+                await conn.execute(
+                    "UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe)
+                )
+                await conn.execute("DELETE FROM items WHERE id = ?", (probe,))
+            except sqlite3.Error as exc:
+                return str(exc)
         return None
 
     async def upsert_item(

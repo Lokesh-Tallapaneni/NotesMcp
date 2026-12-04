@@ -138,27 +138,21 @@ class CredentialStore:
             raise ValueError("new master key must be non-empty")
         async with self._rotation_lock:
             old = self._require_key()
-            async with self._cache.connect() as conn:
-                await conn.execute("BEGIN")
-                try:
-                    # ORDER BY pins the per-row update sequence so the rollback
-                    # behaviour stays deterministic across SQLite versions and
-                    # makes the corresponding rollback test reproducible.
-                    async with conn.execute(
-                        "SELECT source, key, value_encrypted FROM credentials ORDER BY source, key"
-                    ) as cur:
-                        rows = list(await cur.fetchall())
-                    for source, key, ct in rows:
-                        plaintext = decrypt(ct, master_key=old)
-                        new_ct = encrypt(plaintext, master_key=new_key)
-                        await conn.execute(
-                            "UPDATE credentials SET value_encrypted=? WHERE source=? AND key=?",
-                            (new_ct, source, key),
-                        )
-                    await conn.execute("COMMIT")
-                except BaseException:
-                    await conn.execute("ROLLBACK")
-                    raise
+            async with self._cache.transaction() as conn:
+                # ORDER BY pins the per-row update sequence so the rollback
+                # behaviour stays deterministic across SQLite versions and
+                # makes the corresponding rollback test reproducible.
+                async with conn.execute(
+                    "SELECT source, key, value_encrypted FROM credentials ORDER BY source, key"
+                ) as cur:
+                    rows = list(await cur.fetchall())
+                for source, key, ct in rows:
+                    plaintext = decrypt(ct, master_key=old)
+                    new_ct = encrypt(plaintext, master_key=new_key)
+                    await conn.execute(
+                        "UPDATE credentials SET value_encrypted=? WHERE source=? AND key=?",
+                        (new_ct, source, key),
+                    )
             self._master_key = new_key
             return len(rows)
 

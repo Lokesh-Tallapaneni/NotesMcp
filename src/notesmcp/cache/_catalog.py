@@ -19,7 +19,9 @@ class CatalogMixin:
 
         def _require_conn(self) -> aiosqlite.Connection: ...
 
-        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
+        def transaction(
+            self, *, commit: bool = True
+        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
 
     async def upsert_project(
         self,
