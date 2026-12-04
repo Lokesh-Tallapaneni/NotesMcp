@@ -147,3 +147,16 @@ def test_the_item_view_reports_pinned(client: TestClient) -> None:
     assert _view(client, item)["pinned"] is False
     _patch(client, item, pinned=True)
     assert _view(client, item)["pinned"] is True
+
+
+def test_a_pinned_item_says_when_it_was_pinned_and_an_unpinned_one_says_nothing(
+    client: TestClient,
+) -> None:
+    first, second, plain = _task(client, "First"), _task(client, "Second"), _task(client, "Plain")
+    assert _patch(client, first, pinned=True).status_code == 200
+    answer = _patch(client, second, pinned=True).json()
+    assert answer["pinned"] is True and answer["pinned_at"]
+    rows = {i["id"]: i for i in client.get("/api/v1/queries/find-items", headers=H).json()["items"]}
+    assert rows[first]["pinned_at"] <= rows[second]["pinned_at"]
+    assert "pinned_at" not in rows[plain]
+    assert _patch(client, first, pinned=False).json().get("pinned_at") is None
