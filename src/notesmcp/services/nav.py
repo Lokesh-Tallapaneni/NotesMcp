@@ -33,7 +33,9 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
         }
         for c in await agg.list_sources(with_counts=False)
     ]
-    attention = sum(1 for s in sources if s["state"] in {"not_configured", "failing", "stale"})
+    attention = sum(
+        1 for s in sources if s["state"] in {"not_configured", "never_synced", "failing", "stale"}
+    )
     return {
         "inbox": await _inbox_count(agg, start, tomorrow, attention),
         "review": await agg.cache.count_unreviewed_changes(),

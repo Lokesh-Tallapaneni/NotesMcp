@@ -27,7 +27,7 @@
     host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
   }
 
-  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", not_configured: "is not connected" };
+  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", never_synced: "has not synced yet", not_configured: "is not connected" };
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;

@@ -75,8 +75,12 @@ class SourceCard:
 
     @property
     def state(self) -> str:
-        """The state word every route reports: ok, stale, failing or not_configured."""
-        return "not_configured" if self.unconfigured else HEALTH_STATE.get(self.health, "ok")
+        """The state word every route reports: ok, stale, failing, never_synced or not_configured."""
+        if self.unconfigured:
+            return "not_configured"
+        if self.is_remote and self.health == "grey":
+            return "never_synced"
+        return HEALTH_STATE.get(self.health, "ok")
 
 
 @dataclass(frozen=True, slots=True)

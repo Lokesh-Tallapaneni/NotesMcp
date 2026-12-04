@@ -1101,13 +1101,13 @@
       el.textContent = NM.countLabel(key, n);
     });
   }
-  var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", not_configured: "needs setup" };
+  var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", never_synced: "not synced yet", not_configured: "needs setup" };
   function renderSources(list) {
     var host = document.getElementById("side-sources");
     if (!host) return;
     host.innerHTML = list
       .map(function (s) {
-        var shape = s.state === "failing" ? "overdue" : s.state === "not_configured" ? "placeholder" : s.state === "stale" ? "waiting" : s.is_remote ? "done" : "open";
+        var shape = s.state === "failing" ? "overdue" : s.state === "not_configured" ? "placeholder" : s.state === "stale" || s.state === "never_synced" ? "waiting" : s.is_remote ? "done" : "open";
         var note = SRC_NOTE[s.state] || (s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min" : s.is_remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +

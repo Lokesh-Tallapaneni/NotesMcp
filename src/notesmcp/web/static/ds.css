@@ -1505,6 +1505,7 @@ body.v3 :focus-visible {
   white-space: nowrap;
 }
 .src-row.not_configured .src-note,
+.src-row.never_synced .src-note,
 .src-row.stale .src-note {
   color: var(--wait);
 }

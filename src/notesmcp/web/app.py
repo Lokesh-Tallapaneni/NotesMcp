@@ -424,7 +424,7 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
 async def _readiness(app: Veloce) -> Response:
     """Ready when the database answers; stale or failing sources degrade but do not fail."""
     service = app_state.service(app)
-    counts = {"ok": 0, "stale": 0, "failing": 0, "not_configured": 0}
+    counts = {"ok": 0, "stale": 0, "failing": 0, "never_synced": 0, "not_configured": 0}
     try:
         if isinstance(service, AggregatorService):
             async with service.cache.connect() as conn:
