@@ -610,12 +610,18 @@ class AgentMessagesHistoryResponse(BaseModel):
     next_cursor: str | None
 
 
+class WireModel(BaseModel):
+    """Base of the typed answers: an unknown field is an error, never silently dropped."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
 # ---------------------------------------------------------------------------
 # Tasks page
 # ---------------------------------------------------------------------------
 
 
-class TaskRowResponse(BaseModel):
+class TaskRowResponse(WireModel):
     """One task as the Tasks, Today and project pages list it."""
 
     id: str
@@ -637,7 +643,7 @@ class TaskRowResponse(BaseModel):
     updated_at: str
 
 
-class TabCountsResponse(BaseModel):
+class TabCountsResponse(WireModel):
     """Open tasks per Tasks tab, counted over every row (not only the page)."""
 
     all: int
@@ -647,7 +653,7 @@ class TabCountsResponse(BaseModel):
     nodue: int
 
 
-class TasksViewResponse(BaseModel):
+class TasksViewResponse(WireModel):
     tasks: list[TaskRowResponse]
     # Rows on this page per status word, plus all, no_due and due_today.
     counts: dict[str, int]
@@ -659,13 +665,13 @@ class TasksViewResponse(BaseModel):
     now: str
 
 
-class NextDueResponse(BaseModel):
+class NextDueResponse(WireModel):
     id: str
     title: str
     due_at: str
 
 
-class ProjectTaskFiguresResponse(BaseModel):
+class ProjectTaskFiguresResponse(WireModel):
     """Open-task figures for one project."""
 
     open: int
@@ -676,12 +682,12 @@ class ProjectTaskFiguresResponse(BaseModel):
     source: str
 
 
-class TasksByProjectResponse(BaseModel):
+class TasksByProjectResponse(WireModel):
     open_tasks: int
     projects: dict[str, ProjectTaskFiguresResponse]
 
 
-class TaskStatusResponse(BaseModel):
+class TaskStatusResponse(WireModel):
     """A task's status word, whole days overdue and open blockers."""
 
     status: str
@@ -871,4 +877,5 @@ __all__ = [
     "TasksViewResponse",
     "TodayResponse",
     "UnlinkResponse",
+    "WireModel",
 ]
