@@ -241,20 +241,20 @@ def test_p31_search_route_only_goes_remote_when_the_index_has_nothing() -> None:
     client = TestClient(create_app(service=service))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as gh:
         _github_routes(gh)
-        empty = client.get("/api/v1/queries/search?text=export", headers=HEADERS).json()
+        empty = client.get("/api/v1/queries/find-items?text=export", headers=HEADERS).json()
         assert [h["external_id"] for h in empty["remote_hits"]] == ["acme/web#77"]
         assert empty["remote_hits"][0]["synced"] is False
         assert empty["remote_status"]["github"] == "ok"
 
         client.post("/api/v1/items", json={"title": "export plan"}, headers=HEADERS)
-        found = client.get("/api/v1/queries/search?text=export", headers=HEADERS).json()
+        found = client.get("/api/v1/queries/find-items?text=export", headers=HEADERS).json()
         assert found["remote_hits"] == [] and len(found["items"]) == 1
 
         forced = client.get(
-            "/api/v1/queries/search?text=export&remote=always", headers=HEADERS
+            "/api/v1/queries/find-items?text=export&remote=always", headers=HEADERS
         ).json()
         assert len(forced["remote_hits"]) == 1
-        off = client.get("/api/v1/queries/search?text=zzzz&remote=off", headers=HEADERS).json()
+        off = client.get("/api/v1/queries/find-items?text=zzzz&remote=off", headers=HEADERS).json()
         assert off["remote_hits"] == []
 
 

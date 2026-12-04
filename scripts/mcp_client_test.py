@@ -617,7 +617,7 @@ def run_scenario() -> None:
     # error. This is a server-side serialization bug in tools.py::search().
     step = "l"
     try:
-        resp = call_tool("search", {"text": "Q2"})
+        resp = call_tool("find_items", {"text": "Q2"})
         if is_protocol_error(resp):
             err_text = get_protocol_error_text(resp)
             # This is a known server bug: search() returns a bare list which the
@@ -1331,8 +1331,6 @@ def main() -> int:
             "get_item",
             "update_item",
             "find_items",
-            "get_items",
-            "search",
             "summarize",
             "stats",
             "today",

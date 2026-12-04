@@ -21,7 +21,7 @@ RENAMED = [
     ("get", "/api/v1/agents/rules", "/api/agent-rules"),
     ("get", "/api/v1/sources/sync-rules", "/api/sync-rules"),
     ("get", "/api/v1/queries/find-items", "/api/find-items"),
-    ("get", "/api/v1/queries/search", "/api/search"),
+    ("get", "/api/v1/queries/find-items?text=x", "/api/search"),
     ("get", "/api/v1/activity/feed", "/api/activity-feed"),
     ("get", "/api/v1/dates/parse?text=tomorrow", "/api/parse-date?text=tomorrow"),
     ("get", "/api/v1/palette", "/api/cmdk"),

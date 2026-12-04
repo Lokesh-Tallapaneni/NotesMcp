@@ -8,6 +8,7 @@ the tools ``get_items``, ``find_by_external``, ``search``) are gone; their jobs 
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import urlencode
 
 import pytest
 from veloce import TestClient
@@ -24,7 +25,7 @@ def _add(client: TestClient, title: str, **extra: object) -> str:  # noqa: F811
 
 
 def _find(client: TestClient, **params: object):  # noqa: F811
-    return client.get(FIND, params=params, headers=H)
+    return client.get(f"{FIND}?{urlencode(params, doseq=True)}", headers=H)
 
 
 @pytest.mark.parametrize(
@@ -106,7 +107,7 @@ def test_text_ranks_and_carries_snippets_and_the_searched_sources(client: TestCl
     assert [i["title"] for i in body["items"]] == ["Buy needle thread"]
     assert "[needle]" in body["items"][0]["snippet"]
     assert body["truncated"] is False and body["searched_sources"][0]["name"] == "local"
-    assert body["remote_hits"] == [] and body["did_you_mean"] is None
+    assert body["remote_hits"] == [] and "did_you_mean" not in body
 
 
 def test_a_plain_listing_has_no_search_facts(client: TestClient) -> None:  # noqa: F811

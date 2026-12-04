@@ -24,7 +24,6 @@ READS = [
     ("review", {"since": "2020-01-01"}),
     ("recent-activity", {}),
     ("find-items", {"is_task": "true"}),
-    ("search", {"text": "x"}),
 ]
 
 

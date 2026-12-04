@@ -80,6 +80,8 @@ class ItemResponse(BaseModel):
     pinned: bool = False
     # Set by writes only (an empty list when nothing was skipped); left out of every list row.
     warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Set by a text search only: the excerpt around the match, [term] marking it.
+    snippet: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProjectResponse(BaseModel):
@@ -270,12 +272,6 @@ class RecentActivityResponse(BaseModel):
     next_offset: int | None = None
 
 
-class ItemWithSnippetResponse(ItemResponse):
-    """Search hit — an item plus a highlighted excerpt."""
-
-    snippet: str
-
-
 class SearchedSourceResponse(BaseModel):
     """One source covered by a search, so callers know what the results could not include."""
 
@@ -293,20 +289,6 @@ class RemoteHitResponse(BaseModel):
     url: str | None = None
     state: str | None = None
     synced: bool = False
-
-
-class SearchResponse(BaseModel):
-    items: list[ItemWithSnippetResponse]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
-    searched_sources: list[SearchedSourceResponse] = []
-    # Live provider results when the local index had nothing (see the `remote` parameter).
-    remote_hits: list[RemoteHitResponse] = []
-    remote_status: dict[str, str] = {}
-    # When nothing matched: a close spelling that does match, and how many results it has.
-    did_you_mean: str | None = None
-    did_you_mean_count: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -399,12 +381,6 @@ class ItemHistoryResponse(BaseModel):
     changes: list[ItemChangeResponse]
 
 
-class ItemLookupResponse(BaseModel):
-    """find_by_external: the local item for a provider id, or none."""
-
-    item: ItemResponse | None
-
-
 class StatsResponse(BaseModel):
     """Workspace counts for planning: by source/project and created/done per day."""
 
@@ -425,6 +401,20 @@ class ItemsListResponse(BaseModel):
     next_cursor: str | None = None
     # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
     statuses: dict[str, dict[str, Any]] | None = None
+    # A text search (find_items text=) adds the facts below; a plain listing leaves them out.
+    searched_sources: list[SearchedSourceResponse] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Live provider results when the local index had nothing (see the `remote` parameter).
+    remote_hits: list[RemoteHitResponse] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    remote_status: dict[str, str] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # When nothing matched: a close spelling that does match, and how many results it has.
+    did_you_mean: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    did_you_mean_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProjectsListResponse(BaseModel):
@@ -769,7 +759,6 @@ __all__ = [
     "ItemDetailResponse",
     "ItemQueryRequest",
     "ItemResponse",
-    "ItemWithSnippetResponse",
     "ItemsListResponse",
     "LinkOkResponse",
     "LinkedItemResponse",
@@ -780,7 +769,6 @@ __all__ = [
     "ProjectsListResponse",
     "RecentActivityResponse",
     "ReviewResponse",
-    "SearchResponse",
     "SkippedItemResponse",
     "SourceCardResponse",
     "SourceStatusResponse",

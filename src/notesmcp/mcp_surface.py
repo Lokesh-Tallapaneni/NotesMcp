@@ -60,7 +60,6 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "update_item",
         "get_item",
         "find_items",
-        "search",
         "today",
         "agent_context",
         "get_item_relationships",

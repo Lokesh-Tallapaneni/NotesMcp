@@ -70,9 +70,9 @@ def test_pinned_is_a_field_and_rides_on_every_item_read(client: TestClient) -> N
     found = client.get("/api/v1/queries/find-items", headers=H).json()["items"]
     assert {i["id"]: i["pinned"] for i in found} == {pinned: True, plain: False}
     assert client.get(f"/api/v1/items/{pinned}", headers=H).json()["item"]["pinned"] is True
-    got = client.post("/api/v1/queries/get-items", json={"ids": [pinned, plain]}, headers=H)
+    got = client.get(f"/api/v1/queries/find-items?ids={pinned}&ids={plain}", headers=H)
     assert [i["pinned"] for i in got.json()["items"]] == [True, False]
-    hits = client.get("/api/v1/queries/search", params={"text": "Pinned"}, headers=H).json()
+    hits = client.get("/api/v1/queries/find-items", params={"text": "Pinned"}, headers=H).json()
     assert [i["pinned"] for i in hits["items"]] == [True]
     assert _patch(client, pinned, pinned=False).json()["pinned"] is False
 

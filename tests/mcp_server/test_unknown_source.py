@@ -10,10 +10,10 @@ from tests.mcp_server._helpers import McpToolError, make_server, make_service, m
 
 CALLS: list[tuple[str, dict[str, Any]]] = [
     ("find_items", {"source": "nope"}),
-    ("search", {"text": "x", "source": "nope"}),
+    ("find_items", {"text": "x", "source": "nope"}),
     ("summarize", {"group_by": ["source"], "source": "nope"}),
     ("stats", {"source": "nope"}),
-    ("find_by_external", {"source": "nope", "external_id": "1"}),
+    ("find_items", {"source": "nope", "external_id": "1"}),
     ("import_remote", {"source": "nope", "external_id": "1"}),
     ("bulk_apply", {"action": "archive", "query": {"source": "nope"}}),
 ]
@@ -36,7 +36,7 @@ async def test_a_known_but_disabled_source_still_filters_the_cache() -> None:
 async def test_a_provider_lookup_on_a_disabled_source_is_not_configured() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "find_by_external", source="github", external_id="1")
+        await mcp_call(server, "find_items", source="github", external_id="1")
     assert ctx.value.code == "source_not_configured"
 
 

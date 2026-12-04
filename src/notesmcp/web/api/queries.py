@@ -21,8 +21,8 @@ from notesmcp.services import pins as pin_service
 from notesmcp.services import search as search_service
 from notesmcp.services import tasks as tasks_service
 from notesmcp.services.changes import latest_changes
-from notesmcp.services.guards import NotAggregatorError, require_source
-from notesmcp.services.item_queries import find_items_page
+from notesmcp.services.guards import NotAggregatorError, require_aggregator, require_source
+from notesmcp.services.item_queries import find_items_page, lookup_mode
 from notesmcp.services.pagination import (
     MAX_LIMIT,
     clip_limit,
@@ -33,15 +33,12 @@ from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
-    ItemLookupResponse,
     ItemResponse,
     ItemsListResponse,
-    ItemWithSnippetResponse,
     RecentActivityResponse,
     RemoteHitResponse,
     ReviewResponse,
     SearchedSourceResponse,
-    SearchResponse,
     StatsResponse,
     SummaryResponse,
     SummaryRowResponse,
@@ -197,7 +194,21 @@ async def recent_activity(
         "between calls. Loop until truncated=false. offset still works but can "
         "skip or repeat rows when the data changes between pages. with_total=true adds `total`, "
         "the number of matching items across all pages. with_status=true adds `statuses`: "
-        "status, days_overdue and waiting_on for each task listed, so a list needs no second call."
+        "status, days_overdue and waiting_on for each task listed, so a list needs no second "
+        "call.\n"
+        "Three other ways to read, each used alone (mixing them with other filters is a 422 "
+        "naming the fields):\n"
+        "- ids: read up to 100 items by id, in the order given; unknown ids are skipped (use it "
+        "instead of calling get_item in a loop)\n"
+        "- source + external_id: resolve a provider id (github 'acme/web#501', an Azure work item "
+        "number) to the local item; items is empty when it is not synced\n"
+        "- text: full-text search across title and body, best match first (limit/offset/compact/"
+        "source only). Each item carries a highlighted `snippet` ([term] marks matches). The "
+        "response adds `searched_sources` (each source covered, its state and seconds since its "
+        "last sync, so you can say what the results could not include), `did_you_mean` when "
+        "nothing matched, and `remote_hits`: live provider results never synced (synced=false) "
+        "when nothing local matches; import one with import_remote. remote=off skips providers, "
+        "remote=always also searches them when there are hits. No `total` for a text search."
     ),
 )
 async def find_items(
@@ -229,9 +240,31 @@ async def find_items(
     with_total: bool = False,
     with_status: bool = False,
     pinned: bool | None = None,
+    ids: list[str] | None = None,
+    external_id: str | None = None,
+    text: str | None = None,
+    remote: str = "auto",
 ) -> ItemsListResponse:
-    """Filter items by the provided dimensions."""
+    """Filter items by the provided dimensions, or read them by ids, provider id or text."""
+    mode = lookup_mode({k: v for k, v in locals().items() if k != "svc"})
+    if mode == "ids":
+        assert ids is not None
+        return await _read_by_ids(svc, ids, compact)
+    if mode == "external":
+        assert source is not None and external_id is not None
+        return await _read_by_external(svc, source, external_id, compact)
     require_source(svc, source)
+    if mode == "text":
+        assert text is not None
+        return await _search(
+            svc,
+            text=text,
+            limit=limit,
+            offset=offset,
+            source=source,
+            compact=compact,
+            remote=remote,
+        )
     page = await find_items_page(
         svc,
         project_id=project_id,
@@ -281,51 +314,6 @@ async def find_items(
         total=page.total,
         statuses=statuses,
     )
-
-
-@router.post(
-    "/get-items",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Read several items in one call. Pass ids (up to 100); items come back in the order "
-        "given and unknown ids are skipped. Use it instead of calling get_item in a loop."
-    ),
-)
-async def get_items(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    ids: Annotated[list[str], Body(embed=True)],
-    compact: Annotated[bool, Body(False, embed=True)] = False,
-) -> ItemsListResponse:
-    """Batch read by id."""
-    if len(ids) > MAX_BATCH_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
-    pinned_ids = await pin_service.pinned_among(agg, [str(i.id) for i in items])
-    return ItemsListResponse(
-        items=[serialize_item(i, compact=compact, pinned=str(i.id) in pinned_ids) for i in items],
-        truncated=False,
-        total=len(items),
-    )
-
-
-@router.post(
-    "/find-by-external",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Resolve a provider id to the local item without searching: source is github, azure, "
-        "notion or todoist, external_id is the provider's own id (for example 'acme/web#501' "
-        "or an Azure work item number). Returns {item: null} when it is not synced."
-    ),
-)
-async def find_by_external(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    source: Annotated[str, Body(embed=True)],
-    external_id: Annotated[str, Body(embed=True)],
-) -> ItemLookupResponse:
-    """Local item for a ``(source, external_id)`` pair."""
-    require_source(agg, source, enabled=True)
-    item = await agg.find_item_by_external(source, external_id)
-    return ItemLookupResponse(item=None if item is None else serialize_item(item))
 
 
 @router.post(
@@ -387,35 +375,17 @@ async def _tag_names(svc: WriteService) -> dict[str, str]:
     return {str(t.id): t.name for t in await svc.list_tags()}
 
 
-@router.get(
-    "/search",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Full-text search across item title and body. Returns matching live "
-        "items, each with a highlighted snippet excerpt ([term] marks matches). "
-        "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped. "
-        "If truncated=true, more matches exist — call again with "
-        "offset=next_offset for the next page. (No `total` here — FTS does not "
-        "surface a match count cheaply.) The response also lists `searched_sources`: each "
-        "source covered by the index with its state (ok/stale/failing) and seconds since its last "
-        "sync, so you can tell the user what the results could not include (comments, unsynced "
-        "repos, a failing sync). When nothing local matches, `remote_hits` lists live provider "
-        "results that were never synced (synced=false); import one with the import_remote tool "
-        "(full toolset only). Pass "
-        "remote=off to skip that, remote=always to also search providers when there are hits."
-    ),
-)
-async def search(
-    svc: Annotated[WriteService, Depends(get_service)],
+async def _search(
+    svc: WriteService,
+    *,
     text: str,
-    limit: int = 50,
-    offset: int = 0,
-    source: str | None = None,
-    compact: bool = False,
-    remote: str = "auto",
-) -> SearchResponse:
+    limit: int,
+    offset: int,
+    source: str | None,
+    compact: bool,
+    remote: str,
+) -> ItemsListResponse:
     """Full-text search across item title and body, with highlighted snippets."""
-    require_source(svc, source)
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
@@ -443,19 +413,13 @@ async def search(
     )
     names = await _tag_names(svc)
     pinned_ids = await pin_service.pinned_among(svc, [str(h.item.id) for h in window])
-    return SearchResponse(
+    return ItemsListResponse(
         did_you_mean=suggestion,
         did_you_mean_count=suggestion_count,
         items=[
-            ItemWithSnippetResponse(
-                **serialize_item(
-                    h.item,
-                    compact=compact,
-                    tag_names=names,
-                    pinned=str(h.item.id) in pinned_ids,
-                ).model_dump(),
-                snippet=h.snippet,
-            )
+            serialize_item(
+                h.item, compact=compact, tag_names=names, pinned=str(h.item.id) in pinned_ids
+            ).model_copy(update={"snippet": h.snippet})
             for h in window
         ],
         truncated=truncated,
@@ -467,6 +431,31 @@ async def search(
         remote_hits=remote_hits,
         remote_status=remote_status,
     )
+
+
+async def _read_by_ids(svc: WriteService, ids: list[str], compact: bool) -> ItemsListResponse:
+    """Items in the order given; unknown ids are skipped."""
+    agg = require_aggregator(svc, what="ids")
+    if len(ids) > MAX_BATCH_IDS:
+        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
+    items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
+    pinned_ids = await pin_service.pinned_among(agg, [str(i.id) for i in items])
+    return ItemsListResponse(
+        items=[serialize_item(i, compact=compact, pinned=str(i.id) in pinned_ids) for i in items],
+        truncated=False,
+        total=len(items),
+    )
+
+
+async def _read_by_external(
+    svc: WriteService, source: str, external_id: str, compact: bool
+) -> ItemsListResponse:
+    """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
+    agg = require_aggregator(svc, what="external_id")
+    require_source(agg, source, enabled=True)
+    item = await agg.find_item_by_external(source, external_id)
+    items = [] if item is None else [serialize_item(item, compact=compact)]
+    return ItemsListResponse(items=items, truncated=False, total=len(items))
 
 
 @router.post(
