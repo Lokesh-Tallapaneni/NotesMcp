@@ -64,7 +64,7 @@ async def _add_created(svc: Any) -> None:
 CASES: dict[str, tuple[str, str, Callable[[Any], Awaitable[None]], str]] = {
     "inbox": ("/inbox", "**/queries/find-items?*no_project=true*", _add_inbox_task, "Late arrival"),
     "projects": ("/projects", "**/api/v1/tasks/by-project", _add_project, "Late project"),
-    "tags": ("/tags", "**/queries/summarize", _add_tag, "latetag"),
+    "tags": ("/tags", "**/queries/summarize*", _add_tag, "latetag"),
     "activity": ("/activity", "**/activity/feed*", _add_activity, "Late activity item"),
     "tree": ("/tree", "**/api/v1/tree*", _add_tree_item, "Late tree task"),
     "map": ("/map", "**/api/v1/graph*", _add_dependency, "Late blocker"),
