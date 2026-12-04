@@ -7,7 +7,12 @@ import ipaddress
 import logging
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.credentials.master_key import MasterKey, rotate_to
+from notesmcp.credentials.master_key import (
+    MasterKey,
+    commit_rotation,
+    discard_staged_rotation,
+    stage_rotation,
+)
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.middleware import ip_allowed
 from notesmcp.security.settings_store import AppSettings
@@ -93,12 +98,30 @@ async def rotate_master_key(
     confirm: str,
     source: str = "file",
 ) -> MasterKey:
-    """Re-encrypt every credential under a new key, persist it, and return the new key."""
+    """Re-encrypt every credential under a new key, persist it, and return the new key.
+
+    The key file never disagrees with the database: the new key is staged first, the database
+    commit comes second, and the atomic swap last; a failed swap re-encrypts under the old key.
+    """
     cleaned = check_rotation(
         existing, current=current, new_key=new_key, confirm=confirm, source=source
     )
-    rotated = await store.rotate_master_key(new_key=cleaned)
-    path = rotate_to(new_key=cleaned)
+    assert existing is not None  # check_rotation refuses a missing current key
+    stage_rotation(new_key=cleaned)
+    try:
+        rotated = await store.rotate_master_key(new_key=cleaned)
+    except BaseException:
+        discard_staged_rotation()
+        raise
+    try:
+        path = commit_rotation()
+    except OSError:
+        discard_staged_rotation()
+        try:
+            await store.rotate_master_key(new_key=existing)
+        except Exception:
+            logger.critical("master_key_rotation_rollback_failed", exc_info=True)
+        raise
     logger.info(
         "master_key_rotated", extra={"path": str(path), "credentials_re_encrypted": rotated}
     )

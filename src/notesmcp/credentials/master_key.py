@@ -155,19 +155,44 @@ def rotate_to(*, new_key: str, config_dir: Path | None = None) -> Path:
     ``ValueError`` on empty input so the request handler fails loudly before
     touching any credential ciphertext.
     """
+    stage_rotation(new_key=new_key, config_dir=config_dir)
+    return commit_rotation(config_dir=config_dir)
+
+
+def _staged_path(config_dir: Path | None) -> Path:
+    return (config_dir or default_config_dir()) / "master.key.new"
+
+
+def stage_rotation(*, new_key: str, config_dir: Path | None = None) -> Path:
+    """Write ``new_key`` beside the live key file without touching it; returns the staged path."""
     if not new_key:
         raise ValueError("new master key must be non-empty")
-    cfg = config_dir or default_config_dir()
-    path = cfg / "master.key"
-    _write_file(path, new_key)
+    staged = _staged_path(config_dir)
+    _write_file(staged, new_key)
+    return staged
+
+
+def commit_rotation(*, config_dir: Path | None = None) -> Path:
+    """Atomically make the staged key the live ``master.key``; returns the live path."""
+    staged = _staged_path(config_dir)
+    path = staged.with_name("master.key")
+    os.replace(staged, path)
     logger.info("master_key_rotated", extra={"path": str(path)})
     return path
 
 
+def discard_staged_rotation(*, config_dir: Path | None = None) -> None:
+    """Remove a staged key that will not be used."""
+    _staged_path(config_dir).unlink(missing_ok=True)
+
+
 __all__ = [
     "MasterKey",
+    "commit_rotation",
     "default_config_dir",
+    "discard_staged_rotation",
     "generate",
     "load_or_generate",
     "rotate_to",
+    "stage_rotation",
 ]
