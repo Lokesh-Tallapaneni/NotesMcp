@@ -1,4 +1,4 @@
-"""The Tasks routes publish named fields for what they answer (``docs/api-schema-gaps.md``, tasks)."""
+"""The Tasks routes publish named fields for what they answer (docs/api-schema-gaps.md)."""
 
 from __future__ import annotations
 

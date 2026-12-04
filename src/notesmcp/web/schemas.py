@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, cast
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, RootModel
 
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
@@ -611,6 +611,89 @@ class AgentMessagesHistoryResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Tasks page
+# ---------------------------------------------------------------------------
+
+
+class TaskRowResponse(BaseModel):
+    """One task as the Tasks, Today and project pages list it."""
+
+    id: str
+    title: str
+    status: str
+    days_overdue: int
+    due_at: str | None
+    done: bool
+    assigned_to_me: bool
+    project_id: str | None
+    project_name: str | None
+    source: str
+    ref: str | None
+    waiting_on: int
+    holds_up: int
+    tag_names: list[str]
+    priority: str | None
+    assignee: str | None
+    updated_at: str
+
+
+class TabCountsResponse(BaseModel):
+    """Open tasks per Tasks tab, counted over every row (not only the page)."""
+
+    all: int
+    overdue: int
+    today: int
+    waiting: int
+    nodue: int
+
+
+class TasksViewResponse(BaseModel):
+    tasks: list[TaskRowResponse]
+    # Rows on this page per status word, plus all, no_due and due_today.
+    counts: dict[str, int]
+    tab_counts: TabCountsResponse
+    done_total: int
+    total: int
+    next_offset: int | None
+    truncated: bool
+    now: str
+
+
+class NextDueResponse(BaseModel):
+    id: str
+    title: str
+    due_at: str
+
+
+class ProjectTaskFiguresResponse(BaseModel):
+    """Open-task figures for one project."""
+
+    open: int
+    overdue: int
+    waiting: int
+    dated: int
+    next_due: NextDueResponse | None
+    source: str
+
+
+class TasksByProjectResponse(BaseModel):
+    open_tasks: int
+    projects: dict[str, ProjectTaskFiguresResponse]
+
+
+class TaskStatusResponse(BaseModel):
+    """A task's status word, whole days overdue and open blockers."""
+
+    status: str
+    days_overdue: int
+    waiting_on: int
+
+
+class TaskStatusesResponse(RootModel[dict[str, TaskStatusResponse]]):
+    """Task id to its status entry; notes and unknown ids are left out."""
+
+
+# ---------------------------------------------------------------------------
 # Small utility responses
 # ---------------------------------------------------------------------------
 
@@ -765,9 +848,11 @@ __all__ = [
     "LinkOkResponse",
     "LinkedItemResponse",
     "LinksListResponse",
+    "NextDueResponse",
     "OkDetailResponse",
     "OkResponse",
     "ProjectResponse",
+    "ProjectTaskFiguresResponse",
     "ProjectsListResponse",
     "RecentActivityResponse",
     "ReviewResponse",
@@ -777,8 +862,13 @@ __all__ = [
     "SourcesListResponse",
     "SyncResultResponse",
     "SyncResultsMapResponse",
+    "TabCountsResponse",
     "TagCountResponse",
     "TagsListResponse",
+    "TaskRowResponse",
+    "TaskStatusResponse",
+    "TasksByProjectResponse",
+    "TasksViewResponse",
     "TodayResponse",
     "UnlinkResponse",
 ]
