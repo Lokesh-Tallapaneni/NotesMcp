@@ -18,7 +18,17 @@ from notesmcp.security.scope import current_actor, require_scope
 from notesmcp.services import record_pages, record_reads, records
 from notesmcp.services import record_types as type_service
 from notesmcp.web.deps import get_aggregator, needs_scope
-from notesmcp.web.record_schemas import RecordPayload
+from notesmcp.web.schemas import (
+    OkResponse,
+    RecordFindResponse,
+    RecordOverviewResponse,
+    RecordPageResponse,
+    RecordSearchResponse,
+    RecordTypeDetailResponse,
+    RecordTypeRowResponse,
+    RecordTypesResponse,
+    RecordWriteResponse,
+)
 
 types_router = APIRouter(prefix="/record-types", tags=["records"])
 router = APIRouter(prefix="/records", tags=["records"])
@@ -62,21 +72,26 @@ def _filters(raw: list[Any] | None) -> list[record_reads.RecordFilter]:
         "fields, rules, unique key and summary fields. Read it before write_record."
     ),
 )
-async def record_types(agg: _Agg, project_id: str, type_name: str | None = None) -> RecordPayload:
+async def record_types(
+    agg: _Agg, project_id: str, type_name: str | None = None
+) -> RecordTypesResponse | RecordTypeDetailResponse:
     """Describe a project's record types, briefly or one type in full."""
-    return RecordPayload.of(await type_service.describe_types(agg, project_id, type_name))
+    described = await type_service.describe_types(agg, project_id, type_name)
+    if "types" in described:
+        return RecordTypesResponse(**described)
+    return RecordTypeDetailResponse(**described)
 
 
 @search_router.get("")
-async def search_record_text(agg: _Agg, q: str = "", limit: int = 10) -> RecordPayload:
+async def search_record_text(agg: _Agg, q: str = "", limit: int = 10) -> RecordSearchResponse:
     """Records of every project whose text fields contain the words (for the search page)."""
-    return RecordPayload.of(await record_pages.search_records(agg, q, limit))
+    return RecordSearchResponse(**await record_pages.search_records(agg, q, limit))
 
 
 @types_router.get("/overview")
-async def record_types_overview(agg: _Agg) -> RecordPayload:
+async def record_types_overview(agg: _Agg) -> RecordOverviewResponse:
     """Every project that has record types, with each type in the short form."""
-    return RecordPayload.of(await record_pages.overview(agg))
+    return RecordOverviewResponse(**await record_pages.overview(agg))
 
 
 def _needed(value: Any, field: str, action: str) -> Any:
@@ -94,7 +109,7 @@ async def manage_record_type(
     definition: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     confirm_breaking: Annotated[bool, Body(False, embed=True)] = False,
     mode: Annotated[str | None, Body(None, embed=True)] = None,
-) -> RecordPayload | dict[str, bool]:
+) -> RecordTypeRowResponse | OkResponse:
     """Define a record type, replace its definition, switch report/enforce, or archive it.
 
     define needs project_id and definition; edit needs type_id and definition (a breaking edit
@@ -104,8 +119,8 @@ async def manage_record_type(
     if action == "define":
         project = _needed(project_id, "project_id", action)
         parsed = _definition(_needed(definition, "definition", action))
-        return RecordPayload.of(
-            await type_service.define_type(agg, project, parsed, author=_author())
+        return RecordTypeRowResponse(
+            **await type_service.define_type(agg, project, parsed, author=_author())
         )
     type_ref = _needed(type_id, "type_id", action)
     if action == "edit":
@@ -113,14 +128,14 @@ async def manage_record_type(
         row = await type_service.edit_type(
             agg, type_ref, parsed, author=_author(), confirm_breaking=confirm_breaking
         )
-        return RecordPayload.of(row)
+        return RecordTypeRowResponse(**row)
     if action == "mode":
         chosen = _needed(mode, "mode", action)
-        return RecordPayload.of(
-            await type_service.set_mode(agg, type_ref, chosen, author=_author())
+        return RecordTypeRowResponse(
+            **await type_service.set_mode(agg, type_ref, chosen, author=_author())
         )
     await type_service.archive_type(agg, type_ref)
-    return {"ok": True}
+    return OkResponse()
 
 
 @router.post(
@@ -151,7 +166,7 @@ async def find_records(
     cursor: Annotated[str | None, Body(None, embed=True)] = None,
     include_archived: Annotated[bool, Body(False, embed=True)] = False,
     q: Annotated[str | None, Body(None, embed=True)] = None,
-) -> RecordPayload:
+) -> RecordFindResponse:
     """Find records of a type, as compact rows."""
     found = await record_reads.find_records(
         agg,
@@ -168,7 +183,7 @@ async def find_records(
         include_archived=include_archived,
         q=q,
     )
-    return RecordPayload.of(found)
+    return RecordFindResponse(**found)
 
 
 @router.post(
@@ -188,25 +203,23 @@ async def write_record(
     values: Annotated[dict[str, Any], Body(embed=True)],
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     upsert: Annotated[bool, Body(False, embed=True)] = False,
-) -> RecordPayload:
+) -> RecordWriteResponse:
     """Write a record."""
     require_scope("write")  # before validation, so a read key learns nothing about the input
     result = await records.write_record(
         agg, project_id, type_name, values, record_id=record_id, upsert=upsert, author=_author()
     )
-    return RecordPayload.of(
-        {
-            "record": record_reads.record_view(result.record),
-            "created": result.created,
-            "violations": list(result.violations),
-        }
+    return RecordWriteResponse(
+        record=record_reads.record_view(result.record),
+        created=result.created,
+        violations=list(result.violations),
     )
 
 
 @router.get("/{record_id}")
-async def record_page(agg: _Agg, record_id: str) -> RecordPayload:
+async def record_page(agg: _Agg, record_id: str) -> RecordPageResponse:
     """One record with its type, resolved references, what points at it, links and violations."""
-    return RecordPayload.of(await record_pages.record_page(agg, record_id))
+    return RecordPageResponse(**await record_pages.record_page(agg, record_id))
 
 
 @router.post(
@@ -224,13 +237,13 @@ async def link_record(
     item_id: Annotated[str, Body(embed=True)],
     link_type: Annotated[str, Body("related_to", embed=True)] = "related_to",
     action: Annotated[str, Body("link", embed=True)] = "link",
-) -> dict[str, bool]:
+) -> OkResponse:
     """Link or unlink a record and a note or task."""
     require_scope("write")
     if action not in ("link", "remove"):
         raise RecordValidationError.single("action", "invalid_action", "link or remove", action)
     await records.link_record(agg, record_id, item_id, link_type, remove=action == "remove")
-    return {"ok": True}
+    return OkResponse()
 
 
 @router.post("/manage", dependencies=[needs_scope("write")])
@@ -238,7 +251,7 @@ async def manage_record(
     agg: _Agg,
     action: Annotated[Literal["archive", "restore", "delete"], Body(embed=True)],
     record_id: Annotated[str, Body(embed=True)],
-) -> dict[str, bool]:
+) -> OkResponse:
     """Archive a record (hidden from default reads), restore it, or delete it.
 
     A record that others point at is refused on delete, with its dependents named.
@@ -247,7 +260,7 @@ async def manage_record(
         await records.delete_record(agg, record_id)
     else:
         await records.archive_record(agg, record_id, action == "archive")
-    return {"ok": True}
+    return OkResponse()
 
 
 __all__ = ["router", "routers"]

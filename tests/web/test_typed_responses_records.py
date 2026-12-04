@@ -48,7 +48,13 @@ def names(spec: dict[str, Any], path: str, method: str = "get") -> set[str]:
 def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     assert names(spec, "/record-types/overview") == {"projects"}
     assert names(spec, "/record-search") == {"total", "truncated", "rows"}
-    assert names(spec, "/records/find", "post") == {"total", "truncated", "next_cursor", "rows"}
+    assert names(spec, "/records/find", "post") == {
+        "total",
+        "truncated",
+        "next_cursor",
+        "rows",
+        "error",
+    }
     assert names(spec, "/records/{record_id}") == {
         "id",
         "project",
@@ -91,7 +97,7 @@ def test_record_types_publish_their_two_shapes(spec: dict[str, Any]) -> None:
         set(fields(spec, resolve(spec, s))) for s in manage["application/json"]["schema"]["oneOf"]
     ]
     assert {"ok"} in both
-    assert any({"id", "project_id", "schema", "version"} <= s for s in both)
+    assert any({"id", "project_id", "name", "version"} <= s for s in both)
 
 
 def test_record_history_names_its_fields(spec: dict[str, Any]) -> None:
