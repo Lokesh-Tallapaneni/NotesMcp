@@ -112,6 +112,10 @@ def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
+    from notesmcp.security import api_keys as ak
+
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="admin", scope="admin")).token
+    H = {"X-Requested-With": "NotesMCP", "Authorization": f"Bearer {token}"}
     assert set(client.get(f"{API}/me", headers=H).json()) == {"name"}
     assert set(client.get(f"{API}/mcp", headers=H).json()) >= {"toolset", "core_tools"}
     assert {c["id"] for c in client.get(f"{API}/connect-ai", headers=H).json()["clients"]}
