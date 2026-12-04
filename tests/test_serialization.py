@@ -92,7 +92,7 @@ def test_serialize_source_card_none_last_sync_at_emits_null() -> None:
     assert out["last_sync_at"] is None
     assert out["last_sync_age_secs"] is None
     assert out["error"] == "not_configured"
-    assert out["state"] == "ok" and "health" not in out and "unconfigured" not in out
+    assert out["state"] == "never_synced" and "health" not in out and "unconfigured" not in out
 
 
 def test_serialize_sync_result_passthrough() -> None:
