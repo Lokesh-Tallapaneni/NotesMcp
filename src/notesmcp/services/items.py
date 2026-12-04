@@ -62,7 +62,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
     out: dict[str, Any] = {
         "item": serialize_item(
-            item, pinned=str(item.id) in await pinned_among(svc, [str(item.id)])
+            item, pinned_at=(await pinned_among(svc, [str(item.id)])).get(str(item.id))
         ).model_dump(mode="json"),
         "project_name": view.project_name,
         "tag_names": list(view.tag_names),

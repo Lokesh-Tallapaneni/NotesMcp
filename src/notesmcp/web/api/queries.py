@@ -305,7 +305,7 @@ async def find_items(
         )
     return ItemsListResponse(
         items=[
-            serialize_item(i, compact=compact, tag_names=names, pinned=str(i.id) in pinned_ids)
+            serialize_item(i, compact=compact, tag_names=names, pinned_at=pinned_ids.get(str(i.id)))
             for i in page.items
         ],
         truncated=page.has_more,
@@ -418,7 +418,7 @@ async def _search(
         did_you_mean_count=suggestion_count,
         items=[
             serialize_item(
-                h.item, compact=compact, tag_names=names, pinned=str(h.item.id) in pinned_ids
+                h.item, compact=compact, tag_names=names, pinned_at=pinned_ids.get(str(h.item.id))
             ).model_copy(update={"snippet": h.snippet})
             for h in window
         ],
@@ -441,7 +441,9 @@ async def _read_by_ids(svc: WriteService, ids: list[str], compact: bool) -> Item
     items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
     pinned_ids = await pin_service.pinned_among(agg, [str(i.id) for i in items])
     return ItemsListResponse(
-        items=[serialize_item(i, compact=compact, pinned=str(i.id) in pinned_ids) for i in items],
+        items=[
+            serialize_item(i, compact=compact, pinned_at=pinned_ids.get(str(i.id))) for i in items
+        ],
         truncated=False,
         total=len(items),
     )

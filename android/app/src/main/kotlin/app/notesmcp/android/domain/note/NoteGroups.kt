@@ -20,7 +20,12 @@ object NoteGroups {
         zone: ZoneId? = null
     ): List<Pair<NoteGroup, List<NoteSummary>>> {
         val grouped = notes.groupBy { if (it.pinned) NoteGroup.PINNED else groupOf(it, today, zone) }
-        return NoteGroup.entries.mapNotNull { group -> grouped[group]?.let { group to it } }
+        return NoteGroup.entries.mapNotNull { group ->
+            grouped[group]?.let {
+                group to
+                    if (group == NoteGroup.PINNED) it.sortedByDescending { n -> n.pinnedAt } else it
+            }
+        }
     }
 
     /** Every word must appear in the title or the first line of the body. */

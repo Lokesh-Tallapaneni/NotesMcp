@@ -65,7 +65,8 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
     expose_as_mcp_tool=True,
     mcp_description=(
         "Server health in one call: database reachable, each source's state (ok, stale, "
-        "failing, never_synced, not_configured), which sources still need credentials, and instance_id "
+        "failing, never_synced, not_configured), which sources still need credentials, and "
+        "instance_id "
         "(this server's stable random id: the same value means the same server)."
     ),
 )
@@ -173,7 +174,8 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
     mcp_description=(
         "Inspect configured sources at three detail levels via one tool.\n"
         "- detail=summary (default): every source's name/identity/is_remote/"
-        "items_total/assigned_to_me/last_sync_age_secs/state (ok, stale, failing, never_synced, not_configured)\n"
+        "items_total/assigned_to_me/last_sync_age_secs/state (ok, stale, failing, "
+        "never_synced, not_configured)\n"
         "- detail=status: one source's diagnostic snapshot (needs name; no API call; "
         "items_total and error are the card names)\n"
         "- detail=health: force a live API ping for one source (needs name; admin key)\n"

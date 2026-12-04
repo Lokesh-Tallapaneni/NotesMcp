@@ -27,7 +27,9 @@ data class ItemDto(
     /** Local free text, or the synced source's assignee name; newer servers. */
     val assignee: String? = null,
     /** Pinned to the top of the Notes list; absent on older servers. */
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    /** When it was pinned, so the newest pin is listed first; absent when not pinned. */
+    @SerialName("pinned_at") val pinnedAt: String? = null
 )
 
 /** One page of items. [nextCursor] drives paging; [truncated] says there is more to ask for. */

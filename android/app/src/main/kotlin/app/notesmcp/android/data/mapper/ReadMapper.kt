@@ -87,6 +87,7 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     done = done,
     archived = archived,
     pinned = pinned,
+    pinnedAt = pinnedAt,
     tags = tagNames.orEmpty()
 )
 

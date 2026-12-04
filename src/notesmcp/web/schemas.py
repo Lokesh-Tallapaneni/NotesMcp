@@ -78,6 +78,8 @@ class ItemResponse(BaseModel):
     assignee: str | None = None
     # Pinned to the top of the Notes list; filled on item reads and writes, false elsewhere.
     pinned: bool = False
+    # When it was pinned (newest pin first in the Pinned group); left out when not pinned.
+    pinned_at: str | None = Field(default=None, exclude_if=lambda value: value is None)
     # Set by writes only (an empty list when nothing was skipped); left out of every list row.
     warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     # Set by a text search only: the excerpt around the match, [term] marking it.

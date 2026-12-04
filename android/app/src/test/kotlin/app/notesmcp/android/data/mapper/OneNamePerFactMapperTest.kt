@@ -5,6 +5,7 @@ import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
 import app.notesmcp.android.data.remote.dto.InboxDto
+import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.domain.model.ActorKind
@@ -68,6 +69,16 @@ class OneNamePerFactMapperTest {
         val change = decode(json, HistoryDto.serializer()).toChanges().single()
         assertEquals("Claude agent", change.actor)
         assertEquals(ActorKind.AGENT, change.kind)
+    }
+
+    @Test
+    fun `a pinned item carries when it was pinned`() {
+        val note = decode(
+            """{"id":"n","title":"t","body":"","is_task":false,"done":false,"created_at":"x","updated_at":"x",""" +
+                """"pinned":true,"pinned_at":"2026-11-12T08:00:00+00:00"}""",
+            ItemDto.serializer()
+        ).toNoteSummary()
+        assertEquals("2026-11-12T08:00:00+00:00", note.pinnedAt)
     }
 
     @Test

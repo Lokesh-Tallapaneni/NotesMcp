@@ -66,13 +66,13 @@ def serialize_item(
     *,
     compact: bool = False,
     tag_names: Mapping[str, str] | None = None,
-    pinned: bool = False,
+    pinned_at: str | None = None,
 ) -> ItemResponse:
     """Wire shape of an item; ``compact`` cuts the body to a short preview for list results.
 
     ``tag_names`` maps tag id to name; when given, the response also carries ``tag_names`` (sorted),
-    so a list does not need a second call to show an item's tags. ``pinned`` comes from one
-    lookup per response (``services.pins.pinned_among``), not from the item.
+    so a list does not need a second call to show an item's tags. ``pinned`` and ``pinned_at`` come
+    from one lookup per response (``services.pins.pinned_among``), not from the item.
     """
     cut = compact and len(item.body) > COMPACT_BODY_CHARS
     return ItemResponse(
@@ -93,7 +93,8 @@ def serialize_item(
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
         assignee=item.assignee,
-        pinned=pinned,
+        pinned=pinned_at is not None,
+        pinned_at=pinned_at,
         tag_names=(
             sorted(tag_names[t] for t in map(str, item.tag_ids) if t in tag_names)
             if tag_names is not None

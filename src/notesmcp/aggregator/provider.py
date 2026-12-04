@@ -75,7 +75,7 @@ class SourceCard:
 
     @property
     def state(self) -> str:
-        """The state word every route reports: ok, stale, failing, never_synced or not_configured."""
+        """The state word every route reports (ok, stale, failing, never_synced, not_configured)."""
         if self.unconfigured:
             return "not_configured"
         if self.is_remote and self.health == "grey":

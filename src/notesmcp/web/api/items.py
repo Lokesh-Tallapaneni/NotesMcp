@@ -55,8 +55,8 @@ async def _written(
     warnings = (
         await svc.wikilink_warnings(body) if body and isinstance(svc, AggregatorService) else []
     ) + (notes or [])
-    pinned = str(item.id) in await pins.pinned_among(svc, [str(item.id)])
-    return serialize_item(item, pinned=pinned).model_copy(update={"warnings": warnings})
+    pinned_at = (await pins.pinned_among(svc, [str(item.id)])).get(str(item.id))
+    return serialize_item(item, pinned_at=pinned_at).model_copy(update={"warnings": warnings})
 
 
 _EXPECTED_HELP = (
@@ -99,7 +99,8 @@ async def get_item(
     return ItemDetailResponse(
         last_changed=last_changed,
         item=serialize_item(
-            view.item, pinned=str(view.item.id) in await pins.pinned_among(svc, [str(view.item.id)])
+            view.item,
+            pinned_at=(await pins.pinned_among(svc, [str(view.item.id)])).get(str(view.item.id)),
         ),
         project_name=view.project_name,
         tag_names=list(view.tag_names),

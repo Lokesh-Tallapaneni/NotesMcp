@@ -28,6 +28,14 @@ class PinsMixin:
         conn = self._require_conn()
         await conn.execute("DELETE FROM pinned_items WHERE item_id = ?", (item_id,))
 
+    async def pinned_times(self) -> dict[str, str]:
+        """Item id to the time it was pinned, most recently pinned first."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT item_id, pinned_at FROM pinned_items ORDER BY pinned_at DESC, item_id"
+        ) as cur:
+            return {str(r["item_id"]): str(r["pinned_at"]) async for r in cur}
+
     async def list_pinned_ids(self) -> list[str]:
         """Pinned item ids, most recently pinned first."""
         conn = self._require_conn()

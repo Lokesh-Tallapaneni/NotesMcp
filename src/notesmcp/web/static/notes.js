@@ -27,7 +27,7 @@
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
       : "";
     if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
-    var pinned = list.filter(function (i) { return i.pinned; });
+    var pinned = list.filter(function (i) { return i.pinned; }).sort(function (a, b) { return a.pinned_at < b.pinned_at ? 1 : a.pinned_at > b.pinned_at ? -1 : 0; });
     list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
     var last = null;
     NM.reconcile($("note-list"), list.map(function (i) {
@@ -185,9 +185,9 @@
     var pin = e.target.closest("[data-note-pin]");
     if (pin) {
       var pid = pin.getAttribute("data-note-pin"), row = state.items.filter(function (i) { return i.id === pid; })[0], was = !!(row ? row.pinned : state.view && state.view.item.pinned);
-      (was ? NM.server.pins.unpin : NM.server.pins.pin)(pid).then(function () {
+      (was ? NM.server.pins.unpin : NM.server.pins.pin)(pid).then(function (done) {
         NM.toast(was ? "Unpinned" : "Pinned to the top");
-        if (row) row.pinned = !was;
+        if (row) { row.pinned = !was; row.pinned_at = was ? null : done.pinned_at; }
         renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
       return;
     }

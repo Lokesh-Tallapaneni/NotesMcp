@@ -22,6 +22,8 @@ data class NoteSummary(
     val pending: Boolean = false,
     /** Pinned notes are listed first, whatever their age. */
     val pinned: Boolean = false,
+    /** When it was pinned: the newest pin is listed first. */
+    val pinnedAt: String? = null,
     /** Empty when the server does not send names (older servers) or the note has none. */
     val tags: List<String> = emptyList()
 )

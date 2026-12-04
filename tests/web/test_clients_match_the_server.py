@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (the embedded JavaScript keeps one statement per line)
 """Both clients only call routes the server has, with a method the route answers.
 
 The web client is run for real: every operation in ``NM.server`` (static/api.js) is called in node
