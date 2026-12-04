@@ -135,11 +135,11 @@ async def settings_save_source(
     }
 
 
-@router.post("/sources/{name}/disconnect")
+@router.delete("/sources/{name}")
 async def settings_disconnect_source(
     svc: _Agg,
     name: str,
-    purge_items: Annotated[bool, Body(embed=True)] = False,
+    purge_items: bool = False,
 ) -> dict[str, Any]:
     """Remove a source's stored credentials; its cached items are kept unless purged."""
     require_scope("admin")
