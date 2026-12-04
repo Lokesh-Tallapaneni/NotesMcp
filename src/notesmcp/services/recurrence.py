@@ -13,22 +13,17 @@ from notesmcp.services._shared import require_item
 CLEAR = "none"
 
 
-async def all_recurrences(agg: AggregatorService) -> dict[str, dict[str, str]]:
-    """Rule key and label per repeating item id."""
-    return {
-        item_id: {"rule": key, "label": parse_rule(key).label()}
-        for item_id, key in (await agg.cache.get_recurrences()).items()
-    }
+async def check_recurrence(
+    agg: AggregatorService, item_id: str, text: str, *, is_task: bool | None = None
+) -> dict[str, Any]:
+    """The item row when it can repeat as ``text`` says, else the reason it cannot.
 
-
-async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dict[str, Any]:
-    """Make a local task repeat (``none`` stops it) and return what is now stored."""
+    ``is_task`` is what the item will be once the same edit is applied.
+    """
     row = await require_item(agg, item_id)
-    if not bool(row["is_task"]):
+    if not (bool(row["is_task"]) if is_task is None else is_task):
         raise ValidationError(field="repeat", reason="only tasks can repeat; this item is a note")
-    if row["source"] == "todoist":
-        return await _set_at_todoist(agg, item_id, text)
-    if row["source"] != "local":
+    if row["source"] not in ("local", "todoist"):
         raise ValidationError(
             field="repeat",
             reason=(
@@ -36,6 +31,16 @@ async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dic
                 f"this one lives in {row['source']}"
             ),
         )
+    if text.strip().lower() != CLEAR:
+        parse_rule(text)
+    return row
+
+
+async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dict[str, Any]:
+    """Make a local task repeat (``none`` stops it) and return what is now stored."""
+    row = await check_recurrence(agg, item_id, text)
+    if row["source"] == "todoist":
+        return await _set_at_todoist(agg, item_id, text)
     if text.strip().lower() == CLEAR:
         await agg.cache.set_recurrence(item_id, None)
         return {"repeat": None}

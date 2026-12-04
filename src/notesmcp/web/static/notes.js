@@ -3,7 +3,7 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [], authors: {} };
+  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, authors: {} };
 
   function bucket(iso) {
     var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
@@ -27,12 +27,11 @@
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
       : "";
     if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
-    var rank = function (i) { var k = state.pinned.indexOf(i.id); return k === -1 ? Infinity : k; };
-    var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
-    list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
+    var pinned = list.filter(function (i) { return i.pinned; }).sort(function (a, b) { return a.pinned_at < b.pinned_at ? 1 : a.pinned_at > b.pinned_at ? -1 : 0; });
+    list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
     var last = null;
     NM.reconcile($("note-list"), list.map(function (i) {
-      var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
+      var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
       return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + widen + pager.footer());
@@ -46,7 +45,7 @@
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
     var local = v.source === "local";
     return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
-      '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + (state.pinned.indexOf(id) !== -1) + '">' + (state.pinned.indexOf(id) !== -1 ? "Unpin" : "Pin") + "</button>" +
+      '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
   }
@@ -80,7 +79,7 @@
     if (!title) { $("note-err").textContent = "Title cannot be empty."; return Promise.resolve(); }
     var btn = form.querySelector("[type=submit]");
     btn.disabled = true;
-    return NM.api("/api/v1/items/" + v.item.id, { method: "PATCH", body: { title: title, body: $("note-body").value, expected_updated_at: state.base } }).then(function () {
+    return NM.server.items.edit(v.item.id, { title: title, body: $("note-body").value, expected_updated_at: state.base }).then(function () {
       state.editing = false;
       NM.draft.clear(v.item.id);
       NM.toast("Saved");
@@ -94,7 +93,7 @@
 
   /* Someone else saved first: show both versions and let the person decide. */
   function conflict(v, mineTitle, mineBody) {
-    return NM.api("/api/v1/items/" + v.item.id + "/view").then(function (theirs) {
+    return NM.server.items.view(v.item.id).then(function (theirs) {
       var t = theirs.item;
       $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-text-18">' + NM.title(t.title) + " changed while you were editing.</h2>" +
         '<div class="s-de3b1c6"><div class="panel s-cc79f7e"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel s-cc781ba"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
@@ -106,7 +105,7 @@
     var c = state.conflict;
     if (kind === "theirs") { state.conflict = null; NM.draft.clear(c.id); return open(c.id); }
     var body = kind === "mine" ? c.mineBody : c.theirBody.trimEnd() + "\n\n---\n\n" + c.mineBody;
-    return NM.api("/api/v1/items/" + c.id, { method: "PATCH", body: { title: c.mineTitle, body: body, expected_updated_at: c.updated_at } }).then(function () {
+    return NM.server.items.edit(c.id, { title: c.mineTitle, body: body, expected_updated_at: c.updated_at }).then(function () {
       state.conflict = null; state.editing = false;
       NM.draft.clear(c.id);
       NM.toast(kind === "both" ? "Kept both versions" : "Kept yours");
@@ -125,7 +124,7 @@
     document.querySelector(".notes-wrap").classList.add("reading");
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton s-9d3f963"></div>';
-    return NM.api("/api/v1/items/" + id + "/view").then(function (v) {
+    return NM.server.items.view(id).then(function (v) {
       var i = v.item;
       state.view = v;
       if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
@@ -143,15 +142,14 @@
   function fetchAuthors(items) {
     var missing = items.map(function (i) { return i.id; }).filter(function (id) { return !(id in state.authors); }).slice(0, 200);
     if (!missing.length) return;
-    NM.api("/api/v1/items/authors", { body: { ids: missing } }).then(function (r) {
+    NM.server.items.authors(missing).then(function (r) {
       missing.forEach(function (id) { state.authors[id] = r.authors[id] || null; });
       renderList();
     }).catch(function () { /* the chip is a hint; the list still works without it */ });
   }
-  function fetchNotes() { return Promise.all([pager.load(), NM.api("/api/v1/pins")]); }
+  function fetchNotes() { return pager.load(); }
   function paintNotes(r) {
-    var d = r[0];
-    state.pinned = r[1].ids;
+    var d = r;
     state.items = d.items;
     // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
     if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
@@ -186,11 +184,11 @@
     }
     var pin = e.target.closest("[data-note-pin]");
     if (pin) {
-      var pid = pin.getAttribute("data-note-pin"), was = state.pinned.indexOf(pid) !== -1;
-      NM.api("/api/v1/items/" + pid + (was ? "/unpin" : "/pin"), { body: {} }).then(function () {
+      var pid = pin.getAttribute("data-note-pin"), row = state.items.filter(function (i) { return i.id === pid; })[0], was = !!(row ? row.pinned : state.view && state.view.item.pinned);
+      (was ? NM.server.pins.unpin : NM.server.pins.pin)(pid).then(function (done) {
         NM.toast(was ? "Unpinned" : "Pinned to the top");
-        return NM.api("/api/v1/pins");
-      }).then(function (d) { state.pinned = d.ids; renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
+        if (row) { row.pinned = !was; row.pinned_at = was ? null : done.pinned_at; }
+        renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
       return;
     }
     var keep = e.target.closest("[data-keep]");
@@ -209,7 +207,7 @@
     var have = state.items.filter(function (i) { return i.title === title; })[0];
     var go = function (id) { state.sel = id; state.view = null; history.replaceState(null, "", "/notes?note=" + id); return load(); };
     if (have) { go(have.id); return; }
-    NM.api("/api/v1/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
+    NM.server.items.create({ title: title, is_task: false, body: "Daily note.\n" }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
   });
   load();
   NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#note-list .note-row")); });

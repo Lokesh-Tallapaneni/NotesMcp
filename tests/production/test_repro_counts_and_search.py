@@ -94,7 +94,7 @@ def test_p15_tag_counts_are_exact_beyond_the_old_scan_cap(client: TestClient) ->
 
     svc = client.app.state.service
     asyncio.run(_bulk_insert(svc.cache, 5200, "tag-bulk"))
-    tags = client.post("/api/v1/tags/list", json={}).json()["tags"]
+    tags = client.get("/api/v1/tags").json()["tags"]
     assert [t["item_count"] for t in tags if t["name"]][:1] == [5200]
 
 

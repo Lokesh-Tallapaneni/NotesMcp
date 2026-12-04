@@ -24,7 +24,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         box = page.locator("#capture-input")
         box.fill("Pay rent every month tomorrow")
-        with page.expect_response(lambda r: r.url.endswith("/repeat")):
+        with page.expect_response(lambda r: r.request.method == "PATCH"):
             box.press("Enter")
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
@@ -40,11 +40,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.locator("#repeat-sel").select_option("weeks:1")
         expect(page.locator(".toast.show", has_text="Weekly")).to_be_visible()
         with page.expect_response(
-            lambda r: (
-                r.request.method == "POST"
-                and "/api/v1/items/" in r.url
-                and r.url.rstrip("/").endswith(("/done", "/state"))
-            )
+            lambda r: r.request.method == "PATCH" and "/api/v1/items/" in r.url
         ):
             page.get_by_role("button", name="Complete").first.click()
         page.goto(f"{seeded.base_url}/tasks")

@@ -72,8 +72,7 @@ data class ChangeDto(
     val actor: String = "",
     val at: String = "",
     /** `person`, `agent` or `system` (round 4); null from older servers. */
-    @SerialName("actor_kind") val actorKind: String? = null,
-    @SerialName("actor_label") val actorLabel: String? = null
+    @SerialName("actor_kind") val actorKind: String? = null
 )
 
 @Serializable
@@ -136,7 +135,7 @@ data class ChangeEventDto(
     val diff: JsonObject? = null,
     /** `person`, `agent` or `system` (round 4); null from older servers. */
     @SerialName("actor_kind") val actorKind: String? = null,
-    @SerialName("actor_label") val actorLabel: String? = null,
+    @SerialName("is_agent") val isAgent: Boolean = false,
     /** What a created item looks like now; says whether it is a task (only creates carry it). */
     val preview: ChangePreviewDto? = null,
     /** Whether the item is a task; null when it no longer exists, absent from older servers. */
@@ -161,7 +160,6 @@ data class ActivityEventDto(
     @SerialName("is_agent") val isAgent: Boolean = false,
     /** `person`, `agent` or `system` (round 4); null from older servers. */
     @SerialName("actor_kind") val actorKind: String? = null,
-    @SerialName("actor_label") val actorLabel: String? = null,
     val diff: JsonObject? = null,
     val review: String? = null,
     val refused: Boolean = false,
@@ -172,7 +170,8 @@ data class ActivityEventDto(
 
 @Serializable
 data class ActivityDto(
-    @SerialName("has_more") val hasMore: Boolean = false,
+    val truncated: Boolean = false,
+    @SerialName("next_offset") val nextOffset: Int? = null,
     val events: List<ActivityEventDto> = emptyList()
 )
 
@@ -269,9 +268,6 @@ data class PaletteItemDto(
 @Serializable
 data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
 
-@Serializable
-data class PinsDto(val ids: List<String> = emptyList())
-
 /** One project's open-task figures from `tasks/by-project`. */
 @Serializable
 data class ProjectTaskFiguresDto(val open: Int = 0, val overdue: Int = 0, val waiting: Int = 0)
@@ -337,7 +333,7 @@ data class WeekDto(
 data class RecentDto(
     val kind: String = "",
     @SerialName("item_id") val itemId: String,
-    val title: String,
+    @SerialName("item_title") val title: String,
     val at: String = ""
 )
 

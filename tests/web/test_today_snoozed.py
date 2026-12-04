@@ -20,7 +20,7 @@ def _make(client: TestClient, title: str, due: datetime) -> str:  # noqa: F811
 
 
 def _snooze(client: TestClient, item: str, until: datetime) -> None:  # noqa: F811
-    client.post(f"{P}/items/{item}/snooze", json={"until": until.isoformat()}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"snoozed_until": until.isoformat()}, headers=H)
 
 
 def _act_now(client: TestClient) -> set[str]:  # noqa: F811
@@ -28,7 +28,7 @@ def _act_now(client: TestClient) -> set[str]:  # noqa: F811
 
 
 def _mcp_today(client: TestClient) -> set[str]:  # noqa: F811
-    body = client.post(f"{P}/queries/today", json={}, headers=H).json()
+    body = client.get(f"{P}/queries/today", headers=H).json()
     return {r["id"] for r in [*body["overdue"], *body["due_today"]]}
 
 
@@ -66,7 +66,7 @@ def test_a_task_in_act_now_is_not_listed_again_as_a_snooze_return(client: TestCl
     now = datetime.now(UTC)
     item = _make(client, "late and woken", now - timedelta(days=2))
     _snooze(client, item, now + timedelta(minutes=1))
-    client.post(f"{P}/items/{item}/unsnooze", json={}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"snoozed_until": ""}, headers=H)
     view = client.get(f"{P}/today/view", headers=H).json()
     back = {r["id"] for r in view["back_from_snooze"]}
     assert item in {r["id"] for r in view["act_now"]}

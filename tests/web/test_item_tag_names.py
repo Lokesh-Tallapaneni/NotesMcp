@@ -37,7 +37,9 @@ def test_find_items_lists_tag_names_sorted_and_empty_for_untagged() -> None:
 
 def test_search_results_carry_tag_names() -> None:
     client, tagged_id, _ = _client_with_tagged_items()
-    rows = {r["id"]: r for r in client.post("/api/v1/queries/search?text=findme").json()["items"]}
+    rows = {
+        r["id"]: r for r in client.get("/api/v1/queries/find-items?text=findme").json()["items"]
+    }
     assert rows[tagged_id]["tag_names"] == ["alpha", "zeta"]
 
 

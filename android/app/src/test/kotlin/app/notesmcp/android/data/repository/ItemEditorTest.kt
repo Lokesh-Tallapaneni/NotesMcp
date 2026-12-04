@@ -68,14 +68,50 @@ class ItemEditorTest {
     private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
     @Test
-    fun `completing sends no force flag and then refreshes what shows the item`() = runTest {
+    fun `completing is one edit that sets done and then refreshes what shows the item`() = runTest {
         reply(200, Fixtures.load("item_done"))
         val result = editor.perform("item1", ItemAction.Complete())
         assertEquals(AppResult.Success(Unit), result)
         val request = server.takeRequest()
-        assertEquals("/api/v1/items/item1/done", request.path)
-        assertEquals("{}", request.body.readUtf8())
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/items/item1", request.path)
+        assertEquals("""{"done":true}""", request.body.readUtf8())
         assertEquals(listOf("item1" to ItemAction.Complete()), refreshed)
+    }
+
+    @Test
+    fun `archiving and restoring are each one edit of the same item`() = runTest {
+        listOf(ItemAction.Archive to """{"archived":true}""", ItemAction.Restore to """{"archived":false}""")
+            .forEach { (action, body) ->
+                reply(200, Fixtures.load("item_done"))
+                editor.perform("item1", action)
+                val request = server.takeRequest()
+                assertEquals("PATCH /api/v1/items/item1", "${request.method} ${request.path}")
+                assertEquals(body, request.body.readUtf8())
+            }
+    }
+
+    @Test
+    fun `completing anyway carries the force flag`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        editor.perform("item1", ItemAction.Complete(force = true))
+        assertEquals("""{"done":true,"force":true}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `reopening, snoozing and waking are each one edit of the same item`() = runTest {
+        val sent = listOf(
+            ItemAction.Reopen to """{"done":false}""",
+            ItemAction.Snooze("2026-11-20T09:00:00+00:00") to """{"snoozed_until":"2026-11-20T09:00:00+00:00"}""",
+            ItemAction.Unsnooze to """{"snoozed_until":""}"""
+        )
+        sent.forEach { (action, body) ->
+            reply(200, Fixtures.load("item_done"))
+            editor.perform("item1", action)
+            val request = server.takeRequest()
+            assertEquals("PATCH /api/v1/items/item1", "${request.method} ${request.path}")
+            assertEquals(body, request.body.readUtf8())
+        }
     }
 
     @Test
@@ -120,7 +156,7 @@ class ItemEditorTest {
         reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Complete(force = true)))
         server.takeRequest()
-        assertEquals("""{"force":true}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"done":true,"force":true}""", server.takeRequest().body.readUtf8())
     }
 
     @Test
@@ -210,26 +246,45 @@ class ItemEditorTest {
     }
 
     @Test
-    fun `priority is sent as the lower case level the server knows`() = runTest {
-        reply(200, Fixtures.load("item_priority"))
+    fun `priority is sent as the lower case level in the item edit`() = runTest {
+        reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPriority(Priority.HIGH)))
         val request = server.takeRequest()
-        assertEquals("/api/v1/items/item1/priority", request.path)
-        assertEquals("""{"level":"high"}""", request.body.readUtf8())
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/items/item1", request.path)
+        assertEquals("""{"priority":"high"}""", request.body.readUtf8())
     }
 
     @Test
-    fun `a repeat is sent as the phrase and a plan as a day and an evening flag`() = runTest {
-        reply(200, """{"repeat":{"rule":"weeks:1","label":"Weekly"}}""")
+    fun `a repeat is sent as the phrase and a plan as a day and an evening flag in the item edit`() = runTest {
+        reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetRepeat("weekly")))
         val repeat = server.takeRequest()
-        assertEquals("/api/v1/items/item1/repeat", repeat.path)
-        assertEquals("""{"rule":"weekly"}""", repeat.body.readUtf8())
-        reply(200, """{"plan":{"day":"2026-11-25","evening":true}}""")
+        assertEquals("PATCH", repeat.method)
+        assertEquals("/api/v1/items/item1", repeat.path)
+        assertEquals("""{"repeat":"weekly"}""", repeat.body.readUtf8())
+        reply(200, Fixtures.load("item_done"))
         assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan("today", evening = true)))
         val plan = server.takeRequest()
-        assertEquals("/api/v1/items/item1/plan", plan.path)
-        assertEquals("""{"day":"today","evening":true}""", plan.body.readUtf8())
+        assertEquals("PATCH", plan.method)
+        assertEquals("/api/v1/items/item1", plan.path)
+        assertEquals("""{"plan":"today","plan_evening":true}""", plan.body.readUtf8())
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan("none")))
+        assertEquals("""{"plan":"none"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `pin and unpin are the pinned field of the item edit`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Pin))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Unpin))
+        val pin = server.takeRequest()
+        assertEquals("PATCH", pin.method)
+        assertEquals("/api/v1/items/item1", pin.path)
+        assertEquals("""{"pinned":true}""", pin.body.readUtf8())
+        assertEquals("""{"pinned":false}""", server.takeRequest().body.readUtf8())
     }
 
     @Test
@@ -255,11 +310,17 @@ class ItemEditorTest {
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
         val link = server.takeRequest()
-        assertEquals("/api/v1/links", link.path)
-        assertEquals("""{"from_item_id":"me","to_item_id":"other","link_type":"references"}""", link.body.readUtf8())
+        assertEquals("/api/v1/links/manage", link.path)
+        assertEquals(
+            """{"action":"add","from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            link.body.readUtf8()
+        )
         val dependency = server.takeRequest()
-        assertEquals("/api/v1/dependencies/add", dependency.path)
-        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
+        assertEquals("/api/v1/dependencies/manage", dependency.path)
+        assertEquals(
+            """{"action":"add","blocker_id":"blocker","blocked_id":"me"}""",
+            dependency.body.readUtf8()
+        )
     }
 
     @Test
@@ -268,8 +329,13 @@ class ItemEditorTest {
         reply(200, "{\"ok\": true}")
         editor.perform("me", ItemAction.RemoveLink("other"))
         editor.perform("me", ItemAction.RemoveWaitsOn("blocker"))
-        assertEquals("/api/v1/links/remove", server.takeRequest().path)
-        assertEquals("/api/v1/dependencies/remove", server.takeRequest().path)
+        assertEquals("/api/v1/links/manage", server.takeRequest().path)
+        val dependency = server.takeRequest()
+        assertEquals("/api/v1/dependencies/manage", dependency.path)
+        assertEquals(
+            """{"action":"remove","blocker_id":"blocker","blocked_id":"me"}""",
+            dependency.body.readUtf8()
+        )
     }
 
     @Test
@@ -279,11 +345,11 @@ class ItemEditorTest {
         editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
         editor.perform("me", ItemAction.RemoveLink("other"))
         assertEquals(
-            """{"from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
+            """{"action":"remove","from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
             server.takeRequest().body.readUtf8()
         )
         assertEquals(
-            """{"from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            """{"action":"remove","from_item_id":"me","to_item_id":"other","link_type":"references"}""",
             server.takeRequest().body.readUtf8()
         )
     }
@@ -353,9 +419,10 @@ class ItemEditorTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         editor.perform("i1", ItemAction.SetAssignee("  Sam  "))
         val first = server.takeRequest()
-        assertEquals("/api/v1/items/i1/assignee", first.path)
+        assertEquals("PATCH", first.method)
+        assertEquals("/api/v1/items/i1", first.path)
         assertEquals("""{"assignee":"Sam"}""", first.body.readUtf8())
         editor.perform("i1", ItemAction.SetAssignee(" "))
-        assertEquals("{}", server.takeRequest().body.readUtf8())
+        assertEquals("""{"assignee":""}""", server.takeRequest().body.readUtf8())
     }
 }

@@ -270,7 +270,7 @@ class ReadMapperTest {
         val inbox = ApiClient.defaultJson.decodeFromString(
             InboxDto.serializer(),
             """{"count":1,"changes":[""" +
-                """{"id":1,"item_id":"i","op":"update","actor":"bot","actor_kind":"agent","actor_label":"Planner"},""" +
+                """{"id":1,"item_id":"i","op":"update","actor":"Planner","actor_kind":"agent","is_agent":true},""" +
                 """{"id":2,"item_id":"i","op":"update","actor":"phone","actor_kind":"person"},""" +
                 """{"id":3,"item_id":"i","op":"update","actor":"system","actor_kind":"system"},""" +
                 """{"id":4,"item_id":"i","op":"update","actor":"old"}]}"""
@@ -280,5 +280,20 @@ class ReadMapperTest {
         assertEquals(ActorKind.AGENT, inbox.changes.first().kind)
         assertEquals(ActorKind.UNKNOWN, inbox.changes.last().kind)
         assertEquals(1, inbox.count)
+    }
+
+    @Test
+    fun `a note and an item page carry pinned from the item payload and read false when it is absent`() {
+        val page = ApiClient.defaultJson.decodeFromString(
+            ItemPageDto.serializer(),
+            Fixtures.load("find_items_notes_compact").replaceFirst("\"id\"", "\"pinned\": true, \"id\"")
+        )
+        val notes = page.items.map { it.toNoteSummary() }
+        assertTrue(notes.first().pinned)
+        assertTrue(notes.drop(1).none { it.pinned })
+        val older = parse("item_view_note", ItemViewDto.serializer())
+        assertFalse(older.toDetail().pinned)
+        val view = Fixtures.load("item_view_note").replaceFirst("\"id\"", "\"pinned\": true, \"id\"")
+        assertTrue(ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), view).toDetail().pinned)
     }
 }

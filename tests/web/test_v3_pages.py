@@ -48,7 +48,10 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     blocker = _make(client, "Blocker", due=past)
     blocked = _make(client, "Blocked")
     _make(client, "Plain", tags=["errand"])
-    client.post("/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked})
+    client.post(
+        "/api/v1/dependencies/manage",
+        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+    )
 
     data = client.get("/api/v1/tasks/view").json()
     by_title = {t["title"]: t for t in data["tasks"]}
@@ -57,16 +60,16 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     assert by_title["Blocker"]["holds_up"] == 1
     assert by_title["Blocked"]["status"] == "waiting"
     assert by_title["Blocked"]["waiting_on"] == 1
-    assert by_title["Plain"]["status"] == "open" and by_title["Plain"]["tags"] == ["errand"]
+    assert by_title["Plain"]["status"] == "open" and by_title["Plain"]["tag_names"] == ["errand"]
     assert data["counts"]["all"] == 3 and data["counts"]["overdue"] == 1
     assert data["counts"]["waiting"] == 1 and data["counts"]["no_due"] == 2
 
 
 def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noqa: F811
     done = _make(client, "Finished")
-    client.post(f"/api/v1/items/{done}/done", json={})
+    client.patch(f"/api/v1/items/{done}", json={"done": True})
     gone = _make(client, "Archived")
-    client.post(f"/api/v1/items/{gone}/archive", json={})
+    client.patch(f"/api/v1/items/{gone}", json={"archived": True})
     client.post("/api/v1/items", json={"title": "A note", "is_task": False})
     data = client.get("/api/v1/tasks/view").json()
     assert data["tasks"] == []
@@ -96,8 +99,12 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
 
 def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
-    client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b})
-    client.post("/api/v1/dependencies/add", json={"blocker_id": b, "blocked_id": c})
+    client.post(
+        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": a, "blocked_id": b}
+    )
+    client.post(
+        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": b, "blocked_id": c}
+    )
     chain = client.get("/api/v1/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
@@ -140,7 +147,7 @@ def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None: 
     _make(client, "Sooner", due=(now + timedelta(days=1)).isoformat())
     _make(client, "No date")
     done = _make(client, "Done", due=(now + timedelta(days=2)).isoformat())
-    client.post(f"/api/v1/items/{done}/done", json={})
+    client.patch(f"/api/v1/items/{done}", json={"done": True})
     start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     r = client.get(
         "/api/v1/queries/find-items",
@@ -158,11 +165,11 @@ def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None: 
 
 def test_archive_and_restore_round_trip_through_the_api(client) -> None:  # noqa: F811
     item = _make(client, "Shelved")
-    client.post(f"/api/v1/items/{item}/archive", json={})
+    client.patch(f"/api/v1/items/{item}", json={"archived": True})
     archived = client.get("/api/v1/queries/find-items?include_archived=true").json()["items"]
     assert [i["title"] for i in archived if i["archived"]] == ["Shelved"]
     assert client.get("/api/v1/queries/find-items").json()["items"] == []
-    assert client.post(f"/api/v1/items/{item}/restore", json={}).status_code == 200
+    assert client.patch(f"/api/v1/items/{item}", json={"archived": False}).status_code == 200
     assert [i["title"] for i in client.get("/api/v1/queries/find-items").json()["items"]] == [
         "Shelved"
     ]
@@ -183,18 +190,23 @@ def test_management_pages_render_the_shell(client, path) -> None:  # noqa: F811
 
 
 def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F811
-    created = client.post("/api/v1/projects/create", json={"name": "Alpha"}).json()
-    client.post("/api/v1/projects/rename", json={"project_id": created["id"], "name": "Beta"})
-    names = [p["name"] for p in client.post("/api/v1/projects/list", json={}).json()["projects"]]
+    created = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Alpha"}
+    ).json()
+    client.post(
+        "/api/v1/projects/manage",
+        json={"action": "rename", "project_id": created["id"], "name": "Beta"},
+    )
+    names = [p["name"] for p in client.get("/api/v1/projects").json()["projects"]]
     assert names == ["Beta"]
-    client.post("/api/v1/projects/archive", json={"project_id": created["id"]})
-    assert client.post("/api/v1/projects/list", json={}).json()["projects"] == []
-    everything = client.post("/api/v1/projects/list", json={"include_archived": True}).json()
+    client.post("/api/v1/projects/manage", json={"action": "archive", "project_id": created["id"]})
+    assert client.get("/api/v1/projects").json()["projects"] == []
+    everything = client.get("/api/v1/projects?include_archived=true").json()
     assert everything["projects"][0]["archived"] is True
 
 
 def test_project_create_rejects_an_empty_name(client) -> None:  # noqa: F811
-    r = client.post("/api/v1/projects/create", json={"name": "   "})
+    r = client.post("/api/v1/projects/manage", json={"action": "create", "name": "   "})
     assert r.status_code in (400, 422)
 
 
@@ -214,7 +226,7 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
         client.post("/api/v1/tags/manage", json={"action": "delete", "name": "uno"}).status_code
         == 200
     )
-    names = {t["name"] for t in client.post("/api/v1/tags/list", json={}).json()["tags"]}
+    names = {t["name"] for t in client.get("/api/v1/tags").json()["tags"]}
     assert names == {"two"}
 
 
@@ -244,9 +256,9 @@ def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  #
 
 def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
-    hits = client.post("/api/v1/queries/search?text=roadmap&limit=10", json={}).json()["items"]
+    hits = client.get("/api/v1/queries/find-items?text=roadmap&limit=10").json()["items"]
     assert hits and "[roadmap]" in hits[0]["snippet"].lower()
-    miss = client.post("/api/v1/queries/search?text=zzzzqqq&limit=10", json={}).json()
+    miss = client.get("/api/v1/queries/find-items?text=zzzzqqq&limit=10").json()
     assert miss["items"] == []
 
 

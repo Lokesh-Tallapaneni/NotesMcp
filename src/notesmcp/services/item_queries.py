@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import cast
+from typing import Any, Literal, cast
 
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import NotFoundError, ValidationError
@@ -60,6 +60,66 @@ def sort_value(item: Item, order_by: str) -> str:
     return value if isinstance(value, str) else value.isoformat()
 
 
+LookupMode = Literal["list", "ids", "external", "text"]
+
+# What each way of reading may be combined with; everything else must be left at its default.
+_LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
+    "list": frozenset(),
+    "ids": frozenset({"ids", "compact"}),
+    "external": frozenset({"source", "external_id", "compact"}),
+    "text": frozenset({"text", "source", "limit", "offset", "compact", "remote"}),
+}
+_DEFAULTS: dict[str, object] = {
+    "limit": 100,
+    "offset": 0,
+    "order_by": "updated",
+    "order": "desc",
+    "remote": "auto",
+}
+
+
+_TRI_STATE = frozenset({"is_task", "done", "assigned_to_me", "has_due", "archived_only", "pinned"})
+
+
+def _is_set(name: str, value: object) -> bool:
+    """Whether the caller passed ``name`` (a false flag is only 'passed' for a tri-state filter)."""
+    if name in _DEFAULTS:
+        return value != _DEFAULTS[name]
+    if value is None or value == [] or value == "":
+        return False
+    return value is not False or name in _TRI_STATE
+
+
+def lookup_mode(params: dict[str, Any]) -> LookupMode:
+    """How ``find_items`` reads: a filtered list, by ids, by provider id or by text.
+
+    ``params`` holds every find_items argument by name. Two ways of reading at once, or an
+    argument the chosen way does not use, is refused naming both fields.
+    """
+    chosen = [
+        (mode, name)
+        for mode, name in (("ids", "ids"), ("external", "external_id"), ("text", "text"))
+        if params.get(name) is not None
+    ]
+    if len(chosen) > 1:
+        raise ValidationError(
+            field=chosen[1][1], reason=f"cannot be combined with {chosen[0][1]}; pick one"
+        )
+    mode: LookupMode = cast(LookupMode, chosen[0][0]) if chosen else "list"
+    if mode == "external" and params.get("source") is None:
+        raise ValidationError(field="source", reason="is required with external_id")
+    given = {name for name, value in params.items() if _is_set(name, value)}
+    if mode == "list":
+        if "remote" in given:
+            raise ValidationError(field="remote", reason="only applies together with text")
+        return mode
+    anchor = chosen[0][1]
+    extra = sorted(given - _LOOKUP_ALLOWS[mode])
+    if extra:
+        raise ValidationError(field=extra[0], reason=f"cannot be combined with {anchor}")
+    return mode
+
+
 async def resolve_tag_ids(
     svc: WriteService, tag_ids: list[str] | None, tags: list[str] | None
 ) -> frozenset[TagId]:
@@ -110,6 +170,7 @@ async def find_items_page(
     tags: list[str] | None = None,
     archived_only: bool | None = None,
     with_total: bool = False,
+    pinned: bool | None = None,
 ) -> ItemPage:
     """Validate the filters, run the query and work out the next page."""
     multi_source_only = {
@@ -119,6 +180,7 @@ async def find_items_page(
         "done_after": done_after,
         "has_due": has_due,
         "archived_only": archived_only,
+        "pinned": pinned,
     }
     for name, value in multi_source_only.items():
         if value is not None:
@@ -157,6 +219,7 @@ async def find_items_page(
         else None,
         has_due=has_due,
         archived_only=bool(archived_only),
+        pinned=pinned,
         limit=limit + 1,  # one extra row tells us whether another page exists
         offset=0 if after else offset,
         order_by=validated_order_by,

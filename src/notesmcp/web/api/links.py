@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Depends
 
@@ -35,57 +35,39 @@ def _parse_link_type(raw: str | None) -> LinkType:
 
 
 @router.post(
-    "",
+    "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Link two items together so they show up as related on each other's pages. "
-        "Use when a Notion design, a GitHub PR, and a Todoist task are about the same "
-        "piece of work. link_type is one of related_to, implements, references, "
-        "duplicates. Self-links are rejected; duplicate triples are idempotent."
+        "Add or remove a typed link between two items.\n"
+        "- action=add: link them so they show up as related on each other's pages (a Notion "
+        "design, a GitHub PR and a Todoist task about the same work). link_type is one of "
+        "related_to, implements, references, duplicates (default references). Self-links are "
+        "rejected; a repeated link is idempotent. Returns {ok, from_item_id, to_item_id, "
+        "link_type}\n"
+        "- action=remove: needs link_type; returns {ok, removed}, where removed=false means no "
+        "matching link existed\n"
+        "Example: {action: 'add', from_item_id: 'A', to_item_id: 'B', link_type: 'implements'}."
     ),
 )
-async def link_items(
+async def manage_link(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    action: Annotated[Literal["add", "remove"], Body(embed=True)],
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
-    link_type: Annotated[str, Body(DEFAULT_LINK_TYPE.value, embed=True)] = DEFAULT_LINK_TYPE.value,
-) -> LinkOkResponse:
-    """Record a typed link between two items across sources."""
-    kind = _parse_link_type(link_type)
-    await svc.link_items(
-        from_item_id=from_item_id,
-        to_item_id=to_item_id,
-        link_type=kind,
-    )
-    return LinkOkResponse(
-        ok=True,
-        from_item_id=from_item_id,
-        to_item_id=to_item_id,
-        link_type=kind.value,
-    )
-
-
-@router.post(
-    "/remove",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Remove a previously-recorded link between two items. Returns "
-        "{ok, removed} — removed=false means no matching link existed."
-    ),
-)
-async def unlink_items(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-    from_item_id: Annotated[str, Body(embed=True)],
-    to_item_id: Annotated[str, Body(embed=True)],
-    link_type: Annotated[str, Body(embed=True)],
-) -> UnlinkResponse:
-    """Remove a typed link between two items."""
+    link_type: Annotated[str | None, Body(None, embed=True)] = None,
+) -> LinkOkResponse | UnlinkResponse:
+    """Consolidated link tool: add or remove one typed link."""
     require_scope("write")  # before validation, so a read key learns nothing about the input
+    if action == "remove" and not link_type:
+        raise ValidationError(field="link_type", reason="required for action=remove")
     kind = _parse_link_type(link_type)
+    if action == "add":
+        await svc.link_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind)
+        return LinkOkResponse(
+            ok=True, from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind.value
+        )
     removed = await svc.unlink_items(
-        from_item_id=from_item_id,
-        to_item_id=to_item_id,
-        link_type=kind,
+        from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind
     )
     return UnlinkResponse(ok=True, removed=removed)
 

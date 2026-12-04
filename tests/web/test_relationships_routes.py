@@ -33,8 +33,8 @@ def test_relationships_route_explains_why_blocked(client: TestClient) -> None:
     epic = _add(client, "epic")
     client.patch(f"/api/v1/items/{target}", json={"parent_id": epic}, headers=HEADERS)
     r = client.post(
-        "/api/v1/dependencies/add",
-        json={"blocker_id": root, "blocked_id": target},
+        "/api/v1/dependencies/manage",
+        json={"action": "add", "blocker_id": root, "blocked_id": target},
         headers=HEADERS,
     )
     assert r.status_code == 200, r.text

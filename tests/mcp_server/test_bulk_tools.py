@@ -1,4 +1,4 @@
-"""MCP-layer tests for bulk_snooze / bulk_archive / bulk_tag operations."""
+"""MCP-layer tests for the bulk_apply tool: snooze, archive and tag."""
 
 from __future__ import annotations
 
@@ -6,13 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.web.api.bulk import bulk_archive, bulk_snooze, bulk_tag
-from notesmcp.web.schemas import (
-    BulkArchiveRequest,
-    BulkSnoozeRequest,
-    BulkTagRequest,
-    ItemQueryRequest,
-)
+from notesmcp.web.api.bulk import bulk_apply
+from notesmcp.web.schemas import ItemQueryRequest
 from tests.mcp_server._helpers import make_service
 
 pytestmark = pytest.mark.asyncio
@@ -39,11 +34,8 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
     await _seed_local_task(svc, "L2")
 
     until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    body = BulkSnoozeRequest(
-        query=ItemQueryRequest(is_task=True, done=False),
-        until=until,
-    )
-    payload = (await bulk_snooze(body=body, svc=svc)).model_dump()
+    query = ItemQueryRequest(is_task=True, done=False)
+    payload = (await bulk_apply(action="snooze", query=query, svc=svc, until=until)).model_dump()
 
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 2
@@ -56,8 +48,8 @@ async def test_bulk_archive_tool_response_keys() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
 
-    body = BulkArchiveRequest(query=ItemQueryRequest(is_task=True, done=False))
-    payload = (await bulk_archive(body=body, svc=svc)).model_dump()
+    query = ItemQueryRequest(is_task=True, done=False)
+    payload = (await bulk_apply(action="archive", query=query, svc=svc)).model_dump()
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 1
     assert payload["applied"] == 1
@@ -68,12 +60,10 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
 
-    body = BulkTagRequest(
-        query=ItemQueryRequest(is_task=True, done=False),
-        add=["urgent"],
-        remove=[],
-    )
-    payload = (await bulk_tag(body=body, svc=svc)).model_dump()
+    query = ItemQueryRequest(is_task=True, done=False)
+    payload = (
+        await bulk_apply(action="tag", query=query, svc=svc, add=["urgent"], remove=[])
+    ).model_dump()
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["applied"] == 1
 
@@ -84,8 +74,6 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
 @pytest.mark.asyncio
 async def test_bulk_apply_dispatches_each_action() -> None:
     """The consolidated bulk_apply tool (N-004) covers archive/snooze/tag."""
-    from notesmcp.web.api.bulk import bulk_apply
-
     svc = await make_service()
     q = ItemQueryRequest(is_task=True, done=False)
     arch = (await bulk_apply(action="archive", query=q, svc=svc)).model_dump()

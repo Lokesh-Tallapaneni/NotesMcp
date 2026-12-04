@@ -13,8 +13,8 @@ COMPACT = {"id", "title", "status", "due_at", "days_overdue", "waiting_on", "pro
 
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
-    body = {"name": name, "parent_id": parent}
-    return str(client.post("/api/v1/projects/create", json=body, headers=H).json()["id"])
+    body = {"action": "create", "name": name, "parent_id": parent}
+    return str(client.post("/api/v1/projects/manage", json=body, headers=H).json()["id"])
 
 
 def _task(client: TestClient, title: str, project: str | None = None) -> str:  # noqa: F811
@@ -25,8 +25,8 @@ def _task(client: TestClient, title: str, project: str | None = None) -> str:  #
 
 
 def _blocks(client: TestClient, blocker: str, blocked: str) -> None:  # noqa: F811
-    body = {"blocker_id": blocker, "blocked_id": blocked}
-    assert client.post("/api/v1/dependencies/add", json=body, headers=H).status_code == 200
+    body = {"action": "add", "blocker_id": blocker, "blocked_id": blocked}
+    assert client.post("/api/v1/dependencies/manage", json=body, headers=H).status_code == 200
 
 
 def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
@@ -98,7 +98,7 @@ def test_the_map_page_asks_for_clusters_first_and_expands_one_project() -> None:
     js = (
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "graph.js"
     ).read_text(encoding="utf-8")
-    assert '"/api/v1/graph?clusters=1"' in js and "c.total > c.threshold" in js
-    assert '"/api/v1/graph?view=map&project_id=" + encodeURIComponent(project)' in js
+    assert "NM.server.graph.clusters()" in js and "c.total > c.threshold" in js
+    assert "NM.server.graph.map(project)" in js
     assert '<button type="button" class="btn" data-expand="' in js  # a real button: keyboard
     assert "data-clusters" in js and "var MAX_CARDS = 120;" in js

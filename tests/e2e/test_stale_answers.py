@@ -64,7 +64,7 @@ async def _add_created(svc: Any) -> None:
 CASES: dict[str, tuple[str, str, Callable[[Any], Awaitable[None]], str]] = {
     "inbox": ("/inbox", "**/queries/find-items?*no_project=true*", _add_inbox_task, "Late arrival"),
     "projects": ("/projects", "**/api/v1/tasks/by-project", _add_project, "Late project"),
-    "tags": ("/tags", "**/queries/summarize", _add_tag, "latetag"),
+    "tags": ("/tags", "**/queries/summarize*", _add_tag, "latetag"),
     "activity": ("/activity", "**/activity/feed*", _add_activity, "Late activity item"),
     "tree": ("/tree", "**/api/v1/tree*", _add_tree_item, "Late tree task"),
     "map": ("/map", "**/api/v1/graph*", _add_dependency, "Late blocker"),
@@ -195,7 +195,7 @@ def _search_twice(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.route("**/api/v1/queries/search*", handler)
+        page.route("**/api/v1/queries/find-items*", handler)
         page.goto(seeded.base_url + "/search?q=alpha")
         page.wait_for_timeout(600)
         page.fill("#q", "beta")

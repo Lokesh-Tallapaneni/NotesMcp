@@ -1,0 +1,311 @@
+# ruff: noqa: E501  (the embedded JavaScript scenarios keep one statement per line)
+"""NM.server (static/api.js) sends each operation with the exact method, path and body, in node with a stubbed NM.api."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+STATIC = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static"
+HARNESS = Path(__file__).with_name("ds_harness.js")
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+STUB = """
+var sent = [];
+NM.api = function (path, opts) { sent.push({ path: path, method: (opts && opts.method) || null, body: opts && opts.body !== undefined ? opts.body : null }); return Promise.resolve({ ok: true }); };
+"""
+
+
+def calls(body: str) -> list[dict[str, Any]]:
+    expression = "(async function () {" + STUB + body + "; return sent; })()"
+    done = subprocess.run(
+        ["node", str(HARNESS)],
+        env={
+            **os.environ,
+            "DS_PATH": str(STATIC / "ds.js"),
+            "DS_EXTRA": str(STATIC / "api.js"),
+            "DS_EXPR": expression,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        encoding="utf-8",
+    )
+    assert done.returncode == 0, done.stderr
+    out: list[dict[str, Any]] = json.loads(done.stdout)
+    return out
+
+
+def one(body: str) -> dict[str, Any]:
+    sent = calls(body)
+    assert len(sent) == 1, sent
+    return sent[0]
+
+
+def test_an_item_edit_is_a_patch_of_the_item() -> None:
+    assert one("NM.server.items.edit('a:1', { due: 'x' })") == {
+        "path": "/api/v1/items/a%3A1",
+        "method": "PATCH",
+        "body": {"due": "x"},
+    }
+
+
+def test_item_reads_are_gets() -> None:
+    assert one("NM.server.items.get('i1')") == {
+        "path": "/api/v1/items/i1",
+        "method": None,
+        "body": None,
+    }
+    assert one("NM.server.items.view('i1')") == {
+        "path": "/api/v1/items/i1/view",
+        "method": None,
+        "body": None,
+    }
+
+
+def test_projects_dependencies_links_and_tags_manage_post_their_body() -> None:
+    body = "{ action: 'add' }"
+    assert one(f"NM.server.projects.manage({body})") == {
+        "path": "/api/v1/projects/manage",
+        "method": None,
+        "body": {"action": "add"},
+    }
+    assert one(f"NM.server.dependencies.manage({body})") == {
+        "path": "/api/v1/dependencies/manage",
+        "method": None,
+        "body": {"action": "add"},
+    }
+    assert one(f"NM.server.links.manage({body})") == {
+        "path": "/api/v1/links/manage",
+        "method": None,
+        "body": {"action": "add"},
+    }
+    assert one(f"NM.server.tags.manage({body})") == {
+        "path": "/api/v1/tags/manage",
+        "method": None,
+        "body": {"action": "add"},
+    }
+
+
+def test_find_items_takes_the_query_string() -> None:
+    assert one("NM.server.queries.findItems('is_task=true&limit=5')") == {
+        "path": "/api/v1/queries/find-items?is_task=true&limit=5",
+        "method": None,
+        "body": None,
+    }
+
+
+def test_a_project_path_encodes_its_id() -> None:
+    assert one("NM.server.projects.view('a/b')") == {
+        "path": "/api/v1/projects/a%2Fb/view",
+        "method": None,
+        "body": None,
+    }
+
+
+def test_a_put_and_a_delete_carry_their_method() -> None:
+    assert one("NM.server.settings.setMe('Ann')") == {
+        "path": "/api/v1/settings/me",
+        "method": "PUT",
+        "body": {"name": "Ann"},
+    }
+    assert one("NM.server.attachments.remove('z')") == {
+        "path": "/api/v1/attachments/z",
+        "method": "DELETE",
+        "body": None,
+    }
+
+
+def test_url_builders_name_the_non_fetch_endpoints() -> None:
+    assert calls("") == []
+    urls = json.loads(
+        subprocess.run(
+            ["node", str(HARNESS)],
+            env={
+                **os.environ,
+                "DS_PATH": str(STATIC / "ds.js"),
+                "DS_EXTRA": str(STATIC / "api.js"),
+                "DS_EXPR": "[NM.server.urls.events(), NM.server.urls.export()]",
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            encoding="utf-8",
+            check=True,
+        ).stdout
+    )
+    assert urls == ["/api/v1/events", "/api/v1/export"]
+
+
+def _call(path: str, method: str | None, body: Any) -> dict[str, Any]:
+    return {"path": path, "method": method, "body": body}
+
+
+def test_pin_priority_plan_and_repeat_are_item_patches() -> None:
+    item = "/api/v1/items/i1"
+    assert one("NM.server.pins.pin('i1')") == _call(item, "PATCH", {"pinned": True})
+    assert one("NM.server.pins.unpin('i1')") == _call(item, "PATCH", {"pinned": False})
+    assert one("NM.server.items.priority('i1', 'high')") == _call(
+        item, "PATCH", {"priority": "high"}
+    )
+    assert one("NM.server.items.repeat('i1', 'weekly')") == _call(
+        item, "PATCH", {"repeat": "weekly"}
+    )
+    assert one("NM.server.items.plan('i1', 'tomorrow')") == _call(
+        item, "PATCH", {"plan": "tomorrow", "plan_evening": False}
+    )
+    assert one("NM.server.items.plan('i1', 'today', true)") == _call(
+        item, "PATCH", {"plan": "today", "plan_evening": True}
+    )
+
+
+def test_sources_are_one_read_and_one_sync() -> None:
+    assert one("NM.server.sources.list()") == _call("/api/v1/sources", None, None)
+    assert one("NM.server.sources.status('github')") == _call(
+        "/api/v1/sources?detail=status&name=github", None, None
+    )
+    assert one("NM.server.sources.sync('github')") == _call(
+        "/api/v1/sources/sync", None, {"source": "github", "wait": True}
+    )
+    assert one("NM.server.sources.sync()") == _call(
+        "/api/v1/sources/sync", None, {"source": None, "wait": True}
+    )
+    assert one("NM.server.sources.sync('github', false)") == _call(
+        "/api/v1/sources/sync", None, {"source": "github", "wait": False}
+    )
+
+
+def test_a_tag_is_created_by_the_manage_action() -> None:
+    assert one("NM.server.tags.create('x')") == _call(
+        "/api/v1/tags/manage", None, {"action": "create", "name": "x"}
+    )
+
+
+def test_record_types_and_records_change_through_the_manage_routes() -> None:
+    types = "/api/v1/record-types/manage"
+    assert one("NM.server.records.defineType('p1', { name: 'Job' })") == _call(
+        types, None, {"action": "define", "project_id": "p1", "definition": {"name": "Job"}}
+    )
+    assert one("NM.server.records.editType('t1', { name: 'Job' }, true)") == _call(
+        types,
+        None,
+        {
+            "action": "edit",
+            "type_id": "t1",
+            "definition": {"name": "Job"},
+            "confirm_breaking": True,
+        },
+    )
+    assert (
+        one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]
+        is False
+    )
+    records = "/api/v1/records/manage"
+    assert one("NM.server.records.archive('r1', true)") == _call(
+        records, None, {"action": "archive", "record_id": "r1"}
+    )
+    assert one("NM.server.records.archive('r1', false)") == _call(
+        records, None, {"action": "restore", "record_id": "r1"}
+    )
+    assert one("NM.server.records.remove('r1')") == _call(
+        records, None, {"action": "delete", "record_id": "r1"}
+    )
+
+
+def test_the_all_agents_messages_are_the_messages_read_without_a_peer() -> None:
+    assert one("NM.server.agents.messages(30)") == _call(
+        "/api/v1/agents/messages?limit=30", None, None
+    )
+
+
+def _req(path: str, method: str | None = None, body: Any = None) -> dict[str, Any]:
+    return {"path": "/api/v1" + path, "method": method, "body": body}
+
+
+def test_assignee_and_target_ride_the_consolidated_routes() -> None:
+    assert one("NM.server.items.assignee('i1', 'ann')") == _req(
+        "/items/i1", "PATCH", {"assignee": "ann"}
+    )
+    assert one("NM.server.items.assignee('i1', null)") == _req(
+        "/items/i1", "PATCH", {"assignee": ""}
+    )
+    assert one("NM.server.projects.setTarget('p1', '2026-12-31')") == _req(
+        "/projects/manage", None, {"action": "target", "project_id": "p1", "target": "2026-12-31"}
+    )
+    assert one("NM.server.projects.setTarget('p1', null)") == _req(
+        "/projects/manage", None, {"action": "target", "project_id": "p1", "target": None}
+    )
+
+
+def test_search_is_find_items_with_text() -> None:
+    assert one("NM.server.queries.search('a b', 8, 'off')") == _req(
+        "/queries/find-items?text=a%20b&limit=8&remote=off"
+    )
+    assert one("NM.server.queries.search('x', 50, 'auto', true)") == _req(
+        "/queries/find-items?text=x&limit=50&remote=auto&compact=true"
+    )
+
+
+def test_list_reads_are_gets_with_query_strings() -> None:
+    assert one("NM.server.projects.list({ include_archived: true, limit: 500 })") == _req(
+        "/projects?include_archived=true&limit=500"
+    )
+    assert one("NM.server.projects.list({ limit: 200 })") == _req("/projects?limit=200")
+    assert one("NM.server.tags.list({ offset: 200 })") == _req("/tags?offset=200")
+    assert one("NM.server.tags.list({})") == _req("/tags")
+    assert one(
+        "NM.server.queries.summarize({ group_by: ['tag', 'status'], is_task: true })"
+    ) == _req("/queries/summarize?group_by=tag&group_by=status&is_task=true")
+    assert one("NM.server.queries.summarize({ group_by: ['source'] })") == _req(
+        "/queries/summarize?group_by=source"
+    )
+
+
+def test_removals_use_delete_and_the_password_a_put() -> None:
+    assert one("NM.server.archive.empty('EMPTY ARCHIVE')") == _req(
+        "/archive?confirm=EMPTY%20ARCHIVE", "DELETE"
+    )
+    assert one("NM.server.archive.remove(['a', 'b'])") == _req(
+        "/archive/items?ids=a&ids=b", "DELETE"
+    )
+    assert one("NM.server.settings.revokeApiKey('nmk_x')") == _req(
+        "/settings/api-keys/nmk_x", "DELETE"
+    )
+    assert one("NM.server.settings.revokeSessions()") == _req("/settings/sessions", "DELETE")
+    assert one("NM.server.settings.setSignInPassword({ password: 'p' })") == _req(
+        "/settings/sign-in-password", "PUT", {"password": "p"}
+    )
+
+
+def test_the_removed_client_methods_are_gone() -> None:
+    gone = [
+        "pins.list",
+        "agents.thread",
+        "sources.syncSource",
+        "sources.syncAllAndWait",
+        "records.createType",
+        "records.saveType",
+    ]
+    checks = ", ".join(f"typeof NM.server.{name}" for name in gone)
+    out = subprocess.run(
+        ["node", str(HARNESS)],
+        env={
+            **os.environ,
+            "DS_PATH": str(STATIC / "ds.js"),
+            "DS_EXTRA": str(STATIC / "api.js"),
+            "DS_EXPR": f"[{checks}]",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert json.loads(out) == ["undefined"] * len(gone)

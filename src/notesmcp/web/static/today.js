@@ -1,4 +1,4 @@
-/* Today page: one fetch to /api/v1/today/view, rendered in place; actions re-fetch instead of reloading. */
+/* Today page: one fetch of the today view, rendered in place; actions re-fetch instead of reloading. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -10,7 +10,7 @@
     if (t.status === "overdue") meta.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
     else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
     meta.push(NM.srcTag(t.source, t.ref));
-    if (t.project) meta.push(NM.esc(t.project));
+    if (t.project_name) meta.push(NM.esc(t.project_name));
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
     // No tags on Today: the due text and the project are what order the day.
@@ -101,10 +101,10 @@
     $("recent").innerHTML = NM.groupRepeats(d.recent, function (e) { return e.kind; }).map(function (g) {
       var e = g.items[0], icon = '<span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + "</span>";
       if (g.items.length > 1) {
-        var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.title, "(untitled)"); }).join(", ");
+        var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.item_title, "(untitled)"); }).join(", ");
         return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
       }
-      return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+      return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.item_title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
     }).join("");
 
     $("snz-sec").hidden = !d.back_from_snooze.length;
@@ -137,7 +137,7 @@
     $("close-body").innerHTML = '<div class="skeleton s-69a0fd5"></div>';
     $("close-slip").hidden = true;
     if (!dlg.open) dlg.showModal();
-    return NM.api("/api/v1/today/close").then(function (c) {
+    return NM.server.today.close().then(function (c) {
       closeData = c;
       $("close-body").innerHTML = listOf("Done today", c.done, "Nothing finished yet.") + listOf("Still open from today", c.slipped, "Nothing slipped.") + listOf("Set for tomorrow", c.tomorrow, "Nothing planned for tomorrow.");
       $("close-slip").hidden = !c.slipped.some(function (r) { return !r.deadline; });
@@ -150,11 +150,11 @@
     if (!slip || !closeData) return;
     var ids = closeData.slipped.filter(function (r) { return !r.deadline; }).map(function (r) { return r.id; });
     slip.disabled = true;
-    NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/plan", { body: { day: "tomorrow" } }); }).then(function (res) {
+    NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, "tomorrow"); }).then(function (res) {
       slip.disabled = false;
       var moved = res.ok.length;
       NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
-        NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/plan", { body: { day: "none" } }); }).then(load);
+        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, "none"); }).then(load);
       } : null);
       $("close-dialog").close();
       return load();
@@ -169,7 +169,7 @@
   var refresh = NM.page({
     host: function () { return $("act"); },
     what: "Today",
-    load: function () { return NM.api("/api/v1/today/view"); },
+    load: function () { return NM.server.today.view(); },
     render: render,
     onError: revealBelowAct,
   });

@@ -62,12 +62,17 @@ def serialize_items_page(items: Sequence[Item], *, offset: int, limit: int) -> I
 
 
 def serialize_item(
-    item: Item, *, compact: bool = False, tag_names: Mapping[str, str] | None = None
+    item: Item,
+    *,
+    compact: bool = False,
+    tag_names: Mapping[str, str] | None = None,
+    pinned_at: str | None = None,
 ) -> ItemResponse:
     """Wire shape of an item; ``compact`` cuts the body to a short preview for list results.
 
     ``tag_names`` maps tag id to name; when given, the response also carries ``tag_names`` (sorted),
-    so a list does not need a second call to show an item's tags.
+    so a list does not need a second call to show an item's tags. ``pinned`` and ``pinned_at`` come
+    from one lookup per response (``services.pins.pinned_among``), not from the item.
     """
     cut = compact and len(item.body) > COMPACT_BODY_CHARS
     return ItemResponse(
@@ -88,6 +93,8 @@ def serialize_item(
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
         assignee=item.assignee,
+        pinned=pinned_at is not None,
+        pinned_at=pinned_at,
         tag_names=(
             sorted(tag_names[t] for t in map(str, item.tag_ids) if t in tag_names)
             if tag_names is not None
@@ -105,10 +112,10 @@ def serialize_source_status(s: SourceStatus) -> SourceStatusResponse:
     return SourceStatusResponse(
         name=s.name,
         last_sync_at=s.last_sync_at,
-        items_cached=s.items_cached,
+        items_total=s.items_cached,
         ratelimit_remaining=s.ratelimit_remaining,
         ratelimit_resets_at=s.ratelimit_resets_at,
-        last_error=s.last_error,
+        error=s.last_error,
         next_retry_after=s.next_retry_after,
         warnings=list(s.warnings),
     )
@@ -123,9 +130,8 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
         assigned_to_me=card.assigned_to_me,
         last_sync_at=card.last_sync_at,
         last_sync_age_secs=card.last_sync_age_secs,
-        health=card.health,
+        state=card.state,
         error=card.error,
-        unconfigured=card.unconfigured,
         warnings=list(card.warnings),
     )
 

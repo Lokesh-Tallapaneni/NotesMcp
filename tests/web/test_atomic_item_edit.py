@@ -50,7 +50,9 @@ def test_a_bad_field_leaves_the_good_fields_unapplied(
 
 def test_the_same_edit_with_valid_fields_applies_every_field(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     response = client.patch(
         f"/api/v1/items/{item}",
         json={"title": "changed", "body": "b", "project_id": project, "add_tags": ["x"]},

@@ -18,6 +18,7 @@ from notesmcp.web.app import create_app
 from tests.web.conftest import _TEST_PASSPHRASE, _attach_csrf
 
 _GITHUB = {"token": "ghp_x", "login": "me", "owners": "me", "webhook_secret": "s3cret"}
+_XRW = {"X-Requested-With": "NotesMCP"}
 _ENV_VARS = (
     "NOTESMCP_GITHUB_TOKEN",
     "NOTESMCP_GITHUB_LOGIN",
@@ -131,7 +132,7 @@ def test_disconnect_removes_credentials_and_keeps_items_by_default(client: TestC
     _add_github_item(client)
     assert _svc(client).is_configured("github")
 
-    r = client.post("/api/v1/settings/sources/github/disconnect", json={})
+    r = client.delete("/api/v1/settings/sources/github", headers=_XRW)
 
     assert r.status_code == 200
     body = r.json()
@@ -145,7 +146,7 @@ def test_disconnect_removes_credentials_and_keeps_items_by_default(client: TestC
 def test_disconnect_can_purge_the_cached_items(client: TestClient) -> None:
     _connect(client)
     _add_github_item(client)
-    r = client.post("/api/v1/settings/sources/github/disconnect", json={"purge_items": True})
+    r = client.delete("/api/v1/settings/sources/github?purge_items=true", headers=_XRW)
     assert (r.json()["items_purged"], r.json()["items_kept"]) == (1, 0)
     assert asyncio.run(_svc(client).cache.count_items(source="github")) == 0
 
@@ -156,13 +157,13 @@ def test_disconnect_reports_a_source_still_configured_from_the_environment(
     _connect(client)
     for var, value in zip(_ENV_VARS[:3], ("t", "me", "me"), strict=True):
         monkeypatch.setenv(var, value)
-    body = client.post("/api/v1/settings/sources/github/disconnect", json={}).json()
+    body = client.delete("/api/v1/settings/sources/github", headers=_XRW).json()
     assert body["configured"] is True
     assert [o["field"] for o in body["env_overrides"]] == ["token", "login", "owners"]
 
 
 def test_disconnect_refuses_an_unknown_source(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/nope/disconnect", json={})
+    r = client.delete("/api/v1/settings/sources/nope", headers=_XRW)
     assert r.status_code == 422
 
 
@@ -171,13 +172,40 @@ def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
 
     _connect(client)
     minted = asyncio.run(ak.mint(_svc(client).cache, label="w", scope="write", kind="person"))
-    r = client.post(
-        "/api/v1/settings/sources/github/disconnect",
-        json={},
+    r = client.delete(
+        "/api/v1/settings/sources/github",
         headers={"Authorization": f"Bearer {minted.token}"},
     )
     assert r.status_code == 403
     assert _stored(client) == _GITHUB
+
+
+def test_disconnect_needs_more_than_a_read_key(client: TestClient) -> None:
+    from notesmcp.security import api_keys as ak
+
+    _connect(client)
+    minted = asyncio.run(ak.mint(_svc(client).cache, label="r", scope="read", kind="person"))
+    r = client.delete(
+        "/api/v1/settings/sources/github",
+        headers={"Authorization": f"Bearer {minted.token}"},
+    )
+    assert r.status_code == 403
+    assert _stored(client) == _GITHUB
+
+
+def test_disconnect_purge_is_a_query_parameter_not_a_body_field(client: TestClient) -> None:
+    _connect(client)
+    _add_github_item(client)
+    r = client.request(
+        "DELETE", "/api/v1/settings/sources/github", json={"purge_items": True}, headers=_XRW
+    )
+    assert r.status_code == 200
+    assert (r.json()["items_purged"], r.json()["items_kept"]) == (0, 1)
+
+
+def test_the_old_disconnect_route_is_gone(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/github/disconnect", json={})
+    assert r.status_code in (404, 405)
 
 
 def test_saving_returns_the_providers_connect_warnings(
@@ -207,7 +235,7 @@ def test_a_source_status_warning_reaches_the_cards_and_status(
     monkeypatch.setattr(source, "sync_status", with_warning)
     cards = client.get("/api/v1/sources").json()["sources"]
     assert next(c for c in cards if c["name"] == "github")["warnings"] == ["pruning skipped"]
-    status = client.post("/api/v1/sources", json={"detail": "status", "name": "github"}).json()
+    status = client.get("/api/v1/sources", params={"detail": "status", "name": "github"}).json()
     assert status["warnings"] == ["pruning skipped"]
 
 

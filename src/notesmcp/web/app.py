@@ -44,7 +44,6 @@ from notesmcp.security.api_key_middleware import (
 )
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.settings_store import AppSettingsStore
-from notesmcp.services.sources import source_state
 from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
@@ -124,7 +123,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
     "/api/v1/settings/api-keys": FixedWindow(limit=30, window=60),
-    "/api/v1/settings/api-keys/{prefix}/revoke": FixedWindow(limit=30, window=60),
+    "/api/v1/settings/api-keys/{prefix}": FixedWindow(limit=30, window=60),
     "/api/v1/settings/master-key": FixedWindow(limit=10, window=60),
     "/api/v1/settings/sign-in-password": FixedWindow(limit=10, window=60),
     "/api/v1/settings/connect-ai": FixedWindow(limit=20, window=60),
@@ -144,7 +143,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/api/v1/sources/azure/sync": FixedWindow(limit=30, window=60),
     "/api/v1/sources/notion/sync": FixedWindow(limit=30, window=60),
     "/api/v1/sources/blob/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/sync-all": FixedWindow(limit=10, window=60),
+    "/api/v1/sources/sync": FixedWindow(limit=10, window=60),
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.
@@ -425,7 +424,7 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
 async def _readiness(app: Veloce) -> Response:
     """Ready when the database answers; stale or failing sources degrade but do not fail."""
     service = app_state.service(app)
-    counts = {"ok": 0, "stale": 0, "failing": 0, "not_configured": 0}
+    counts = {"ok": 0, "stale": 0, "failing": 0, "never_synced": 0, "not_configured": 0}
     try:
         if isinstance(service, AggregatorService):
             async with service.cache.connect() as conn:
@@ -433,11 +432,7 @@ async def _readiness(app: Veloce) -> Response:
             for card in await service.list_sources():
                 if not card.is_remote:
                     continue
-                if card.unconfigured:
-                    counts["not_configured"] += 1
-                    continue
-                state = source_state(card.health)
-                counts[state] += 1
+                counts[card.state] += 1
     except Exception:
         logger.exception("readiness_check_failed")
         return JSONResponse(

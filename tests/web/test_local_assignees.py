@@ -14,7 +14,7 @@ def _task(client: TestClient, title: str) -> str:  # noqa: F811
 
 
 def _assign(client: TestClient, item_id: str, who: object):  # noqa: F811
-    return client.post(f"/api/v1/items/{item_id}/assignee", json={"assignee": who}, headers=H)
+    return client.patch(f"/api/v1/items/{item_id}", json={"assignee": who}, headers=H)
 
 
 def _titles(client: TestClient, query: str) -> list[str]:  # noqa: F811
@@ -34,10 +34,10 @@ def test_a_local_item_takes_an_assignee_and_shows_it_everywhere(client) -> None:
     assert next(i for i in found if i["id"] == tid)["assignee"] == "Priya"
 
 
-def test_null_or_empty_clears_the_assignee(client) -> None:  # noqa: F811
+def test_an_empty_assignee_clears_it(client) -> None:  # noqa: F811
     tid = _task(client, "Call Sam")
     _assign(client, tid, "Priya")
-    assert _assign(client, tid, None).json()["assignee"] is None
+    assert _assign(client, tid, "").json()["assignee"] is None
     _assign(client, tid, "Priya")
     assert _assign(client, tid, "   ").json()["assignee"] is None
 

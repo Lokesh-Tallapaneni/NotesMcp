@@ -15,7 +15,8 @@
           "- Compose performance\n- Room FTS\n- WorkManager chains\n- Ktor docs"
         ]
       },
-      "is_task": false
+      "is_task": false,
+      "is_agent": true
     },
     {
       "id": 72,
@@ -31,7 +32,8 @@
           "Agent: summarise open payment risks"
         ]
       },
-      "is_task": true
+      "is_task": true,
+      "is_agent": true
     },
     {
       "id": 71,
@@ -47,7 +49,8 @@
           true
         ]
       },
-      "is_task": true
+      "is_task": true,
+      "is_agent": true
     },
     {
       "id": 70,
@@ -65,7 +68,8 @@
           ]
         ]
       },
-      "is_task": true
+      "is_task": true,
+      "is_agent": true
     },
     {
       "id": 69,
@@ -81,7 +85,8 @@
           "2026-11-17T17:00:00+05:30"
         ]
       },
-      "is_task": true
+      "is_task": true,
+      "is_agent": true
     },
     {
       "id": 68,
@@ -97,7 +102,8 @@
           "Decide on crash reporting (Sentry vs none)"
         ]
       },
-      "is_task": null
+      "is_task": null,
+      "is_agent": true
     }
   ]
 }

@@ -86,6 +86,8 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     isTask = isTask,
     done = done,
     archived = archived,
+    pinned = pinned,
+    pinnedAt = pinnedAt,
     tags = tagNames.orEmpty()
 )
 
@@ -96,9 +98,9 @@ fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
     daysOverdue = daysOverdue,
     dueAt = dueAt,
     done = done,
-    projectName = project,
+    projectName = projectName,
     source = source,
-    tags = tags,
+    tags = tagNames,
     priority = Priority.parse(priority),
     waitingOn = waitingOn,
     holdsUp = holdsUp,
@@ -138,7 +140,8 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
         ?.let { Progress(it.progressDone, it.progressTotal, it.progressOverdue) },
     links = links.outgoing.map { it.toLink() },
     backlinks = links.incoming.map { it.toLink() },
-    assignee = item.assignee?.trim()?.ifBlank { null }
+    assignee = item.assignee?.trim()?.ifBlank { null },
+    pinned = item.pinned
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =
@@ -170,14 +173,24 @@ fun ProjectViewDto.toDetail(): ProjectDetail = ProjectDetail(
 
 fun TagDto.toSummary() = TagSummary(name, itemCount)
 
+private const val STATE_NOT_CONFIGURED = "not_configured"
+
+/** The traffic light the screens show for a source's state. */
+private fun SourceDto.healthLight() = when (state) {
+    "failing" -> "red"
+    "stale" -> "amber"
+    "never_synced" -> "grey"
+    else -> "green"
+}
+
 fun SourceDto.toSummary() = SourceSummary(
     name = name,
     identity = identity,
     isRemote = isRemote,
     itemsTotal = itemsTotal,
-    health = health,
+    health = healthLight(),
     error = error,
-    unconfigured = unconfigured,
+    unconfigured = state == STATE_NOT_CONFIGURED,
     lastSyncAgeSecs = lastSyncAgeSecs
 )
 
@@ -208,10 +221,10 @@ fun ChangeEventDto.toEntry() = ChangeEntry(
     itemTitle = Markdown.plainTitle(itemTitle),
     source = source,
     op = op,
-    actor = actorLabel ?: actor,
+    actor = actor,
     at = at,
     diff = diff.toDiffLines(),
-    isAgent = true,
+    isAgent = isAgent,
     review = null,
     refused = false,
     needed = null,
@@ -225,7 +238,7 @@ fun ActivityEventDto.toEntry() = ChangeEntry(
     itemTitle = Markdown.plainTitle(itemTitle),
     source = source,
     op = op,
-    actor = actorLabel ?: actor,
+    actor = actor,
     at = at,
     diff = diff.toDiffLines(),
     isAgent = isAgent || actorKind == "agent",
@@ -337,7 +350,7 @@ fun CommentsDto.toComments(): List<ItemComment> =
     comments.map { ItemComment(it.author.ifBlank { it.actor }, it.body, it.createdAt) }
 
 fun HistoryDto.toChanges(): List<ChangeInfo> =
-    changes.map { ChangeInfo(it.op, it.actorLabel ?: it.actor, it.at, ActorKind.parse(it.actorKind)) }
+    changes.map { ChangeInfo(it.op, it.actor, it.at, ActorKind.parse(it.actorKind)) }
 
 fun AttachmentsDto.toAttachments(): List<ItemAttachment> =
     attachments.map { ItemAttachment(it.id, it.fileName, it.sizeBytes, it.mimeType) }

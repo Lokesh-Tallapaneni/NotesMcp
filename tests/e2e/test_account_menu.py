@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._item_routes import ITEM_EDITS, only_patch  # noqa: E402
 from tests.e2e.test_connect_wizard import PASSPHRASE, Server, unlocked  # noqa: E402, F401
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 
@@ -62,14 +63,18 @@ def _session_ended(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{server.base_url}/today")
         page.route(
-            "**/api/v1/items/*/done",
-            lambda r: r.fulfill(
-                status=401,
-                content_type="application/json",
-                body='{"code":"session_required","message":"x"}',
+            ITEM_EDITS,
+            only_patch(
+                lambda r: r.fulfill(
+                    status=401,
+                    content_type="application/json",
+                    body='{"code":"session_required","message":"x"}',
+                )
             ),
         )
-        page.evaluate("NM.api('/api/v1/items/abc/done', {body: {}}).catch(function () {})")
+        page.evaluate(
+            "NM.api('/api/v1/items/abc', {method: 'PATCH', body: {done: true}}).catch(function () {})"
+        )
         toast = page.locator(".toast.show", has_text="Session ended · Sign in")
         expect(toast).to_be_visible()  # shown before we are sent away
         out["still_on_page"] = "/settings/login" not in page.url

@@ -319,6 +319,8 @@ class ItemQuery:
     has_due: bool | None = None
     # Only archived items (the Archive page), filtered in SQL.
     archived_only: bool = False
+    # True: only pinned items; False: only unpinned ones (the unified cache evaluates it).
+    pinned: bool | None = None
     # Search-language filters (named, not id-based); only the unified cache evaluates them.
     project_name: str | None = None
     tags: tuple[str, ...] = ()
@@ -376,6 +378,7 @@ class ItemQuery:
             "created_after": self.created_after,
             "has_due": self.has_due,
             "archived_only": self.archived_only,
+            "pinned": self.pinned,
             "project_name": self.project_name,
             "tags": self.tags,
             "blocked": self.blocked,

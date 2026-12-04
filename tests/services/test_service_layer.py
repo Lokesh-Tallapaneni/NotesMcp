@@ -161,7 +161,7 @@ async def test_pins_need_a_real_item_and_unpinning_is_harmless(agg: AggregatorSe
 async def test_priorities_set_clear_and_reject(agg: AggregatorService) -> None:
     item = await _item(agg)
     assert await priorities.set_priority(agg, item, "high") == "high"
-    assert await priorities.all_priorities(agg) == {item: "high"}
+    assert await agg.cache.get_priorities() == {item: "high"}
     assert await priorities.set_priority(agg, item, "none") is None
     with pytest.raises(ValidationError):
         await priorities.set_priority(agg, item, "critical")
@@ -263,7 +263,11 @@ async def test_inbox_feed_clamps_its_window_and_accept_all_is_zero_when_empty(
 ) -> None:
     await _item(agg)
     feed = await inbox.activity_feed(agg, limit=10_000, offset=-5, days=10_000)
-    assert isinstance(feed["events"], list) and feed["has_more"] is False
+    assert (
+        isinstance(feed["events"], list)
+        and feed["truncated"] is False
+        and feed["next_offset"] is None
+    )
     assert await inbox.accept_all(agg) == 0
     assert (await inbox.unreviewed_changes(agg, 0))["count"] == 0
 
@@ -283,11 +287,6 @@ async def test_palette_routes_prefixes_and_dedupes(agg: AggregatorService) -> No
 
 
 # ---------------------------------------------------------------- sources, search, changes
-
-
-async def test_backend_status_for_a_local_only_server(agg: AggregatorService) -> None:
-    status = await sources.backend_status(agg)
-    assert status.state == "local" and status.last_sync_age is None
 
 
 async def test_health_report_is_ready_when_nothing_remote_is_configured(

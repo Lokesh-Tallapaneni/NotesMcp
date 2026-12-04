@@ -73,7 +73,7 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=HEADERS)
     agent = _agent(client)
     client.patch(f"/api/v1/items/{item}", json={"clear_due": True}, headers=agent)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=agent)
     client.patch(f"/api/v1/items/{item}", json={"add_tags": ["x"]}, headers=agent)
     changes = {c["op"]: c for c in _changes(client)}
     for op in ("add_tags", "mark_done", "update_item", "set_due"):
@@ -88,13 +88,13 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
 
 
 def test_revert_of_archive_and_project_move(client: TestClient) -> None:  # noqa: F811
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=HEADERS).json()[
-        "id"
-    ]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=HEADERS
+    ).json()["id"]
     item = _make(client, "Task")
     agent = _agent(client)
     client.patch(f"/api/v1/items/{item}", json={"project_id": project}, headers=agent)
-    client.post(f"/api/v1/items/{item}/archive", json={}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=agent)
     for change in _changes(client):
         assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").status_code == 200
     now = _item(client, item)
@@ -250,7 +250,8 @@ def test_activity_feed_lists_people_and_agents_with_diffs(client: TestClient) ->
     item = _make(client, "Plan")
     client.patch(f"/api/v1/items/{item}", json={"title": "Plan B"}, headers=_agent(client))
     feed = client.get("/api/v1/activity/feed").json()
-    assert feed["has_more"] is False
+    assert feed["truncated"] is False and feed["next_offset"] is None
+    assert "has_more" not in feed
     by_op = {(e["op"], e["is_agent"]): e for e in feed["events"]}
     assert ("add_item", False) in by_op and ("update_item", True) in by_op
     agent_edit = by_op[("update_item", True)]
@@ -263,9 +264,11 @@ def test_activity_feed_pages_and_validates_bounds(client: TestClient) -> None:  
     for n in range(5):
         _make(client, f"n{n}")
     first = client.get("/api/v1/activity/feed?limit=3").json()
-    assert len(first["events"]) == 3 and first["has_more"] is True
+    assert len(first["events"]) == 3 and first["truncated"] is True
+    assert first["next_offset"] == 3
     rest = client.get("/api/v1/activity/feed?limit=3&offset=3").json()
-    assert len(rest["events"]) == 2 and rest["has_more"] is False
+    assert len(rest["events"]) == 2 and rest["truncated"] is False
+    assert rest["next_offset"] is None
     clamped = client.get("/api/v1/activity/feed?limit=9999&offset=-5&days=0").json()
     assert len(clamped["events"]) == 5
 

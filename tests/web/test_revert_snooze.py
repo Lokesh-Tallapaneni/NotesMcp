@@ -38,7 +38,7 @@ def _set_snooze_directly(client: TestClient, item: str, when: datetime | None) -
 
 def _agent_snoozes(client: TestClient, item: str) -> int:  # noqa: F811
     until = (datetime.now(UTC) + timedelta(days=3)).isoformat()
-    client.post(f"{P}/items/{item}/snooze", json={"until": until}, headers=_agent(client))
+    client.patch(f"{P}/items/{item}", json={"snoozed_until": until}, headers=_agent(client))
     changes = client.get(f"{P}/inbox/changes", headers=H).json()["changes"]
     return int(next(c["id"] for c in changes if c["op"] == "snooze"))
 

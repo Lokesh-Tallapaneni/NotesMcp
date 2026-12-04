@@ -69,8 +69,8 @@ def test_held_by_rule_and_already_reviewed_are_documented_codes() -> None:
 async def test_a_missing_required_mcp_argument_is_the_error_shape() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "snooze", item_id="x")
-    assert ctx.value.code == "validation" and "until" in ctx.value.message
+        await mcp_call(server, "update_item")
+    assert ctx.value.code == "validation" and "item_id" in ctx.value.message
 
 
 async def test_add_item_takes_a_due_date() -> None:

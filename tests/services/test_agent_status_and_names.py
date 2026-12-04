@@ -78,7 +78,7 @@ async def test_s03_a_created_item_comes_with_a_preview(agg: AggregatorService) -
         )
     (change,) = (await inbox.unreviewed_changes(agg, 50))["changes"]
     preview = change["preview"]
-    assert preview["title"] == "Summary of vendor call" and preview["project"] == "Home"
+    assert preview["title"] == "Summary of vendor call" and preview["project_name"] == "Home"
     assert preview["is_task"] is True and preview["due_at"]
     assert preview["excerpt"].startswith("Agreed on the new price.") and preview[
         "excerpt"

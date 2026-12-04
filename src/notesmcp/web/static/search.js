@@ -29,7 +29,7 @@
   }
   function freshness(list) {
     return list.map(function (x) {
-      var tone = x.state === "ok" ? "var(--positive)" : x.state === "stale" ? "var(--wait)" : "var(--signal)";
+      var tone = x.state === "ok" ? "var(--positive)" : x.state === "stale" || x.state === "never_synced" ? "var(--wait)" : "var(--signal)";
       var age = x.last_sync_age_secs == null ? "" : x.state === "ok" ? " · synced " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString()) : " · data from " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString());
       return '<span class="meta s-4676fd4"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (x.state === "ok" ? "" : " · " + NM.esc(x.state)) + age + "</span>";
     }).join("");
@@ -50,7 +50,7 @@
     if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
     if (d.records && d.records.length) chips.push(["records", "Records", d.records.length]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
-    $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
+    $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state.replace("_", " "); }).join(", ") + ", so results may be incomplete" : "");
     var head = '<div class="s-a38e67e"><div class="tabs s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
       return '<button type="button" class="tab" role="tab" data-search-in="' + ch[0] + '" aria-selected="' + (searchIn === ch[0]) + '">' + ch[1] + '<span class="count">' + ch[2] + "</span></button>";
     }).join("") + '</div><label class="meta s-5b2be1d">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div class="s-a2f6666">' + freshness(d.searched_sources) + "</div>";
@@ -87,8 +87,8 @@
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div class="u-pad-16"><div class="skeleton s-a9c5e7e"></div></div>';
     return Promise.all([
-      NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true", { method: "POST", body: {} }),
-      NM.api("/api/v1/record-search?q=" + encodeURIComponent(q) + "&limit=10")
+      NM.server.queries.search(q, 50, "auto", true),
+      NM.server.records.search(q, 10)
     ]).then(function (both) {
       if (mine !== newest) return;
       var d = both[0];
@@ -118,7 +118,7 @@
     if (imp && found) {
       var h = found.remote_hits[parseInt(imp.getAttribute("data-import"), 10)];
       imp.disabled = true;
-      NM.api("/api/v1/queries/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported: " + NM.plainTitle(h.title)); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
+      NM.server.queries.importRemote({ source: h.source, external_id: h.external_id }).then(function () { NM.toast("Imported: " + NM.plainTitle(h.title)); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
       return;
     }
   });

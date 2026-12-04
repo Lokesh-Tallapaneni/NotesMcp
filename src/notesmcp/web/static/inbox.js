@@ -11,7 +11,7 @@
   /* A created item shows as a small card; any other change as sentences (NM.diff), never field names. */
   function previewCard(p) {
     var bits = [p.is_task ? "Task" : "Note"];
-    if (p.project) bits.push("in " + p.project);
+    if (p.project_name) bits.push("in " + p.project_name);
     if (p.due_at) bits.push("due " + NM.day(p.due_at));
     return '<div class="panel preview-card s-540e226"><b>' + NM.title(p.title, "(untitled)") + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta s-c7c8679">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
   }
@@ -29,7 +29,7 @@
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
   function fetchReview() {
-    return NM.api("/api/v1/inbox/changes");
+    return NM.server.inbox.changes();
   }
   function paintReview(r) {
     names = r.names || {};
@@ -84,11 +84,11 @@
     });
   }
   function fetchInbox() {
-    var query = "/api/v1/queries/find-items?is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100&compact=true";
-    return NM.api(query);
+    var query = "is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100&compact=true";
+    return NM.server.queries.findItems(query);
   }
   function paintInbox(r) {
-    var items = r.items, more = r.has_more;
+    var items = r.items, more = r.truncated;
     $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }
@@ -104,7 +104,7 @@
     if (e.target.id === "mark-all-read") {
       var ids = pendingChanges.slice(), markBtn = e.target;
       markBtn.disabled = true;
-      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); }).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      NM.eachLimited(ids, function (id) { return NM.server.inbox.accept(id); }).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var grp = e.target.closest("[data-keep-group],[data-undo-group]");
@@ -112,7 +112,7 @@
       var keepIt = grp.hasAttribute("data-keep-group");
       var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
       grp.disabled = true;
-      NM.eachLimited(ids2, function (id) { return NM.api("/api/v1/inbox/changes/" + id + (keepIt ? "/accept" : "/revert"), { body: {} }); }).then(function (res) {
+      NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.inbox.accept : NM.server.inbox.revert)(id); }).then(function (res) {
         NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""));
         return loadReview();
       }).then(NM.refreshNav).catch(function (err) { grp.disabled = false; fail(err); });
@@ -123,7 +123,7 @@
       var accept = rv.hasAttribute("data-accept");
       var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
       rv.disabled = true;
-      NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var more = e.target.closest("[data-row-more]");
@@ -140,8 +140,8 @@
       var anchor = sch.offsetParent ? sch : sch.closest(".row").querySelector(".row-more") || sch;
       NM.pickSnooze(anchor).then(function (c) {
         if (!c) return;
-        NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { due: c.until.toISOString() } }).then(function () {
-          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { clear_due: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
+        NM.server.items.edit(sid, { due: c.until.toISOString() }).then(function () {
+          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { clear_due: true }).then(function () { loadInbox(); NM.refreshNav(); }); });
           loadInbox(); NM.refreshNav();
         }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
       });

@@ -63,19 +63,6 @@ class DefaultItemEditor(
         else -> null
     }
 
-    /** Repeat and plan share one answer shape: only success matters to the app. */
-    private suspend fun schedule(itemId: String, action: ItemAction): AppResult<Unit> {
-        val result = when (action) {
-            is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
-            is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
-            else -> return AppResult.Failure(AppError.Validation("action", "is not a schedule change"))
-        }
-        return when (result) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> AppResult.Success(Unit)
-        }
-    }
-
     private suspend fun send(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
         is ItemAction.Complete -> api.markDone(itemId, action.force)
         ItemAction.Reopen -> api.reopen(itemId)
@@ -85,11 +72,9 @@ class DefaultItemEditor(
         ItemAction.Restore -> api.restore(itemId)
         ItemAction.Pin -> api.pin(itemId)
         ItemAction.Unpin -> api.unpin(itemId)
-        is ItemAction.SetPriority -> when (val result = api.setPriority(itemId, action.level.name.lowercase())) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> AppResult.Success(Unit)
-        }
-        is ItemAction.SetRepeat, is ItemAction.SetPlan -> schedule(itemId, action)
+        is ItemAction.SetPriority -> api.setPriority(itemId, action.level.name.lowercase())
+        is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
+        is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
         is ItemAction.Rename ->
             api.editItem(
                 itemId,
@@ -114,16 +99,16 @@ class DefaultItemEditor(
 
     /** Links, dependencies, project and tags: the edits that change how an item relates to others. */
     private suspend fun sendRelation(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
-        is ItemAction.AddLink -> api.addLink(itemId, action.toId)
+        is ItemAction.AddLink -> api.relations.addLink(itemId, action.toId)
         is ItemAction.AddAttachment -> api.uploadAttachment(
             itemId,
             action.fileName,
             Base64.getEncoder().encodeToString(action.bytes)
         )
         is ItemAction.DeleteAttachment -> api.deleteAttachment(action.id)
-        is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId, action.type)
-        is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
-        is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
+        is ItemAction.RemoveLink -> api.relations.removeLink(itemId, action.toId, action.type)
+        is ItemAction.AddWaitsOn -> api.relations.addDependency(action.blockerId, itemId)
+        is ItemAction.RemoveWaitsOn -> api.relations.removeDependency(action.blockerId, itemId)
         is ItemAction.MoveToProject -> api.editItem(itemId, projectPatch(action.projectId))
         is ItemAction.SetAssignee -> people.setAssignee(itemId, action.name?.trim()?.ifBlank { null })
         is ItemAction.AddTag ->

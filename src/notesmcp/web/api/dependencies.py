@@ -14,30 +14,6 @@ from notesmcp.web.schemas import OkResponse
 router = APIRouter(prefix="/dependencies", tags=["dependencies"])
 
 
-# HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/add")
-async def add_dependency(
-    svc: Annotated[WriteService, Depends(get_service)],
-    blocker_id: Annotated[str, Body(embed=True)],
-    blocked_id: Annotated[str, Body(embed=True)],
-) -> OkResponse:
-    """Record that ``blocker_id`` blocks ``blocked_id``."""
-    await svc.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
-    return OkResponse()
-
-
-# HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/remove")
-async def remove_dependency(
-    svc: Annotated[WriteService, Depends(get_service)],
-    blocker_id: Annotated[str, Body(embed=True)],
-    blocked_id: Annotated[str, Body(embed=True)],
-) -> OkResponse:
-    """Remove a previously recorded blocker→blocked edge."""
-    await svc.remove_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
-    return OkResponse()
-
-
 @router.post(
     "/manage",
     expose_as_mcp_tool=True,

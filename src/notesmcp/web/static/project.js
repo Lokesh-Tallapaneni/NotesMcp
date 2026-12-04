@@ -1,4 +1,4 @@
-/* Project page: one fetch to /api/v1/project-view/<id>; the id comes from the URL. */
+/* Project page: one fetch of the project view; the id comes from the URL. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -65,8 +65,8 @@
   var refresh = NM.page({
     host: function () { return $("error"); },
     load: function () {
-      NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
-      return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view"));
+      NM.server.projects.list({ include_archived: true, limit: 500 }).then(function (r) { place(r.projects); }).catch(function () {});
+      return NM.server.projects.view(pid);
     },
     render: function (d) { $("error").hidden = true; render(d); },
     failed: function (e) { $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = ""; },
@@ -79,7 +79,7 @@
     if (e.target.id === "set-target") {
       NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
         if (!c) return;
-        NM.api("/api/v1/projects/" + encodeURIComponent(pid) + "/target", { body: { target: c.clear ? null : c.date } }).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
+        NM.server.projects.setTarget(pid, c.clear ? null : c.date).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
       });
     }
   });
@@ -89,7 +89,7 @@
     var body = $("ud-body").value.trim(), health = $("ud-health").value || null;
     if (!body) { $("ud-err").textContent = "Write what changed first."; return; }
     $("ud-send").disabled = true;
-    NM.api("/api/v1/projects/" + encodeURIComponent(pid) + "/updates", { body: { body: body, health: health } }).then(function () { dlg.close(); NM.toast("Update posted"); return load(); }).catch(function (err) { $("ud-err").textContent = err.message; }).then(function () { $("ud-send").disabled = false; });
+    NM.server.projects.postUpdate(pid, body, health).then(function () { dlg.close(); NM.toast("Update posted"); return load(); }).catch(function (err) { $("ud-err").textContent = err.message; }).then(function () { $("ud-send").disabled = false; });
   });
   load();
   /* "+ Add task": the same capture parser as everywhere, with the project already chosen. */

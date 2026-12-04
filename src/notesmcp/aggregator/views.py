@@ -435,12 +435,6 @@ class ViewsCollaborator:
     async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
         return await self.find_items(ItemQuery(no_project=True, limit=limit), source=source)
 
-    async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        return await self.find_items(
-            ItemQuery(is_task=True, done=False, ready_only=True, limit=limit),
-            source=source,
-        )
-
     async def stale_open_tasks(
         self, min_age_days: int, limit: int = 50, *, source: str | None = None
     ) -> list[Item]:

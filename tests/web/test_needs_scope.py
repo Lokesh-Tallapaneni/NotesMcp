@@ -17,21 +17,14 @@ P = "/api/v1"
 
 ADMIN = [
     ("POST", f"{P}/sources/sync"),
-    ("POST", f"{P}/sources/sync-all"),
-    ("POST", f"{P}/sources/sync-all/wait"),
-    ("POST", f"{P}/sources/sync-source"),
-    ("GET", f"{P}/agents/thread"),
+    ("GET", f"{P}/agents/messages"),
     ("POST", f"{P}/agents/rules"),
 ]
 WRITE = [
     ("POST", f"{P}/saved-views"),
     ("DELETE", f"{P}/saved-views/none"),
-    ("POST", f"{P}/items/none/pin"),
-    ("POST", f"{P}/items/none/unpin"),
-    ("POST", f"{P}/items/none/priority"),
+    ("PATCH", f"{P}/items/none"),
     ("POST", f"{P}/projects/none/updates"),
-    ("POST", f"{P}/projects/none/target"),
-    ("POST", f"{P}/tags/create"),
     ("POST", f"{P}/inbox/changes/accept-all"),
     ("DELETE", f"{P}/attachments/none"),
 ]

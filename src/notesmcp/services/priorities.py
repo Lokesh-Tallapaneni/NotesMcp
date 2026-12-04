@@ -10,16 +10,16 @@ from notesmcp.services._shared import require_item
 CLEAR = "none"
 
 
-async def all_priorities(agg: AggregatorService) -> dict[str, str]:
-    """Priority per item id; items without one are absent."""
-    return await agg.cache.get_priorities()
+def check_priority(level: str) -> None:
+    """Refuse a level that is neither one of the levels nor ``none``."""
+    if level != CLEAR and level not in PRIORITY_LEVELS:
+        allowed = ", ".join((*PRIORITY_LEVELS, CLEAR))
+        raise ValidationError(field="priority", reason=f"must be one of {allowed}")
 
 
 async def set_priority(agg: AggregatorService, item_id: str, level: str) -> str | None:
     """Set the level (``none`` clears it) and return what is now stored."""
-    if level != CLEAR and level not in PRIORITY_LEVELS:
-        allowed = ", ".join((*PRIORITY_LEVELS, CLEAR))
-        raise ValidationError(field="level", reason=f"must be one of {allowed}")
+    check_priority(level)
     await require_item(agg, item_id)
     stored = None if level == CLEAR else level
     await agg.cache.set_priority(item_id, stored)

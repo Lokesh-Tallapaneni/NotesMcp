@@ -18,7 +18,7 @@ import kotlinx.serialization.json.put
 /** Reads of the user-defined record types and their records (the web Records pages' calls). */
 class RecordsApi(private val client: ApiClient) {
     suspend fun overview(): AppResult<RecordsOverviewDto> =
-        client.get("api/v1/record-types/overview", strategy = RecordsOverviewDto.serializer())
+        client.get(Endpoints.RECORD_TYPES_OVERVIEW, strategy = RecordsOverviewDto.serializer())
 
     /** The first [ROWS_PAGE] records of one type: the server's largest page, in its default order. */
     suspend fun rows(projectId: String, typeName: String): AppResult<RecordRowsDto> {
@@ -27,21 +27,21 @@ class RecordsApi(private val client: ApiClient) {
             put("type_name", typeName)
             put("limit", ROWS_PAGE)
         }
-        return client.post("api/v1/records/find", body.toString(), strategy = RecordRowsDto.serializer())
+        return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
     }
 
     /** One type's full definition: its fields and rules, the shape of the form. */
     suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinitionDto> = client.get(
-        "api/v1/record-types",
+        Endpoints.RECORD_TYPES,
         mapOf("project_id" to projectId, "type_name" to typeName),
         RecordTypeDefinitionDto.serializer()
     )
 
     suspend fun page(id: String): AppResult<RecordPageDto> =
-        client.get("api/v1/records/$id", strategy = RecordPageDto.serializer())
+        client.get(Endpoints.record(id), strategy = RecordPageDto.serializer())
 
     suspend fun search(text: String): AppResult<RecordSearchDto> =
-        client.get("api/v1/record-search", mapOf("q" to text), RecordSearchDto.serializer())
+        client.get(Endpoints.RECORD_SEARCH, mapOf("q" to text), RecordSearchDto.serializer())
 
     /** Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. */
     suspend fun write(
@@ -56,7 +56,7 @@ class RecordsApi(private val client: ApiClient) {
             recordId?.let { put("record_id", it) }
             put("values", JsonObject(values.mapValues { (_, value) -> jsonOf(value) }))
         }
-        return client.post("api/v1/records", body.toString(), strategy = RecordWriteDto.serializer())
+        return client.post(Endpoints.RECORDS, body.toString(), strategy = RecordWriteDto.serializer())
     }
 
     /** A few records of one type matching [text], for a reference field's picker. */
@@ -67,7 +67,7 @@ class RecordsApi(private val client: ApiClient) {
             put("q", text)
             put("limit", PICK_PAGE)
         }
-        return client.post("api/v1/records/find", body.toString(), strategy = RecordRowsDto.serializer())
+        return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
     }
 
     private fun jsonOf(value: Any?): JsonElement = when (value) {

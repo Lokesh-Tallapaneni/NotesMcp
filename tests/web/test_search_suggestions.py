@@ -18,7 +18,9 @@ def _seed(client: TestClient) -> None:  # noqa: F811
 
 
 def _search(client: TestClient, text: str) -> dict:  # noqa: F811
-    return client.post(f"/api/v1/queries/search?text={text}&limit=20&remote=off", headers=H).json()
+    return client.get(
+        f"/api/v1/queries/find-items?text={text}&limit=20&remote=off", headers=H
+    ).json()
 
 
 def test_a_misspelled_word_suggests_the_spelling_that_has_results(client: TestClient) -> None:  # noqa: F811
@@ -31,27 +33,27 @@ def test_a_misspelled_word_suggests_the_spelling_that_has_results(client: TestCl
 def test_a_search_with_results_makes_no_suggestion(client: TestClient) -> None:  # noqa: F811
     _seed(client)
     data = _search(client, "wallets")
-    assert data["items"] and data["did_you_mean"] is None
+    assert data["items"] and data.get("did_you_mean") is None
 
 
 def test_gibberish_has_no_close_match(client: TestClient) -> None:  # noqa: F811
     _seed(client)
     data = _search(client, "qqqzzzxx")
-    assert data["items"] == [] and data["did_you_mean"] is None
+    assert data["items"] == [] and data.get("did_you_mean") is None
 
 
 @pytest.mark.parametrize("text", ["#walets", "tag:walets", "two words"])
 def test_only_a_single_plain_word_is_corrected(client: TestClient, text: str) -> None:  # noqa: F811
     _seed(client)
-    assert _search(client, text.replace(" ", "%20").replace("#", "%23"))["did_you_mean"] is None
+    assert _search(client, text.replace(" ", "%20").replace("#", "%23")).get("did_you_mean") is None
 
 
 def test_a_later_page_does_not_suggest(client: TestClient) -> None:  # noqa: F811
     _seed(client)
-    r = client.post(
-        "/api/v1/queries/search?text=walets&limit=5&offset=5&remote=off", headers=H
+    r = client.get(
+        "/api/v1/queries/find-items?text=walets&limit=5&offset=5&remote=off", headers=H
     ).json()
-    assert r["did_you_mean"] is None
+    assert r.get("did_you_mean") is None
 
 
 @pytest.mark.parametrize(
@@ -70,5 +72,5 @@ def test_a_value_with_no_close_match_gets_no_hint() -> None:
 
 
 def test_the_api_reports_the_bad_query_as_a_validation_error(client: TestClient) -> None:  # noqa: F811
-    r = client.post("/api/v1/queries/search?text=is:overdu&remote=off", headers=H)
+    r = client.get("/api/v1/queries/find-items?text=is:overdu&remote=off", headers=H)
     assert r.status_code == 422 and "did you mean 'overdue'" in r.json()["message"]

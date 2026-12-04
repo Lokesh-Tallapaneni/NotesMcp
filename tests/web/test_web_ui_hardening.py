@@ -170,15 +170,15 @@ def test_the_shared_quick_add_module_sends_one_key_per_request_and_loads_after_d
 def test_the_today_capture_box_has_no_copy_of_the_create_pipeline() -> None:
     today = _text(STATIC / "today.js")
     assert "NM.quickAdd.session()" in today and "capture.busy()" in today
-    assert 'NM.api("/api/v1/items", {' not in today.split("capture")[1].split("load();")[0]
+    assert "NM.server.items.create(" not in today.split("capture")[1].split("load();")[0]
     assert "NM.dateFor" not in today and "NM.parseCapture" not in today
 
 
 def test_ticking_a_checkbox_sends_the_version_it_was_read_at() -> None:
     item = _text(STATIC / "item.js")
-    tick = item[item.index('"/body/task"') :][:400]
+    tick = item[item.index("NM.server.items.checkTaskLine(") :][:400]
     assert "expected_updated_at: v.item.updated_at" in tick
-    assert "err.status !== 409" in item[item.index('"/body/task"') :][:700]
+    assert "err.status !== 409" in item[item.index("NM.server.items.checkTaskLine(") :][:700]
 
 
 def test_activity_never_links_a_tag_change_to_an_item_page() -> None:
@@ -225,7 +225,11 @@ def test_only_itemactions_talks_to_the_snooze_endpoints() -> None:
         if js.name == "itemactions.js":
             continue
         text = js.read_text(encoding="utf-8")
-        if "/snooze" in text and "api/v1/items" in text and re.search(r'"/snooze"|/snooze"', text):
+        if (
+            "/snooze" in text
+            and "NM.server.items" in text
+            and re.search(r'"/snooze"|/snooze"', text)
+        ):
             offenders.append(js.name)
         if re.search(r"snooze[^\n]{0,200}Date\.now\(\) \+ 60000", text):
             offenders.append(js.name + ":one-minute")

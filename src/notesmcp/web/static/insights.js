@@ -1,4 +1,4 @@
-/* Insights: /api/v1/queries/stats rendered as bar tables and a created-vs-done chart; the range buttons re-fetch. */
+/* Insights: The stats route rendered as bar tables and a created-vs-done chart; the range buttons re-fetch. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -35,7 +35,7 @@
   }
   var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
   function fetchWorkload() {
-    return NM.api("/api/v1/queries/summarize", { body: { group_by: ["source", "status"], is_task: true } });
+    return NM.server.queries.summarize({ group_by: ["source", "status"], is_task: true });
   }
   function paintWorkload(d) {
     var list = pivot(d.rows);
@@ -47,7 +47,7 @@
     }).join("") : '<div class="empty">No open tasks yet.</div>';
   }
   function fetchWho() {
-    return NM.api("/api/v1/activity/feed?limit=200");
+    return NM.server.inbox.activity(200);
   }
   function paintWho(d) {
     var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
@@ -61,7 +61,7 @@
   }
 
   function fetchStats(days) {
-    return Promise.all([NM.api("/api/v1/queries/stats?days=" + days), NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } })]);
+    return Promise.all([NM.server.queries.stats(days), NM.server.projects.list({ include_archived: true, limit: 500 })]);
   }
   function paintStats(r) {
     var s = r[0];
@@ -77,7 +77,7 @@
   function fetchGroup() {
     var dim = $("g1").value;
     $("group-err").textContent = "";
-    return NM.api("/api/v1/queries/summarize", { body: { group_by: [dim, "status"], is_task: true } }).then(function (d) { return { dim: dim, d: d }; });
+    return NM.server.queries.summarize({ group_by: [dim, "status"], is_task: true }).then(function (d) { return { dim: dim, d: d }; });
   }
   function paintGroup(r) {
     pivotRows = pivot(r.d.rows);

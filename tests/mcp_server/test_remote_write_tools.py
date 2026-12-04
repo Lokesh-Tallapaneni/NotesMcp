@@ -8,6 +8,8 @@ and NotConfiguredError → 'source_not_configured' translation.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
@@ -16,9 +18,9 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError, ReadOnlyError
+from notesmcp.core.ids import as_item_id
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.web.api.state import set_due
 from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 
 
@@ -122,7 +124,7 @@ async def test_mark_done_remote_item_returns_updated_item() -> None:
         done=False,
     )
     server = await make_server(svc)
-    out = await mcp_call(server, "complete_item", item_id="R1")
+    out = await mcp_call(server, "update_item", item_id="R1", done=True)
     assert out["done"] is True
     assert gh.calls == ["mark_done"]
 
@@ -144,7 +146,7 @@ async def test_set_body_on_unsupported_source_returns_read_only() -> None:
     )
     server = await make_server(svc)
     with pytest.raises(McpToolError) as ei:
-        await mcp_call(server, "complete_item", item_id="R2")
+        await mcp_call(server, "update_item", item_id="R2", done=True)
     assert ei.value.code == "read_only"
 
 
@@ -170,7 +172,7 @@ async def test_set_due_on_unconfigured_source_raises_not_configured() -> None:
         done=False,
     )
     with pytest.raises(NotConfiguredError) as ei:
-        await set_due(svc, item_id="R3", due="2026-07-01T12:00:00+00:00")
+        await svc.set_due(as_item_id("R3"), datetime(2026, 7, 1, 12, tzinfo=UTC))
     assert ei.value.source == "github"
 
 
@@ -196,7 +198,7 @@ async def test_mark_done_on_unconfigured_source_via_mcp_returns_source_not_confi
     )
     server = await make_server(svc)
     with pytest.raises(McpToolError) as ei:
-        await mcp_call(server, "complete_item", item_id="R5")
+        await mcp_call(server, "update_item", item_id="R5", done=True)
     assert ei.value.code == "source_not_configured"
 
 
@@ -220,5 +222,5 @@ async def test_set_due_raises_read_only_on_unsupported_source() -> None:
         done=False,
     )
     with pytest.raises(ReadOnlyError) as ei:
-        await set_due(svc, item_id="R4", due="2026-07-01T12:00:00+00:00")
+        await svc.set_due(as_item_id("R4"), datetime(2026, 7, 1, 12, tzinfo=UTC))
     assert ei.value.source == "github"

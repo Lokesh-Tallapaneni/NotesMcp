@@ -45,7 +45,7 @@ def test_s02_before_a_password_is_set_the_master_key_signs_in(
 def test_s04_the_state_says_whether_a_password_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
     client, _ = _signed_in(monkeypatch)
     assert client.get(API).json() == {"set": False}
-    assert client.post(API, json={"new_password": GOOD, "confirm": GOOD}).status_code == 200
+    assert client.put(API, json={"new_password": GOOD, "confirm": GOOD}).status_code == 200
     client2, _ = _anonymous(monkeypatch)
     assert client2.get(API).status_code == 401, "the state is only for a signed-in session"
 
@@ -62,7 +62,7 @@ def test_s04_refusals_name_the_field(
     monkeypatch: pytest.MonkeyPatch, body: dict[str, str], field: str | None
 ) -> None:
     client, _ = _signed_in(monkeypatch)
-    r = client.post(API, json=body)
+    r = client.put(API, json=body)
     if field is None:  # long enough and different from the key: accepted
         assert r.status_code == 200
         return
@@ -76,7 +76,7 @@ def test_s04_a_password_equal_to_the_master_key_is_refused(monkeypatch: pytest.M
     client = TestClient(create_app(service=svc))
     assert _sign_in(client, "a-very-long-master-key-value") == 303
     _attach_csrf(client, "a-very-long-master-key-value")
-    r = client.post(
+    r = client.put(
         API,
         json={
             "new_password": "a-very-long-master-key-value",
@@ -90,7 +90,7 @@ def test_s03_once_set_the_password_signs_in_and_the_master_key_does_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, svc = _signed_in(monkeypatch)
-    assert client.post(API, json={"new_password": GOOD, "confirm": GOOD}).json() == {
+    assert client.put(API, json={"new_password": GOOD, "confirm": GOOD}).json() == {
         "ok": True,
         "relogin": True,
     }
@@ -109,23 +109,23 @@ def test_s04_setting_a_password_signs_every_browser_out(monkeypatch: pytest.Monk
     assert _sign_in(client, _TEST_PASSPHRASE) == 303 and _sign_in(other, _TEST_PASSPHRASE) == 303
     _attach_csrf(client, _TEST_PASSPHRASE)
     assert other.get("/api/v1/settings/security").status_code == 200
-    client.post(API, json={"new_password": GOOD, "confirm": GOOD})
+    client.put(API, json={"new_password": GOOD, "confirm": GOOD})
     assert other.get("/api/v1/settings/security", follow_redirects=False).status_code == 401
     assert client.get("/api/v1/settings/security", follow_redirects=False).status_code == 401
 
 
 def test_s05_changing_the_password_needs_the_current_one(monkeypatch: pytest.MonkeyPatch) -> None:
     client, svc = _signed_in(monkeypatch)
-    client.post(API, json={"new_password": GOOD, "confirm": GOOD})
+    client.put(API, json={"new_password": GOOD, "confirm": GOOD})
     again = TestClient(create_app(service=svc))
     assert _sign_in(again, GOOD) == 303
     _attach_csrf(again, _TEST_PASSPHRASE)
-    wrong = again.post(
+    wrong = again.put(
         API,
         json={"current": "not it", "new_password": "another-pass-1", "confirm": "another-pass-1"},
     )
     assert wrong.status_code == 422 and "current" in wrong.text
-    ok = again.post(
+    ok = again.put(
         API, json={"current": GOOD, "new_password": "another-pass-1", "confirm": "another-pass-1"}
     )
     assert ok.status_code == 200
@@ -137,7 +137,7 @@ def test_s06_reset_password_clears_it_and_the_master_key_signs_in_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, svc = _signed_in(monkeypatch)
-    client.post(API, json={"new_password": GOOD, "confirm": GOOD})
+    client.put(API, json={"new_password": GOOD, "confirm": GOOD})
     asyncio.run(_clear_password(svc.cache))
     fresh = TestClient(create_app(service=svc))
     assert _sign_in(fresh, GOOD) == 401
@@ -148,7 +148,7 @@ def test_s07_the_login_page_says_which_secret_it_wants(monkeypatch: pytest.Monke
     client, svc = _signed_in(monkeypatch)
     before = TestClient(create_app(service=svc)).get("/settings/login").text
     assert "Master key" in before and "notesmcp --reset-password" not in before
-    client.post(API, json={"new_password": GOOD, "confirm": GOOD})
+    client.put(API, json={"new_password": GOOD, "confirm": GOOD})
     after = TestClient(create_app(service=svc)).get("/settings/login").text
     assert "The password you set" in after and "notesmcp --reset-password" in after
     assert _TEST_PASSPHRASE not in after and _TEST_PASSPHRASE not in before
@@ -169,7 +169,7 @@ def test_the_throttled_login_page_asks_for_the_password_when_one_is_set(
     from notesmcp.web.pages.settings import security
 
     client, svc = _signed_in(monkeypatch)
-    assert client.post(API, json={"new_password": GOOD, "confirm": GOOD}).status_code == 200
+    assert client.put(API, json={"new_password": GOOD, "confirm": GOOD}).status_code == 200
     monkeypatch.setattr(security, "_login_is_loopback", lambda _request: False)
     security._LOGIN_FAILURES.clear()
     anonymous = TestClient(create_app(service=svc))

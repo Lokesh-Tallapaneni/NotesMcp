@@ -22,7 +22,7 @@ def _titles(client: TestClient, bucket: str) -> list[str]:  # noqa: F811
 
 def test_a_task_planned_for_today_is_in_planned_today(client: TestClient) -> None:  # noqa: F811
     item = _task(client, "Planned only")
-    planned = client.post(f"/api/v1/items/{item}/plan", json={"day": "today"}, headers=HEADERS)
+    planned = client.patch(f"/api/v1/items/{item}", json={"plan": "today"}, headers=HEADERS)
     assert planned.status_code == 200
     assert _titles(client, "planned_today") == ["Planned only"]
     body = client.get("/api/v1/queries/today").json()
@@ -41,7 +41,7 @@ def test_a_planned_task_that_is_also_due_today_is_listed_once(client: TestClient
         json={"title": "Due and planned", "is_task": True, "due": "today"},
         headers=HEADERS,
     ).json()["id"]
-    client.post(f"/api/v1/items/{due}/plan", json={"day": "today"}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{due}", json={"plan": "today"}, headers=HEADERS)
     body = client.get("/api/v1/queries/today").json()
     names = [i["title"] for b in ("overdue", "due_today", "planned_today") for i in body[b]]
     assert names.count("Due and planned") == 1
@@ -49,12 +49,12 @@ def test_a_planned_task_that_is_also_due_today_is_listed_once(client: TestClient
 
 def test_a_done_task_leaves_the_planned_bucket(client: TestClient) -> None:  # noqa: F811
     item = _task(client, "Finished")
-    client.post(f"/api/v1/items/{item}/plan", json={"day": "today"}, headers=HEADERS)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{item}", json={"plan": "today"}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=HEADERS)
     assert _titles(client, "planned_today") == []
 
 
 def test_a_plan_for_tomorrow_is_not_in_today(client: TestClient) -> None:  # noqa: F811
     item = _task(client, "Tomorrow's")
-    client.post(f"/api/v1/items/{item}/plan", json={"day": "tomorrow"}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{item}", json={"plan": "tomorrow"}, headers=HEADERS)
     assert _titles(client, "planned_today") == []

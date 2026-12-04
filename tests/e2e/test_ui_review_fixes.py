@@ -111,7 +111,7 @@ def _activity_text(base: str, item_id: str) -> str:
         browser = _launch(pw)
         page = browser.new_context().new_page()
         page.request.patch(f"{base}/api/v1/items/{item_id}", data={"due": "2031-05-06"}, headers=H)
-        page.request.post(f"{base}/api/v1/items/{item_id}/archive", headers=H)
+        page.request.patch(f"{base}/api/v1/items/{item_id}", data={"archived": True}, headers=H)
         page.goto(f"{base}/activity")
         page.locator("#list .row").first.wait_for()
         text = page.locator("#list").inner_text()

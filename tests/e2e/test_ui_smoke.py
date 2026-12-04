@@ -290,8 +290,8 @@ def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
             made = page.request.post(
                 f"{seeded.base_url}/api/v1/items", data={"title": title}, headers=hdr
             ).json()["id"]
-            page.request.post(
-                f"{seeded.base_url}/api/v1/items/{made}/archive", data={}, headers=hdr
+            page.request.patch(
+                f"{seeded.base_url}/api/v1/items/{made}", data={"archived": True}, headers=hdr
             )
         page.goto(f"{seeded.base_url}/archive")
         page.locator("#list table").wait_for()
@@ -722,7 +722,7 @@ def _states(seeded: Seeded) -> dict[str, object]:
         made = page.request.post(f"{base}/api/v1/items", data={"title": "Old"}, headers=hdr).json()[
             "id"
         ]
-        page.request.post(f"{base}/api/v1/items/{made}/archive", data={}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"archived": True}, headers=hdr)
         page.goto(f"{base}/item/{made}")
         page.locator("#archived-note").wait_for()
         out["archived_text"] = page.locator("#archived-note").inner_text()
@@ -812,19 +812,13 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_role("button", name="Cancel").click()
         dialog.wait_for(state="hidden")
         out["after_cancel"] = sorted(
-            t["name"]
-            for t in page.request.post(f"{base}/api/v1/tags/list", data={}, headers=hdr).json()[
-                "tags"
-            ]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
         )
         page.get_by_role("button", name="Merge", exact=True).click()
         dialog.get_by_role("button", name="Merge", exact=True).click()
         page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
         out["after_merge"] = sorted(
-            t["name"]
-            for t in page.request.post(f"{base}/api/v1/tags/list", data={}, headers=hdr).json()[
-                "tags"
-            ]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
         )
         browser.close()
     return out
@@ -957,7 +951,7 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
         def counts(route: Any) -> None:
             body = route.fetch().json()
             body["sources"] = [
-                {"name": "todoist", "state": state, "age_secs": 172800, "remote": True}
+                {"name": "todoist", "state": state, "last_sync_age_secs": 172800, "is_remote": True}
             ]
             route.fulfill(json=body)
 
@@ -1138,6 +1132,35 @@ async def test_pinned_notes_sit_at_the_top_and_stay_pinned(seeded: Seeded) -> No
     assert out["heads"][0] == "Pinned" and out["first_row"] == "Older note"  # type: ignore[index]
     assert out["after_reload"] == "Pinned" and out["first_after_reload"] == "Older note"
     assert "Pinned" not in out["heads_after_unpin"]  # type: ignore[operator]
+
+
+def _pin_order(seeded: Seeded) -> list[str]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        ids = {
+            t: page.request.post(f"{base}/api/v1/items", data={"title": t}, headers=hdr).json()[
+                "id"
+            ]
+            for t in ("Pinned earlier", "Pinned later")
+        }
+        for title in ("Pinned later", "Pinned earlier"):
+            page.request.patch(
+                f"{base}/api/v1/items/{ids[title]}", data={"pinned": True}, headers=hdr
+            )
+            page.wait_for_timeout(30)
+        page.goto(f"{base}/notes")
+        page.locator(".note-row").first.wait_for()
+        rows = page.locator(".note-row b").all_inner_texts()
+        browser.close()
+    return rows
+
+
+async def test_the_most_recent_pin_is_first_in_the_pinned_group(seeded: Seeded) -> None:
+    rows = await asyncio.to_thread(_in_browser_thread, lambda: _pin_order(seeded))
+    assert rows[:2] == ["Pinned earlier", "Pinned later"], rows
 
 
 def _hover_card(seeded: Seeded) -> dict[str, object]:
@@ -1375,7 +1398,7 @@ def _show_done(seeded: Seeded) -> dict[str, object]:
         made = page.request.post(
             f"{base}/api/v1/items", data={"title": "Wrapped up", "is_task": True}, headers=hdr
         ).json()["id"]
-        page.request.post(f"{base}/api/v1/items/{made}/done", data={}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"done": True}, headers=hdr)
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["hidden"] = page.locator(".task", has_text="Wrapped up").count()
@@ -1404,8 +1427,8 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         # Local tasks count as mine once my name is set and a task carries it.
         page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
         tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"]
-        page.request.post(
-            f"{base}/api/v1/items/{tasks[0]['id']}/assignee",
+        page.request.patch(
+            f"{base}/api/v1/items/{tasks[0]['id']}",
             data={"assignee": "sam lee"},
             headers=hdr,
         )
@@ -1444,7 +1467,7 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
         made = page.request.post(
             f"{base}/api/v1/items", data={"title": "Kickoff notes"}, headers=hdr
         ).json()["id"]
-        page.request.post(f"{base}/api/v1/items/{made}/pin", data={}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"pinned": True}, headers=hdr)
         page.reload()
         link = page.locator("#pin a", has_text="Kickoff notes")
         link.wait_for()
@@ -1514,7 +1537,9 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/create", data={"name": "Revamp"}, headers=hdr
+            f"{base}/api/v1/projects/manage",
+            data={"action": "create", "name": "Revamp"},
+            headers=hdr,
         ).json()["id"]
         ids = {
             t: page.request.post(
@@ -1525,8 +1550,8 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             for t in ("Contract", "Rollout")
         }
         page.request.post(
-            f"{base}/api/v1/dependencies/add",
-            data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
+            f"{base}/api/v1/dependencies/manage",
+            data={"action": "add", "blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
             headers=hdr,
         )
         page.goto(f"{base}/projects")
@@ -1558,7 +1583,9 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/create", data={"name": "Grouped"}, headers=hdr
+            f"{base}/api/v1/projects/manage",
+            data={"action": "create", "name": "Grouped"},
+            headers=hdr,
         ).json()["id"]
         page.request.post(
             f"{base}/api/v1/items",
@@ -1659,10 +1686,12 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         pa = page.request.post(
-            f"{base}/api/v1/projects/create", data={"name": "Alpha"}, headers=hdr
+            f"{base}/api/v1/projects/manage",
+            data={"action": "create", "name": "Alpha"},
+            headers=hdr,
         ).json()["id"]
         pb = page.request.post(
-            f"{base}/api/v1/projects/create", data={"name": "Beta"}, headers=hdr
+            f"{base}/api/v1/projects/manage", data={"action": "create", "name": "Beta"}, headers=hdr
         ).json()["id"]
 
         def make(title: str, proj: str) -> str:
@@ -1682,8 +1711,8 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         )
         for blocker, blocked in ((a1, a2), (b1, b2)):
             page.request.post(
-                f"{base}/api/v1/dependencies/add",
-                data={"blocker_id": blocker, "blocked_id": blocked},
+                f"{base}/api/v1/dependencies/manage",
+                data={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
                 headers=hdr,
             )
         page.goto(f"{base}/map")
@@ -1749,7 +1778,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
             },
         ]
         page.route(
-            "**/api/v1/agents/thread*",
+            "**/api/v1/agents/messages*",
             lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
         )
         page.reload()
@@ -1804,7 +1833,7 @@ def _todays_note(seeded: Seeded) -> dict[str, object]:
         out["opened"] = True
         page.get_by_role("button", name="Today's note").click()
         page.wait_for_timeout(500)
-        titles = page.request.post(
+        titles = page.request.get(
             f"{base}/api/v1/queries/find-items?is_task=false&limit=100",
             data={},
             headers={"X-Requested-With": "NotesMCP"},
@@ -1828,7 +1857,9 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/create", data={"name": "Targeted"}, headers=hdr
+            f"{base}/api/v1/projects/manage",
+            data={"action": "create", "name": "Targeted"},
+            headers=hdr,
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")
         page.locator("#title", has_text="Targeted").wait_for()
@@ -1877,7 +1908,7 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
             made = page.request.post(
                 f"{base}/api/v1/items", data={"title": title, "is_task": True}, headers=hdr
             ).json()["id"]
-            page.request.post(f"{base}/api/v1/items/{made}/archive", data={}, headers=hdr)
+            page.request.patch(f"{base}/api/v1/items/{made}", data={"archived": True}, headers=hdr)
             ids[title] = made
 
         def exists(title: str) -> bool:
@@ -1962,7 +1993,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
 
 async def test_agent_rules_toggle_persist_and_roll_back_on_failure(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_rules_ui(seeded))
-    assert out["defaults"] == [False, False, True]
+    assert out["defaults"] == [True, False, True]
     assert out["persisted"] is True and out["rolled_back"] is True
 
 
@@ -2460,7 +2491,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create").click()
         page.locator(".toast.show", has_text="Added").wait_for()
-        found = page.request.post(
+        found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
         made = next(i for i in found if i["title"] == "Call Sam")
@@ -2493,7 +2524,7 @@ def _today_capture(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Quick capture").locator("input").fill("Pay rent tomorrow #home")
         page.keyboard.press("Enter")
         page.locator(".toast.show", has_text="Added: Pay rent").wait_for()
-        items = page.request.post(
+        items = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
         made = next(i for i in items if i["title"] == "Pay rent")
@@ -2674,7 +2705,7 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
         made = phone.request.post(
             f"{base}/api/v1/items", data={"title": "Phone done", "is_task": True}, headers=hdr
         ).json()["id"]
-        phone.request.post(f"{base}/api/v1/items/{made}/done", data={}, headers=hdr)
+        phone.request.patch(f"{base}/api/v1/items/{made}", data={"done": True}, headers=hdr)
         phone.goto(f"{base}/tasks")
         phone.wait_for_selector(".task[data-id]")
         out["inline_hidden"] = (

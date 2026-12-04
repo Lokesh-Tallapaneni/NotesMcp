@@ -12,7 +12,7 @@ HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 def _find(client: TestClient, query: str) -> dict:
-    return client.post(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
+    return client.get(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
 
 
 def test_archived_only_pages_through_just_the_archived_items(client: TestClient) -> None:
@@ -27,7 +27,7 @@ def test_archived_only_pages_through_just_the_archived_items(client: TestClient)
     seen: list[str] = []
     page = _find(client, "archived_only=true&order_by=updated&limit=2")
     seen += [i["id"] for i in page["items"]]
-    while page["has_more"]:
+    while page["truncated"]:
         page = _find(
             client, f"archived_only=true&order_by=updated&limit=2&cursor={page['next_cursor']}"
         )

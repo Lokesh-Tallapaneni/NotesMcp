@@ -7,6 +7,8 @@ from veloce import TestClient
 
 from notesmcp.aggregator.provider import HealthCheck
 
+_MARK = {"X-Requested-With": "NotesMCP"}
+
 
 def test_security_round_trip_and_validation(authed_client: TestClient) -> None:
     body = {
@@ -41,8 +43,8 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
     keys = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
     assert [(k["label"], k["scope"], k["revoked_at"]) for k in keys] == [("laptop", "read", None)]
     assert "token" not in keys[0]
-    assert authed_client.post(
-        f"/api/v1/settings/api-keys/{minted['prefix']}/revoke", json={}
+    assert authed_client.delete(
+        f"/api/v1/settings/api-keys/{minted['prefix']}", headers=_MARK
     ).json() == {"ok": True}
     assert authed_client.get("/api/v1/settings/api-keys").json()["keys"][0]["revoked_at"]
 
@@ -113,7 +115,7 @@ def test_the_old_settings_forms_no_longer_exist(authed_client: TestClient) -> No
 
 
 def test_revoking_an_unknown_key_is_404(authed_client: TestClient) -> None:
-    assert authed_client.post("/api/v1/settings/api-keys/nope/revoke", json={}).status_code == 404
+    assert authed_client.delete("/api/v1/settings/api-keys/nope", headers=_MARK).status_code == 404
 
 
 def test_master_key_rotation_checks_the_current_key(authed_client_unlocked: TestClient) -> None:
@@ -291,9 +293,8 @@ def test_an_admin_key_may_revoke_a_key_without_a_session(client: TestClient) -> 
     from notesmcp.security import api_keys as ak
 
     victim = asyncio.run(ak.mint(client.app.state.service.cache, label="old", scope="read"))
-    r = client.post(
-        f"/api/v1/settings/api-keys/{victim.prefix}/revoke",
-        json={},
+    r = client.delete(
+        f"/api/v1/settings/api-keys/{victim.prefix}",
         headers=_bearer(client, "admin"),
         follow_redirects=False,
     )
@@ -312,7 +313,5 @@ def test_a_key_below_admin_may_not_mint_or_revoke(client: TestClient, scope: str
     other = asyncio.run(ak.mint(client.app.state.service.cache, label="other", scope="read"))
     headers = _bearer(client, scope)
     minted = client.post("/api/v1/settings/api-keys", json={"label": "x"}, headers=headers)
-    revoked = client.post(
-        f"/api/v1/settings/api-keys/{other.prefix}/revoke", json={}, headers=headers
-    )
+    revoked = client.delete(f"/api/v1/settings/api-keys/{other.prefix}", headers=headers)
     assert minted.status_code == revoked.status_code == 403

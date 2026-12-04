@@ -83,13 +83,8 @@ class ItemActionsViewModel(
     canWrite: Flow<Boolean>,
     online: Flow<Boolean>,
     pinned: Flow<Boolean>,
-    source: Flow<String?>,
-    refreshPins: suspend () -> Unit
+    source: Flow<String?>
 ) : ViewModel() {
-    init {
-        viewModelScope.launch { refreshPins() }
-    }
-
     private val local = MutableStateFlow(ItemActionsUiState())
     private var nextNoticeId = 0L
 

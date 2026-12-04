@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.archive_purge import empty_archive, purge_items
@@ -18,8 +18,8 @@ MAX_PURGE_IDS = 500
 CONFIRM_EMPTY = "EMPTY ARCHIVE"
 
 
-@router.post("/delete")
-async def delete_for_good(agg: _Agg, ids: Annotated[list[str], Body(embed=True)]) -> dict[str, Any]:
+@router.delete("/items")
+async def delete_for_good(agg: _Agg, ids: list[str] | None = None) -> dict[str, Any]:
     """Delete archived local items for good. Synced, unarchived and unknown ids are skipped."""
     if not ids:
         raise ValidationError(field="ids", reason="choose at least one archived item")
@@ -29,9 +29,9 @@ async def delete_for_good(agg: _Agg, ids: Annotated[list[str], Body(embed=True)]
     return {"deleted": result.deleted, "skipped": result.skipped}
 
 
-@router.post("/empty")
-async def empty(agg: _Agg, confirm: Annotated[str, Body(embed=True)]) -> dict[str, Any]:
-    """Delete every archived local item; the body must confirm with the exact phrase."""
+@router.delete("")
+async def empty(agg: _Agg, confirm: str | None = None) -> dict[str, Any]:
+    """Delete every archived local item; ``confirm`` must be the exact phrase."""
     if confirm != CONFIRM_EMPTY:
         raise ValidationError(field="confirm", reason=f"type {CONFIRM_EMPTY!r} to confirm")
     result = await empty_archive(agg)

@@ -24,7 +24,7 @@
   }
 
   function load() {
-    return NM.api("/api/v1/items/" + itemId + "/attachments").then(function (d) { list = d.attachments; render(); }).catch(function (e) {
+    return NM.server.attachments.forItem(itemId).then(function (d) { list = d.attachments; render(); }).catch(function (e) {
       $("att-list").innerHTML = '<p class="due-over" role="alert">Could not load attachments: ' + NM.esc(e.message) + "</p>";
     });
   }
@@ -43,7 +43,7 @@
     if (file.size > MAX) { NM.toast(file.name + " is larger than 5 MB"); return Promise.resolve(); }
     var box = $("att-progress"), bar = $("att-bar"), label = $("att-progress-label");
     return toBase64(file).then(function (b64) {
-      var job = NM.upload("/api/v1/items/" + itemId + "/attachments", { file_name: file.name, content_base64: b64 }, function (done) {
+      var job = NM.server.attachments.upload(itemId, { file_name: file.name, content_base64: b64 }, function (done) {
         var pct = Math.round(done * 100);
         bar.value = pct;
         label.textContent = "Uploading " + file.name + " · " + pct + "%";
@@ -130,7 +130,7 @@
     if (d) {
       var id = d.getAttribute("data-att-del"), gone = list.filter(function (x) { return x.id === id; })[0];
       d.disabled = true;
-      NM.api("/api/v1/attachments/" + id, { method: "DELETE" }).then(function () { confirming = null; NM.toast("Removed: " + (gone ? gone.file_name : "file")); return load(); }).catch(function (err) { d.disabled = false; NM.toast(err.message); });
+      NM.server.attachments.remove(id).then(function () { confirming = null; NM.toast("Removed: " + (gone ? gone.file_name : "file")); return load(); }).catch(function (err) { d.disabled = false; NM.toast(err.message); });
       return;
     }
     if (!view) return;

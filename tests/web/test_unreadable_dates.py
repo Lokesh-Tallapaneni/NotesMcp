@@ -17,26 +17,22 @@ def _task(client: TestClient) -> str:  # noqa: F811
     )
 
 
-def test_set_due_with_an_unreadable_date_is_refused_and_leaves_the_item_alone(
+def test_a_due_edit_with_an_unreadable_date_is_refused_and_leaves_the_item_alone(
     client: TestClient,  # noqa: F811
 ) -> None:
     item = _task(client)
-    response = client.post(
-        "/api/v1/items/set-due", json={"item_id": item, "due": "not a date"}, headers=H
-    )
+    response = client.patch(f"/api/v1/items/{item}", json={"due": "not a date"}, headers=H)
     assert response.status_code == 422
     view = client.get(f"/api/v1/items/{item}/view", headers=H).json()
     assert view.get("item", view)["due_at"] is None
 
 
-def test_set_due_with_a_readable_date_or_none_still_works(client: TestClient) -> None:  # noqa: F811
+def test_a_due_edit_with_a_readable_date_or_an_empty_one_still_works(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
-    ok = client.post(
-        "/api/v1/items/set-due", json={"item_id": item, "due": "2026-11-20"}, headers=H
-    )
+    ok = client.patch(f"/api/v1/items/{item}", json={"due": "2026-11-20"}, headers=H)
     assert ok.status_code == 200
     assert ok.json()["due_at"] is not None
-    cleared = client.post("/api/v1/items/set-due", json={"item_id": item, "due": None}, headers=H)
+    cleared = client.patch(f"/api/v1/items/{item}", json={"due": ""}, headers=H)
     assert cleared.json()["due_at"] is None
 
 

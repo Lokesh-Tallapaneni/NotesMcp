@@ -20,7 +20,11 @@ def test_the_tree_draws_items_without_a_parent_a_page_at_a_time() -> None:
     page = re.search(r"TREE_PAGE = (\d+)", js)
     assert page and 0 < int(page.group(1)) <= 500
     # One level at a time from /tree, never the whole graph; each list ends with "N more".
-    assert '"/api/v1/tree?limit=" + TREE_PAGE' in js and 'NM.api("/api/v1/graph")' not in js
+    assert (
+        '"limit=" + TREE_PAGE' in js
+        and "NM.server.graph.tree(" in js
+        and "NM.server.graph.map()" in js
+    )
     assert "data-more-loose" in js and "data-more-kids" in js and "data-more-top" in js
     assert "fetchKids(n.id, false)" in js
 
@@ -49,7 +53,7 @@ def test_the_notes_list_asks_for_previews_not_whole_notes() -> None:
 
 def test_the_projects_page_reads_per_project_figures_not_the_tasks_view() -> None:
     js = (STATIC / "admin.js").read_text(encoding="utf-8")
-    assert "/api/v1/tasks/by-project" in js and "/api/v1/tasks/view" not in js
+    assert "NM.server.tasks.byProject()" in js and "NM.server.tasks.view" not in js
 
 
 def test_past_the_row_cap_the_tabs_use_the_servers_counts() -> None:
@@ -60,7 +64,7 @@ def test_past_the_row_cap_the_tabs_use_the_servers_counts() -> None:
 
 def test_past_the_first_page_tasks_load_more_and_say_what_filters_cover() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert '"/api/v1/tasks/view?offset=" + offset' in js
+    assert '"offset=" + offset' in js and "NM.server.tasks.view(" in js
     assert "Load more (" in js and "Filters cover the " in js
     # A refresh re-reads as many pages as were already loaded.
     assert "readPages(want" in js

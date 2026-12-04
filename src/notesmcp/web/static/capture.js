@@ -8,7 +8,7 @@
   /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
   /* The date phrases a capture box lifts out of a title: the same table as the server's
      CAPTURE_DATE_PHRASE (core/dates.py) and claudedocs/round4-contract.md section 4. The phrase
-     is sent to /api/v1/dates/parse, which decides the day. Longer forms come first. */
+     is sent to the date-parse route, which decides the day. Longer forms come first. */
   var MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
   var DAY_NUMBER = "(?:[12]\\d|3[01]|0?[1-9])(?:st|nd|rd|th)?";
   var WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
@@ -45,7 +45,7 @@
     return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority, repeat: repeat, timeWord: timeWord };
   };
   NM.dateFor = function (word, timeWord) {
-    function ask(text) { return NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(text)).then(function (r) { return r.ok ? r : null; }); }
+    function ask(text) { return NM.server.dates.parse(text).then(function (r) { return r.ok ? r : null; }); }
     if (!timeWord) return ask(word);
     // A time with no day means today, or tomorrow when that time has already passed.
     return ask((word || "today") + " " + timeWord).then(function (r) {
@@ -108,7 +108,7 @@
     function fillProjects() {
       var pick = form.elements.project;
       if (!pick) return;
-      projectsLoaded = projectsLoaded || NM.api("/api/v1/projects/list", { body: { limit: 500 } }).then(function (r) { return r.projects; });
+      projectsLoaded = projectsLoaded || NM.server.projects.list({ limit: 500 }).then(function (r) { return r.projects; });
       projectsLoaded.then(function (list) {
         pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
       }).catch(function () { projectsLoaded = null; });

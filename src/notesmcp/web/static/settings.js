@@ -1,4 +1,4 @@
-/* Settings: every section loads from and saves to /api/v1/settings/*; nothing reloads the page. */
+/* Settings: every section loads from and saves to the settings routes; nothing reloads the page. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -15,7 +15,7 @@
   var mcpMode = "http";
   var mcpData = null;
   function fetchMcp() {
-    var load = mcpData ? Promise.resolve(mcpData) : NM.api("/api/v1/settings/mcp");
+    var load = mcpData ? Promise.resolve(mcpData) : NM.server.settings.mcp();
     return load;
   }
   function paintMcp(d) {
@@ -38,7 +38,7 @@
   /* ---------------- sources ---------------- */
   var STATE = { env: "set by environment", saved: "saved", unset: "not set" };
   function fetchSources() {
-    return NM.api("/api/v1/settings/sources");
+    return NM.server.settings.sources();
   }
   function paintSources(d) {
     if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the NOTESMCP_MASTER_KEY setting or the master.key file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
@@ -56,7 +56,7 @@
 
   /* ---------------- access ---------------- */
   function fetchAccess() {
-    return Promise.all([NM.api("/api/v1/settings/security"), NM.api("/api/v1/settings/sign-in-password")]);
+    return Promise.all([NM.server.settings.security(), NM.server.settings.signInPassword()]);
   }
   function paintAccess(r) {
     var c = r[0], pw = r[1];
@@ -96,7 +96,7 @@
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
   function fetchKeys() {
-    return NM.api("/api/v1/settings/api-keys");
+    return NM.server.settings.apiKeys();
   }
   function paintKeys(d) {
     var html = "";
@@ -117,7 +117,7 @@
 
   /* ---------------- master key ---------------- */
   function fetchMaster() {
-    return NM.api("/api/v1/settings/master-key");
+    return NM.server.settings.masterKey();
   }
   function paintMaster(m) {
     pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
@@ -132,18 +132,18 @@
     var cur = document.documentElement.getAttribute("data-theme");
     pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>' +
       '<form class="panel s-7995b8d" id="me-form"><h2 class="h2 s-c81ce4b"><label for="me-name">Your name</label></h2><p class="meta u-mb-12">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field s-f3407a8" id="me-name" maxlength="100" autocomplete="name"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
-    NM.api("/api/v1/settings/me").then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
+    NM.server.settings.me().then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
     NM.ink.sync(pane, true);
   }
 
   var ZONE_SOURCE = { setting: "set with NOTESMCP_TIMEZONE", detected: "this computer's zone (set NOTESMCP_TIMEZONE to change it)", fallback: "UTC, because this computer's zone could not be found (set NOTESMCP_TIMEZONE)" };
   function fetchData() {
-    return Promise.all([NM.api("/api/v1/sources/sync-rules"), NM.navCounts()]);
+    return Promise.all([NM.server.sources.syncRules(), NM.navCounts()]);
   }
   function paintData(both) {
     var r = both[0], nav = both[1];
     var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
-    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
+    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
   }
@@ -199,7 +199,7 @@
     if (e.target.id !== "me-form") return;
     e.preventDefault();
     var note = document.getElementById("me-note");
-    NM.api("/api/v1/settings/me", { method: "PUT", body: { name: document.getElementById("me-name").value } }).then(function (r) {
+    NM.server.settings.setMe(document.getElementById("me-name").value).then(function (r) {
       document.getElementById("me-name").value = r.name;
       NM.savedNote(note, r.name ? "Saved" : "Cleared");
     }).catch(function (err) { note.textContent = err.message; });
@@ -222,7 +222,7 @@
     var cn = e.target.closest("[data-connect]");
     if (cn) {
       cn.disabled = true;
-      NM.api("/api/v1/settings/connect-ai", { body: { client: cn.getAttribute("data-connect") } }).then(function (r) {
+      NM.server.settings.connectAi(cn.getAttribute("data-connect")).then(function (r) {
         $("connect-out").innerHTML = '<p class="s-df67184"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono s-bfd95d9" id="connect-text">' + NM.esc(r.text) + '</pre><div class="s-71abb05"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
       }).catch(fail).then(function () { cn.disabled = false; });
       return;
@@ -230,7 +230,7 @@
     var ph = e.target.closest("[data-connect-phone]");
     if (ph) {
       ph.disabled = true;
-      NM.api("/api/v1/settings/connect-phone", { body: {} }).then(function (r) {
+      NM.server.settings.connectPhone().then(function (r) {
         if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + "</p>"; return; }
         var warn = r.reachable ? "" : '<p class="due-over" role="alert">This address (' + NM.esc(r.address) + ") only works on this computer. Open Settings from an address your phone can reach, such as this computer's network or Tailscale address, and try again.</p>";
         var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
@@ -248,11 +248,11 @@
     if (e.target.closest("[data-revoke-go]")) {
       var go = e.target.closest("[data-revoke-go]");
       go.disabled = true;
-      NM.api("/api/v1/settings/api-keys/" + go.getAttribute("data-prefix") + "/revoke", { body: {} }).then(function () { dlg.close(); say("Key revoked."); return keys(); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
+      NM.server.settings.revokeApiKey(go.getAttribute("data-prefix")).then(function () { dlg.close(); say("Key revoked."); return keys(); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
       return;
     }
     if (e.target.closest("[data-sign-out-all]")) {
-      NM.api("/api/v1/settings/sessions/revoke", { body: {} }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
+      NM.server.settings.revokeSessions().then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
       return;
     }
     var mm = e.target.closest("[data-mcp-mode]");
@@ -274,19 +274,19 @@
       var values = {};
       Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
       var name = f.getAttribute("data-source");
-      NM.api("/api/v1/settings/sources/" + name, { body: { values: values } }).then(function (r) { say(name + " connected (" + r.latency_ms + " ms). Source rebuilt."); NM.refreshNav(); return sources(); }).catch(fail);
+      NM.server.settings.connectSource(name, values).then(function (r) { say(name + " connected (" + r.latency_ms + " ms). Source rebuilt."); NM.refreshNav(); return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
-      NM.api("/api/v1/settings/security", { method: "PUT", body: { allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked } }).then(function () { say("Saved."); }).catch(fail);
+      NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { say("Saved."); }).catch(fail);
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
-      NM.api("/api/v1/settings/api-keys", { body: { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days } }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+      NM.server.settings.mintApiKey({ label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
     } else if (f.id === "password-form") {
       var current = f.elements.current ? f.elements.current.value : "";
-      NM.api("/api/v1/settings/sign-in-password", { body: { current: current, new_password: f.elements.new_password.value, confirm: f.elements.confirm.value } })
+      NM.server.settings.setSignInPassword({ current: current, new_password: f.elements.new_password.value, confirm: f.elements.confirm.value })
         .then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
     } else if (f.id === "master-form") {
-      NM.api("/api/v1/settings/master-key", { body: { current: f.elements.current.value, new_key: f.elements.new_key.value, confirm: f.elements.confirm.value } }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
+      NM.server.settings.changeMasterKey({ current: f.elements.current.value, new_key: f.elements.new_key.value, confirm: f.elements.confirm.value }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
     }
   });
 

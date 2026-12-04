@@ -34,7 +34,6 @@ import app.notesmcp.android.data.remote.dto.InsightsRawDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
-import app.notesmcp.android.data.remote.dto.PinsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
@@ -109,9 +108,6 @@ class ReadRepository(
     fun savedViews(): Resource<List<SavedView>> =
         resource("saved-views", SavedViewsDto.serializer(), { api.savedViews() }, SavedViewsDto::toViews)
 
-    fun pins(): Resource<Set<String>> =
-        resource("pins", PinsDto.serializer(), { api.pins() }) { it.ids.toSet() }
-
     fun itemHistory(id: String): Resource<List<ChangeInfo>> =
         resource("history:$id", HistoryDto.serializer(), { api.itemHistory(id) }, HistoryDto::toChanges)
 
@@ -123,10 +119,8 @@ class ReadRepository(
     fun itemComments(id: String): Resource<List<ItemComment>> =
         resource("comments:$id", CommentsDto.serializer(), { api.itemComments(id) }, CommentsDto::toComments)
 
-    /** Notes with the pinned ones marked, for the Notes screen, with how many the server holds in all. */
-    fun notesWithPins(): Resource<NotesPage> = combineResources(notesPage(), pins()) { page, pins ->
-        page.copy(notes = page.notes.map { it.copy(pinned = it.id in pins) })
-    }
+    /** Notes (pinned ones marked by the server) for the Notes screen, with how many the server holds in all. */
+    fun notesWithTotal(): Resource<NotesPage> = notesPage()
 
     private var notePages = FIRST_NOTE_PAGES
 
@@ -231,7 +225,8 @@ class ReadRepository(
                     it.unconfigured ||
                         it.error != null ||
                         it.health == "red" ||
-                        it.health == "amber"
+                        it.health == "amber" ||
+                        it.health == "grey"
                 },
                 due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
             )
@@ -260,7 +255,7 @@ internal suspend fun collectPages(
             is AppResult.Success -> {
                 items += result.value.items.filter(keep)
                 total = total ?: result.value.total
-                cursor = result.value.nextCursor.takeIf { result.value.hasMore }
+                cursor = result.value.nextCursor.takeIf { result.value.truncated }
             }
         }
         if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total))

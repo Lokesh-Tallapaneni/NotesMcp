@@ -8,12 +8,12 @@
   var fail = NM.showError;
 
   function fetchWelcome() {
-    return Promise.all([NM.navCounts(), NM.api("/api/v1/agents/connected-keys")]);
+    return Promise.all([NM.navCounts(), NM.server.agents.connectedKeys()]);
   }
   function paintWelcome(r) {
     var n = r[0], keys = r[1].keys;
     var items = n.tasks + n.notes;
-    var remote = n.sources.filter(function (s) { return s.remote && s.state !== "setup"; }).length;
+    var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
       { done: remote > 0, title: "Connect a source", body: "Pull in GitHub issues, Azure DevOps work items, Notion pages or Todoist tasks.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
@@ -46,7 +46,7 @@
     }).join("") + "</ol>";
   }
   function fetchConnect() {
-    return NM.api("/api/v1/settings/sources");
+    return NM.server.settings.sources();
   }
   function paintConnect(d) {
     var cards = d.sources.filter(function (s) { return s.fields.length; });
@@ -92,7 +92,7 @@
     var go = e.target.closest("[data-run-sync]");
     if (go) {
       go.disabled = true; go.textContent = "Syncing…";
-      NM.api("/api/v1/sources/sync-source", { body: { name: chosen } }).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
+      NM.server.sources.sync(chosen).then(function (all) { synced = all.results[chosen]; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
       return;
     }
   });
@@ -104,7 +104,7 @@
     $("err").textContent = "";
     var goBtn = $("connect-go");
     goBtn.disabled = true; goBtn.textContent = "Testing…";
-    NM.api("/api/v1/settings/sources/" + chosen, { body: { values: values } }).then(function (r) {
+    NM.server.settings.connectSource(chosen, values).then(function (r) {
       checked = r; stage = "check"; NM.refreshNav(); return loadConnect();
     }).catch(function (err) { goBtn.disabled = false; goBtn.textContent = "Test connection"; fail(err); });
   });

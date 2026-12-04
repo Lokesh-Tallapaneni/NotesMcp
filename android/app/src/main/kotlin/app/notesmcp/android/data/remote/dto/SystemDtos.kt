@@ -34,9 +34,9 @@ data class SourceDto(
     @SerialName("is_remote") val isRemote: Boolean = false,
     @SerialName("items_total") val itemsTotal: Int = 0,
     @SerialName("last_sync_at") val lastSyncAt: String? = null,
-    val health: String = "grey",
-    val error: String? = null,
-    val unconfigured: Boolean = false
+    /** `ok`, `stale`, `failing` or `not_configured`. */
+    val state: String = "ok",
+    val error: String? = null
 )
 
 @Serializable

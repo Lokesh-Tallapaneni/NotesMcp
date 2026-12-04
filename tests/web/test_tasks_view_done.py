@@ -20,7 +20,7 @@ def _seed(client: TestClient) -> None:  # noqa: F811
             "/api/v1/items", json={"title": title, "is_task": True}, headers=H
         ).json()["id"]
         if title == "Finished one":
-            client.post(f"/api/v1/items/{made}/done", json={}, headers=H)
+            client.patch(f"/api/v1/items/{made}", json={"done": True}, headers=H)
 
 
 def test_finished_tasks_are_hidden_by_default(client: TestClient) -> None:  # noqa: F811

@@ -10,7 +10,6 @@ import app.notesmcp.android.data.local.OutboxState
 import app.notesmcp.android.data.local.OutboxType
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
-import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.outbox.ChangeKind
 import app.notesmcp.android.domain.outbox.Problem
@@ -218,10 +217,7 @@ class OutboxProcessor(
             is AppResult.Failure -> r
             is AppResult.Success -> AppResult.Success(Unit)
         }
-        else -> when (val r = api.setPriority(itemId, followUp.value)) {
-            is AppResult.Failure -> r
-            is AppResult.Success -> AppResult.Success(Unit)
-        }
+        else -> api.setPriority(itemId, followUp.value)
     }
 
     private suspend fun sendProject(start: OutboxEntity): Step {
@@ -234,7 +230,7 @@ class OutboxProcessor(
             attempts = start.attempts + 1
         )
         outbox.update(sending)
-        return when (val result = api.createProject(CreateProjectRequestDto(name, start.idempotencyKey))) {
+        return when (val result = api.createProject(name, start.idempotencyKey)) {
             is AppResult.Failure -> failed(sending, result.error)
             is AppResult.Success -> projectDone(sending, result.value.id)
         }

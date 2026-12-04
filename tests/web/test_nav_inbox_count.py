@@ -18,7 +18,7 @@ def _page_entries(client: TestClient) -> int:  # noqa: F811
     today = client.get("/api/v1/today/view", headers=H).json()
     nav = client.get("/api/v1/nav/counts", headers=H).json()
     changes = client.get("/api/v1/inbox/changes", headers=H).json()["changes"]
-    sources = [s for s in nav["sources"] if s["state"] in {"setup", "failing", "stale"}]
+    sources = [s for s in nav["sources"] if s["state"] in {"not_configured", "failing", "stale"}]
     return len(changes) + len(sources) + len(today["act_now"]) + len(today["back_from_snooze"])
 
 
@@ -55,7 +55,7 @@ def test_future_undated_and_finished_items_do_not_count(client: TestClient) -> N
     _make(client, "later", due=(now + timedelta(days=5)).isoformat())
     _make(client, "undated")
     done = _make(client, "finished", due=(now - timedelta(days=2)).isoformat())
-    client.post(f"/api/v1/items/{done}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{done}", json={"done": True}, headers=H)
     assert _badge(client) == _page_entries(client) == 0
 
 
@@ -71,6 +71,6 @@ def test_everything_adds_up_together(client: TestClient) -> None:  # noqa: F811
     now = datetime.now(UTC)
     _make(client, "late", due=(now - timedelta(days=1)).isoformat())
     woke = _make(client, "woke today")
-    client.post(f"/api/v1/items/{woke}/snooze", json={"until": now.isoformat()}, headers=H)
+    client.patch(f"/api/v1/items/{woke}", json={"snoozed_until": now.isoformat()}, headers=H)
     client.patch(f"/api/v1/items/{woke}", json={"title": "woke edited"}, headers=_agent(client))
     assert _badge(client) == _page_entries(client) >= 2

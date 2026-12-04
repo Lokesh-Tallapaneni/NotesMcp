@@ -51,7 +51,7 @@ class NotesApiQueriesTest {
 
     @Test
     fun `the archive asks for archived items too, newest first, and follows the cursor`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
         assertTrue(api.archived("c2") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
         assertEquals("true", url.queryParameter("include_archived"))
@@ -61,8 +61,39 @@ class NotesApiQueriesTest {
     }
 
     @Test
+    fun `search is a GET that carries the text in the address`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
+        assertTrue(api.search("check B") is AppResult.Success)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/queries/find-items", request.requestUrl!!.encodedPath)
+        assertEquals("check B", request.requestUrl!!.queryParameter("text"))
+        assertEquals("true", request.requestUrl!!.queryParameter("compact"))
+    }
+
+    @Test
+    fun `projects are a GET that pages by limit and offset`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"projects":[],"total":0,"truncated":false}"""))
+        assertTrue(api.projects() is AppResult.Success)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/projects", request.requestUrl!!.encodedPath)
+        assertEquals("0", request.requestUrl!!.queryParameter("offset"))
+    }
+
+    @Test
+    fun `tags are a GET that pages by offset`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"tags":[],"total":0,"truncated":false}"""))
+        assertTrue(api.tags() is AppResult.Success)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/tags", request.requestUrl!!.encodedPath)
+        assertEquals("0", request.requestUrl!!.queryParameter("offset"))
+    }
+
+    @Test
     fun `the first archive page sends no cursor`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
         api.archived()
         assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
@@ -107,8 +138,8 @@ class NotesApiQueriesTest {
         server.enqueue(MockResponse().setBody("""{"projects":[${project("3")}],"total":3}"""))
         val all = (api.projects() as AppResult.Success).value
         assertEquals(listOf("1", "2", "3"), all.projects.map { it.id })
-        assertTrue(server.takeRequest().body.readUtf8().contains("\"offset\":0"))
-        assertTrue(server.takeRequest().body.readUtf8().contains("\"offset\":2"))
+        assertEquals("0", server.takeRequest().requestUrl!!.queryParameter("offset"))
+        assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("offset"))
         assertEquals(2, server.requestCount)
     }
 
@@ -125,7 +156,7 @@ class NotesApiQueriesTest {
         server.enqueue(MockResponse().setBody("""{"tags":[{"name":"b","item_count":1}],"total":2}"""))
         assertEquals(listOf("a", "b"), (api.tags() as AppResult.Success).value.tags.map { it.name })
         server.takeRequest()
-        assertTrue(server.takeRequest().body.readUtf8().contains("\"offset\":200"))
+        assertEquals("200", server.takeRequest().requestUrl!!.queryParameter("offset"))
     }
 
     @Test

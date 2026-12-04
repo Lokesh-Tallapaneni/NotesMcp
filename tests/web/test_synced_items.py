@@ -60,7 +60,7 @@ def test_a_tag_used_by_a_synced_item_cannot_be_renamed_here(client: TestClient) 
 
 def test_a_tag_used_only_by_local_items_can_be_renamed(client: TestClient) -> None:
     item = _local(client, "mine")
-    client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["local-label"]}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"add_tags": ["local-label"]}, headers=H)
     r = client.post(
         f"{P}/tags/manage",
         json={"action": "rename", "name": "local-label", "new_name": "renamed-label"},
@@ -73,7 +73,7 @@ def test_a_tag_used_only_by_local_items_can_be_renamed(client: TestClient) -> No
 
 
 def _shared_tag(client: TestClient, local: str, synced: str) -> str:
-    added = client.post(f"{P}/tags/add", json={"item_id": local, "tags": ["shared"]}, headers=H)
+    added = client.patch(f"{P}/items/{local}", json={"add_tags": ["shared"]}, headers=H)
     tag_id = str(added.json()["tag_ids"][0])
     asyncio.run(_cache(client).add_item_tag(item_id=synced, tag_id=tag_id))
     return tag_id
@@ -83,7 +83,9 @@ def test_a_bulk_move_over_mixed_items_moves_the_local_one(client: TestClient) ->
     local = _local(client, "mixed local")
     synced = _synced_item(client)
     tag_id = _shared_tag(client, local, synced)
-    project = client.post(f"{P}/projects/create", json={"name": "Dest"}, headers=H).json()["id"]
+    project = client.post(
+        f"{P}/projects/manage", json={"action": "create", "name": "Dest"}, headers=H
+    ).json()["id"]
     r = client.post(
         f"{P}/bulk/apply",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": project},
@@ -110,14 +112,14 @@ def test_a_bulk_query_that_matches_nothing_changes_nothing(client: TestClient) -
 
 def test_a_synced_item_can_be_pinned_and_unpinned_locally(client: TestClient) -> None:
     item = _synced_item(client)
-    assert client.post(f"{P}/items/{item}/pin", json={}, headers=H).status_code == 200
-    assert item in client.get(f"{P}/pins", headers=H).json()["ids"]
-    assert client.post(f"{P}/items/{item}/unpin", json={}, headers=H).status_code == 200
-    assert item not in client.get(f"{P}/pins", headers=H).json()["ids"]
+    assert client.patch(f"{P}/items/{item}", json={"pinned": True}, headers=H).status_code == 200
+    assert client.get(f"{P}/items/{item}", headers=H).json()["item"]["pinned"] is True
+    assert client.patch(f"{P}/items/{item}", json={"pinned": False}, headers=H).status_code == 200
+    assert client.get(f"{P}/items/{item}", headers=H).json()["item"]["pinned"] is False
 
 
 def test_pinning_an_unknown_item_is_not_found(client: TestClient) -> None:
-    assert client.post(f"{P}/items/NOPE/pin", json={}, headers=H).status_code == 404
+    assert client.patch(f"{P}/items/NOPE", json={"pinned": True}, headers=H).status_code == 404
 
 
 # --- an upload to a synced item stays on this server ------------------------------------------

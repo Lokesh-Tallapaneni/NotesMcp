@@ -6,13 +6,11 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.provider import HEALTH_STATE
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.services.attachments import sniff_image_type
-from notesmcp.services.dates import format_relative_time
 
 logger = logging.getLogger(__name__)
 
@@ -34,16 +32,6 @@ class AttachmentFetchFailed(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class BackendStatus:
-    """The header-icon state."""
-
-    state: str
-    label: str
-    detail: str
-    last_sync_age: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class HealthReport:
     """Database and per-source health."""
 
@@ -55,43 +43,7 @@ class HealthReport:
 
 def source_state(health: str) -> str:
     """Map a source card's health light to the state word the UI and API use."""
-    return {"red": "failing", "amber": "stale"}.get(health, "ok")
-
-
-def _age_label(secs: int | None) -> str | None:
-    if secs is None:
-        return None
-    return format_relative_time(datetime.now(UTC) - timedelta(seconds=secs))
-
-
-async def backend_status(service: Any) -> BackendStatus:
-    """Header-icon state from the source cards alone: no dashboard build, no item queries."""
-    if not isinstance(service, AggregatorService):
-        return BackendStatus(
-            state="local", label="Local · no sync needed", detail="local", last_sync_age=None
-        )
-    cards = [c for c in await service.list_sources(with_counts=False) if c.is_remote]
-    unconfigured = [c for c in cards if c.unconfigured]
-    live = [c for c in cards if not c.unconfigured]
-    ages = [c.last_sync_age_secs for c in live if c.last_sync_age_secs is not None]
-    age = _age_label(min(ages)) if ages else None
-    setup = f"{len(unconfigured)} source{'s' if len(unconfigured) != 1 else ''} need setup"
-    failing = [c for c in live if c.health == "red"]
-    if failing:
-        state, label = "error", f"{len(failing)} source{'s' if len(failing) != 1 else ''} failing"
-    elif any(c.health == "amber" for c in live):
-        state, label = "stale", "Stale · data is old"
-    elif live:
-        state = "ok"
-        label = f"Synced {age} ago" if age else "Synced"
-        if unconfigured:
-            label += f" · {setup}"
-    elif unconfigured:
-        state, label = "setup", setup
-    else:
-        state, label = "local", "Local · no sync needed"
-    detail = ", ".join(c.name for c in live) or "local"
-    return BackendStatus(state=state, label=label, detail=detail, last_sync_age=age)
+    return HEALTH_STATE.get(health, "ok")
 
 
 async def instance_id(agg: AggregatorService) -> str:
@@ -109,10 +61,7 @@ async def health_report(agg: AggregatorService) -> HealthReport:
     for card in await agg.list_sources(with_counts=False):
         if not card.is_remote:
             continue
-        if card.unconfigured:
-            states[card.name] = "not_configured"
-        else:
-            states[card.name] = source_state(card.health)
+        states[card.name] = card.state
     bad = any(s in {"failing", "stale"} for s in states.values())
     return HealthReport(
         status="degraded" if bad else "ready",

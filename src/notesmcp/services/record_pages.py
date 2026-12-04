@@ -32,7 +32,7 @@ async def search_records(agg: AggregatorService, text: str, limit: int = 10) -> 
     """Records of every project whose text fields contain the words, a few per type."""
     words = text.strip()
     if not words:
-        return {"total": 0, "shown": 0, "rows": []}
+        return {"total": 0, "truncated": False, "rows": []}
     size = min(max(limit, 1), 50)
     rows: list[dict[str, Any]] = []
     total = 0
@@ -66,7 +66,7 @@ async def search_records(agg: AggregatorService, text: str, limit: int = 10) -> 
                             "project": {"id": project_id, "name": project["name"]},
                         }
                     )
-    return {"total": total, "shown": len(rows), "rows": rows}
+    return {"total": total, "truncated": total > len(rows), "rows": rows}
 
 
 async def record_page(agg: AggregatorService, record_id: str) -> dict[str, Any]:

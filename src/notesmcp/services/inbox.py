@@ -36,8 +36,8 @@ def _change_row(r: dict[str, Any]) -> dict[str, Any]:
         "is_task": None if r["item_is_task"] is None else bool(r["item_is_task"]),
         "op": r["op"],
         "actor": r["actor_label"],
-        "actor_label": r["actor_label"],
         "actor_kind": actor_kind(r),
+        "is_agent": bool(r["by_agent"]),
         "at": r["at"],
     }
 
@@ -82,7 +82,7 @@ async def _preview(agg: AggregatorService, row: dict[str, Any]) -> dict[str, Any
     body = str(item.get("body") or "").strip()
     return {
         "title": item["title"],
-        "project": project["name"] if project else None,
+        "project_name": project["name"] if project else None,
         "due_at": item.get("due_at"),
         "is_task": bool(item.get("is_task")),
         "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
@@ -117,13 +117,14 @@ async def activity_feed(
     since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
     rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
     names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows[:limit]])
+    truncated = len(rows) > limit
     return {
-        "has_more": len(rows) > limit,
+        "truncated": truncated,
+        "next_offset": max(0, offset) + limit if truncated else None,
         "names": names,
         "events": [
             {
                 **_change_row(r),
-                "is_agent": bool(r["by_agent"]),
                 "item_exists": bool(r["item_exists"]),
                 "diff": json.loads(r["diff"]) if r["diff"] else None,
                 "review": r["review_state"],

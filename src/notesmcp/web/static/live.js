@@ -24,7 +24,7 @@
     if (!box) return;
     var meta = document.querySelector('meta[name="release"]');
     try { if (meta && !NM.whatsNewNeedsFetch(meta.content, window.localStorage)) return; } catch (_) { /* ask the server */ }
-    NM.api("/api/v1/nav/about").then(function (about) {
+    NM.server.nav.about().then(function (about) {
       if (!NM.whatsNew(about, window.localStorage)) return;
       box.querySelector("[data-whats-release]").textContent = about.release;
       box.querySelector("[data-whats-list]").innerHTML = about.notes.map(function (n) { return "<li>" + NM.esc(n) + "</li>"; }).join("");
@@ -42,7 +42,7 @@
   }
 
   /* --- live changes: "2 new changes · Show" instead of a list that rearranges itself ------------ */
-  /* The server pushes one event per recorded change (/api/v1/events). A page that lists things registers its
+  /* The server pushes one event per recorded change (the events stream). A page that lists things registers its
      refresh through NM.live; a change made by this tab itself (a write finished moments ago) is not news. */
   NM.OWN_WRITE_QUIET_MS = 2500;
   NM.live.refreshers = [];
@@ -91,7 +91,7 @@
     function catchUp() { NM.live.refreshAll(); }
     var source = null, release = null, channel = null, gone = false;
     function stream(announce) {
-      var s = new EventSource("/api/v1/events"), dropped = false;
+      var s = new EventSource(NM.server.urls.events()), dropped = false;
       source = s;
       s.addEventListener("item_changed", function (e) {
         var info = null;

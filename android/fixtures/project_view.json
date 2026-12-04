@@ -64,12 +64,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
       "waiting_on": 0,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "low",
@@ -84,12 +84,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CXBW4EGHSRP1QDC53PB",
       "waiting_on": 1,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -106,12 +106,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CR2SH15KW7PQAS8DZZC",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "urgent",
@@ -126,12 +126,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CT0JNEDBV89HYBN77Y4",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -146,12 +146,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CTJWNW7BZBGTMQMMDRW",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": "medium",
       "updated_at": "2026-11-13T18:38:27.671974+00:00"
     },
@@ -164,12 +164,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CV5R91K9YRA8X2BG6NE",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -184,12 +184,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
       "waiting_on": 0,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "low",
@@ -206,12 +206,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CYT8358ETPYX66ZZ0B5",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": null,
@@ -226,12 +226,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38E2CFRK1W0P5WRKYD43X",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:28.940403+00:00"
     },
@@ -244,12 +244,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CR2SH15KW7PQAS8DZZC",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "urgent",
@@ -264,12 +264,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CT0JNEDBV89HYBN77Y4",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -284,12 +284,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CTJWNW7BZBGTMQMMDRW",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": "medium",
       "updated_at": "2026-11-13T18:38:27.671974+00:00"
     },
@@ -302,12 +302,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CV5R91K9YRA8X2BG6NE",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [
+      "tag_names": [
         "design"
       ],
       "priority": null,
@@ -322,12 +322,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
       "waiting_on": 0,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "low",
@@ -342,12 +342,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CXBW4EGHSRP1QDC53PB",
       "waiting_on": 1,
       "holds_up": 1,
-      "tags": [
+      "tag_names": [
         "backend"
       ],
       "priority": "high",
@@ -362,12 +362,12 @@
       "done": false,
       "assigned_to_me": false,
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
-      "project": "Payments revamp",
+      "project_name": "Payments revamp",
       "source": "local",
       "ref": "01M7B38CYB3S3ZJMZTHQAQV0HW",
       "waiting_on": 0,
       "holds_up": 0,
-      "tags": [],
+      "tag_names": [],
       "priority": null,
       "updated_at": "2026-11-13T18:38:27.793564+00:00"
     }

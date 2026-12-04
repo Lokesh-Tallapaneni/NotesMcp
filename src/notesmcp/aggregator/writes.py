@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
@@ -279,6 +280,24 @@ async def _record_change(
         by_agent=is_agent(actor),
         diff=diff,
     )
+
+
+def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
+    """The cached provider payload with its ``due`` recurrence set to what was just written."""
+    try:
+        payload = json.loads(str(raw_payload)) if raw_payload else {}
+    except ValueError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    due = payload.get("due")
+    due = dict(due) if isinstance(due, dict) else {}
+    if phrase is None:
+        due["is_recurring"] = False
+    else:
+        due.update(is_recurring=True, string=phrase)
+    payload["due"] = due
+    return json.dumps(payload)
 
 
 @guard_methods(
@@ -887,7 +906,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
     # --- remote-only write-through (no local mirror) -------------------
 
     async def add_comment(
-        self, item_id: ItemId, body: str, *, idempotency_key: str | None = None
+        self,
+        item_id: ItemId,
+        body: str,
+        *,
+        idempotency_key: str | None = None,
+        expected_updated_at: datetime | None = None,
     ) -> None:
         """Append a comment to the remote item. No local cache change.
 
@@ -903,11 +927,18 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         async with self._locks[str(row["source"])]:
             if key is not None and await self._replayed_target("comment", key, request_hash):
                 return
+            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
             await self._remote_write(row, op="add_comment", body=body)
             if key is not None:
                 await self._remember_key("comment", key, str(item_id), request_hash)
 
-    async def set_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
+    async def set_assignee(
+        self,
+        item_id: ItemId,
+        assignee: str | None,
+        *,
+        expected_updated_at: datetime | None = None,
+    ) -> Item:
         """Set or clear the remote assignee. Local ``assigned_to_me`` is
         recomputed from the new value vs the source's known identity.
 
@@ -919,6 +950,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         """
         row = await self._require_item(str(item_id))
         if is_local(str(row["source"])):
+            self._check_expected(row, expected_updated_at)
             return await self._set_local_assignee(item_id, assignee)
         self._require_provider_item(row, "set_assignee")
         now = self._clock()
@@ -939,6 +971,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
                 "updated_at": now.isoformat(),
             },
             remote_kwargs={"assignee": assignee},
+            expected_updated_at=expected_updated_at,
         )
 
     async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
@@ -952,7 +985,27 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
             remote_kwargs={},
         )
 
-    async def set_remote_status(self, item_id: ItemId, status: str) -> None:
+    async def check_provider_writes(
+        self,
+        item_id: ItemId,
+        ops: Sequence[str],
+        *,
+        assignee: str | None = None,
+        expected_updated_at: datetime | None = None,
+    ) -> None:
+        """Refuse, before anything is written, provider writes that the item or a rule rules out."""
+        row = await self._require_item(str(item_id))
+        for op in ops:
+            if op == "set_assignee" and is_local(str(row["source"])):
+                validate_assignee(assignee)
+                continue
+            self._require_provider_item(row, op)
+            await self._guard_row(row, op)
+        self._check_expected(row, expected_updated_at)
+
+    async def set_remote_status(
+        self, item_id: ItemId, status: str, *, expected_updated_at: datetime | None = None
+    ) -> None:
         """Push a status string to the remote source's native state machine.
 
         Status semantics differ per source (github = state_reason, azure =
@@ -967,6 +1020,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         self._require_provider_item(row, "set_remote_status")
         await self._guard_row(row, "set_remote_status")
         async with self._locks[source_name]:
+            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
             await self._remote_write(row, op="set_remote_status", status=status)
         # Best-effort post-write sync. Errors here must not mask the success
         # of the remote write; _on_access_sync already swallows failures. We
@@ -981,6 +1035,9 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         await self._guard_row(row, "set_remote_repeat")
         async with self._locks[str(row["source"])]:
             await self._remote_write(row, op="set_repeat", phrase=phrase)
+            await self._write_cache_row(
+                {**row, "raw_payload": _payload_with_repeat(row.get("raw_payload"), phrase)}
+            )
 
     async def _remote_label_write(
         self,
@@ -988,6 +1045,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         label: str,
         op: str,
         mirror: Callable[[], Awaitable[None]],
+        expected_updated_at: datetime | None,
     ) -> Item:
         """Write a label change to the remote item, then mirror it in the local tags.
 
@@ -1000,6 +1058,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         self._require_provider_item(row, op)
         await self._guard_row(row, op)
         async with self._locks[source_name]:
+            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
             await self._remote_write(row, op=op, label=label)
             try:
                 await mirror()
@@ -1018,16 +1077,22 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
         refreshed = await self._read_back(str(item_id), "between remote write and read-back")
         return await self._enrich(row_to_item(refreshed))
 
-    async def add_remote_label(self, item_id: ItemId, label: str) -> Item:
+    async def add_remote_label(
+        self, item_id: ItemId, label: str, *, expected_updated_at: datetime | None = None
+    ) -> Item:
         """Add a label to the remote item AND mirror it as a local tag."""
 
         async def mirror() -> None:
             tag = await self._get_or_create_tag(normalize_tag_name(label))
             await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
 
-        return await self._remote_label_write(item_id, label, "add_remote_label", mirror)
+        return await self._remote_label_write(
+            item_id, label, "add_remote_label", mirror, expected_updated_at
+        )
 
-    async def remove_remote_label(self, item_id: ItemId, label: str) -> Item:
+    async def remove_remote_label(
+        self, item_id: ItemId, label: str, *, expected_updated_at: datetime | None = None
+    ) -> Item:
         """Remove a label from the remote item AND drop the matching local tag."""
 
         async def mirror() -> None:
@@ -1035,7 +1100,9 @@ class WritesCollaborator(CatalogWrites, LinkWrites, ReviewWrites):
             if existing is not None:
                 await self._cache.remove_item_tag(item_id=str(item_id), tag_id=str(existing["id"]))
 
-        return await self._remote_label_write(item_id, label, "remove_remote_label", mirror)
+        return await self._remote_label_write(
+            item_id, label, "remove_remote_label", mirror, expected_updated_at
+        )
 
     # --- organize -------------------------------------------------------
 

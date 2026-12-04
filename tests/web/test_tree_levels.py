@@ -31,7 +31,7 @@ def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
     epic = _item(client, "Epic")
     story = _item(client, "Story", epic)
     done = _item(client, "Done task", story)
-    client.post(f"/api/v1/items/{done}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{done}", json={"done": True}, headers=H)
     late = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     _item(client, "Late task", story, due=late)
     _item(client, "Quiet epic")
@@ -74,7 +74,7 @@ def test_rows_name_what_they_wait_on_and_hold_up(client) -> None:  # noqa: F811
     blocker = _item(client, "Blocker")
     blocked = _item(client, "Blocked")
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    client.post("/api/v1/dependencies/add", json=body, headers=H)
+    client.post("/api/v1/dependencies/manage", json={"action": "add", **body}, headers=H)
     rows = {n["title"]: n for n in _tree(client, "loose=true")["nodes"]}
     assert rows["Blocked"]["waits_on"] == [{"id": blocker, "title": "Blocker"}]
     assert rows["Blocked"]["waits_on_count"] == 1 and rows["Blocker"]["holds_up_count"] == 1

@@ -55,11 +55,9 @@ def test_item_page_links_wikilinks_and_records_backlinks(client: TestClient) -> 
 def test_editing_body_refreshes_backlinks(client: TestClient) -> None:
     target = _add(client, "Target Note")
     source = _add(client, "Source", "[[Target Note]]")
-    client.patch(f"/api/v1/items/{source}/body", json={"body": "no links now"}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{source}", json={"body": "no links now"}, headers=HEADERS)
     assert client.get(f"/api/v1/items/{target}/view").json()["links"]["incoming"] == []
-    client.patch(
-        f"/api/v1/items/{source}/body", json={"body": "again [[Target Note]]"}, headers=HEADERS
-    )
+    client.patch(f"/api/v1/items/{source}", json={"body": "again [[Target Note]]"}, headers=HEADERS)
     assert len(client.get(f"/api/v1/items/{target}/view").json()["links"]["incoming"]) == 1
 
 

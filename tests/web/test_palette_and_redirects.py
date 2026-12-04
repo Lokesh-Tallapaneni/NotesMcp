@@ -85,8 +85,8 @@ def test_api_errors_share_one_envelope(client: TestClient) -> None:  # noqa: F81
     """Every error body is {code, message, details}."""
     cases = [
         client.get("/api/v1/items/01NOSUCHITEM000000000000"),
-        client.post("/api/v1/projects/create", json={"name": " "}),
-        client.post("/api/v1/sources/sync-source", json={"name": "nosuch"}),
+        client.post("/api/v1/projects/manage", json={"action": "create", "name": " "}),
+        client.post("/api/v1/sources/sync", json={"source": "nosuch"}),
     ]
     for r in cases:
         assert r.status_code >= 400

@@ -28,17 +28,17 @@ def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
 
 def test_completing_a_done_task_again_keeps_the_first_done_time(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     first = _view(client, item)["done_at"]
-    again = client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
+    again = client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     assert again.status_code == 200
     assert _view(client, item)["done_at"] == first
 
 
 def test_the_second_completion_adds_no_history_row(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     assert _history_ops(client, item).count("mark_done") == 1
 
 
@@ -51,16 +51,16 @@ def test_setting_the_same_title_adds_no_history_row(client: TestClient) -> None:
 def test_a_real_change_is_still_recorded(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
     client.patch(f"/api/v1/items/{item}", json={"title": "new title"}, headers=H)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     ops = _history_ops(client, item)
     assert "update_item" in ops and "mark_done" in ops
 
 
 def test_reopening_and_completing_again_records_both(client: TestClient) -> None:  # noqa: F811
     item = _task(client)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
-    client.post(f"/api/v1/items/{item}/undone", json={}, headers=H)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": False}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     ops = _history_ops(client, item)
     assert ops.count("mark_done") == 2 and ops.count("mark_undone") == 1
 
@@ -70,8 +70,8 @@ def test_a_done_task_that_woke_from_a_snooze_is_listed_as_done(client: TestClien
 
     item = _task(client)
     until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
-    client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H)
-    client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     back = client.get("/api/v1/today/view", headers=H).json()["back_from_snooze"]
     row = next((r for r in back if r["id"] == item), None)
     assert row is not None and row["done"] is True
@@ -82,7 +82,7 @@ def test_an_open_task_that_woke_from_a_snooze_is_listed_as_not_done(client: Test
 
     item = _task(client)
     until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
-    client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H)
+    client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
     back = client.get("/api/v1/today/view", headers=H).json()["back_from_snooze"]
     row = next((r for r in back if r["id"] == item), None)
     assert row is not None and row["done"] is False

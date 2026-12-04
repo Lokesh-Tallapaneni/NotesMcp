@@ -38,7 +38,7 @@ def _as_agent(client: TestClient, coro):  # noqa: F811
 
 def test_the_rules_have_defaults_and_can_be_switched(client: TestClient) -> None:  # noqa: F811
     assert _rules(client) == {
-        "hold_synced_edits": False,
+        "hold_synced_edits": True,
         "hold_deletes": False,
         "agents_create_notes": True,
     }
@@ -75,7 +75,9 @@ def test_with_hold_deletes_on_an_agent_cannot_archive_but_you_can(client: TestCl
         assert exc.rule == "hold_deletes"
     else:
         raise AssertionError("the agent's archive should have been held")
-    assert client.post(f"/api/v1/items/{item}/archive", json={}, headers=H).status_code == 200
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H).status_code == 200
+    )
 
 
 def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noqa: F811
@@ -113,8 +115,7 @@ def test_agents_can_create_notes_until_the_rule_is_turned_off(client: TestClient
         raise AssertionError("the note should have been held")
     _as_agent(client, svc.add_item(title="A task", is_task=True))
     titles = {
-        i["title"]
-        for i in client.post("/api/v1/queries/find-items", json={}, headers=H).json()["items"]
+        i["title"] for i in client.get("/api/v1/queries/find-items", headers=H).json()["items"]
     }
     assert "Note two" not in titles and "A task" in titles
 
@@ -188,6 +189,7 @@ def test_hold_synced_edits_also_holds_remote_only_writes(client: TestClient) -> 
 
 def test_remote_only_writes_reach_the_provider_when_the_rule_is_off(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
+    _set(client, "hold_synced_edits", False)
     item = ItemId(_synced_item(client))
     # No github source is configured here, so reaching the provider ends in read_only.
     assert _held(client, svc.add_comment(item, "hi")) == "ReadOnlyError"
@@ -197,17 +199,21 @@ def test_remote_only_writes_reach_the_provider_when_the_rule_is_off(client: Test
 def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
     client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     _set(client, "hold_deletes", True)
     assert _held(client, svc.manage_tag("delete", "old")) == "hold_deletes"
     assert _held(client, svc.archive_project(project)) == "hold_deletes"
-    tags = {t["name"] for t in client.post("/api/v1/tags/list", json={}, headers=H).json()["tags"]}
+    tags = {t["name"] for t in client.get("/api/v1/tags", headers=H).json()["tags"]}
     assert "old" in tags
 
 
 def test_tag_delete_and_project_archive_pass_with_the_rule_off(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
     client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
-    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
+    ).json()["id"]
     assert _held(client, svc.manage_tag("delete", "old")) is None
     assert _held(client, svc.archive_project(project)) is None

@@ -135,7 +135,7 @@
           var mine = ++seq, text = input.value;
           timer = setTimeout(function () {
             if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
-            NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(text)).then(function (r) {
+            NM.server.dates.parse(text).then(function (r) {
               if (mine !== seq) return;
               typed = r.ok ? r : null;
               box.querySelector("#dp-preview").innerHTML = r.ok ? NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>" : '<span class="due-over">' + NM.esc(r.reason) + "</span>";

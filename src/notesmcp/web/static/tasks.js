@@ -1,4 +1,4 @@
-/* Tasks page: one fetch to /api/v1/tasks/view, then everything (tabs, grouping, filter, selection,
+/* Tasks page: one fetch of the tasks view, then everything (tabs, grouping, filter, selection,
    bulk actions, peek) happens in the browser; actions call the item APIs and re-fetch. */
 (function () {
   "use strict";
@@ -40,7 +40,7 @@
     box.disabled = !myName && !anyRemote;
     if (label) label.title = box.disabled ? "Set your name in Settings, Appearance, to filter your own tasks" : "";
   }
-  NM.api("/api/v1/settings/me").then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
+  NM.server.settings.me().then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
 
   var RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
   var ORDERS = [["default", "Default"], ["due", "Due date"], ["priority", "Priority"], ["title", "Title"]];
@@ -76,7 +76,7 @@
 
   // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
   function deleteView(id) {
-    NM.api("/api/v1/saved-views/" + id, { method: "DELETE" }).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+    NM.server.savedViews.remove(id).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
   }
 
   document.addEventListener("keydown", function (e) {
@@ -105,7 +105,7 @@
   }
 
   function groupKey(t) {
-    if (state.group === "project") return t.project || "No project";
+    if (state.group === "project") return t.project_name || "No project";
     if (state.group === "status") return { overdue: "Overdue", waiting: "Waiting", open: "Open", done: "Done" }[t.status];
     if (state.group === "due") {
       if (!t.due_at) return "No due date";
@@ -128,7 +128,7 @@
     if (t.status === "waiting") bits.push('<span class="due-wait">Waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) bits.push("holds up " + t.holds_up);
     if (t.assignee) bits.push('<span class="assignee">@' + NM.esc(t.assignee) + "</span>");
-    bits.push(NM.tagLine(t.tags, 2));
+    bits.push(NM.tagLine(t.tag_names, 2));
     return bits.filter(Boolean).join(" · ");
   }
 
@@ -138,7 +138,7 @@
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       NM.status(t.status) +
       '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
-      '<div class="t-proj muted">' + NM.esc(t.project || "") + "</div>" +
+      '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
       '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
     );
@@ -150,7 +150,7 @@
     // Drop a column that would be blank on every row: Project when grouped by it or unused, Source with one source.
     var panel = host.closest ? host.closest(".task-list") : null;
     if (panel) {
-      panel.classList.toggle("no-proj", state.group === "project" || !rows.some(function (t) { return t.project; }));
+      panel.classList.toggle("no-proj", state.group === "project" || !rows.some(function (t) { return t.project_name; }));
       panel.classList.toggle("no-due", !rows.some(function (t) { return t.due_at; }));
       panel.classList.toggle("no-src", !NM.sourceNames || NM.sourceNames.length < 2);
     }
@@ -198,13 +198,13 @@
     return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
       '<span class="meta"> ' + (filtered ? "Filters cover the " + d.tasks.length + " loaded tasks of " + d.total + "." : d.tasks.length + " of " + d.total + " loaded") + "</span></div>";
   }
-  function pageUrl(offset) {
+  function pageQuery(offset) {
     var q = state.q.trim();
-    return "/api/v1/tasks/view?offset=" + offset + (state.showDone ? "&include_done=true" : "") + (q ? "&q=" + encodeURIComponent(q) : "");
+    return "offset=" + offset + (state.showDone ? "&include_done=true" : "") + (q ? "&q=" + encodeURIComponent(q) : "");
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
-    return NM.api(pageUrl(state.data.next_offset)).then(function (d) {
+    return NM.server.tasks.view(pageQuery(state.data.next_offset)).then(function (d) {
       var have = {};
       state.data.tasks.forEach(function (t) { have[t.id] = true; });
       state.data.tasks = state.data.tasks.concat(d.tasks.filter(function (t) { return !have[t.id]; }));
@@ -235,7 +235,7 @@
       '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
-      "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
+      "<dt>Project</dt><dd>" + NM.esc(t.project_name || "—") + "</dd>" +
       (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
@@ -244,7 +244,7 @@
   }
   var peekTimer = null, PEEK_FETCH_DELAY_MS = 150;
   function peekRelationships(id) {
-    NM.api("/api/v1/items/" + id + "/relationships").then(function (r) {
+    NM.server.items.relationships(id).then(function (r) {
       var el = document.getElementById("peek-rel");
       if (!el || state.focus !== id) return;
       function list(title, nodes) {
@@ -292,13 +292,13 @@
     return load(true);
   }
   function loadViews() {
-    return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
+    return NM.server.savedViews.list().then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
   }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
   function fetchTasks(fresh) {
     var want = state.data && fresh !== true ? state.data.tasks.length : 0;
-    return NM.api(pageUrl(0)).then(function (first) { return NM.readPages(want, first, pageUrl); });
+    return NM.server.tasks.view(pageQuery(0)).then(function (first) { return NM.readPages(want, first, function (offset) { return NM.server.tasks.view(pageQuery(offset)); }); });
   }
   function paintTasks(d) {
     state.data = d;
@@ -496,7 +496,7 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.api("/api/v1/saved-views", { body: { name: name, state: currentState() } }).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    NM.server.savedViews.save(name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   loadViews();
   load();

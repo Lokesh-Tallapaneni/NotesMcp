@@ -273,8 +273,8 @@ def _too_large(total: int, cap: int) -> dict[str, Any]:
     hint = "add a filter, lower the limit, or select fewer fields to read a smaller page"
     return {
         "total": total,
-        "shown": 0,
-        "next": None,
+        "truncated": True,
+        "next_cursor": None,
         "rows": [],
         "error": {
             "code": "too_large",
@@ -291,7 +291,7 @@ async def _one(
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
-    return {"total": 1, "shown": 1, "next": None, "rows": [row]}
+    return {"total": 1, "truncated": False, "next_cursor": None, "rows": [row]}
 
 
 async def find_records(
@@ -351,8 +351,8 @@ async def find_records(
         more = offset + len(stored) < total
         response = {
             "total": total,
-            "shown": len(rows),
-            "next": _encode_cursor(offset + len(stored), query) if more else None,
+            "truncated": more,
+            "next_cursor": _encode_cursor(offset + len(stored), query) if more else None,
             "rows": rows,
         }
     cap = agg.settings.records_max_response_chars

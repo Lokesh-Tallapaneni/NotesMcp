@@ -44,7 +44,7 @@ def india(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def _task(client: TestClient, title: str, due: str) -> dict:  # noqa: F811
     r = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=H)
     item_id = str(r.json()["id"])
-    r = client.post(f"/api/v1/items/{item_id}", json={"due": due}, headers=H)
+    r = client.patch(f"/api/v1/items/{item_id}", json={"due": due}, headers=H)
     assert r.status_code == 200, r.text
     return r.json()
 

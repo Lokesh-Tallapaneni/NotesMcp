@@ -20,7 +20,7 @@ private data class Parts(val scheme: String, val host: String, val port: String,
 
 /**
  * Reads the server address the user typed: adds https:// when no scheme is given, removes trailing slashes and a
- * pasted /api or /api/v1, and refuses plain http:// to anything that is not a private address (spec 5.2) unless
+ * pasted API suffix, and refuses plain http:// to anything that is not a private address (spec 5.2) unless
  * [allowInsecure] says the user accepted the risk for this server.
  */
 object ServerAddress {

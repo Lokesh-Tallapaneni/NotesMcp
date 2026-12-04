@@ -1,4 +1,4 @@
-/* Item page: /api/v1/items/{id}/view plus PATCH/POST item APIs. Edits save in place and re-fetch the view. */
+/* Item page: the item view route plus PATCH/POST item APIs. Edits save in place and re-fetch the view. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -27,7 +27,7 @@
     host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
   }
 
-  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
+  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", never_synced: "has not synced yet", not_configured: "is not connected" };
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;
@@ -50,7 +50,7 @@
   var sourceState = null;
   /* An item from a source that is not connected cannot be changed: say so on the control instead of failing on click. */
   function applySourceState() {
-    var off = sourceState === "setup" && v && v.source !== "local";
+    var off = sourceState === "not_configured" && v && v.source !== "local";
     var why = "Connect " + (NM.SOURCE_NAMES[v && v.source] || (v && v.source)) + " to change this.";
     document.querySelectorAll("#actions [data-do], #cm-send").forEach(function (el) {
       if (off) { if (!el.disabled) { el.disabled = true; el.setAttribute("data-source-off", ""); el.title = why; } }
@@ -66,9 +66,9 @@
       applySourceState();
       if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
       var name = NM.SOURCE_NAMES[s.name] || s.name;
-      var age = s.age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.age_secs * 1000).toISOString());
+      var age = s.last_sync_age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.last_sync_age_secs * 1000).toISOString());
       box.hidden = false;
-      box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "setup" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
+      box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "not_configured" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
     }).catch(function () { box.hidden = true; });
   }
 
@@ -156,7 +156,7 @@
 
   function loadComments() {
     if (v.source === "local") { $("comments").hidden = true; return; }
-    NM.api("/api/v1/items/" + id + "/comments").then(function (c) {
+    NM.server.items.comments(id).then(function (c) {
       $("comments").hidden = false;
       $("cm-note").textContent = "Posts to " + (NM.SOURCE_NAMES[v.source] || v.source) + " as you";
       $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
@@ -177,16 +177,16 @@
     if (!text) { $("cm-err").textContent = "Write a comment first."; return; }
     $("cm-err").textContent = "";
     $("cm-send").disabled = true;
-    NM.api("/api/v1/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
+    NM.server.items.addComment(id, text).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
   });
 
   var refresh = NM.page({
     host: function () { return $("err"); },
     // History starts with the view, not after it; the view request reports a failure.
     load: function () {
-      var history = NM.api("/api/v1/items/" + id + "/history?limit=20");
+      var history = NM.server.items.history(id, 20);
       history.catch(function () {});
-      return NM.api("/api/v1/items/" + id + "/view").then(function (d) { return { view: d, history: history }; });
+      return NM.server.items.view(id).then(function (d) { return { view: d, history: history }; });
     },
     render: function (r) {
       v = r.view; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments();
@@ -231,7 +231,7 @@
   function save(body, ok, base) {
     $("err").textContent = "";
     body.expected_updated_at = base || v.item.updated_at;
-    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { return load(); }).then(function () { if (ok) NM.savedNote($("saved"), ok); }).then(NM.refreshNav).catch(function (e) {
+    return NM.server.items.edit(id, body).then(function () { return load(); }).then(function () { if (ok) NM.savedNote($("saved"), ok); }).then(NM.refreshNav).catch(function (e) {
       if (e.status === 409 && body.body !== undefined) return conflict();
       $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : e.message;
     });
@@ -293,7 +293,7 @@
       if (!NM.unsaved() || conflicted) return null;
       var text = $("body-text").value;
       $("saved").textContent = "Saving…";
-      return NM.api("/api/v1/items/" + id, { method: "PATCH", body: { body: text, expected_updated_at: bodyBase } }).then(function (r) {
+      return NM.server.items.edit(id, { body: text, expected_updated_at: bodyBase }).then(function (r) {
         var fresh = (r.item && r.item.updated_at) || r.updated_at;
         v.item.body = text; v.item.updated_at = fresh; bodyBase = fresh;
         if ($("body-text").value === text) NM.draft.clear(id);
@@ -361,8 +361,8 @@
     if (e.target.id !== "plan-sel") return;
     var choice = e.target.value, selectEl = e.target, previous = planChoice();
     function put(next, undoable) {
-      var body = next === "evening" ? { day: "today", evening: true } : { day: next };
-      return NM.api("/api/v1/items/" + v.item.id + "/plan", { body: body }).then(function (r) {
+      var evening = next === "evening";
+      return NM.server.items.plan(v.item.id, evening ? "today" : next, evening).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.plan = r.plan;
         selectEl.value = planChoice();
         NM.toast(r.plan ? "Planned for " + (next === "evening" ? "this evening" : next === "later" ? NM.day(r.plan.day) : next) : "Plan removed", undoable ? function () { put(previous === "later" ? "none" : previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
@@ -375,7 +375,7 @@
     var rule = e.target.value, selectEl = e.target, previous = v.repeat ? v.repeat.rule || "__keep" : "none";
     if (rule === "__keep") return;
     function put(next, undoable) {
-      return NM.api("/api/v1/items/" + v.item.id + "/repeat", { body: { rule: next } }).then(function (r) {
+      return NM.server.items.repeat(v.item.id, next).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.repeat = r.repeat;
         selectEl.value = r.repeat ? r.repeat.rule : "none";
         NM.toast(r.repeat ? r.repeat.label + (r.repeat.managed_by ? ": Todoist moves the date when you finish it" : ": finishing it creates the next one") : "Stopped repeating", undoable && previous !== "__keep" ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
@@ -386,7 +386,7 @@
   document.addEventListener("focusin", function (e) {
     if (e.target.id !== "assignee-in" || e.target.getAttribute("data-filled")) return;
     e.target.setAttribute("data-filled", "1");
-    NM.api("/api/v1/queries/assignees").then(function (r) {
+    NM.server.queries.assignees().then(function (r) {
       var list = document.getElementById("assignee-list");
       if (list) list.innerHTML = r.assignees.map(function (n) { return '<option value="' + NM.esc(n) + '">'; }).join("");
     }).catch(function () { /* suggestions are a convenience */ });
@@ -395,7 +395,7 @@
     if (e.target.id !== "assignee-in") return;
     var input = e.target, previous = v.item.assignee || null;
     function put(next, undoable) {
-      return NM.api("/api/v1/items/" + v.item.id + "/assignee", { body: { assignee: next } }).then(function (r) {
+      return NM.server.items.assignee(v.item.id, next).then(function (r) {
         v.item.assignee = r.assignee;
         input.value = r.assignee || "";
         NM.toast(r.assignee ? "Assigned to " + r.assignee + ": " + NM.plainTitle(v.item.title) : "Unassigned: " + NM.plainTitle(v.item.title), undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
@@ -407,7 +407,7 @@
     if (e.target.id !== "prio-sel") return;
     var level = e.target.value, selectEl = e.target, previous = v.priority || "none";
     function put(next, undoable) {
-      return NM.api("/api/v1/items/" + v.item.id + "/priority", { body: { level: next } }).then(function (r) {
+      return NM.server.items.priority(v.item.id, next).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.priority = r.priority;
         selectEl.value = r.priority || "none";
         NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
@@ -441,18 +441,18 @@
     if (lm) {
       lm.disabled = true;
       var srcId = lm.getAttribute("data-link-mention"), name = v.item.title;
-      NM.api("/api/v1/items/" + srcId).then(function (src) {
+      NM.server.items.get(srcId).then(function (src) {
         var at = src.item.body.toLowerCase().indexOf(name.toLowerCase());
         if (at < 0) throw new Error("That note no longer mentions this title.");
         var linked = src.item.body.slice(0, at) + "[[" + src.item.body.slice(at, at + name.length) + "]]" + src.item.body.slice(at + name.length);
-        return NM.api("/api/v1/items/" + srcId, { method: "PATCH", body: { body: linked, expected_updated_at: src.item.updated_at } });
+        return NM.server.items.edit(srcId, { body: linked, expected_updated_at: src.item.updated_at });
       }).then(function () { NM.toast("Linked"); return load(); }).catch(function (err) { lm.disabled = false; NM.reportError(err, function () { lm.click(); }); });
       return;
     }
     var mk = e.target.closest("[data-create-title]");
     if (mk) {
       e.preventDefault();
-      NM.api("/api/v1/items", { body: { title: mk.getAttribute("data-create-title"), is_task: false } }).then(function (n) { location.href = "/item/" + n.id; }).catch(function (err) { $("err").textContent = err.message; });
+      NM.server.items.create({ title: mk.getAttribute("data-create-title"), is_task: false }).then(function (n) { location.href = "/item/" + n.id; }).catch(function (err) { $("err").textContent = err.message; });
       return;
     }
     var cb = e.target.closest(".body input[type=checkbox]");
@@ -462,7 +462,7 @@
       if (line >= 0) {
         e.preventDefault();
         // The line number is only right for the version shown: a changed note refuses the tick.
-        NM.api("/api/v1/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked, expected_updated_at: v.item.updated_at } }).then(load).catch(function (err) {
+        NM.server.items.checkTaskLine(id, { line: line, checked: !cb.checked, expected_updated_at: v.item.updated_at }).then(load).catch(function (err) {
           if (err.status !== 409) { $("err").textContent = err.message; return; }
           load().then(function () { $("err").textContent = "This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to."; });
         });

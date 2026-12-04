@@ -145,18 +145,18 @@ class Seeder:
         self.client = client
         self.rng = rng
 
-    def send(self, path: str, payload: dict[str, Any]) -> httpx.Response:
-        """POST, waiting out the server's per-minute budget (429) instead of failing."""
+    def send(self, path: str, payload: dict[str, Any], method: str = "POST") -> httpx.Response:
+        """Send, waiting out the server's per-minute budget (429) instead of failing."""
         while True:
-            response = self.client.post(path, json=payload)
+            response = self.client.request(method, path, json=payload)
             if response.status_code != 429:
                 return response
             time.sleep(float(response.json().get("details", {}).get("retry_after", 2)))
 
-    def post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        response = self.send(path, payload)
+    def post(self, path: str, payload: dict[str, Any], method: str = "POST") -> dict[str, Any]:
+        response = self.send(path, payload, method)
         if response.status_code >= 400:
-            raise RuntimeError(f"POST {path} -> {response.status_code}: {response.text[:300]}")
+            raise RuntimeError(f"{method} {path} -> {response.status_code}: {response.text[:300]}")
         data: dict[str, Any] = response.json()
         return data
 
@@ -164,22 +164,28 @@ class Seeder:
         """A four-level tree: team / area / epic / milestone."""
         ids: list[str] = []
         for team in TEAMS:
-            team_id = self.post("/api/v1/projects/create", {"name": team})["id"]
+            team_id = self.post("/api/v1/projects/manage", {"action": "create", "name": team})["id"]
             ids.append(team_id)
             for area in self.rng.sample(AREAS, 3):
                 area_id = self.post(
-                    "/api/v1/projects/create", {"name": f"{team} {area}", "parent_id": team_id}
+                    "/api/v1/projects/manage",
+                    {"action": "create", "name": f"{team} {area}", "parent_id": team_id},
                 )["id"]
                 ids.append(area_id)
                 epic_name = f"{area} reliability Q{self.rng.randint(1, 4)}"
                 epic_id = self.post(
-                    "/api/v1/projects/create", {"name": epic_name, "parent_id": area_id}
+                    "/api/v1/projects/manage",
+                    {"action": "create", "name": epic_name, "parent_id": area_id},
                 )["id"]
                 ids.append(epic_id)
                 ids.append(
                     self.post(
-                        "/api/v1/projects/create",
-                        {"name": f"Milestone {self.rng.randint(1, 9)}", "parent_id": epic_id},
+                        "/api/v1/projects/manage",
+                        {
+                            "action": "create",
+                            "name": f"Milestone {self.rng.randint(1, 9)}",
+                            "parent_id": epic_id,
+                        },
                     )["id"]
                 )
         return ids
@@ -220,15 +226,15 @@ class Seeder:
         """Parent chains up to four deep and a dependency web (acyclic: blockers come first)."""
         for index in range(1, len(ids), 4):
             parent = ids[index - 1]
-            self.post(f"/api/v1/items/{ids[index]}", {"parent_id": parent})
+            self.post(f"/api/v1/items/{ids[index]}", {"parent_id": parent}, "PATCH")
             if index + 1 < len(ids) and index % 8 == 1:
-                self.post(f"/api/v1/items/{ids[index + 1]}", {"parent_id": ids[index]})
+                self.post(f"/api/v1/items/{ids[index + 1]}", {"parent_id": ids[index]}, "PATCH")
         for index in range(len(ids) // 3):
             blocked = self.rng.randrange(1, len(ids))
             blocker = self.rng.randrange(0, blocked)
             response = self.send(
-                "/api/v1/dependencies/add",
-                {"blocker_id": ids[blocker], "blocked_id": ids[blocked]},
+                "/api/v1/dependencies/manage",
+                {"action": "add", "blocker_id": ids[blocker], "blocked_id": ids[blocked]},
             )
             if response.status_code >= 400 and response.status_code != 409:
                 print(f"dependency {index}: {response.status_code} {response.text[:120]}")

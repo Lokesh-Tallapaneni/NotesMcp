@@ -121,9 +121,9 @@ async def test_a_refused_mcp_write_is_logged_once(
     server, svc = live
     item = await _new_item(server)
     key = await ak.mint(svc.cache, label="reader", scope="read")
-    result = await _call(server, key.token, "complete_item", {"item_id": item})
+    result = await _call(server, key.token, "update_item", {"item_id": item, "done": True})
     assert result.get("isError") is True
-    assert (await _history_ops(server, item)).count("refused:mark_done:write") == 1
+    assert (await _history_ops(server, item)).count("refused:update_item:write") == 1
 
 
 async def test_a_refused_http_write_is_logged_once(
@@ -132,13 +132,14 @@ async def test_a_refused_http_write_is_logged_once(
     server, svc = live
     item = await _new_item(server)
     key = await ak.mint(svc.cache, label="reader", scope="read")
-    r = await server.post(
-        f"/api/v1/items/{item}/done",
-        json={},
+    r = await server.request(
+        "PATCH",
+        f"/api/v1/items/{item}",
+        json={"done": True},
         headers={"X-NotesMCP-API-Key": key.token, "X-Requested-With": "NotesMCP"},
     )
     assert r.status_code == 403
-    assert (await _history_ops(server, item)).count("refused:mark_done:write") == 1
+    assert (await _history_ops(server, item)).count("refused:update_item:write") == 1
 
 
 async def test_a_write_key_leaves_no_refusal_entry(
@@ -147,6 +148,47 @@ async def test_a_write_key_leaves_no_refusal_entry(
     server, svc = live
     item = await _new_item(server)
     key = await ak.mint(svc.cache, label="writer", scope="write")
-    result = await _call(server, key.token, "complete_item", {"item_id": item})
+    result = await _call(server, key.token, "update_item", {"item_id": item, "done": True})
     assert not result.get("isError")
     assert not [op for op in await _history_ops(server, item) if op.startswith("refused:")]
+
+
+@pytest.mark.parametrize("fields", [{"done": True}, {"snoozed_until": "2099-01-01"}], ids=str)
+async def test_a_refused_update_item_state_edit_is_logged_once(
+    live: tuple[LiveServer, AggregatorService], fields: dict[str, Any]
+) -> None:
+    server, svc = live
+    item = await _new_item(server)
+    key = await ak.mint(svc.cache, label="reader", scope="read")
+    result = await _call(server, key.token, "update_item", {"item_id": item, **fields})
+    assert result.get("isError") is True
+    refusals = [op for op in await _history_ops(server, item) if op.startswith("refused:")]
+    assert len(refusals) == 1, refusals
+
+
+async def test_the_all_agents_message_view_needs_admin_over_mcp(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, svc = live
+    write = await ak.mint(svc.cache, label="writer", scope="write")
+    refused = await _call(server, write.token, "agent_list_messages", {})
+    assert refused.get("isError") is True, refused
+    assert "admin" in json.dumps(refused)
+    admin = await ak.mint(svc.cache, label="admin-key", scope="admin")
+    allowed = await _call(server, admin.token, "agent_list_messages", {})
+    assert not allowed.get("isError"), allowed
+
+
+async def test_a_source_health_ping_needs_admin_but_summary_and_status_do_not(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, svc = live
+    key = await ak.mint(svc.cache, label="reader", scope="read")
+    headers = {"X-NotesMCP-API-Key": key.token}
+    health = await server.get("/api/v1/sources?detail=health&name=local", headers=headers)
+    assert health.status_code == 403, health.text
+    assert (await server.get("/api/v1/sources", headers=headers)).status_code == 200
+    status = await server.get("/api/v1/sources?detail=status&name=local", headers=headers)
+    assert status.status_code == 200, status.text
+    over_mcp = await _call(server, key.token, "sources", {"detail": "health", "name": "local"})
+    assert over_mcp.get("isError") is True

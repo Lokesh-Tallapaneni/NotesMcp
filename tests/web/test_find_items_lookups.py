@@ -1,0 +1,128 @@
+"""``find_items`` also reads by ids, by provider id and by text.
+
+``POST /queries/get-items``, ``POST /queries/find-by-external`` and ``GET /queries/search`` (and
+the tools ``get_items``, ``find_by_external``, ``search``) are gone; their jobs are the ``ids``,
+``source`` + ``external_id`` and ``text`` parameters of ``GET /queries/find-items``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from urllib.parse import urlencode
+
+import pytest
+from veloce import TestClient
+
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+FIND = "/api/v1/queries/find-items"
+
+
+def _add(client: TestClient, title: str, **extra: object) -> str:  # noqa: F811
+    r = client.post("/api/v1/items", json={"title": title, "is_task": True, **extra}, headers=H)
+    return str(r.json()["id"])
+
+
+def _find(client: TestClient, **params: object):  # noqa: F811
+    return client.get(f"{FIND}?{urlencode(params, doseq=True)}", headers=H)
+
+
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("post", "/api/v1/queries/get-items"),
+        ("post", "/api/v1/queries/find-by-external"),
+        ("get", "/api/v1/queries/search"),
+    ],
+)
+def test_the_three_lookup_routes_are_gone(client: TestClient, method: str, url: str) -> None:  # noqa: F811
+    _add(client, "Needle")
+    kwargs = {"json": {}} if method == "post" else {"params": {"text": "Needle"}}
+    r = getattr(client, method)(url, headers=H, **kwargs)
+    assert r.status_code in {404, 405}, (r.status_code, r.text[:120])
+
+
+def test_ids_come_back_in_the_order_given_and_unknown_ids_are_skipped(client: TestClient) -> None:  # noqa: F811
+    a, b = _add(client, "A"), _add(client, "B")
+    body = _find(client, ids=[b, "01NOSUCHITEM000000000000", a]).json()
+    assert [i["title"] for i in body["items"]] == ["B", "A"]
+    assert body["truncated"] is False and body["total"] == 2
+    assert all("snippet" not in i for i in body["items"])
+
+
+def test_ids_carry_pinned_and_honour_compact(client: TestClient) -> None:  # noqa: F811
+    a = _add(client, "A", body="x" * 600)
+    client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
+    item = _find(client, ids=[a], compact="true").json()["items"][0]
+    assert item["pinned"] is True and item["body_truncated"] is True
+
+
+def test_more_than_100_ids_are_refused(client: TestClient) -> None:  # noqa: F811
+    r = _find(client, ids=[f"id{i}" for i in range(101)])
+    assert r.status_code == 422 and r.json()["details"]["field"] == "ids"
+
+
+@pytest.mark.parametrize(
+    ("params", "fields"),
+    [
+        ({"ids": ["x"], "text": "a"}, ["ids", "text"]),
+        ({"ids": ["x"], "project_id": "p"}, ["ids", "project_id"]),
+        ({"text": "a", "is_task": "true"}, ["text", "is_task"]),
+        ({"text": "a", "source": "local", "external_id": "1"}, ["text", "external_id"]),
+        ({"external_id": "1", "done": "false", "source": "local"}, ["external_id", "done"]),
+        ({"external_id": "1"}, ["external_id", "source"]),
+        ({"remote": "off"}, ["remote", "text"]),
+    ],
+    ids=lambda v: str(v)[:40],
+)
+def test_parameters_that_do_not_go_together_are_refused_by_name(
+    client: TestClient,  # noqa: F811
+    params: dict[str, object],
+    fields: list[str],
+) -> None:
+    r = _find(client, **params)
+    assert r.status_code == 422, r.text
+    assert all(f in r.json()["message"] for f in fields), r.json()
+
+
+def test_external_id_resolves_a_synced_item_and_matches_nothing_quietly(client: TestClient) -> None:  # noqa: F811
+    asyncio.run(
+        client.app.state.service.cache.upsert_item(
+            id="01GHITEM00000000000000000", source="local", external_id="local-1", title="Mirrored"
+        )
+    )
+    hit = _find(client, source="local", external_id="local-1").json()
+    assert [i["title"] for i in hit["items"]] == ["Mirrored"]
+    miss = _find(client, source="local", external_id="nope")
+    assert miss.status_code == 200 and miss.json()["items"] == []
+    unknown = _find(client, source="nosuchsource", external_id="1")
+    assert unknown.status_code == 404 and unknown.json()["code"] == "unknown_source"
+
+
+def test_text_ranks_and_carries_snippets_and_the_searched_sources(client: TestClient) -> None:  # noqa: F811
+    _add(client, "Buy needle thread")
+    _add(client, "Unrelated")
+    body = _find(client, text="needle").json()
+    assert [i["title"] for i in body["items"]] == ["Buy needle thread"]
+    assert "[needle]" in body["items"][0]["snippet"]
+    assert body["truncated"] is False and body["searched_sources"][0]["name"] == "local"
+    assert body["remote_hits"] == [] and "did_you_mean" not in body
+
+
+def test_a_plain_listing_has_no_search_facts(client: TestClient) -> None:  # noqa: F811
+    _add(client, "Plain")
+    body = _find(client).json()
+    assert not {"searched_sources", "remote_hits", "did_you_mean", "snippet"} & (
+        set(body) | set(body["items"][0])
+    )
+
+
+def test_text_pages_with_limit_and_offset_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
+    for n in range(3):
+        _add(client, f"needle {n}")
+    first = _find(client, text="needle", limit=2).json()
+    assert len(first["items"]) == 2 and first["truncated"] is True
+    rest = _find(client, text="needle", limit=2, offset=first["next_offset"]).json()
+    assert len(rest["items"]) == 1 and rest["truncated"] is False
+    assert _find(client, text="needle", source="github").json()["items"] == []

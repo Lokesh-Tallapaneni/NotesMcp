@@ -21,7 +21,10 @@ def _field_error(response: object, field: str) -> None:
 def test_a_tag_name_of_100_chars_is_kept_and_101_is_refused(client: TestClient) -> None:
     ok = client.post("/api/v1/items", json={"title": "t", "tags": ["a" * 100]}, headers=H)
     assert ok.status_code == 200
-    _field_error(client.post("/api/v1/tags/create", json={"name": "b" * 101}, headers=H), "tags")
+    _field_error(
+        client.post("/api/v1/tags/manage", json={"action": "create", "name": "b" * 101}, headers=H),
+        "tags",
+    )
     _field_error(
         client.post("/api/v1/items", json={"title": "t", "tags": ["c" * 101]}, headers=H), "tags"
     )
@@ -32,22 +35,26 @@ def test_at_most_50_tags_per_call(client: TestClient, count: int) -> None:
     names = [f"t{n}" for n in range(count)]
     item = _item(client)
     created = client.post("/api/v1/items", json={"title": "t", "tags": names}, headers=H)
-    added = client.post("/api/v1/tags/add", json={"item_id": item, "tags": names}, headers=H)
     patched = client.patch(f"/api/v1/items/{item}", json={"add_tags": names}, headers=H)
     if count == 50:
-        assert {created.status_code, added.status_code, patched.status_code} == {200}
+        assert {created.status_code, patched.status_code} == {200}
     else:
-        for response in (created, added, patched):
+        for response in (created, patched):
             _field_error(response, "tags")
 
 
 def test_titles_and_project_names_share_the_200_char_cap(client: TestClient) -> None:
     _field_error(client.post("/api/v1/items", json={"title": "x" * 201}, headers=H), "title")
     _field_error(
-        client.post("/api/v1/projects/create", json={"name": "p" * 201}, headers=H), "name"
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": "p" * 201}, headers=H
+        ),
+        "name",
     )
     assert (
-        client.post("/api/v1/projects/create", json={"name": "p" * 200}, headers=H).status_code
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": "p" * 200}, headers=H
+        ).status_code
         == 200
     )
 

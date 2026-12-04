@@ -18,10 +18,14 @@
     return t && !isNaN(t.getTime()) && t.getTime() > Date.now() ? t : null;
   }
 
+  /* Snooze, wake, complete and archive are fields of the one item edit: PATCH /items/{id}. */
+  function edit(id, fields) {
+    return NM.server.items.edit(id, fields);
+  }
+
   actions.undoSnooze = function (id, previous) {
     var back = futureOrNull(previous);
-    if (back) return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: back.toISOString() } });
-    return NM.api("/api/v1/items/" + id + "/unsnooze", { body: {} });
+    return edit(id, { snoozed_until: back ? back.toISOString() : "" });
   };
 
   actions.snooze = function (items, until) {
@@ -32,7 +36,7 @@
       ids.push(id);
     });
     return NM.eachLimited(ids, function (id) {
-      return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: until.toISOString() } });
+      return edit(id, { snoozed_until: until.toISOString() });
     }).then(function (res) {
       var ok = res.ok.map(function (id) { return { id: id, previous: before[id] }; });
       var undo = null;
@@ -68,10 +72,10 @@
 
   /* Complete, Reopen, Archive and Restore: one call per id (at most four at once) and the call that reverses it. */
   var KINDS = {
-    done: { path: "/done", back: "/undone", past: "Completed" },
-    undone: { path: "/undone", back: "/done", past: "Reopened" },
-    archive: { path: "/archive", back: "/restore", past: "Archived" },
-    restore: { path: "/restore", back: "/archive", past: "Restored" },
+    done: { fields: { done: true }, back: "undone", past: "Completed" },
+    undone: { fields: { done: false }, back: "done", past: "Reopened" },
+    archive: { fields: { archived: true }, back: "restore", past: "Archived" },
+    restore: { fields: { archived: false }, back: "archive", past: "Restored" },
   };
   actions.KINDS = KINDS;
 
@@ -79,10 +83,10 @@
   actions.run = function (kind, ids, button) {
     var spec = KINDS[kind];
     return NM.withBusy(button, NM.eachLimited(ids, function (id) {
-      return NM.api("/api/v1/items/" + id + spec.path, { body: {} });
+      return edit(id, spec.fields);
     })).then(function (res) {
       var undo = res.ok.length ? function () {
-        return NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + spec.back, { body: {} }); });
+        return NM.eachLimited(res.ok, function (id) { return edit(id, KINDS[spec.back].fields); });
       } : null;
       return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
     });

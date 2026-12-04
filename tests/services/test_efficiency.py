@@ -289,7 +289,7 @@ async def test_today_shapes_listed_tasks_and_still_counts_every_open_one(
     finally:
         today.tag_names = original
     [row] = [r for r in view["act_now"] if r["id"] == str(due.id)]
-    assert row["tags"] == ["urgent-ish"] and row["priority"] == "high"
+    assert row["tag_names"] == ["urgent-ish"] and row["priority"] == "high"
     assert set(asked) == {str(due.id)}
     assert view["week"]["open"] == 3
     [p] = [b for b in view["by_project"] if b["project"] == "P"]

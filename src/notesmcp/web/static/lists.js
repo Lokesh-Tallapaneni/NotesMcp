@@ -90,8 +90,8 @@
   }
 
   function fetchList() {
-    var rules = kind === "archive" ? NM.api("/api/v1/sources/sync-rules").catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
-    var feed = kind === "archive" ? NM.api("/api/v1/activity/feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
+    var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
+    var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
     return Promise.all([pager.load(), feed, rules]);
   }
   function paint(r) {
@@ -113,7 +113,7 @@
     e.preventDefault();
     var want = purge.emptyAll ? "EMPTY ARCHIVE" : "DELETE";
     if (document.getElementById("pg-confirm").value !== want) { document.getElementById("pg-err").textContent = "Type " + want + " exactly to continue."; return; }
-    var call = purge.emptyAll ? NM.api("/api/v1/archive/empty", { body: { confirm: want } }) : NM.api("/api/v1/archive/delete", { body: { ids: purge.ids } });
+    var call = purge.emptyAll ? NM.server.archive.empty(want) : NM.server.archive.remove(purge.ids);
     document.getElementById("pg-go").disabled = true;
     call.then(function (r) {
       document.getElementById("purge-dialog").close();

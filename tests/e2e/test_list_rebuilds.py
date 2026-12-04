@@ -100,12 +100,11 @@ def _sources_on_a_phone(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         fake = {
             "sources": [
-                {"name": "github", "is_remote": True, "unconfigured": True, "health": "grey"},
+                {"name": "github", "is_remote": True, "state": "not_configured"},
                 {
                     "name": "notion",
                     "is_remote": True,
-                    "unconfigured": False,
-                    "health": "red",
+                    "state": "failing",
                     "error": "boom",
                 },
             ]

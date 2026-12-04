@@ -32,4 +32,4 @@ def test_with_total_counts_every_match_and_pages_reach_the_end(client) -> None: 
 def test_without_with_total_the_total_stays_empty(client) -> None:  # noqa: F811
     _notes(client, 2)
     page = client.get("/api/v1/queries/find-items?is_task=false&limit=1").json()
-    assert page["total"] is None and page["has_more"] is True
+    assert page["total"] is None and page["truncated"] is True

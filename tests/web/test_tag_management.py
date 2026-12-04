@@ -22,12 +22,12 @@ def _manage(client: TestClient, action: str, name: str, new_name: str | None = N
 
 
 def _tag_names(client: TestClient) -> list[str]:  # noqa: F811
-    return [t["name"] for t in client.post("/api/v1/tags/list", headers=H).json()["tags"]]
+    return [t["name"] for t in client.get("/api/v1/tags", headers=H).json()["tags"]]
 
 
 def _hits(client: TestClient, text: str) -> set[str]:  # noqa: F811
     query = urlencode({"text": text, "limit": 50})
-    found = client.post(f"/api/v1/queries/search?{query}", headers=H).json()["items"]
+    found = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()["items"]
     return {item["title"] for item in found}
 
 

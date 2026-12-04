@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, cast
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
@@ -76,6 +76,14 @@ class ItemResponse(BaseModel):
     tag_names: list[str] | None = None
     # Local items: free text; synced items: the source's assignee name; null when unassigned.
     assignee: str | None = None
+    # Pinned to the top of the Notes list; filled on item reads and writes, false elsewhere.
+    pinned: bool = False
+    # When it was pinned (newest pin first in the Pinned group); left out when not pinned.
+    pinned_at: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Set by writes only (an empty list when nothing was skipped); left out of every list row.
+    warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Set by a text search only: the excerpt around the match, [term] marking it.
+    snippet: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProjectResponse(BaseModel):
@@ -87,6 +95,12 @@ class ProjectResponse(BaseModel):
     archived: bool
     created_at: IsoDatetime
     updated_at: IsoDatetime
+
+
+class ProjectTargetResponse(BaseModel):
+    """A project's stored target date (ISO), or null once cleared."""
+
+    target_at: str | None
 
 
 class ProjectRestoreResponse(ProjectResponse):
@@ -119,10 +133,10 @@ class SourceStatusResponse(BaseModel):
 
     name: str
     last_sync_at: IsoDatetimeOpt
-    items_cached: int
+    items_total: int
     ratelimit_remaining: int | None
     ratelimit_resets_at: IsoDatetimeOpt
-    last_error: str | None
+    error: str | None
     next_retry_after: IsoDatetimeOpt
     warnings: list[str] = []
 
@@ -155,9 +169,8 @@ class SourceCardResponse(BaseModel):
     assigned_to_me: int
     last_sync_at: IsoDatetimeOpt
     last_sync_age_secs: int | None
-    health: str
+    state: str  # ok | stale | failing | never_synced | not_configured
     error: str | None
-    unconfigured: bool = False
     warnings: list[str] = []
 
 
@@ -249,8 +262,8 @@ class ReviewResponse(BaseModel):
 class ActivityEventResponse(BaseModel):
     kind: str
     item_id: str
-    title: str
-    occurred_at: str
+    item_title: str
+    at: str
     actor: str | None = None
 
 
@@ -259,18 +272,6 @@ class RecentActivityResponse(BaseModel):
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
-
-
-class ItemWriteResponse(ItemResponse):
-    """An item just written, plus anything in the write that did not take effect."""
-
-    warnings: list[str] = []
-
-
-class ItemWithSnippetResponse(ItemResponse):
-    """Search hit — an item plus a highlighted excerpt."""
-
-    snippet: str
 
 
 class SearchedSourceResponse(BaseModel):
@@ -290,20 +291,6 @@ class RemoteHitResponse(BaseModel):
     url: str | None = None
     state: str | None = None
     synced: bool = False
-
-
-class SearchResponse(BaseModel):
-    items: list[ItemWithSnippetResponse]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
-    searched_sources: list[SearchedSourceResponse] = []
-    # Live provider results when the local index had nothing (see the `remote` parameter).
-    remote_hits: list[RemoteHitResponse] = []
-    remote_status: dict[str, str] = {}
-    # When nothing matched: a close spelling that does match, and how many results it has.
-    did_you_mean: str | None = None
-    did_you_mean_count: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -387,20 +374,13 @@ class ItemChangeResponse(BaseModel):
     diff: dict[str, Any] | None = None
     # From the key's kind when the change was made: agent keys true, people and the dashboard false.
     is_agent: bool = False
-    # "person", "agent" or "system" (the server itself), and the key's label.
+    # "person", "agent" or "system" (the server itself); `actor` is the key's label.
     actor_kind: str = "person"
-    actor_label: str = ""
 
 
 class ItemHistoryResponse(BaseModel):
     item_id: str
     changes: list[ItemChangeResponse]
-
-
-class ItemLookupResponse(BaseModel):
-    """find_by_external: the local item for a provider id, or none."""
-
-    item: ItemResponse | None
 
 
 class StatsResponse(BaseModel):
@@ -419,11 +399,24 @@ class ItemsListResponse(BaseModel):
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
-    # Keyset paging: pass next_cursor back as `cursor`; has_more is exact (no guessing at limit).
+    # Keyset paging: pass next_cursor back as `cursor`; truncated is exact (no guessing at limit).
     next_cursor: str | None = None
-    has_more: bool = False
     # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
     statuses: dict[str, dict[str, Any]] | None = None
+    # A text search (find_items text=) adds the facts below; a plain listing leaves them out.
+    searched_sources: list[SearchedSourceResponse] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Live provider results when the local index had nothing (see the `remote` parameter).
+    remote_hits: list[RemoteHitResponse] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    remote_status: dict[str, str] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # When nothing matched: a close spelling that does match, and how many results it has.
+    did_you_mean: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    did_you_mean_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProjectsListResponse(BaseModel):
@@ -562,15 +555,6 @@ class BackendSyncResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class BackendStatusResponse(BaseModel):
-    """Header-icon feed on every page (/api/v1/sources/backend-status)."""
-
-    state: str
-    label: str
-    detail: str
-    last_sync_age: str | None
-
-
 # ---------------------------------------------------------------------------
 # Agent messaging
 # ---------------------------------------------------------------------------
@@ -676,19 +660,6 @@ class UnlinkResponse(BaseModel):
     removed: bool
 
 
-class BackendInfoResponse(BaseModel):
-    """Minimum shape for /api/v1/queries/backend-info; adapters may return additional fields.
-
-    ``model_config = ConfigDict(extra="allow")`` lets per-adapter identity
-    fields (github: repo/owner; azure: org/project; blob: store/path; etc.)
-    ride through without forcing every adapter to update the schema.
-    """
-
-    backend: str
-
-    model_config = ConfigDict(extra="allow")
-
-
 # ---------------------------------------------------------------------------
 # Request models — one BaseModel per handler that used to accept dict[str, Any]
 # or dispatch on a string ``action`` param. Validation lives here so bad input
@@ -761,27 +732,6 @@ class ItemQueryRequest(BaseModel):
         return query, self.source
 
 
-class BulkSnoozeRequest(BaseModel):
-    """POST /api/v1/bulk/snooze."""
-
-    query: ItemQueryRequest
-    until: str
-
-
-class BulkArchiveRequest(BaseModel):
-    """POST /api/v1/bulk/archive."""
-
-    query: ItemQueryRequest
-
-
-class BulkTagRequest(BaseModel):
-    """POST /api/v1/bulk/tag."""
-
-    query: ItemQueryRequest
-    add: list[str] | None = None
-    remove: list[str] | None = None
-
-
 # The MCP-visible action-dispatched handlers (bulk_apply, manage_project,
 # manage_dependency, manage_label) stay on individual `Body(embed=True)`
 # params — the MCP wire format is flat top-level arguments, and a single
@@ -804,19 +754,13 @@ __all__ = [
     "AgentRecvResponse",
     "AgentRegisterResponse",
     "AgentResponse",
-    "BackendInfoResponse",
-    "BackendStatusResponse",
     "BackendSyncResponse",
-    "BulkArchiveRequest",
     "BulkResultResponse",
-    "BulkSnoozeRequest",
-    "BulkTagRequest",
     "ErrorResponse",
     "HealthCheckResponse",
     "ItemDetailResponse",
     "ItemQueryRequest",
     "ItemResponse",
-    "ItemWithSnippetResponse",
     "ItemsListResponse",
     "LinkOkResponse",
     "LinkedItemResponse",
@@ -827,7 +771,6 @@ __all__ = [
     "ProjectsListResponse",
     "RecentActivityResponse",
     "ReviewResponse",
-    "SearchResponse",
     "SkippedItemResponse",
     "SourceCardResponse",
     "SourceStatusResponse",

@@ -23,7 +23,7 @@ def _task(client: TestClient, title: str, due: datetime | None) -> str:  # noqa:
 
 def _overdue_titles(client: TestClient) -> set[str]:  # noqa: F811
     query = urlencode({"text": "is:overdue", "limit": 50})
-    found = client.post(f"/api/v1/queries/search?{query}", headers=H).json()["items"]
+    found = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()["items"]
     return {item["title"] for item in found}
 
 
@@ -51,5 +51,5 @@ def test_undated_future_and_finished_tasks_are_never_overdue(client: TestClient)
     _task(client, "undated", None)
     _task(client, "future", datetime.now(UTC) + timedelta(days=3))
     done = _task(client, "finished", datetime.now(UTC) - timedelta(days=4))
-    client.post(f"/api/v1/items/{done}/done", json={}, headers=H)
+    client.patch(f"/api/v1/items/{done}", json={"done": True}, headers=H)
     assert _overdue_titles(client) == set()

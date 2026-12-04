@@ -1,4 +1,4 @@
-/* Tree (parent/child hierarchy, from /api/v1/tree a level at a time) and Map (dependency columns, from /api/v1/graph map views). */
+/* Tree (parent/child hierarchy, from the tree route a level at a time) and Map (dependency columns, from the graph map views). */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -30,7 +30,7 @@
   function names(list) { return list.map(function (x) { return NM.title(x.title); }).join(", "); }
 
   /* ---------------- tree ---------------- */
-  /* The tree is read one level at a time from /api/v1/tree: the top level first (200 a page),
+  /* The tree is read one level at a time from the tree route: the top level first (200 a page),
      an item's children when it is opened, each with "N more". */
   var TREE_PAGE = 200;
   // A small tree opens fully on first load, as before paging; a large one starts collapsed.
@@ -41,7 +41,7 @@
       if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
     });
   }
-  function treeUrl(extra) { return "/api/v1/tree?limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra; }
+  function treeQuery(extra) { return "limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra; }
   function addPage(slot, d) {
     if (!slot) return { nodes: d.nodes, next: d.next_offset, total: d.total, loose_total: d.loose_total };
     slot.nodes = slot.nodes.concat(d.nodes); slot.next = d.next_offset; slot.total = d.total;
@@ -51,7 +51,7 @@
     if (tree.loading[id]) return Promise.resolve();
     tree.loading[id] = true;
     var have = tree.kids[id], offset = more && have ? have.next : 0;
-    return NM.api(treeUrl("&parent_id=" + encodeURIComponent(id) + "&offset=" + offset)).then(function (d) {
+    return NM.server.graph.tree(treeQuery("&parent_id=" + encodeURIComponent(id) + "&offset=" + offset)).then(function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.nodes);
     }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
@@ -61,13 +61,13 @@
     if (tree.loading.__loose) return Promise.resolve();
     tree.loading.__loose = true;
     var offset = more && tree.loose ? tree.loose.next : 0;
-    return NM.api(treeUrl("&loose=true&offset=" + offset)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
+    return NM.server.graph.tree(treeQuery("&loose=true&offset=" + offset)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
       .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading.__loose = false; render(); });
   }
   function fetchTree(more) {
     var offset = more && tree.top ? tree.top.next : 0, first = !tree.top;
-    return NM.api(treeUrl("&offset=" + offset)).then(function (d) { return { d: d, more: more, first: first }; });
+    return NM.server.graph.tree(treeQuery("&offset=" + offset)).then(function (d) { return { d: d, more: more, first: first }; });
   }
   function paintTree(r) {
     var d = r.d, more = r.more, first = r.first;
@@ -257,12 +257,12 @@
   /* Map: a small graph comes whole (only items with dependencies); a large one as project
      clusters, and a project's own map when one is picked. */
   function loadMap() {
-    var one = project ? NM.api("/api/v1/graph?view=map&project_id=" + encodeURIComponent(project)) : null;
+    var one = project ? NM.server.graph.map(project) : null;
     if (one) return one.then(function (d) { d.project = project; data = d; render(); });
-    return NM.api("/api/v1/graph?clusters=1").then(function (c) {
+    return NM.server.graph.clusters().then(function (c) {
       if (c.total > c.threshold) { clusters = c; data = null; render(); return; }
       clusters = null;
-      return NM.api("/api/v1/graph?view=map").then(function (d) { data = d; render(); });
+      return NM.server.graph.map().then(function (d) { data = d; render(); });
     });
   }
   var refresh = NM.page({
@@ -301,7 +301,7 @@
   document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
   if (kind === "map") {
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
-    NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) {
+    NM.server.projects.list({ include_archived: false, limit: 500 }).then(function (r) {
       var sel = document.getElementById("map-project");
       if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.projects);
     }).catch(function () {});

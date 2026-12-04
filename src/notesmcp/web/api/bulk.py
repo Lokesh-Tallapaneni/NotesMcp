@@ -14,10 +14,7 @@ from notesmcp.operations.serialization import serialize_bulk_result
 from notesmcp.services.guards import require_source
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
-    BulkArchiveRequest,
     BulkResultResponse,
-    BulkSnoozeRequest,
-    BulkTagRequest,
     ItemQueryRequest,
 )
 
@@ -32,48 +29,6 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
 # for the other MCP-visible consolidated verbs (manage_project /
 # manage_dependency / manage_label): action typed as Literal for the
 # 422-before-dispatch win, but arguments stay flat.
-
-
-# HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/snooze")
-async def bulk_snooze(
-    body: BulkSnoozeRequest,
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> BulkResultResponse:
-    """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
-    when = require_when("until", body.until, day=svc.local_day)
-    q, source = body.query.to_domain(svc.local_day)
-    result = await svc.bulk_snooze(query=q, until=when, source=source)
-    return serialize_bulk_result(result)
-
-
-# HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/archive")
-async def bulk_archive(
-    body: BulkArchiveRequest,
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> BulkResultResponse:
-    """Archive every item matching `query`. Skips read-only items per-item."""
-    q, source = body.query.to_domain(svc.local_day)
-    result = await svc.bulk_archive(query=q, source=source)
-    return serialize_bulk_result(result)
-
-
-# HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/tag")
-async def bulk_tag(
-    body: BulkTagRequest,
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> BulkResultResponse:
-    """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
-    q, source = body.query.to_domain(svc.local_day)
-    result = await svc.bulk_tag(
-        query=q,
-        add=tuple(body.add or ()),
-        remove=tuple(body.remove or ()),
-        source=source,
-    )
-    return serialize_bulk_result(result)
 
 
 @router.post(

@@ -32,16 +32,20 @@ def _listed_notes(client: TestClient) -> int:  # noqa: F811
 def _snooze(client: TestClient, item: str) -> None:  # noqa: F811
     until = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     assert (
-        client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H).status_code
+        client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H).status_code
         == 200
     )
 
 
 def test_tasks_in_an_archived_project_are_not_counted(client: TestClient) -> None:  # noqa: F811
-    project = client.post("/api/v1/projects/create", json={"name": "Old"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Old"}, headers=H
+    ).json()["id"]
     _make(client, "in old project", project_id=project)
     _make(client, "free task")
-    client.post("/api/v1/projects/archive", json={"project_id": project}, headers=H)
+    client.post(
+        "/api/v1/projects/manage", json={"action": "archive", "project_id": project}, headers=H
+    )
     assert _counts(client)["tasks"] == _listed_tasks(client) == 1
 
 

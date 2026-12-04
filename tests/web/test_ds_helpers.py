@@ -178,7 +178,7 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
         " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
         " NM.api = (url) => { urls.push(url);"
         " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
-        " return Promise.resolve({ items: rows.slice(at, at + 2), has_more: at + 2 < rows.length,"
+        " return Promise.resolve({ items: rows.slice(at, at + 2), truncated: at + 2 < rows.length,"
         " next_cursor: String(at + 2) }); };"
         " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"
         " return p.load().then(() => ({ ids: p.items.map((r) => r.id), next: p.next, urls })); })()"
@@ -657,7 +657,11 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
     # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
     assert '<form id="create" class="hstack wrap">' in page
-    assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
+    assert (
+        "parent_id: parent || null" in admin
+        and "NM.server.projects.manage(" in admin
+        and 'action: "move"' in admin
+    )
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
 
@@ -707,9 +711,9 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
 @pytest.mark.parametrize(
     ("change", "name", "badge"),
     [
-        ({"actor_kind": "person", "actor_label": "my phone", "actor": "my phone"}, "You", "YO"),
-        ({"actor_kind": "agent", "actor_label": "claude", "actor": "claude"}, "claude", "AI"),
-        ({"actor_kind": "system", "actor_label": "system", "actor": "system"}, "NotesMCP", "NM"),
+        ({"actor_kind": "person", "actor": "my phone"}, "You", "YO"),
+        ({"actor_kind": "agent", "actor": "claude"}, "claude", "AI"),
+        ({"actor_kind": "system", "actor": "system"}, "NotesMCP", "NM"),
     ],
 )
 def test_a_change_is_labelled_by_the_kind_of_actor(
@@ -999,7 +1003,7 @@ def test_the_clipboard_is_written_in_one_place() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:110"], sites
+    assert sites == ["itemactions.js:114"], sites
 
 
 @pytest.mark.parametrize(
@@ -1263,7 +1267,7 @@ def test_no_page_script_asks_for_nav_counts_by_itself() -> None:
         f"{path.name}:{number}"
         for path in sorted(DS.parent.glob("*.js"))
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if 'NM.api("/api/v1/nav/counts")' in line
+        if "NM.server.nav.counts()" in line
     ]
     assert len(offenders) == 1 and offenders[0].startswith("ds.js:"), (
         offenders
@@ -1275,7 +1279,7 @@ _PAGES_BOOT = (
     " NM.api = function (u) { urls.push(u); pending += 1; peak = Math.max(peak, pending);"
     "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=')[1];"
     "     r({ tasks: [o, o + 1], next_offset: o + 2 < 8 ? o + 2 : null, total: 8, truncated: false }); }, 5); }); };"
-    " function urlFor(o) { return '/p?offset=' + o; }"
+    " function urlFor(o) { return NM.api('/p?offset=' + o); }"
 )
 
 

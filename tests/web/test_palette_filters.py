@@ -53,7 +53,9 @@ def test_the_hash_prefix_still_finds_tags(client: TestClient) -> None:  # noqa: 
 
 
 def test_a_project_entry_carries_the_projects_id(client: TestClient) -> None:  # noqa: F811
-    made = client.post("/api/v1/projects/create", json={"name": "Payments revamp"}, headers=H)
+    made = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Payments revamp"}, headers=H
+    )
     project = made.json()["id"]
     for query in ("pay", "project:pay"):
         entries = client.get("/api/v1/palette", params={"q": query}, headers=H).json()["items"]

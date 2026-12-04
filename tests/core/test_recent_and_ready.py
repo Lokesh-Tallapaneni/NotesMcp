@@ -7,6 +7,7 @@ import pytest
 import pytest_asyncio
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.models import ItemQuery
 from notesmcp.core.services import ItemService
 from tests.core.fake_adapter import FakeAdapter
 
@@ -66,7 +67,7 @@ async def test_ready_to_work_excludes_blocked_tasks(svc: ItemService) -> None:
     b = await svc.add_item(title="blocked", is_task=True)
     _c = await svc.add_item(title="free", is_task=True)
     await svc.add_dependency(blocker_id=a.id, blocked_id=b.id)
-    items = await svc.ready_to_work()
+    items = await svc.find_items(ItemQuery(is_task=True, done=False, ready_only=True))
     titles = {i.title for i in items}
     assert "blocker" in titles
     assert "free" in titles
@@ -78,7 +79,7 @@ async def test_ready_to_work_includes_task_after_blocker_done(svc: ItemService) 
     b = await svc.add_item(title="B", is_task=True)
     await svc.add_dependency(blocker_id=a.id, blocked_id=b.id)
     await svc.mark_done(a.id)
-    items = await svc.ready_to_work()
+    items = await svc.find_items(ItemQuery(is_task=True, done=False, ready_only=True))
     assert "B" in {i.title for i in items}
 
 
@@ -86,7 +87,7 @@ async def test_ready_to_work_excludes_notes_and_done(svc: ItemService) -> None:
     _note = await svc.add_item(title="note", is_task=False)
     t = await svc.add_item(title="task", is_task=True)
     await svc.mark_done(t.id)
-    items = await svc.ready_to_work()
+    items = await svc.find_items(ItemQuery(is_task=True, done=False, ready_only=True))
     titles = {i.title for i in items}
     assert "note" not in titles
     assert "task" not in titles

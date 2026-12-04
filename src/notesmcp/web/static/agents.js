@@ -12,7 +12,7 @@
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="n nums s-4bdfdaa">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
   function fetchAgents() {
-    return Promise.all([NM.api("/api/v1/agents/list"), NM.api("/api/v1/agents/connected-keys"), NM.api("/api/v1/agents/thread?limit=30"), NM.api("/api/v1/agents/rules")]);
+    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules()]);
   }
   function paintAgents(r) {
     var d = r[0], k = r[1], now = Date.now(), thread = r[2].messages.slice().reverse(), rules = r[3].rules;
@@ -54,7 +54,7 @@
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;
     var box = e.target, want = box.checked;
-    NM.api("/api/v1/agents/rules", { body: { rule: rule, enabled: want } }).then(function () { $("rules-err").textContent = ""; NM.toast(want ? "Rule on" : "Rule off"); }).catch(function (err) { box.checked = !want; $("rules-err").textContent = err.message; });
+    NM.server.agents.setRule(rule, want).then(function () { $("rules-err").textContent = ""; NM.toast(want ? "Rule on" : "Rule off"); }).catch(function (err) { box.checked = !want; $("rules-err").textContent = err.message; });
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "thread-form") return;
@@ -62,7 +62,7 @@
     var input = $("thread-text"), text = input.value.trim();
     if (!text) { $("thread-err").textContent = "Type a message first."; return; }
     $("thread-err").textContent = "";
-    NM.api("/api/v1/agents/broadcast", { body: { body: text } }).then(function (r) {
+    NM.server.agents.broadcast(text).then(function (r) {
       if (!r.sent_to.length) { $("thread-err").textContent = "No agent has registered yet, so nobody received it."; return; }
       input.value = "";
       return loadAgents();

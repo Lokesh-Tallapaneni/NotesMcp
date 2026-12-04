@@ -26,9 +26,11 @@ def _loose(mode: str) -> dict[str, Any]:
 
 
 def _setup(client: TestClient, mode: str = "report") -> tuple[str, str]:  # noqa: F811
-    project = client.post("/api/v1/projects/create", json={"name": "Hist"}, headers=H).json()["id"]
+    project = client.post(
+        "/api/v1/projects/manage", json={"action": "create", "name": "Hist"}, headers=H
+    ).json()["id"]
     body = {"project_id": project, "definition": _loose(mode)}
-    made = client.post("/api/v1/record-types", json=body, headers=H)
+    made = client.post("/api/v1/record-types/manage", json={"action": "define", **body}, headers=H)
     assert made.status_code == 200, made.text
     return str(project), str(made.json()["id"])
 
@@ -47,7 +49,11 @@ def test_versions_list_every_save_newest_first(client: TestClient) -> None:  # n
     project, type_id = _setup(client)
     edited = _loose("report")
     edited["fields"].append({"name": "note", "kind": "text"})
-    client.post(f"/api/v1/record-types/{type_id}", json={"definition": edited}, headers=H)
+    client.post(
+        "/api/v1/record-types/manage",
+        json={"action": "edit", "type_id": type_id, "definition": edited},
+        headers=H,
+    )
     versions = _get(client, "versions", project_id=project, type_name="Loose").json()["versions"]
     assert [v["version"] for v in versions] == [2, 1]
     assert versions[0]["summary"] == "Added field note"
@@ -72,14 +78,10 @@ def test_a_rejected_write_is_logged_and_can_be_dismissed(client: TestClient) -> 
     assert log["total"] == 1
     entry = log["entries"][0]
     assert entry["payload"]["values"] == {"n": -1} and entry["errors"][0]["rule"] == "minimum"
-    dismiss = client.post(
-        f"/api/v1/record-history/failures/{entry['id']}/dismiss", json={}, headers=H
-    )
+    dismiss = client.delete(f"/api/v1/record-history/failures/{entry['id']}", headers=H)
     assert dismiss.status_code == 200
     assert _get(client, "failures", project_id=project).json()["total"] == 0
-    again = client.post(
-        f"/api/v1/record-history/failures/{entry['id']}/dismiss", json={}, headers=H
-    )
+    again = client.delete(f"/api/v1/record-history/failures/{entry['id']}", headers=H)
     assert again.status_code == 404
 
 
@@ -87,13 +89,23 @@ def test_the_mode_switch_is_refused_while_records_break_the_type(client: TestCli
     project, type_id = _setup(client)
     bad = _write(client, project, {"n": -1}).json()["record"]["id"]
     refused = client.post(
-        f"/api/v1/record-types/{type_id}/mode", json={"mode": "enforce"}, headers=H
+        "/api/v1/record-types/manage",
+        json={"action": "mode", "type_id": type_id, "mode": "enforce"},
+        headers=H,
     )
     assert refused.status_code == 409 and "1 record" in refused.json()["message"]
     _write(client, project, {"n": 4}, record_id=bad)
-    done = client.post(f"/api/v1/record-types/{type_id}/mode", json={"mode": "enforce"}, headers=H)
+    done = client.post(
+        "/api/v1/record-types/manage",
+        json={"action": "mode", "type_id": type_id, "mode": "enforce"},
+        headers=H,
+    )
     assert done.status_code == 200 and done.json()["mode"] == "enforce"
-    wrong = client.post(f"/api/v1/record-types/{type_id}/mode", json={"mode": "loud"}, headers=H)
+    wrong = client.post(
+        "/api/v1/record-types/manage",
+        json={"action": "mode", "type_id": type_id, "mode": "loud"},
+        headers=H,
+    )
     assert wrong.status_code == 422
 
 
@@ -107,11 +119,11 @@ def test_a_read_only_key_can_read_the_history_but_not_change_anything(
     failures = client.get(f"/api/v1/record-history/failures?project_id={project}", headers=reader)
     assert failures.status_code == 200
     entry = failures.json()["entries"][0]["id"]
-    dismiss = client.post(
-        f"/api/v1/record-history/failures/{entry}/dismiss", json={}, headers=reader
-    )
+    dismiss = client.delete(f"/api/v1/record-history/failures/{entry}", headers=reader)
     assert dismiss.status_code == 403
     mode = client.post(
-        f"/api/v1/record-types/{type_id}/mode", json={"mode": "report"}, headers=reader
+        "/api/v1/record-types/manage",
+        json={"action": "mode", "type_id": type_id, "mode": "report"},
+        headers=reader,
     )
     assert mode.status_code == 403

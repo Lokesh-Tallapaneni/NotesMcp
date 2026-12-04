@@ -24,7 +24,7 @@ def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post(f"{P}/dependencies/{op}", json=body, headers=H)
+    return client.post(f"{P}/dependencies/manage", json={"action": op, **body}, headers=H)
 
 
 # --- links of an unknown item ------------------------------------------------------------
@@ -75,9 +75,9 @@ def _found(client: TestClient, params: dict[str, str]) -> set[str]:  # noqa: F81
 def test_an_archived_blocker_leaves_the_task_ready_not_blocked(client: TestClient) -> None:  # noqa: F811
     blocker, task = _make(client, "Blocker"), _make(client, "Task")
     _dep(client, "add", blocker, task)
-    client.post(f"{P}/items/{blocker}/archive", json={}, headers=H)
+    client.patch(f"{P}/items/{blocker}", json={"archived": True}, headers=H)
     assert task in _found(client, {"ready_only": "true", "is_task": "true"})
-    search = client.get(f"{P}/queries/search", params={"text": "Task is:blocked"}, headers=H)
+    search = client.get(f"{P}/queries/find-items", params={"text": "Task is:blocked"}, headers=H)
     assert task not in {str(i["id"]) for i in search.json()["items"]}
 
 
@@ -85,7 +85,7 @@ def test_a_live_blocker_keeps_the_task_blocked_and_not_ready(client: TestClient)
     blocker, task = _make(client, "Blocker"), _make(client, "Task")
     _dep(client, "add", blocker, task)
     assert task not in _found(client, {"ready_only": "true", "is_task": "true"})
-    search = client.get(f"{P}/queries/search", params={"text": "Task is:blocked"}, headers=H)
+    search = client.get(f"{P}/queries/find-items", params={"text": "Task is:blocked"}, headers=H)
     assert task in {str(i["id"]) for i in search.json()["items"]}
 
 
@@ -96,27 +96,37 @@ def _project(client: TestClient, name: str, parent: str | None = None) -> str:  
     body: dict[str, object] = {"name": name}
     if parent:
         body["parent_id"] = parent
-    return str(client.post(f"{P}/projects/create", json=body, headers=H).json()["id"])
+    return str(
+        client.post(f"{P}/projects/manage", json={"action": "create", **body}, headers=H).json()[
+            "id"
+        ]
+    )
 
 
 def test_move_with_an_empty_parent_moves_the_project_to_the_root(client: TestClient) -> None:  # noqa: F811
     parent = _project(client, "Parent")
     child = _project(client, "Child", parent)
-    r = client.post(f"{P}/projects/move", json={"project_id": child, "parent_id": ""}, headers=H)
+    r = client.post(
+        f"{P}/projects/manage",
+        json={"action": "move", "project_id": child, "parent_id": ""},
+        headers=H,
+    )
     assert r.status_code == 200
 
 
 def test_move_to_a_parent_that_does_not_exist_is_still_not_found(client: TestClient) -> None:  # noqa: F811
     child = _project(client, "Child")
     r = client.post(
-        f"{P}/projects/move", json={"project_id": child, "parent_id": "NOPE"}, headers=H
+        f"{P}/projects/manage",
+        json={"action": "move", "project_id": child, "parent_id": "NOPE"},
+        headers=H,
     )
     assert r.status_code == 404
 
 
 def test_bulk_move_with_an_empty_project_matches_null(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Tagged")
-    added = client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["bulk-root"]}, headers=H)
+    added = client.patch(f"{P}/items/{item}", json={"add_tags": ["bulk-root"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
     null = client.post(
         f"{P}/bulk/apply",
@@ -143,7 +153,7 @@ def test_renaming_a_tag_logs_one_activity_entry(client: TestClient) -> None:  # 
     first = _make(client, "One")
     second = _make(client, "Two")
     for item in (first, second):
-        client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["rename-me"]}, headers=H)
+        client.patch(f"{P}/items/{item}", json={"add_tags": ["rename-me"]}, headers=H)
     client.post(
         f"{P}/tags/manage",
         json={"action": "rename", "name": "rename-me", "new_name": "renamed"},
@@ -200,15 +210,19 @@ def test_accepting_a_refused_request_entry_is_a_conflict(client: TestClient) -> 
 
 def test_a_search_hit_lists_the_item_tag_ids(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Findable zebra note")
-    added = client.post(f"{P}/tags/add", json={"item_id": item, "tags": ["striped"]}, headers=H)
+    added = client.patch(f"{P}/items/{item}", json={"add_tags": ["striped"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
-    hits = client.get(f"{P}/queries/search", params={"text": "zebra"}, headers=H).json()["items"]
+    hits = client.get(f"{P}/queries/find-items", params={"text": "zebra"}, headers=H).json()[
+        "items"
+    ]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[tag_id]]
 
 
 def test_an_untagged_search_hit_has_no_tag_ids(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Findable giraffe note")
-    hits = client.get(f"{P}/queries/search", params={"text": "giraffe"}, headers=H).json()["items"]
+    hits = client.get(f"{P}/queries/find-items", params={"text": "giraffe"}, headers=H).json()[
+        "items"
+    ]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[]]
 
 
@@ -222,7 +236,7 @@ def test_syncing_an_unconfigured_source_is_a_clear_400(client: TestClient) -> No
 
 
 def test_syncing_the_local_source_still_works(client: TestClient) -> None:  # noqa: F811
-    r = client.post(f"{P}/sources/sync-source", json={"name": "local"}, headers=H)
+    r = client.post(f"{P}/sources/sync", json={"source": "local"}, headers=H)
     assert r.status_code == 200
 
 
@@ -254,16 +268,16 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
 
 def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Still here")
-    client.post(f"{P}/items/{item}/done", json={}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"done": True}, headers=H)
     events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
     assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
 
 
 def test_activity_marks_an_item_that_is_gone_as_not_openable(client: TestClient) -> None:  # noqa: F811
     gone = _make(client, "Will vanish")
-    client.post(f"{P}/items/{gone}/done", json={}, headers=H)
+    client.patch(f"{P}/items/{gone}", json={"done": True}, headers=H)
     kept = _make(client, "Stays")
-    client.post(f"{P}/items/{kept}/done", json={}, headers=H)
+    client.patch(f"{P}/items/{kept}", json={"done": True}, headers=H)
     cache = client.app.state.service.cache
 
     async def drop() -> None:

@@ -60,7 +60,7 @@ def test_p29_route_does_not_overfetch_earlier_pages(
         return await real(text, limit=limit, offset=offset, source=source, filters=filters)
 
     monkeypatch.setattr(cache, "search_items_with_snippets", spy)
-    client.post("/api/v1/queries/search?text=x&limit=10&offset=400", headers=HEADERS)
+    client.get("/api/v1/queries/find-items?text=x&limit=10&offset=400", headers=HEADERS)
     assert seen == [(11, 400)]
 
 
@@ -85,16 +85,16 @@ async def test_p28_search_filters_respect_scope(cache: UnifiedCache) -> None:
 def test_p28_search_filters_narrow_the_matches(client: TestClient) -> None:
     for title, task in (("needle task", True), ("needle note", False)):
         client.post("/api/v1/items", json={"title": title, "is_task": task}, headers=HEADERS)
-    both = client.post("/api/v1/queries/search?text=needle", headers=HEADERS).json()["items"]
+    both = client.get("/api/v1/queries/find-items?text=needle", headers=HEADERS).json()["items"]
     assert {i["title"] for i in both} == {"needle task", "needle note"}
-    mine = client.post("/api/v1/queries/search?text=needle%20assigned:me", headers=HEADERS).json()[
-        "items"
-    ]
+    mine = client.get(
+        "/api/v1/queries/find-items?text=needle%20assigned:me", headers=HEADERS
+    ).json()["items"]
     assert mine == []
 
 
 def test_p25_search_says_which_sources_were_searched(client: TestClient) -> None:
-    body = client.post("/api/v1/queries/search?text=anything", headers=HEADERS).json()
+    body = client.get("/api/v1/queries/find-items?text=anything", headers=HEADERS).json()
     assert body["searched_sources"] == [
         {"name": "local", "state": "ok", "last_sync_age_secs": None}
     ]
@@ -131,7 +131,7 @@ def test_p25_search_flags_failing_and_stale_sources() -> None:
         )
 
     client = TestClient(create_app(service=asyncio.run(build())))
-    body = client.post("/api/v1/queries/search?text=x", headers=HEADERS).json()
+    body = client.get("/api/v1/queries/find-items?text=x", headers=HEADERS).json()
     by_name = {s["name"]: s for s in body["searched_sources"]}
     assert by_name["github"]["state"] == "failing"
     assert by_name["github"]["last_sync_age_secs"] >= 3 * 3600 - 5

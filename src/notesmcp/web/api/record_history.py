@@ -54,7 +54,7 @@ async def record_failures(
     return await record_history.list_failures(agg, project_id, type_name, limit=limit)
 
 
-@router.post("/failures/{failure_id}/dismiss", dependencies=[needs_scope("write")])
+@router.delete("/failures/{failure_id}", dependencies=[needs_scope("write")])
 async def dismiss_record_failure(agg: _Agg, failure_id: str) -> dict[str, bool]:
     """Remove one entry from the failure log."""
     await record_history.dismiss_failure(agg, failure_id)

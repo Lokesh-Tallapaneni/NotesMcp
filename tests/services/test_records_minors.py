@@ -220,13 +220,15 @@ async def test_a_cursor_only_works_for_the_query_that_made_it(agg: AggregatorSer
     for index in range(3):
         await _write(agg, project, "Job", {"title": f"t{index}", "company": company})
     first = await record_reads.find_records(agg, project, "Job", limit=1)
-    assert first["next"] is not None
+    assert first["next_cursor"] is not None and first["truncated"] is True
     other = [RecordFilter("status", "eq", "applied")]
     assert await _rules(
-        record_reads.find_records(agg, project, "Job", filters=other, cursor=first["next"])
+        record_reads.find_records(agg, project, "Job", filters=other, cursor=first["next_cursor"])
     ) == ["invalid_cursor"]
-    again = await record_reads.find_records(agg, project, "Job", limit=1, cursor=first["next"])
-    assert again["shown"] == 1
+    again = await record_reads.find_records(
+        agg, project, "Job", limit=1, cursor=first["next_cursor"]
+    )
+    assert len(again["rows"]) == 1
 
 
 async def test_a_reference_repeated_in_a_list_is_looked_up_once(

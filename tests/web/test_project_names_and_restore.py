@@ -13,6 +13,11 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _post(client: TestClient, path: str, **body: Any):  # noqa: F811
+    if path == "list":
+        archived = "true" if body.get("include_archived") else "false"
+        return client.get(f"/api/v1/projects?include_archived={archived}", headers=H)
+    if path in {"create", "rename", "move", "archive"}:
+        path, body = "manage", {"action": path, **body}
     return client.post(f"/api/v1/projects/{path}", json=body, headers=H)
 
 
@@ -116,9 +121,9 @@ def test_the_projects_page_restores_with_undo_and_shows_refusals_inline() -> Non
     admin = (
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "admin.js"
     ).read_text(encoding="utf-8")
-    assert "data-restore-project" in admin and "/api/v1/projects/unarchive" in admin
+    assert "data-restore-project" in admin and "NM.server.projects.unarchive(" in admin
     restore = admin[admin.index('t.closest("[data-restore-project]")') :]
     restore = restore[: restore.index("return;\n    }")]
-    assert "NM.toast(" in restore and "/api/v1/projects/archive" in restore
+    assert "NM.toast(" in restore and 'action: "archive"' in restore
     assert "fail(err)" in restore
     assert "data-archive-ask" in admin  # archiving still asks first

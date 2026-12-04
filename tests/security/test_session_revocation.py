@@ -124,9 +124,8 @@ def test_sign_out_everywhere_revokes_every_browser(remote: TestClient) -> None:
     remote.cookies.clear()
     phone = _sign_in(remote)
     remote.cookies.clear()
-    r = remote.post(
-        "/api/v1/settings/sessions/revoke",
-        json={},
+    r = remote.delete(
+        "/api/v1/settings/sessions",
         headers={
             **_with_cookie(phone),
             "x-csrf-token": csrf_token(phone, master_key=PASSPHRASE),
@@ -142,7 +141,7 @@ def test_sign_out_everywhere_revokes_every_browser(remote: TestClient) -> None:
 def test_sign_out_everywhere_needs_a_session_or_an_admin_key(remote: TestClient) -> None:
     owner = _sign_in(remote)
     remote.cookies.clear()
-    r = remote.post("/api/v1/settings/sessions/revoke", json={}, headers=H)
+    r = remote.delete("/api/v1/settings/sessions", headers=H)
     assert r.status_code == 401
     assert remote.get(API, headers=_with_cookie(owner)).status_code == 200
 

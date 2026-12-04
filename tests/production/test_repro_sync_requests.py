@@ -55,7 +55,6 @@ def _post_with_deadline(client: TestClient, path: str, json: dict, deadline: flo
     ("path", "payload"),
     [
         ("/api/v1/sources/sync", {"source": "slow"}),
-        ("/api/v1/sources/sync-source", {"name": "slow"}),
     ],
 )
 def test_p19_single_source_sync_returns_while_the_sync_is_still_running(

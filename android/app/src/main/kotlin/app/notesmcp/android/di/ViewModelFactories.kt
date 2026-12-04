@@ -108,15 +108,14 @@ fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory
 
 fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
-        val pins = readRepository.pins()
+        val detail = readRepository.item(itemId)
         ItemActionsViewModel(
             itemId = itemId,
             editor = itemEditor,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
-            pinned = pins.observe().map { it?.value?.contains(itemId) == true },
-            source = readRepository.item(itemId).observe().map { it?.value?.source },
-            refreshPins = { pins.refresh() }
+            pinned = detail.observe().map { it?.value?.pinned == true },
+            source = detail.observe().map { it?.value?.source }
         )
     }
 }

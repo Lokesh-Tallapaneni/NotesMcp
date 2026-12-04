@@ -28,20 +28,6 @@ def test_fake_adapter_returns_backend_info() -> None:
     assert isinstance(info["identity"], dict)
 
 
-def test_item_service_backend_info_delegates_to_adapter() -> None:
-    async def _go() -> BackendInfo:
-        a = FakeAdapter()
-        await a.open()
-        await a.migrate()
-        svc = ItemService(adapter=a)
-        return await svc.backend_info()
-
-    info = asyncio.run(_go())
-    assert info["backend"] == "fake"
-    assert info["is_remote"] is False
-    assert isinstance(info["identity"], dict)
-
-
 def test_item_service_sync_delegates_to_adapter() -> None:
     """ItemService.sync() passes through to the adapter's sync()."""
     sync_called = False

@@ -13,13 +13,22 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient, name: str) -> str:  # noqa: F811
-    return str(client.post("/api/v1/projects/create", json={"name": name}, headers=H).json()["id"])
+    return str(
+        client.post(
+            "/api/v1/projects/manage", json={"action": "create", "name": name}, headers=H
+        ).json()["id"]
+    )
 
 
 def _define(client: TestClient, project: str, types: dict[str, Any], *names: str) -> None:  # noqa: F811
     for name in names:
         body = {"project_id": project, "definition": types[name].to_json()}
-        assert client.post("/api/v1/record-types", json=body, headers=H).status_code == 200
+        assert (
+            client.post(
+                "/api/v1/record-types/manage", json={"action": "define", **body}, headers=H
+            ).status_code
+            == 200
+        )
 
 
 def _write(client: TestClient, project: str, type_name: str, values: dict) -> str:  # noqa: F811
@@ -63,18 +72,22 @@ def test_a_search_finds_records_in_any_project_by_their_text(client: TestClient)
 def test_a_search_is_limited_and_says_how_many_matched(client: TestClient) -> None:  # noqa: F811
     _world(client)
     found = _search(client, "e", limit=2)
-    assert found["shown"] == 2 and found["total"] > 2
+    assert len(found["rows"]) == 2 and found["total"] > 2 and found["truncated"] is True
 
 
 def test_a_blank_or_unmatched_search_returns_nothing(client: TestClient) -> None:  # noqa: F811
     _world(client)
-    assert _search(client, "zebra") == {"total": 0, "shown": 0, "rows": []}
+    assert _search(client, "zebra") == {"total": 0, "truncated": False, "rows": []}
     assert _search(client, "%20%20")["rows"] == []
 
 
 def test_an_archived_record_does_not_turn_up(client: TestClient) -> None:  # noqa: F811
     world = _world(client)
-    client.post(f"/api/v1/records/{world['dune']}/archive", json={}, headers=H)
+    client.post(
+        "/api/v1/records/manage",
+        json={"action": "archive", "record_id": f"{world['dune']}"},
+        headers=H,
+    )
     assert _search(client, "dune")["rows"] == []
 
 
@@ -82,7 +95,9 @@ def test_a_record_in_a_type_with_no_text_fields_is_never_a_result(client: TestCl
     project = _project(client, "Numbers")
     definition = {"name": "Count", "purpose": "", "fields": [{"name": "n", "kind": "number"}]}
     client.post(
-        "/api/v1/record-types", json={"project_id": project, "definition": definition}, headers=H
+        "/api/v1/record-types/manage",
+        json={"action": "define", "project_id": project, "definition": definition},
+        headers=H,
     )
     client.post(
         "/api/v1/records",
