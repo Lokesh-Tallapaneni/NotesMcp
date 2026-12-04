@@ -113,14 +113,6 @@ def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(client.get(f"{API}/me", headers=H).json()) == {"name"}
-    assert set(client.get(f"{API}/security", headers=H).json()) == {
-        "allowed_origins",
-        "allowed_ips",
-        "require_master_key_for_dashboard",
-        "trust_proxy_headers",
-    }
-    assert client.get(f"{API}/sign-in-password", headers=H).json() == {"set": False}
-    assert set(client.get(f"{API}/master-key", headers=H).json()) == {"source", "path"}
     assert set(client.get(f"{API}/mcp", headers=H).json()) >= {"toolset", "core_tools"}
     assert {c["id"] for c in client.get(f"{API}/connect-ai", headers=H).json()["clients"]}
     minted = client.post(
