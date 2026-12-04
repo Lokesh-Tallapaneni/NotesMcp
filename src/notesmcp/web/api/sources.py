@@ -174,7 +174,8 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
         "Inspect configured sources at three detail levels via one tool.\n"
         "- detail=summary (default): every source's name/identity/is_remote/"
         "items_total/assigned_to_me/last_sync_age_secs/state (ok, stale, failing, not_configured)\n"
-        "- detail=status: one source's diagnostic snapshot (needs name; no API call)\n"
+        "- detail=status: one source's diagnostic snapshot (needs name; no API call; "
+        "items_total and error are the card names)\n"
         "- detail=health: force a live API ping for one source (needs name)\n"
         "Example: overview → {}; ping github → {detail: 'health', name: 'github'}."
     ),

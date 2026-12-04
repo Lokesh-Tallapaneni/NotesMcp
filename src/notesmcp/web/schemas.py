@@ -123,10 +123,10 @@ class SourceStatusResponse(BaseModel):
 
     name: str
     last_sync_at: IsoDatetimeOpt
-    items_cached: int
+    items_total: int
     ratelimit_remaining: int | None
     ratelimit_resets_at: IsoDatetimeOpt
-    last_error: str | None
+    error: str | None
     next_retry_after: IsoDatetimeOpt
     warnings: list[str] = []
 

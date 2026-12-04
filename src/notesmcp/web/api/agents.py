@@ -52,7 +52,6 @@ from notesmcp.web.deps import (
     get_cache_and_wake,
     get_event_publisher,
     get_identity,
-    needs_scope,
 )
 from notesmcp.web.schemas import (
     AgentBroadcastResponse,
@@ -315,12 +314,19 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
 )
 async def agent_list_messages(
     request: Request,
-    with_prefix: str,
+    with_prefix: str | None = None,
     limit: int = 50,
     before_message_id: str | None = None,
 ) -> AgentMessagesHistoryResponse:
-    """Paged history of the (you, with_prefix) thread."""
+    """Paged history of the (you, with_prefix) thread; without with_prefix, all agents (admin)."""
     cache, _ = get_cache_and_wake(request)
+    if with_prefix is None:
+        require_scope("admin")
+        everyone = await msg_recent_messages(cache, limit=limit)
+        return AgentMessagesHistoryResponse(
+            messages=[AgentMessageResponse(**asdict(m)) for m in everyone],
+            next_cursor=everyone[-1].id if everyone else None,
+        )
     msgs = await msg_list_messages(
         cache,
         prefix=get_identity(request),
@@ -331,17 +337,6 @@ async def agent_list_messages(
     return AgentMessagesHistoryResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
         next_cursor=msgs[-1].id if msgs else before_message_id,
-    )
-
-
-@router.get("/thread", dependencies=[needs_scope("admin")])
-async def agent_thread(request: Request, limit: int = 50) -> AgentMessagesHistoryResponse:
-    """The newest messages between all agents, for the Agents page (admin only; not an MCP tool)."""
-    cache, _ = get_cache_and_wake(request)
-    msgs = await msg_recent_messages(cache, limit=limit)
-    return AgentMessagesHistoryResponse(
-        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
-        next_cursor=msgs[-1].id if msgs else None,
     )
 
 

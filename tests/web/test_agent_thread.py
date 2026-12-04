@@ -1,4 +1,4 @@
-"""GET /api/v1/agents/messages without with_prefix: the admin view of what agents say to each other."""
+"""GET /api/v1/agents/messages without with_prefix: the admin view of all agent messages."""
 
 from __future__ import annotations
 

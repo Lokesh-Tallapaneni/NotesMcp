@@ -111,10 +111,10 @@ def serialize_source_status(s: SourceStatus) -> SourceStatusResponse:
     return SourceStatusResponse(
         name=s.name,
         last_sync_at=s.last_sync_at,
-        items_cached=s.items_cached,
+        items_total=s.items_cached,
         ratelimit_remaining=s.ratelimit_remaining,
         ratelimit_resets_at=s.ratelimit_resets_at,
-        last_error=s.last_error,
+        error=s.last_error,
         next_retry_after=s.next_retry_after,
         warnings=list(s.warnings),
     )

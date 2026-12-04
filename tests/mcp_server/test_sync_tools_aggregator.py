@@ -151,8 +151,8 @@ async def test_sync_status_routes_through_aggregator(
 ) -> None:
     status = (await _STATUS_OPS[name](svc_all_sources)).model_dump()
     assert status["name"] == name
-    assert status["items_cached"] == 7
-    assert status["last_error"] is None
+    assert status["items_total"] == 7
+    assert status["error"] is None
 
 
 @pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
