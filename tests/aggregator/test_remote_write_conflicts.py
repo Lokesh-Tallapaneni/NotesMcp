@@ -79,3 +79,30 @@ async def test_a_stale_local_assignee_is_refused_and_a_fresh_one_applies(
     fresh = await _current(cache, "L1")
     await svc.set_assignee(ItemId("L1"), "bob", expected_updated_at=fresh)
     assert await cache.get_assignees(["L1"]) == {"L1": "bob"}
+
+
+async def test_a_retried_keyed_comment_replays_after_the_item_moved_on(
+    cache: UnifiedCache,
+) -> None:
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    seen = await _current(cache, "R1")
+    await svc.add_comment(ItemId("R1"), "hi", idempotency_key="k1", expected_updated_at=seen)
+    conn = cache._require_conn()
+    await conn.execute(
+        "UPDATE items SET updated_at = ? WHERE id = 'R1'", ("2099-01-01T00:00:00+00:00",)
+    )
+    await svc.add_comment(ItemId("R1"), "hi", idempotency_key="k1", expected_updated_at=seen)
+    assert len(gh.calls) == 1
+
+
+async def test_a_stale_first_keyed_comment_is_refused_without_a_provider_call(
+    cache: UnifiedCache,
+) -> None:
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    with pytest.raises(StaleWriteError):
+        await svc.add_comment(ItemId("R1"), "hi", idempotency_key="k2", expected_updated_at=STALE)
+    assert gh.calls == []
