@@ -304,6 +304,7 @@
     <string name="sources_stale">Stale</string>
     <string name="sources_failing">Sync failing</string>
     <string name="sources_needs_setup">Needs setup</string>
+    <string name="sources_not_synced_yet">Not synced yet</string>
     <string name="archive_title">Archive</string>
     <string name="archive_empty">Nothing archived.</string>
     <string name="activity_title">Activity</string>

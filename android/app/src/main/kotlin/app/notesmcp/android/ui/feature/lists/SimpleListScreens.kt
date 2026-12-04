@@ -302,6 +302,7 @@ private fun sourceState(source: SourceSummary): SourceState {
         source.unconfigured -> SourceState(false, R.string.sources_needs_setup)
         source.health == "red" || source.error != null -> SourceState(false, R.string.sources_failing)
         source.health == "amber" || source.health == "yellow" -> SourceState(false, R.string.sources_stale)
+        source.health == "grey" -> SourceState(false, R.string.sources_not_synced_yet)
         !source.isRemote -> SourceState(true, R.string.sources_local)
         else -> SourceState(true, synced.first, synced.second)
     }

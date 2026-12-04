@@ -82,6 +82,7 @@ class OneNamePerFactMapperTest {
         assertFalse(ok.unconfigured)
         assertEquals("amber", card("stale").health)
         assertEquals("red", card("failing").health)
+        assertEquals("grey", card("never_synced").health)
         val unset = card("not_configured")
         assertTrue(unset.unconfigured)
         assertEquals("green", card("ok", remote = false).health)

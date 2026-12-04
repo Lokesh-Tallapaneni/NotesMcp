@@ -225,7 +225,8 @@ class ReadRepository(
                     it.unconfigured ||
                         it.error != null ||
                         it.health == "red" ||
-                        it.health == "amber"
+                        it.health == "amber" ||
+                        it.health == "grey"
                 },
                 due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
             )

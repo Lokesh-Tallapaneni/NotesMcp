@@ -178,6 +178,7 @@ private const val STATE_NOT_CONFIGURED = "not_configured"
 private fun SourceDto.healthLight() = when (state) {
     "failing" -> "red"
     "stale" -> "amber"
+    "never_synced" -> "grey"
     else -> "green"
 }
 
