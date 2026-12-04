@@ -89,7 +89,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(mapped) == {"view", "nodes", "blocks", "total"} and mapped["total"] == 2
     clusters = client.get(f"{API}/graph?clusters=1", headers=H).json()
     assert set(clusters) == {"view", "total", "threshold", "clusters"}
-    tree = client.get(f"{API}/tree", headers=H).json()
+    tree = client.get(f"{API}/tree?loose=true", headers=H).json()
     assert [n["title"] for n in tree["nodes"]] == ["Blocked", "Blocker"]
     items = client.get(f"{API}/palette?q=Block", headers=H).json()["items"]
     assert any(i["kind"] == "item" and "id" in i for i in items)
