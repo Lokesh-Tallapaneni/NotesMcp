@@ -69,6 +69,8 @@ class _Delta:
     completed: list[dict[str, Any]] = field(default_factory=list)
     # True when there was no usable token: completions since the last run are unknown.
     from_scratch: bool = False
+    # Stored only after the run that applies this delta has finished.
+    next_token: str | None = None
 
 
 class TodoistSource(BaseSource):
@@ -134,6 +136,7 @@ class TodoistSource(BaseSource):
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        delta = _Delta()
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             delta = await self._read_delta()
@@ -161,6 +164,8 @@ class TodoistSource(BaseSource):
                 state.upserted += upserted
                 state.deleted += deleted
         if state.result.outcome == "ok":
+            if delta.next_token:
+                await self._cache.set_sync_checkpoint(f"{self.name}:sync_token", delta.next_token)
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
@@ -170,7 +175,8 @@ class TodoistSource(BaseSource):
 
         A full sync lists only active tasks, so deletions (``is_deleted``) and completions
         (``checked``) are only reported by a sync from the previous token. The token is kept
-        per source, taken before the full sync so a change in between is seen next time. A
+        per source, read before the full sync so a change in between is seen next time, and
+        saved by ``sync`` only once the run has finished, so a failed run is replayed. A
         rejected token is dropped and the run starts from scratch, once.
         """
         key = f"{self.name}:sync_token"
@@ -182,11 +188,10 @@ class TodoistSource(BaseSource):
             await self._cache.clear_sync_checkpoints(self.name)
             token = None
             delta = await self._client.sync(sync_token="*", resource_types=["items"])
-        new_token = delta.get("sync_token")
-        if isinstance(new_token, str) and new_token:
-            await self._cache.set_sync_checkpoint(key, new_token)
+        fresh = delta.get("sync_token")
+        next_token = fresh if isinstance(fresh, str) and fresh else None
         if token is None:
-            return _Delta(from_scratch=True)
+            return _Delta(from_scratch=True, next_token=next_token)
         items = [t for t in delta.get("items", []) or [] if isinstance(t, dict)]
         removed = await remove_reported_deleted(
             self._cache,
@@ -194,7 +199,7 @@ class TodoistSource(BaseSource):
             external_ids=(str(t["id"]) for t in items if t.get("is_deleted")),
         )
         completed = [t for t in items if not t.get("is_deleted") and _is_done(t)]
-        return _Delta(deleted=removed, completed=completed)
+        return _Delta(deleted=removed, completed=completed, next_token=next_token)
 
     async def _settle_unlisted(self, listed: set[str], identity: str | None) -> tuple[int, int]:
         """Read each open cached task the full sync did not list: completed or deleted upstream.
