@@ -223,7 +223,7 @@ class ReadRepositoryTest {
     @Test
     fun insightsJoinStatsWithProjectNames() = runBlocking {
         routes["/api/v1/queries/stats"] = ok(fixture("queries_stats"))
-        routes["/api/v1/projects/list"] = ok(fixture("projects_list"))
+        routes["/api/v1/projects"] = ok(fixture("projects_list"))
         val insights = reads.insights()
         insights.refresh()
         assertTrue(insights.observe().first()!!.value.byProject.any { it.projectName == "Payments revamp" })
@@ -248,7 +248,7 @@ class ReadRepositoryTest {
 
     @Test
     fun onlineSearchUsesTheServerAndJump() = runBlocking {
-        routes["/api/v1/queries/search"] = ok(fixture("search"))
+        routes["/api/v1/queries/find-items"] = ok(fixture("search"))
         routes["/api/v1/palette"] = ok(fixture("palette"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(!found.fromSavedData)
@@ -259,7 +259,7 @@ class ReadRepositoryTest {
 
     @Test
     fun searchStillWorksWhenOnlyJumpFails() = runBlocking {
-        routes["/api/v1/queries/search"] = ok(fixture("search"))
+        routes["/api/v1/queries/find-items"] = ok(fixture("search"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(found.jump.isEmpty())
         assertTrue(found.items.isNotEmpty())
@@ -267,7 +267,7 @@ class ReadRepositoryTest {
 
     @Test
     fun aServerErrorOnSearchIsReported() = runBlocking {
-        routes["/api/v1/queries/search"] = MockResponse().setResponseCode(500).setBody("x")
+        routes["/api/v1/queries/find-items"] = MockResponse().setResponseCode(500).setBody("x")
         assertTrue((search.search("x") as AppResult.Failure).error is AppError.ServerTrouble)
     }
 
@@ -361,7 +361,7 @@ class ReadRepositoryTest {
 
     @Test
     fun anOlderServerWithoutTasksByProjectStillListsProjectsWithoutCounts() = runBlocking {
-        routes["/api/v1/projects/list"] = ok(
+        routes["/api/v1/projects"] = ok(
             """{"projects":[{"id":"p1","name":"Payments","created_at":"x","updated_at":"x"}],"total":1}"""
         )
         assertTrue(reads.projectsWithCounts().refresh() is AppResult.Success)

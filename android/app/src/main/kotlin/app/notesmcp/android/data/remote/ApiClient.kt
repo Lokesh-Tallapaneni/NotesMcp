@@ -84,8 +84,13 @@ class ApiClient(
         Request.Builder().url(url(base, path, emptyMap())).put(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
     }
 
-    suspend fun <T> delete(path: String, strategy: DeserializationStrategy<T>): AppResult<T> =
-        execute(strategy) { base -> Request.Builder().url(url(base, path, emptyMap())).delete().auth(true).build() }
+    /** [query] is a list of pairs so a name can repeat (`ids=a&ids=b`). */
+    suspend fun <T> delete(
+        path: String,
+        query: List<Pair<String, String>> = emptyList(),
+        strategy: DeserializationStrategy<T>
+    ): AppResult<T> =
+        execute(strategy) { base -> Request.Builder().url(url(base, path, query)).delete().auth(true).build() }
 
     /**
      * Streams [path] into [target] with the key in the header (never in the URL), reporting bytes so far and the
@@ -156,7 +161,10 @@ class ApiClient(
         return this
     }
 
-    private fun url(base: HttpUrl, path: String, query: Map<String, String>): HttpUrl {
+    private fun url(base: HttpUrl, path: String, query: Map<String, String>): HttpUrl =
+        url(base, path, query.toList())
+
+    private fun url(base: HttpUrl, path: String, query: List<Pair<String, String>>): HttpUrl {
         val builder = base.newBuilder().addPathSegments(path.trimStart('/'))
         query.forEach { (name, value) -> builder.addQueryParameter(name, value) }
         return builder.build()

@@ -47,6 +47,7 @@ data class ItemPatchDto(
     val plan: String? = null,
     @SerialName("plan_evening") val planEvening: Boolean? = null,
     val repeat: String? = null,
+    val assignee: String? = null,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null
 )
 
@@ -99,12 +100,6 @@ data class SyncResultsDto(val results: Map<String, SyncResultDto> = emptyMap())
 data class BodyTaskRequestDto(val line: Int, val checked: Boolean)
 
 @Serializable
-data class DeleteForeverRequestDto(val ids: List<String>)
-
-@Serializable
-data class EmptyArchiveRequestDto(val confirm: String)
-
-@Serializable
 data class AttachmentUploadDto(
     @SerialName("file_name") val fileName: String,
     @SerialName("content_base64") val contentBase64: String
@@ -119,9 +114,6 @@ data class UnarchivedProjectDto(
 )
 
 /** `items/{id}/assignee`: a name, or null (left out of the body) to clear. */
-@Serializable
-data class AssigneeRequestDto(val assignee: String?)
-
 /** `settings/me`: the name local tasks are assigned to for "Assigned to me". */
 @Serializable
 data class MeDto(val name: String = "")

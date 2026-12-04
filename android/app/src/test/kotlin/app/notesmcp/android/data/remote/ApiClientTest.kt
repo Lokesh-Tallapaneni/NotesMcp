@@ -87,12 +87,13 @@ class ApiClientTest {
     }
 
     @Test
-    fun `project list is a post with a json body`() = runTest {
+    fun `project list is a get with the page in the address`() = runTest {
         enqueue(200, Fixtures.load("projects_list"))
         assertEquals(3, api.projects().getOrNull()?.projects?.size)
         val request = server.takeRequest()
-        assertEquals("POST", request.method)
-        assertEquals("""{"limit":500,"offset":0}""", request.body.readUtf8())
+        assertEquals("GET", request.method)
+        assertEquals("500", request.requestUrl!!.queryParameter("limit"))
+        assertEquals("0", request.requestUrl!!.queryParameter("offset"))
     }
 
     @Test

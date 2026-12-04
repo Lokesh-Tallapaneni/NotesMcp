@@ -419,9 +419,10 @@ class ItemEditorTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         editor.perform("i1", ItemAction.SetAssignee("  Sam  "))
         val first = server.takeRequest()
-        assertEquals("/api/v1/items/i1/assignee", first.path)
+        assertEquals("PATCH", first.method)
+        assertEquals("/api/v1/items/i1", first.path)
         assertEquals("""{"assignee":"Sam"}""", first.body.readUtf8())
         editor.perform("i1", ItemAction.SetAssignee(" "))
-        assertEquals("{}", server.takeRequest().body.readUtf8())
+        assertEquals("""{"assignee":""}""", server.takeRequest().body.readUtf8())
     }
 }

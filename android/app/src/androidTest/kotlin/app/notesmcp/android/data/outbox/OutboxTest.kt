@@ -642,7 +642,7 @@ class OutboxTest {
         repository.createProject("Launch")
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/projects/list") {
+        on("/api/v1/projects", "GET") {
             ok("""{"projects":[{"id":"PROJ1","name":"launch","created_at":"x","updated_at":"x"}],"total":1}""")
         }
         val id = repository.actions.first().single().id
@@ -655,7 +655,7 @@ class OutboxTest {
         repository.createProject("Launch")
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/projects/list") { ok("""{"projects":[],"total":0}""") }
+        on("/api/v1/projects", "GET") { ok("""{"projects":[],"total":0}""") }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.NOT_FOUND, (repository.check(id) as AppResult.Success).value)
         assertEquals(1, rows().size)
@@ -666,7 +666,7 @@ class OutboxTest {
         repository.createTag("Work Stuff")
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/tags/list") { ok("""{"tags":[{"name":"work-stuff","item_count":2}],"total":1}""") }
+        on("/api/v1/tags", "GET") { ok("""{"tags":[{"name":"work-stuff","item_count":2}],"total":1}""") }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
         assertTrue(rows().isEmpty())
@@ -713,7 +713,7 @@ class OutboxTest {
     fun aProjectThatWasSentBeforeIsLookedUpByNameInsteadOfCreatedTwice() = runBlocking {
         repository.createProject("Launch")
         db.outboxDao().update(row().copy(firstSentAt = now.toEpochMilli() - 1000))
-        on("/api/v1/projects/list") {
+        on("/api/v1/projects", "GET") {
             ok("""{"projects":[{"id":"P9","name":"Launch","created_at":"x","updated_at":"x"}],"total":1}""")
         }
         on("/api/v1/projects/manage") { ok("""{"id":"DUP","name":"Launch","created_at":"x","updated_at":"x"}""") }

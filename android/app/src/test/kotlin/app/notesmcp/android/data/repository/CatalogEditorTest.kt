@@ -268,11 +268,13 @@ class CatalogEditorTest {
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteForever(listOf("a", "b"))))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.EmptyArchive))
         val one = server.takeRequest()
-        assertEquals("/api/v1/archive/delete", one.path)
-        assertEquals("""{"ids":["a","b"]}""", one.body.readUtf8())
+        assertEquals("DELETE", one.method)
+        assertEquals("/api/v1/archive/items", one.requestUrl!!.encodedPath)
+        assertEquals(listOf("a", "b"), one.requestUrl!!.queryParameterValues("ids"))
         val all = server.takeRequest()
-        assertEquals("/api/v1/archive/empty", all.path)
-        assertEquals("""{"confirm":"EMPTY ARCHIVE"}""", all.body.readUtf8())
+        assertEquals("DELETE", all.method)
+        assertEquals("/api/v1/archive", all.requestUrl!!.encodedPath)
+        assertEquals("EMPTY ARCHIVE", all.requestUrl!!.queryParameter("confirm"))
     }
 
     @Test

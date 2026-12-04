@@ -32,10 +32,10 @@ class ProjectsApi(private val client: ApiClient) {
     )
 
     /** Every project, archived ones included (one page of [ARCHIVED_PAGE]); the caller keeps the archived. */
-    suspend fun withArchived(): AppResult<ProjectListDto> = client.post(
-        Endpoints.PROJECTS_LIST,
-        """{"limit":$ARCHIVED_PAGE,"offset":0,"include_archived":true}""",
-        strategy = ProjectListDto.serializer()
+    suspend fun withArchived(): AppResult<ProjectListDto> = client.get(
+        Endpoints.PROJECTS,
+        mapOf("limit" to ARCHIVED_PAGE.toString(), "offset" to "0", "include_archived" to "true"),
+        ProjectListDto.serializer()
     )
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =

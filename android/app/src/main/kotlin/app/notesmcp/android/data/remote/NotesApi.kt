@@ -15,9 +15,7 @@ import app.notesmcp.android.data.remote.dto.CommentRequestDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
-import app.notesmcp.android.data.remote.dto.DeleteForeverRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
-import app.notesmcp.android.data.remote.dto.EmptyArchiveRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HealthDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
@@ -105,10 +103,10 @@ class NotesApi(private val client: ApiClient) {
     /** Every project: the server answers in windows, so keep asking while it names a next offset. */
     suspend fun projects(): AppResult<ProjectListDto> = allPages(
         fetch = { offset ->
-            client.post(
-                Endpoints.PROJECTS_LIST,
-                """{"limit":$LIST_PAGE,"offset":$offset}""",
-                strategy = ProjectListDto.serializer()
+            client.get(
+                Endpoints.PROJECTS,
+                mapOf("limit" to LIST_PAGE.toString(), "offset" to offset.toString()),
+                ProjectListDto.serializer()
             )
         },
         nextOffset = { it.nextOffset },
@@ -120,7 +118,7 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun tags(): AppResult<TagListDto> = allPages(
         fetch = { offset ->
-            client.post(Endpoints.TAGS_LIST, """{"offset":$offset}""", strategy = TagListDto.serializer())
+            client.get(Endpoints.TAGS, mapOf("offset" to offset.toString()), TagListDto.serializer())
         },
         nextOffset = { it.nextOffset },
         join = { all, page ->
@@ -217,7 +215,7 @@ class NotesApi(private val client: ApiClient) {
         client.get(Endpoints.AGENT_RULES, strategy = AgentRulesDto.serializer())
 
     suspend fun search(text: String): AppResult<ItemPageDto> = client.get(
-        Endpoints.SEARCH,
+        Endpoints.FIND_ITEMS,
         mapOf("text" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
         ItemPageDto.serializer()
     )
@@ -296,7 +294,7 @@ class NotesApi(private val client: ApiClient) {
     )
 
     suspend fun deleteAttachment(id: String): AppResult<Unit> =
-        client.delete(Endpoints.attachment(id), JsonElement.serializer()).map { }
+        client.delete(Endpoints.attachment(id), strategy = JsonElement.serializer()).map { }
 
     suspend fun addComment(itemId: String, body: String): AppResult<Unit> =
         postJson(Endpoints.itemComments(itemId), CommentRequestDto.serializer(), CommentRequestDto(body))
@@ -318,7 +316,7 @@ class NotesApi(private val client: ApiClient) {
         client.post(Endpoints.SAVED_VIEWS, savedViewBody(name, state), strategy = JsonElement.serializer()).map { }
 
     suspend fun deleteSavedView(id: String): AppResult<Unit> =
-        client.delete(Endpoints.savedView(id), JsonElement.serializer()).map { }
+        client.delete(Endpoints.savedView(id), strategy = JsonElement.serializer()).map { }
 
     /** Links between items and the edges that make one item wait on another. */
     val relations: RelationsApi = RelationsApi(client)
@@ -333,10 +331,10 @@ class NotesApi(private val client: ApiClient) {
         }
 
     suspend fun deleteArchived(ids: List<String>): AppResult<Unit> =
-        postJson(Endpoints.ARCHIVE_DELETE, DeleteForeverRequestDto.serializer(), DeleteForeverRequestDto(ids))
+        client.delete(Endpoints.ARCHIVE_ITEMS, ids.map { "ids" to it }, JsonElement.serializer()).map { }
 
     suspend fun emptyArchive(): AppResult<Unit> =
-        postJson(Endpoints.ARCHIVE_EMPTY, EmptyArchiveRequestDto.serializer(), EmptyArchiveRequestDto("EMPTY ARCHIVE"))
+        client.delete(Endpoints.ARCHIVE, listOf("confirm" to "EMPTY ARCHIVE"), JsonElement.serializer()).map { }
 
     suspend fun syncAllSources(): AppResult<Unit> = sync(SyncRequestDto()).map { }
 

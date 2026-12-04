@@ -21,11 +21,10 @@ internal object Endpoints {
     const val ME = "$API/settings/me"
     const val LINKS_MANAGE = "$API/links/manage"
     const val DEPENDENCIES_MANAGE = "$API/dependencies/manage"
-    const val ARCHIVE_DELETE = "$API/archive/delete"
-    const val ARCHIVE_EMPTY = "$API/archive/empty"
+    const val ARCHIVE_ITEMS = "$API/archive/items"
+    const val ARCHIVE = "$API/archive"
 
     const val FIND_ITEMS = "$API/queries/find-items"
-    const val SEARCH = "$API/queries/search"
     const val STATS = "$API/queries/stats"
     const val ASSIGNEES = "$API/queries/assignees"
 
@@ -37,10 +36,10 @@ internal object Endpoints {
     const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
 
     const val ITEMS = "$API/items"
-    const val PROJECTS_LIST = "$API/projects/list"
+    const val PROJECTS = "$API/projects"
     const val PROJECTS_MANAGE = "$API/projects/manage"
     const val PROJECTS_UNARCHIVE = "$API/projects/unarchive"
-    const val TAGS_LIST = "$API/tags/list"
+    const val TAGS = "$API/tags"
     const val TAGS_MANAGE = "$API/tags/manage"
 
     const val RECORDS = "$API/records"
@@ -58,8 +57,6 @@ internal object Endpoints {
     fun itemComments(id: String) = "$ITEMS/$id/comments"
 
     fun itemAttachments(id: String) = "$ITEMS/$id/attachments"
-
-    fun itemAssignee(id: String) = "$ITEMS/$id/assignee"
 
     fun itemBodyTask(id: String) = "$ITEMS/$id/body/task"
 
