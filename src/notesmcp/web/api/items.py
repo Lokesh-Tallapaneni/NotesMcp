@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Annotated, Any
+from typing import Annotated
 
 from veloce import APIRouter, Body, Depends
 
@@ -35,10 +35,12 @@ from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     CommentResponse,
     CommentsResponse,
+    ItemAuthorsResponse,
     ItemChangeResponse,
     ItemDetailResponse,
     ItemHistoryResponse,
     ItemResponse,
+    ItemViewResponse,
     LastChangeResponse,
     RelationshipsResponse,
 )
@@ -395,18 +397,18 @@ async def update_item(
 @router.get("/{item_id}/view")
 async def api_item_view(
     item_id: str, svc: Annotated[WriteService, Depends(get_service)]
-) -> dict[str, Any]:
+) -> ItemViewResponse:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
-    return await item_view(svc, item_id)
+    return ItemViewResponse(**await item_view(svc, item_id))
 
 
 @router.post("/authors")
 async def api_item_authors(
     svc: Annotated[WriteService, Depends(get_service)],
     ids: Annotated[list[str], Body(embed=True)],
-) -> dict[str, dict[str, dict[str, Any]]]:
+) -> ItemAuthorsResponse:
     """Who created each of up to 200 items (label, and whether an agent key did)."""
-    return {"authors": await item_authors(svc, ids)}
+    return ItemAuthorsResponse.model_validate({"authors": await item_authors(svc, ids)})
 
 
 __all__ = ["router"]

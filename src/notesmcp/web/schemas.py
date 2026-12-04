@@ -894,6 +894,100 @@ class AcceptedResponse(WireModel):
 
 
 # ---------------------------------------------------------------------------
+# Item page, authors and attachments
+# ---------------------------------------------------------------------------
+
+
+class ItemLinkResponse(WireModel):
+    """One link on the item page; the other item's title and source are empty when it is gone."""
+
+    item_id: str
+    link_type: str
+    created_at: str
+    item_title: str | None
+    item_source: str | None
+
+
+class ItemViewLinksResponse(WireModel):
+    outgoing: list[ItemLinkResponse]
+    incoming: list[ItemLinkResponse]
+
+
+class RepeatResponse(WireModel):
+    """How a task repeats; ``managed_by`` is set when the source (Todoist) owns the repeat."""
+
+    rule: str | None
+    label: str
+    managed_by: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class CreatedByResponse(WireModel):
+    """Who created an item: the label, and whether an agent key did."""
+
+    actor: str
+    is_agent: bool
+
+
+class MentionResponse(WireModel):
+    """An item that mentions this one by title without linking to it."""
+
+    id: str
+    title: str
+    is_task: bool
+
+
+class ItemViewResponse(WireModel):
+    """Everything the item page shows: item, rendered body, relationships, links, history."""
+
+    item: ItemResponse
+    project_name: str | None
+    tag_names: list[str]
+    external_url: str
+    external_id: str
+    source: str
+    # The source's own record of the item (free-form, differs per source).
+    meta: dict[str, Any]
+    last_changed: LastChangeResponse | None
+    links: ItemViewLinksResponse
+    relationships: RelationshipsResponse
+    days_overdue: int
+    placeholder: bool
+    # name, size, href and from (the source) of each file the source says is attached.
+    remote_attachments: list[dict[str, Any]]
+    priority: str | None
+    repeat: RepeatResponse | None
+    plan: PlanResponse | None
+    mentioned_in: list[MentionResponse]
+    created_by: CreatedByResponse | None
+    rendered_body: str
+    status: str
+
+
+class ItemAuthorsResponse(WireModel):
+    authors: dict[str, CreatedByResponse]
+
+
+class AttachmentResponse(WireModel):
+    """A file attached to an item, with the URL it is served from."""
+
+    id: str
+    item_id: str
+    file_name: str
+    mime_type: str
+    size_bytes: int
+    source: str | None
+    upstream_url: str | None
+    added_by: str | None
+    created_at: str
+    inline: bool
+    url: str
+
+
+class AttachmentsListResponse(WireModel):
+    attachments: list[AttachmentResponse]
+
+
+# ---------------------------------------------------------------------------
 # Small utility responses
 # ---------------------------------------------------------------------------
 
@@ -1040,25 +1134,33 @@ __all__ = [
     "AgentRecvResponse",
     "AgentRegisterResponse",
     "AgentResponse",
+    "AttachmentResponse",
+    "AttachmentsListResponse",
     "BackFromSnoozeResponse",
     "BackendSyncResponse",
     "BulkResultResponse",
     "ChangeEntryResponse",
     "ChangePreviewResponse",
     "CloseTheDayResponse",
+    "CreatedByResponse",
     "DayEntryResponse",
     "ErrorResponse",
     "HealthCheckResponse",
     "HoldingUpResponse",
     "InboxChangeResponse",
     "InboxChangesResponse",
+    "ItemAuthorsResponse",
     "ItemDetailResponse",
+    "ItemLinkResponse",
     "ItemQueryRequest",
     "ItemResponse",
+    "ItemViewLinksResponse",
+    "ItemViewResponse",
     "ItemsListResponse",
     "LinkOkResponse",
     "LinkedItemResponse",
     "LinksListResponse",
+    "MentionResponse",
     "NavAboutResponse",
     "NavCountsResponse",
     "NavSourceResponse",
@@ -1074,6 +1176,7 @@ __all__ = [
     "ProjectsListResponse",
     "RecentActivityResponse",
     "RecentEntryResponse",
+    "RepeatResponse",
     "ReviewResponse",
     "SkippedItemResponse",
     "SlippedEntryResponse",
