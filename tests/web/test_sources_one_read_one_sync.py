@@ -58,7 +58,7 @@ def test_the_summary_is_the_default_read(client: TestClient) -> None:
 def test_status_is_a_detail_of_the_same_read(client: TestClient) -> None:
     r = client.get("/api/v1/sources", params={"detail": "status", "name": "local"}, headers=H)
     assert r.status_code == 200, r.text
-    assert r.json()["name"] == "local" and "items_cached" in r.json()
+    assert r.json()["name"] == "local" and "items_total" in r.json()
 
 
 def test_live_health_is_a_detail_of_the_same_read(client: TestClient) -> None:
@@ -128,3 +128,12 @@ def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
         "/api/v1/sources/sync", json={}, headers={**H, "Authorization": f"Bearer {token}"}
     )
     assert r.status_code == 403
+
+
+def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClient) -> None:
+    card = client.get("/api/v1/sources", headers=H).json()["sources"][0]
+    status = client.get(
+        "/api/v1/sources", params={"detail": "status", "name": card["name"]}, headers=H
+    ).json()
+    assert {"items_total", "error"} <= set(card) & set(status)
+    assert not {"items_cached", "last_error"} & set(status)

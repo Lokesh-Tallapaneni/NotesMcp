@@ -85,7 +85,7 @@ async def test_source_status_returns_status_dict() -> None:
     svc = await make_service()
     server = await make_server(svc)
     out = await mcp_call(server, "sources", detail="status", name="local")
-    assert "items_cached" in out
+    assert "items_total" in out
 
 
 @pytest.mark.asyncio

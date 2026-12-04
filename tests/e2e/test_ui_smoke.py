@@ -1755,7 +1755,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
             },
         ]
         page.route(
-            "**/api/v1/agents/thread*",
+            "**/api/v1/agents/messages*",
             lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
         )
         page.reload()
