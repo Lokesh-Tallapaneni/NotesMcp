@@ -33,6 +33,7 @@ from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
+    AssigneesResponse,
     ItemResponse,
     ItemsListResponse,
     RecentActivityResponse,
@@ -343,9 +344,9 @@ async def summarize(
 @router.get("/assignees")
 async def assignees(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> dict[str, list[str]]:
+) -> AssigneesResponse:
     """Names given to local items lately, newest first (suggestions for the assignee field)."""
-    return await item_service.recent_assignees(agg)
+    return AssigneesResponse(**await item_service.recent_assignees(agg))
 
 
 @router.get(

@@ -40,6 +40,7 @@ from notesmcp.web.schemas import (
     SourceStatusResponse,
     SyncResultResponse,
     SyncResultsMapResponse,
+    SyncRulesResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -244,15 +245,15 @@ async def sync(
 
 
 @router.get("/sync-rules")
-async def api_sync_rules(agg: _Agg) -> dict[str, Any]:
+async def api_sync_rules(agg: _Agg) -> SyncRulesResponse:
     """How syncing is configured (read-only; changed with NOTESMCP_* settings)."""
     settings = agg.settings
-    return {
-        "interval_secs": settings.background_sync_interval_secs,
-        "background_sync": settings.stdio_background_sync,
-        "archive_retention_days": settings.archive_retention_days,
-        "env_var": "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS",
-    }
+    return SyncRulesResponse(
+        interval_secs=settings.background_sync_interval_secs,
+        background_sync=settings.stdio_background_sync,
+        archive_retention_days=settings.archive_retention_days,
+        env_var="NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS",
+    )
 
 
 __all__ = ["router"]

@@ -21,6 +21,11 @@ def key_status(last_used_at: str | datetime | None, now: datetime) -> str:
     return "active" if now - used < ACTIVE_WINDOW else "idle"
 
 
+def _last_change(row: dict[str, Any] | None) -> dict[str, str] | None:
+    """What the connected-keys panel shows of a key's latest change: the operation and when."""
+    return None if row is None else {"op": str(row["op"]), "at": str(row["at"])}
+
+
 async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
     """Active API keys with their scope, last use and last change (who is connected)."""
     changes = await agg.cache.last_change_by_actor()
@@ -39,7 +44,7 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
             "last_used_at": k.last_used_at,
             "status": key_status(k.last_used_at, now),
             "expires_at": k.expires_at,
-            "last_change": changes.get(k.prefix),
+            "last_change": _last_change(changes.get(k.prefix)),
         }
         for k in await ak.list_keys(agg.cache)
         if k.revoked_at is None and not k.is_expired

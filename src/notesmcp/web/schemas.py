@@ -988,6 +988,154 @@ class AttachmentsListResponse(WireModel):
 
 
 # ---------------------------------------------------------------------------
+# Projects, agents, saved views, archive and small reads
+# ---------------------------------------------------------------------------
+
+
+def omit_none() -> Any:
+    """A field that is left out of the answer when it is None."""
+    return Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ProjectUpdateResponse(WireModel):
+    id: str
+    project_id: str
+    author: str
+    body: str
+    health: str | None
+    created_at: str
+
+
+class ProjectUpdatesResponse(WireModel):
+    updates: list[ProjectUpdateResponse]
+
+
+class ProjectBriefResponse(WireModel):
+    id: str
+    name: str
+    archived: bool
+
+
+class ProjectCountsResponse(WireModel):
+    done: int
+    total: int
+    overdue: int
+    waiting: int
+
+
+class BurnupPointResponse(WireModel):
+    """Tasks created and tasks finished by the end of one week."""
+
+    at: str
+    scope: int
+    done: int
+
+
+class ProjectNoteResponse(WireModel):
+    id: str
+    title: str
+    updated_at: str
+
+
+class ProjectViewResponse(WireModel):
+    """One project's counts, the tasks holding it up, what is due next and its notes."""
+
+    project: ProjectBriefResponse
+    counts: ProjectCountsResponse
+    target_at: str | None
+    days_to_target: int | None
+    health: str
+    health_reported: bool
+    updates: list[ProjectUpdateResponse]
+    burnup: list[BurnupPointResponse]
+    blocking: list[TaskRowResponse]
+    next_due: list[TaskRowResponse]
+    tasks: list[TaskRowResponse]
+    notes: list[ProjectNoteResponse]
+
+
+class AgentRuleResponse(WireModel):
+    rule: str
+    label: str
+    enabled: bool
+
+
+class AgentRulesResponse(WireModel):
+    rules: list[AgentRuleResponse]
+
+
+class KeyLastChangeResponse(WireModel):
+    """The most recent change a key made."""
+
+    op: str
+    at: str
+
+
+class ConnectedKeyResponse(WireModel):
+    changes_today: int
+    changes_week: int
+    label: str
+    prefix: str
+    scope: str
+    kind: str
+    last_used_at: str | None
+    status: str
+    expires_at: str | None
+    last_change: KeyLastChangeResponse | None
+
+
+class ConnectedKeysResponse(WireModel):
+    """Active API keys with their scope, last use and last change (who is connected)."""
+
+    keys: list[ConnectedKeyResponse]
+    live_now: int
+    toolset: str
+    changes_week: int
+    pending_review: int
+
+
+class SavedViewResponse(WireModel):
+    id: str
+    name: str
+    # The filters and grouping the view restores; the keys belong to the Tasks page.
+    state: dict[str, Any]
+
+
+class SavedViewsResponse(WireModel):
+    views: list[SavedViewResponse]
+
+
+class PurgeResponse(WireModel):
+    """Archived items deleted for good, and each one skipped with its reason."""
+
+    deleted: list[str]
+    skipped: list[dict[str, str]]
+
+
+class SyncRulesResponse(WireModel):
+    """How background syncing is configured (read-only)."""
+
+    interval_secs: int
+    background_sync: bool
+    archive_retention_days: int
+    env_var: str
+
+
+class AssigneesResponse(WireModel):
+    assignees: list[str]
+
+
+class DateParseResponse(WireModel):
+    """A typed date read in the server's time zone; ``reason`` explains a failure."""
+
+    ok: bool
+    reason: str | None = omit_none()
+    date: str | None = omit_none()
+    iso: str | None = omit_none()
+    days_from_today: int | None = omit_none()
+
+
+# ---------------------------------------------------------------------------
 # Small utility responses
 # ---------------------------------------------------------------------------
 
@@ -1134,15 +1282,22 @@ __all__ = [
     "AgentRecvResponse",
     "AgentRegisterResponse",
     "AgentResponse",
+    "AgentRuleResponse",
+    "AgentRulesResponse",
+    "AssigneesResponse",
     "AttachmentResponse",
     "AttachmentsListResponse",
     "BackFromSnoozeResponse",
     "BackendSyncResponse",
     "BulkResultResponse",
+    "BurnupPointResponse",
     "ChangeEntryResponse",
     "ChangePreviewResponse",
     "CloseTheDayResponse",
+    "ConnectedKeyResponse",
+    "ConnectedKeysResponse",
     "CreatedByResponse",
+    "DateParseResponse",
     "DayEntryResponse",
     "ErrorResponse",
     "HealthCheckResponse",
@@ -1157,6 +1312,7 @@ __all__ = [
     "ItemViewLinksResponse",
     "ItemViewResponse",
     "ItemsListResponse",
+    "KeyLastChangeResponse",
     "LinkOkResponse",
     "LinkedItemResponse",
     "LinksListResponse",
@@ -1170,14 +1326,23 @@ __all__ = [
     "PinnedNoteResponse",
     "PlanResponse",
     "PlannedTaskRowResponse",
+    "ProjectBriefResponse",
+    "ProjectCountsResponse",
+    "ProjectNoteResponse",
     "ProjectResponse",
     "ProjectTallyResponse",
     "ProjectTaskFiguresResponse",
+    "ProjectUpdateResponse",
+    "ProjectUpdatesResponse",
+    "ProjectViewResponse",
     "ProjectsListResponse",
+    "PurgeResponse",
     "RecentActivityResponse",
     "RecentEntryResponse",
     "RepeatResponse",
     "ReviewResponse",
+    "SavedViewResponse",
+    "SavedViewsResponse",
     "SkippedItemResponse",
     "SlippedEntryResponse",
     "SourceCardResponse",
@@ -1185,6 +1350,7 @@ __all__ = [
     "SourcesListResponse",
     "SyncResultResponse",
     "SyncResultsMapResponse",
+    "SyncRulesResponse",
     "TabCountsResponse",
     "TagCountResponse",
     "TagsListResponse",
@@ -1197,4 +1363,5 @@ __all__ = [
     "TodayWeekResponse",
     "UnlinkResponse",
     "WireModel",
+    "omit_none",
 ]

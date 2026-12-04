@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Depends
 
@@ -23,6 +23,7 @@ from notesmcp.web.schemas import (
     ProjectRestoreResponse,
     ProjectsListResponse,
     ProjectTargetResponse,
+    ProjectViewResponse,
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -164,9 +165,9 @@ async def manage_project(
 @router.get("/{project_id}/view")
 async def api_project_view(
     agg: Annotated[AggregatorService, Depends(get_aggregator)], project_id: str
-) -> dict[str, Any]:
+) -> ProjectViewResponse:
     """One project's counts, blockers, next due items, open tasks and notes."""
-    return await projects_service.project_view(agg, project_id)
+    return ProjectViewResponse(**await projects_service.project_view(agg, project_id))
 
 
 __all__ = ["router"]

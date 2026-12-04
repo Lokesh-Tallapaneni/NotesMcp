@@ -14,7 +14,7 @@ here. Loopback callers without a key fall back to the reserved
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Annotated, Any
+from typing import Annotated
 
 from veloce import APIRouter, Body, Depends, Request
 
@@ -64,6 +64,7 @@ from notesmcp.web.schemas import (
     AgentRegisterResponse,
     AgentResponse,
     AgentWhoamiResponse,
+    ConnectedKeysResponse,
 )
 
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -378,9 +379,9 @@ async def agent_drain_inbox(
 @router.get("/connected-keys")
 async def api_connected_keys(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> dict[str, Any]:
+) -> ConnectedKeysResponse:
     """Active API keys with their scope, last use and last change (who is connected)."""
-    return await service.connected_keys(agg)
+    return ConnectedKeysResponse(**await service.connected_keys(agg))
 
 
 __all__ = ["router"]
