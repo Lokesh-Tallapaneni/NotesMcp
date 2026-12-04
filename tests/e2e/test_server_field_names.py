@@ -53,6 +53,7 @@ def _sources_page(seeded: Seeded) -> dict[str, Any]:
                 "last_sync_age_secs": 60,
             },
             {"name": "local", "is_remote": False, "state": "ok", "items_total": 4},
+            {"name": "dropbox", "is_remote": True, "state": "never_synced", "items_total": 0},
         ]
         _fulfil(page, "**/api/v1/sources", {"sources": cards})
         page.goto(f"{seeded.base_url}/sources")
@@ -72,7 +73,9 @@ async def test_the_sources_page_reads_one_state_per_source(seeded: Seeded) -> No
     assert "Sync failing" in rows[1] and "Reconnect" in rows[1]
     assert "Stale" in rows[2] and "Sync now" in rows[2]
     assert "Healthy" in rows[3] and "Local" in rows[4]
-    assert "3 sources need you" in out["banner"], out["banner"]
+    assert "Not synced yet" in rows[5] and "Sync now" in rows[5]
+    assert "4 sources need you" in out["banner"], out["banner"]
+    assert "has not synced yet" in out["banner"], out["banner"]
 
 
 def _sidebar_sources(seeded: Seeded) -> dict[str, Any]:
