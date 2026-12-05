@@ -59,11 +59,8 @@ async def settings_source_post(
         return settings_error(request, f"No credential schema for source {source_name!r}.")
 
     form = await request.form()
-    submitted: dict[str, str | None] = {
-        f.key: (form.get(f.key) or "").strip() or None for f in schema.fields
-    }
     try:
-        saved = await source_service.save_credentials(svc, schema, submitted)
+        saved = await source_service.save_credentials(svc, schema, form)
     except ValidationError as exc:
         return settings_error(request, exc.reason)
 
