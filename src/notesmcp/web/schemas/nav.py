@@ -1,0 +1,50 @@
+"""Navigation: sidebar counts, the release note and the command palette."""
+
+from __future__ import annotations
+
+from notesmcp.web.schemas._base import WireModel, omit_none
+
+
+class NavSourceResponse(WireModel):
+    name: str
+    state: str
+    last_sync_age_secs: int | None
+    is_remote: bool
+
+
+class NavCountsResponse(WireModel):
+    """Sidebar badges and the per-source status list."""
+
+    inbox: int
+    review: int
+    unsorted: int
+    tasks: int
+    notes: int
+    today: int
+    sources: list[NavSourceResponse]
+    sources_attention: int
+    timezone: str
+    timezone_source: str
+
+
+class NavAboutResponse(WireModel):
+    """The newest release heading and its bullet lines (empty when there is no note)."""
+
+    release: str
+    notes: list[str]
+
+
+class PaletteEntryResponse(WireModel):
+    """One line of the command palette."""
+
+    kind: str
+    label: str
+    sub: str
+    href: str
+    id: str | None = omit_none()
+    action: str | None = omit_none()
+    group: str | None = omit_none()
+
+
+class PaletteResponse(WireModel):
+    items: list[PaletteEntryResponse]

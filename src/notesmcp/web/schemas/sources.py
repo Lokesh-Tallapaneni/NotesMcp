@@ -1,0 +1,84 @@
+"""Sources: status, sync results and health checks."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+from notesmcp.web.schemas._base import IsoDatetimeOpt, WireModel
+
+
+class SourceStatusResponse(BaseModel):
+    """Per-source diagnostic snapshot (source_status endpoint + backend_sync_status)."""
+
+    name: str
+    last_sync_at: IsoDatetimeOpt
+    items_total: int
+    ratelimit_remaining: int | None
+    ratelimit_resets_at: IsoDatetimeOpt
+    error: str | None
+    next_retry_after: IsoDatetimeOpt
+    warnings: list[str] = []
+
+
+class SourceCardResponse(BaseModel):
+    """One row of the sources dashboard (list_sources / sources tool)."""
+
+    name: str
+    identity: str
+    is_remote: bool
+    items_total: int
+    assigned_to_me: int
+    last_sync_at: IsoDatetimeOpt
+    last_sync_age_secs: int | None
+    state: str  # ok | stale | failing | never_synced | not_configured
+    error: str | None
+    warnings: list[str] = []
+
+
+class SyncResultResponse(BaseModel):
+    """Outcome of a single sync_source call."""
+
+    items_upserted: int
+    items_deleted: int
+    duration_ms: int
+    outcome: str
+    error: str | None
+
+
+class HealthCheckResponse(BaseModel):
+    """Live health-check result for one source."""
+
+    healthy: bool
+    latency_ms: int
+    exc_class: str | None
+    warnings: list[str] = []
+
+
+class SourcesListResponse(BaseModel):
+    sources: list[SourceCardResponse]
+
+
+class SyncResultsMapResponse(BaseModel):
+    """{results: {source_name: SyncResultResponse}} — sync_all / sync tool."""
+
+    results: dict[str, SyncResultResponse]
+
+
+class BackendSyncResponse(BaseModel):
+    """Per-backend synchronous sync (backends.py routes) with the run's counts."""
+
+    ok: bool
+    duration_ms: int
+    items_upserted: int | None = None
+    items_deleted: int | None = None
+    outcome: str | None = None
+    error: str | None = None
+
+
+class SyncRulesResponse(WireModel):
+    """How background syncing is configured (read-only)."""
+
+    interval_secs: int
+    background_sync: bool
+    archive_retention_days: int
+    env_var: str

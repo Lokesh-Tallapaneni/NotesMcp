@@ -6,7 +6,7 @@ model; Veloce handles JSON serialization. Single source of truth for the
 wire representation so a dataclass field change surfaces here (typed) rather
 than as an "API is missing X" bug.
 
-Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas.py``.
+Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas/queries.py``.
 """
 
 from __future__ import annotations
