@@ -12,6 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials import master_key as mk
+from notesmcp.credentials import rotation
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 
@@ -97,6 +98,11 @@ async def test_an_empty_store_promotes_during_a_rotation_request(
     assert state == "empty_promoted"
     assert not (config_dir / "master.key.new").exists()
     assert mk.read_existing(config_dir=config_dir) == "new-key"
+
+
+def test_reconcile_uses_only_the_stores_public_methods() -> None:
+    source = Path(rotation.__file__).read_text(encoding="utf-8")
+    assert "store._" not in source
 
 
 async def test_startup_promotes_a_committed_rotation(
