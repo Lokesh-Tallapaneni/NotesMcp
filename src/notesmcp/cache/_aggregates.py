@@ -23,11 +23,16 @@ def _local_strftime(value: str | None, fmt: str, zone: str) -> str | None:
     """SQL ``local_strftime(ts, fmt, zone)``: ``ts`` formatted in IANA ``zone``.
 
     SQLite's own date functions only know UTC and fixed offsets, which puts items in the wrong
-    day, week or month for any other zone (and on DST days).
+    day, week or month for any other zone (and on DST days). A malformed ``ts`` gives NULL, so one
+    bad stored value cannot fail a whole summary.
     """
     if value is None:
         return None
-    moment = datetime.fromisoformat(value)
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        logger.debug("local_strftime_unparseable", extra={"value": value[:40]})
+        return None
     aware = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
     return aware.astimezone(ZoneInfo(zone)).strftime(fmt)
 
@@ -254,9 +259,9 @@ class AggregatesMixin(CacheHost):
             "status": status,
             "assignee": assignee,
             "tag": "COALESCE(tg.name, 'No tag')",
-            "due_week": "COALESCE(local_strftime(i.due_at, '%Y-W%W', ?), 'No due date')",
+            "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', ?), 'No due date')",
             "created_month": "local_strftime(i.created_at, '%Y-%m', ?)",
-            "done_week": "COALESCE(local_strftime(i.done_at, '%Y-W%W', ?), 'Not done')",
+            "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', ?), 'Not done')",
         }
         joins = ["LEFT JOIN projects p ON p.id = i.project_id"]
         if "tag" in dimensions:

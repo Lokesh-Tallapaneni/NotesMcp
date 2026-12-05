@@ -189,10 +189,10 @@ async def test_summary_weeks_are_local_weeks(make: Any) -> None:
     agg = await make("Asia/Kolkata", AFTER_IST_MIDNIGHT)
     await _task(agg, "monday", "2026-11-16T00:30:00+05:30")
     rows = await agg.summarize(["due_week"])
-    assert [r["group"][0] for r in rows] == ["2026-W46"]
+    assert [r["group"][0] for r in rows] == ["2026-W47"]
     utc = await make("UTC", AFTER_IST_MIDNIGHT)
     await _task(utc, "monday", "2026-11-16T00:30:00+05:30")
-    assert [r["group"][0] for r in await utc.summarize(["due_week"])] == ["2026-W45"]
+    assert [r["group"][0] for r in await utc.summarize(["due_week"])] == ["2026-W46"]
 
 
 # ---------------------------------------------------------------- mixed offsets
