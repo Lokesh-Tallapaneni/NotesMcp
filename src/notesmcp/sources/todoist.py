@@ -524,22 +524,22 @@ class TodoistSource(BaseSource):
         """
         rows = await self._cache.list_project_rows(source=self.name)
         by_external = {str(r["external_id"]): str(r["id"]) for r in rows}
-        fresh: dict[str, str] = {}
-        for p in projects:
-            if p.get("is_deleted"):
-                continue
-            td_id = str(p.get("id") or "")
-            if not td_id:
-                continue
-            internal = by_external.get(td_id) or str(new_project_id())
+        listed = [p for p in projects if not p.get("is_deleted") and p.get("id")]
+        # Ids first, so a sub-project listed before its parent still finds it.
+        fresh = {
+            str(p["id"]): by_external.get(str(p["id"])) or str(new_project_id()) for p in listed
+        }
+        for p in listed:
+            td_id = str(p["id"])
+            parent = p.get("parent_id")
             await self._cache.upsert_project(
-                id=internal,
+                id=fresh[td_id],
                 source=self.name,
                 external_id=td_id,
                 name=str(p.get("name") or td_id),
+                parent_id=fresh.get(str(parent)) if parent else None,
                 archived=bool(p.get("is_archived")),
             )
-            fresh[td_id] = internal
         self._project_id_map = fresh
 
 
