@@ -2,26 +2,20 @@
 
 from __future__ import annotations
 
-from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
-
-import aiosqlite
 
 from notesmcp.cache._search import reindex_tag_items
 from notesmcp.core.errors import AdapterError
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
-class CatalogMixin:
+
+class CatalogMixin(CacheHost):
     """Project and tag rows, and the item-tag links."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(
-            self, *, commit: bool = True
-        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
 
     async def upsert_project(
         self,

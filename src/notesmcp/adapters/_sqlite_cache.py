@@ -33,7 +33,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 import aiosqlite
 
@@ -41,6 +41,11 @@ from notesmcp.adapters._migrations import pending_migrations
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
 from notesmcp.core.ids import TagId
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
@@ -102,12 +107,33 @@ def _wrap_integrity_to_conflict(
     return wrapper
 
 
-_active_transaction: ContextVar[tuple[object, aiosqlite.Connection] | None] = ContextVar(
+class TransactionBlock:
+    """One open ``transaction()`` block: its connection and the callbacks to run after COMMIT."""
+
+    __slots__ = ("_on_commit", "conn", "ended", "owner")
+
+    def __init__(self, owner: object, conn: aiosqlite.Connection) -> None:
+        self.owner = owner
+        self.conn = conn
+        self.ended = False
+        self._on_commit: list[Callable[[], None]] = []
+
+    def on_commit(self, callback: Callable[[], None]) -> None:
+        """Run ``callback`` once the block has committed; it is dropped if the block rolls back."""
+        self._on_commit.append(callback)
+
+    def run_commit_callbacks(self) -> None:
+        callbacks, self._on_commit = self._on_commit, []
+        for callback in callbacks:
+            callback()
+
+
+_active_transaction: ContextVar[TransactionBlock | None] = ContextVar(
     "notesmcp_sqlite_transaction", default=None
 )
 
 
-class SqliteCacheBase:
+class SqliteCacheBase(CacheHost):
     """Shared async aiosqlite lifecycle plus per-backend filtered reads and deps."""
 
     _BACKEND: ClassVar[str] = "sqlite_cache"
@@ -120,11 +146,14 @@ class SqliteCacheBase:
         self._path = path
         self._keep_migration_backups = keep_migration_backups
         self._conn: aiosqlite.Connection | None = None
+        self._writer: aiosqlite.Connection | None = None
         self._tx_lock = asyncio.Lock()
 
     async def open(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await self._open_connection()
+        if str(self._path) != ":memory:":
+            self._writer = await self._open_connection()
 
     async def _open_connection(self) -> aiosqlite.Connection:
         conn = await aiosqlite.connect(self._path, isolation_level=None)
@@ -146,32 +175,54 @@ class SqliteCacheBase:
     async def transaction(self, *, commit: bool = True) -> AsyncIterator[aiosqlite.Connection]:
         """Run several statements atomically: all land or none do (``commit=False``: none).
 
-        A file database runs the block on its own connection, which this cache's methods pick up
-        for the code inside the block (and tasks it starts), so writes from other tasks never join
-        the transaction and are never undone by its rollback. ``:memory:`` has one connection only.
+        A file database runs every block on one long-lived writer connection, which this cache's
+        methods pick up for the code inside the block, so writes from other tasks never join the
+        transaction and are never undone by its rollback. A task started inside the block must not
+        outlive it: once the block ends it falls back to the shared connection. Callbacks given to
+        ``on_commit`` of the active block run after COMMIT and never after a rollback.
+        ``:memory:`` has one connection only, so it does not isolate other tasks' writes.
         """
         async with self._tx_lock:
-            shared = self._require_conn()
-            dedicated = None if str(self._path) == ":memory:" else await self._open_connection()
-            conn = dedicated or shared
-            token = None
+            conn = self._writer or self._require_conn()
+            block = TransactionBlock(self, conn)
+            token = _active_transaction.set(block)
             try:
-                await conn.execute("BEGIN IMMEDIATE")
-                if dedicated is not None:
-                    token = _active_transaction.set((self, dedicated))
                 try:
+                    await self._run_to_completion(conn, "BEGIN IMMEDIATE")
                     yield conn
                 except BaseException:
-                    await conn.execute("ROLLBACK")
+                    if conn.in_transaction:
+                        await self._run_to_completion(conn, "ROLLBACK")
                     raise
-                await conn.execute("COMMIT" if commit else "ROLLBACK")
+                await self._run_to_completion(conn, "COMMIT" if commit else "ROLLBACK")
             finally:
-                if token is not None:
-                    _active_transaction.reset(token)
-                if dedicated is not None:
-                    await dedicated.close()
+                block.ended = True
+                _active_transaction.reset(token)
+            if commit:
+                block.run_commit_callbacks()
+
+    @staticmethod
+    async def _run_to_completion(conn: aiosqlite.Connection, statement: str) -> None:
+        # The statement runs on aiosqlite's thread even if we are cancelled; wait for it so the
+        # long-lived writer is never left inside a transaction nobody will end.
+        step = asyncio.ensure_future(conn.execute(statement))
+        try:
+            await asyncio.shield(step)
+        except asyncio.CancelledError:
+            await step
+            raise
+
+    def _current_transaction(self) -> TransactionBlock | None:
+        """The live ``transaction()`` block of this cache in the current task, if any."""
+        block = _active_transaction.get()
+        if block is None or block.owner is not self or block.ended:
+            return None
+        return block
 
     async def close(self) -> None:
+        if self._writer is not None:
+            await self._writer.close()
+            self._writer = None
         if self._conn is not None:
             await self._conn.close()
             self._conn = None
@@ -238,9 +289,9 @@ class SqliteCacheBase:
             return [row[0] async for row in cur]
 
     def _require_conn(self) -> aiosqlite.Connection:
-        active = _active_transaction.get()
-        if active is not None and active[0] is self:
-            return active[1]
+        block = self._current_transaction()
+        if block is not None:
+            return block.conn
         if self._conn is None:
             raise AdapterError(backend=self._BACKEND, message=self._NOT_OPEN_MESSAGE)
         return self._conn

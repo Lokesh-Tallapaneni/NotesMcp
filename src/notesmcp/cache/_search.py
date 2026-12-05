@@ -6,13 +6,17 @@ import logging
 import re
 import sqlite3
 from collections.abc import Collection
-from contextlib import _AsyncGeneratorContextManager
 from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
 from notesmcp.cache._types import FtsStatus, search_filters_sql
 from notesmcp.core.models import ItemQuery
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
@@ -91,18 +95,8 @@ def tidy_snippet(raw: str) -> str:
     return text.replace(_MARK_OPEN, "[").replace(_MARK_CLOSE, "]")
 
 
-class SearchMixin:
+class SearchMixin(CacheHost):
     """Full-text index maintenance and ranked search."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(
-            self, *, commit: bool = True
-        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
 
     async def fts_status(self) -> FtsStatus:
         """Item rows vs documents in the search index (docsize holds one row per document)."""

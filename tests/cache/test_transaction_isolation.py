@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from typing import Any
 
+import aiosqlite
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
@@ -119,5 +123,160 @@ async def test_overlapping_transactions_do_not_interleave(tmp_path: Path, repeat
             ["b:start", "b:end", "a:start", "a:end"],
         )
         assert await _item_ids(cache) == {"a", "b"}
+    finally:
+        await cache.close()
+
+
+async def _record_change(cache: UnifiedCache, item_id: str) -> None:
+    await cache.record_item_change(
+        item_id=item_id,
+        op="update",
+        actor_prefix="k",
+        actor_label="key",
+        request_id=None,
+        by_agent=False,
+    )
+
+
+async def test_an_event_inside_a_transaction_is_delivered_after_the_rows_are_visible(
+    tmp_path: Path,
+) -> None:
+    cache = await _open(tmp_path)
+    visible_when_announced: list[bool] = []
+
+    def listener(event: dict[str, Any]) -> None:
+        with closing(sqlite3.connect(tmp_path / "tx.db")) as reader:
+            row = reader.execute("SELECT 1 FROM items WHERE id = ?", (event["item_id"],))
+            visible_when_announced.append(row.fetchone() is not None)
+
+    cache.set_change_listener(listener)
+    try:
+        async with cache.transaction():
+            await cache.upsert_item(id="one", source="local", external_id=None, title="a")
+            await _record_change(cache, "one")
+            assert visible_when_announced == []
+        assert visible_when_announced == [True]
+    finally:
+        await cache.close()
+
+
+async def test_a_rolled_back_transaction_announces_nothing(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    events: list[dict[str, Any]] = []
+    cache.set_change_listener(events.append)
+    try:
+        with pytest.raises(RuntimeError):
+            async with cache.transaction():
+                await cache.upsert_item(id="one", source="local", external_id=None, title="a")
+                await _record_change(cache, "one")
+                raise RuntimeError("validation failed")
+        async with cache.transaction(commit=False):
+            await _record_change(cache, "one")
+        assert events == []
+    finally:
+        await cache.close()
+
+
+async def test_a_change_outside_a_transaction_is_announced_at_once(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    events: list[dict[str, Any]] = []
+    cache.set_change_listener(events.append)
+    try:
+        await _record_change(cache, "one")
+        assert [e["item_id"] for e in events] == ["one"]
+    finally:
+        await cache.close()
+
+
+async def test_cancelling_a_task_inside_a_block_rolls_back_and_frees_the_writer(
+    tmp_path: Path,
+) -> None:
+    cache = await _open(tmp_path)
+    inside = asyncio.Event()
+
+    async def stuck() -> None:
+        async with cache.transaction():
+            await cache.upsert_item(id="cancelled", source="local", external_id=None, title="a")
+            inside.set()
+            await asyncio.sleep(10)
+
+    try:
+        task = asyncio.create_task(stuck())
+        await inside.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        async with asyncio.timeout(2), cache.transaction():
+            await cache.upsert_item(id="next", source="local", external_id=None, title="b")
+        assert await _item_ids(cache) == {"next"}
+    finally:
+        await cache.close()
+
+
+async def test_cancelling_a_task_waiting_to_begin_leaves_the_writer_usable(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    other = sqlite3.connect(tmp_path / "tx.db", isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+
+    async def waiting() -> None:
+        async with cache.transaction():
+            await cache.upsert_item(id="never", source="local", external_id=None, title="a")
+
+    try:
+        task = asyncio.create_task(waiting())
+        await asyncio.sleep(0.2)
+        task.cancel()
+        other.execute("ROLLBACK")
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        async with asyncio.timeout(2), cache.transaction():
+            await cache.upsert_item(id="next", source="local", external_id=None, title="b")
+        assert await _item_ids(cache) == {"next"}
+    finally:
+        other.close()
+        await cache.close()
+
+
+async def test_a_task_that_outlives_its_block_falls_back_to_the_shared_connection(
+    tmp_path: Path,
+) -> None:
+    cache = await _open(tmp_path)
+    block_done = asyncio.Event()
+
+    async def late_reader() -> str | None:
+        await block_done.wait()
+        row = await cache.get_item_row("one")
+        return None if row is None else str(row["title"])
+
+    try:
+        async with cache.transaction():
+            await cache.upsert_item(id="one", source="local", external_id=None, title="a")
+            late = asyncio.create_task(late_reader())
+        block_done.set()
+        assert await late == "a"
+    finally:
+        await cache.close()
+
+
+async def test_sequential_transactions_reuse_one_writer_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = await _open(tmp_path)
+    connects = 0
+    real_connect = aiosqlite.connect
+
+    def counting_connect(*args: Any, **kwargs: Any) -> aiosqlite.Connection:
+        nonlocal connects
+        connects += 1
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(aiosqlite, "connect", counting_connect)
+    try:
+        async with cache.transaction() as first:
+            await cache.upsert_item(id="one", source="local", external_id=None, title="a")
+        async with cache.transaction() as second:
+            await cache.upsert_item(id="two", source="local", external_id=None, title="b")
+        assert first is second
+        assert connects == 0
     finally:
         await cache.close()
