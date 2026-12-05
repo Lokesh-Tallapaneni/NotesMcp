@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable, Iterable
 from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING
@@ -12,6 +11,7 @@ from notesmcp.core.models import Item
 from notesmcp.core.recurrence import next_due, parse_rule
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.locks import LockRegistry
     from notesmcp.cache.unified import UnifiedCache
 
 
@@ -21,7 +21,7 @@ class RecurrenceWrites:
     _cache: UnifiedCache
     _clock: Callable[[], datetime]
     _zone: tzinfo
-    _spawn_lock: asyncio.Lock
+    _spawn_locks: LockRegistry
 
     if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
@@ -46,7 +46,7 @@ class RecurrenceWrites:
     async def _spawn_next_occurrence(self, done: Item) -> None:
         """Completing a repeating task creates the next one, due at the next occurrence."""
         key = str(done.id)
-        async with self._spawn_lock:
+        async with self._spawn_locks[key]:
             rule_text = (await self._cache.get_recurrences([key])).get(key)
             if rule_text is None or await self._cache.get_spawn(key) is not None:
                 return

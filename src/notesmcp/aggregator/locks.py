@@ -7,7 +7,7 @@ from collections.abc import Iterable
 
 
 class LockRegistry:
-    """One ``asyncio.Lock`` per source name, shared by the aggregator's collaborators.
+    """One ``asyncio.Lock`` per name (a source, or a repeating task's id), created on first use.
 
     Looking up a name that has no lock yet (a source configured after startup) creates one, so a
     caller can always ``async with locks[name]`` and never hit a ``KeyError``.

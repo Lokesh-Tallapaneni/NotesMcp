@@ -333,7 +333,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
         # Checking for a follow-up and creating it must not interleave with another completion.
-        self._spawn_lock = asyncio.Lock()
+        self._spawn_locks = LockRegistry()
 
     # --- row-write helpers ---------------------------------------------
 
