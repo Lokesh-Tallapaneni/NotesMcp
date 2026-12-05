@@ -33,7 +33,8 @@ import hmac
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+import weakref
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
@@ -97,32 +98,46 @@ def _now_iso() -> str:
 # translate to 600 DB point-lookups per client per minute per key just
 # for auth, hammering the Postgres pool. Keyed on sha256(secret) bytes so
 # a submitted-wrong-secret request never cache-hits a different key's
-# APIKey. TTL is also the revocation window — a revoked key keeps
-# authenticating for at most _VERIFY_TTL_SECS after revocation.
+# APIKey. One cache per database; revoke() clears it and bumps its generation, so a
+# verify() that read the row before the revoke cannot put it back afterwards.
 _VERIFY_TTL_SECS: Final[float] = 60.0
 _VERIFY_CACHE_MAX: Final[int] = 4096
-_VERIFY_CACHE: dict[bytes, tuple[APIKey, float]] = {}
 
 
-def _trim_verify_cache_if_full() -> None:
-    """Approximate-LRU: at cap, drop the oldest half of entries.
+@dataclass(slots=True)
+class _VerifyCache:
+    entries: dict[bytes, tuple[APIKey, float]] = field(default_factory=dict)
+    generation: int = 0
 
-    Same drop-oldest-half strategy as _LOGIN_FAILURES /
-    WakeRegistry._events — dict is insertion-
-    ordered on py3.7+, so `list(...)` gives us LRU-ish order cheaply.
-    """
-    if len(_VERIFY_CACHE) < _VERIFY_CACHE_MAX:
-        return
-    to_drop = len(_VERIFY_CACHE) - (_VERIFY_CACHE_MAX // 2)
-    for old_key in list(_VERIFY_CACHE)[:to_drop]:
-        _VERIFY_CACHE.pop(old_key, None)
+    def store(self, secret_hash: bytes, key: APIKey, until: float, *, generation: int) -> None:
+        if generation != self.generation:
+            return
+        if len(self.entries) >= _VERIFY_CACHE_MAX:
+            # Approximate LRU: dicts keep insertion order, so drop the oldest half.
+            for old_key in list(self.entries)[: len(self.entries) - _VERIFY_CACHE_MAX // 2]:
+                self.entries.pop(old_key, None)
+        self.entries[secret_hash] = (key, until)
+
+    def clear(self) -> None:
+        self.entries.clear()
+        self.generation += 1
 
 
-def clear_verify_cache() -> None:
-    """Drop every cached verification. Called from revoke() so a freshly
-    revoked key stops authenticating immediately instead of after TTL.
-    """
-    _VERIFY_CACHE.clear()
+_VERIFY_CACHES: weakref.WeakKeyDictionary[UnifiedCache, _VerifyCache] = weakref.WeakKeyDictionary()
+
+
+def _verify_cache(cache: UnifiedCache) -> _VerifyCache:
+    found = _VERIFY_CACHES.get(cache)
+    if found is None:
+        found = _VERIFY_CACHES[cache] = _VerifyCache()
+    return found
+
+
+def clear_verify_cache(cache: UnifiedCache | None = None) -> None:
+    """Drop cached verifications for ``cache`` (every database when None)."""
+    targets = [_verify_cache(cache)] if cache is not None else list(_VERIFY_CACHES.values())
+    for target in targets:
+        target.clear()
 
 
 def parse_token(raw: str) -> tuple[str, str] | None:
@@ -208,12 +223,9 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     On success the row's ``last_used_at`` is stamped. Constant-time hash
     comparison is the load-bearing security property.
 
-    Cache-hit fast path skips the DB entirely — see _VERIFY_CACHE. The
-    revoked/last_used consequences of that skip are: a revoked key keeps
-    authenticating for up to _VERIFY_TTL_SECS after revocation (mitigated
-    by clear_verify_cache() from revoke()); last_used_at only stamps on
-    cache-miss (accurate to within one TTL window, plenty for the human
-    "when was this key last used" question the UI answers).
+    Cache-hit fast path skips the DB entirely (see _VerifyCache); revoke() clears that cache.
+    last_used_at only stamps on a cache miss (accurate to within one TTL window, plenty for
+    the "when was this key last used" question the UI answers).
     """
     parsed = parse_token(token)
     if parsed is None:
@@ -222,7 +234,9 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     secret_hash = _hash_secret(secret)
 
     now_mono = time.monotonic()
-    cached = _VERIFY_CACHE.get(secret_hash)
+    verify_cache = _verify_cache(cache)
+    generation = verify_cache.generation
+    cached = verify_cache.entries.get(secret_hash)
     if cached is not None and cached[1] > now_mono:
         return None if cached[0].is_expired else cached[0]
 
@@ -261,8 +275,7 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
             expires_at=str(expires_at) if expires_at else None,
             kind=str(kind),
         )
-        _trim_verify_cache_if_full()
-        _VERIFY_CACHE[secret_hash] = (key, now_mono + _VERIFY_TTL_SECS)
+        verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
         return key
 
 
@@ -302,13 +315,8 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
         )
         affected = cur.rowcount
     if affected:
-        # Clear the verify cache so the revoked key stops authenticating
-        # immediately instead of after _VERIFY_TTL_SECS. Whole-cache clear
-        # (not per-key) because the cache is keyed on secret_hash and we
-        # only have the prefix here — reverse-lookup would need a second
-        # index we don't want to maintain. Cache re-fills lazily on next
-        # verify() call per key; not a hot path.
-        clear_verify_cache()
+        # Whole-cache clear: entries are keyed on secret_hash and only the prefix is known here.
+        clear_verify_cache(cache)
         logger.info("api_key_revoked", extra={"prefix": prefix})
     return bool(affected)
 

@@ -1,6 +1,7 @@
 """Signed-cookie session for the /settings master-key gate.
 
-No per-session store: the cookie carries (timestamp, hmac). Server restart
+No per-session store: the cookie carries (timestamp, hmac). Cookies and CSRF tokens are
+signed with separate HKDF subkeys of the master key, never the key itself. Server restart
 with a different NOTESMCP_MASTER_KEY invalidates every existing cookie,
 which is the desired property. The signature also covers a session epoch kept
 in the app settings table: signing out everywhere bumps it, which revokes every
@@ -16,7 +17,11 @@ import base64
 import hmac
 import secrets
 import time
+from functools import lru_cache
 from hashlib import sha256
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 COOKIE_NAME = "notesmcp_session"
 CSRF_FIELD = "csrf_token"
@@ -28,8 +33,27 @@ _NONCE_SEP = b"~"  # new cookies carry a random part after the timestamp; older 
 _CSRF_PREFIX = b"csrf:"
 
 
+_SESSION_INFO = b"notesmcp/session-signing/v1"
+_CSRF_INFO = b"notesmcp/csrf/v1"
+
+
+@lru_cache(maxsize=8)
+def _subkey(master_key: str, info: bytes) -> bytes:
+    """HKDF-SHA256 subkey of the master key; each use gets its own ``info`` label."""
+    hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info)
+    return hkdf.derive(master_key.encode("utf-8"))
+
+
+def _session_key(master_key: str) -> bytes:
+    return _subkey(master_key, _SESSION_INFO)
+
+
+def _csrf_key(master_key: str) -> bytes:
+    return _subkey(master_key, _CSRF_INFO)
+
+
 def _sign(payload: bytes, *, master_key: str) -> bytes:
-    return hmac.new(master_key.encode("utf-8"), payload, sha256).digest()
+    return hmac.new(_session_key(master_key), payload, sha256).digest()
 
 
 def _signed_part(ts: bytes, epoch: int) -> bytes:
@@ -71,7 +95,7 @@ def issue(*, master_key: str, epoch: int = 0, remember: bool = False) -> str:
 def csrf_token(cookie: str | None, *, master_key: str) -> str:
     """Derive a CSRF token bound to the caller's session cookie.
 
-    Double-submit pattern: the token is ``HMAC(master_key, "csrf:" || cookie)``.
+    Double-submit pattern: the token is ``HMAC(csrf_subkey, "csrf:" || cookie)``.
     A page rendered for a valid session embeds this token in a hidden field;
     the POST handler recomputes it from the presented cookie and compares. An
     attacker's cross-site form cannot read the victim's cookie, so it cannot
@@ -80,7 +104,7 @@ def csrf_token(cookie: str | None, *, master_key: str) -> str:
     """
     if not cookie or not master_key:
         return ""
-    digest = _sign(_CSRF_PREFIX + cookie.encode("ascii"), master_key=master_key)
+    digest = hmac.new(_csrf_key(master_key), _CSRF_PREFIX + cookie.encode("ascii"), sha256).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii")
 
 

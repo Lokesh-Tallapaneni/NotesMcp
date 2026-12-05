@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
+import pytest
 import pytest_asyncio
 
 from notesmcp.cache.unified import UnifiedCache
@@ -82,6 +84,19 @@ async def test_wildcard_characters_in_the_text_are_literal(cache: UnifiedCache) 
     await _add(cache, "other", "1000 things")
     assert "pct" in await _ids(cache, "100%")
     assert await _ids(cache, "_") == []
+
+
+async def test_a_failed_index_query_never_logs_the_search_text(
+    cache: UnifiedCache, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _add(cache, "p1", "Private diagnosis notes")
+    async with cache.connect() as conn:
+        await conn.execute("DROP TABLE items_search")
+    with caplog.at_level(logging.DEBUG, logger="notesmcp.cache._search"):
+        assert await _ids(cache, "diagnosis") == ["p1"]
+    (record,) = [r for r in caplog.records if r.getMessage() == "fts_query_failed_falling_back"]
+    assert "diagnosis" not in repr(record.__dict__)
+    assert record.__dict__["q_len"] == len("diagnosis")
 
 
 async def test_later_pages_do_not_repeat_title_matches(cache: UnifiedCache) -> None:

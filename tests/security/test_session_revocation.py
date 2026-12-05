@@ -216,8 +216,11 @@ def test_n2_a_cookie_issued_before_the_random_part_existed_still_verifies() -> N
     import time
     from hashlib import sha256
 
+    from notesmcp.security import session
+
     ts = str(int(time.time())).encode("ascii")
-    old = base64.urlsafe_b64encode(ts + b"." + hmac.new(b"k", ts, sha256).digest()).decode()
+    sig = hmac.new(session._session_key("k"), ts, sha256).digest()
+    old = base64.urlsafe_b64encode(ts + b"." + sig).decode()
     assert verify(old, master_key="k") is True
 
 

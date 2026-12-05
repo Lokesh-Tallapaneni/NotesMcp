@@ -24,7 +24,7 @@ from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
-from notesmcp.security.trust import TrustPolicy
+from notesmcp.security.trust import request_policy
 
 if TYPE_CHECKING:
     from notesmcp.security.settings_store import AppSettingsStore
@@ -76,15 +76,23 @@ async def has_valid_session(request: Request) -> bool:
     cookie = request.cookies.get(COOKIE_NAME)
     if not cookie:
         return False
+    # The gates and the rate limiter all ask; check each cookie once per request.
+    state = getattr(request, "state", None)
+    checked = getattr(state, "session_checked", None)
+    if checked is not None and checked[0] == cookie:
+        return bool(checked[1])
     master_key = resolve_master_key(request)
     store = _settings_store(request)
     snap = await store.snapshot() if store is not None else None
-    return verify(
+    valid = verify(
         cookie,
         master_key=master_key,
         epoch=snap.session_epoch if snap else 0,
         signed_out=snap.signed_out_sessions if snap else frozenset(),
     )
+    if state is not None:
+        state.session_checked = (cookie, valid)
+    return valid
 
 
 async def revoke_sessions(request: Request) -> None:
@@ -103,7 +111,7 @@ def may_read_items(request: Request) -> bool:
     if getattr(request.state, "signed_in", False):
         return True
     local = is_loopback_peer(getattr(request, "client", None), request.headers)
-    return local and not TrustPolicy.from_env().require_auth
+    return local and not request_policy(request).require_auth
 
 
 def _is_disabled() -> bool:
@@ -119,7 +127,7 @@ def _client_ip(request: Request, *, trust_proxy: bool) -> str:
     left-most entry is attacker-controlled, so trusting it would let any remote client satisfy
     an IP allowlist.
     """
-    policy = TrustPolicy.from_env()
+    policy = request_policy(request)
     if trust_proxy:
         policy = replace(policy, trust_proxy_headers=True)
     return policy.client_address(peer_host(request), request.headers)
@@ -132,12 +140,12 @@ def peer_host(request: Request) -> str:
 
 def client_address(request: Request) -> str:
     """The caller's address under the process trust policy (declared or same-box proxies)."""
-    return TrustPolicy.from_env().client_address(peer_host(request), request.headers)
+    return request_policy(request).client_address(peer_host(request), request.headers)
 
 
 def is_https_request(request: Request) -> bool:
     """True when the browser used https, directly or through a trusted proxy."""
-    return TrustPolicy.from_env().is_https(request.url.scheme, peer_host(request), request.headers)
+    return request_policy(request).is_https(request.url.scheme, peer_host(request), request.headers)
 
 
 def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:

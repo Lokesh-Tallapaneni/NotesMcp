@@ -431,7 +431,7 @@ guarantees they carry:
   600 req/min ceiling becomes N × 600 across N workers.
 - Login backoff (`_LOGIN_FAILURES`) — brute-force protection resets per
   worker.
-- Verified-API-key cache (`_VERIFY_CACHE`) — each worker builds its own
+- Verified-API-key cache (`_VerifyCache` in `security/api_keys.py`) — each worker builds its own
   cache; revoke() only clears the caller's worker.
 - Console-render summary cache (`SummaryCache`) — every worker caches
   independently.

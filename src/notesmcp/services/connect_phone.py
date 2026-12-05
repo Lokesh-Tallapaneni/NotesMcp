@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -38,8 +39,13 @@ def is_loopback_host(host: str | None) -> bool:
         return False
 
 
-def local_addresses() -> list[str]:
+async def local_addresses() -> list[str]:
     """IPv4 addresses of this computer a phone might reach (LAN, Tailscale), most likely first."""
+    # The host-name lookup can wait on DNS for seconds, so it runs in a worker thread.
+    return await asyncio.to_thread(_local_addresses_blocking)
+
+
+def _local_addresses_blocking() -> list[str]:
     found: list[str] = []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:

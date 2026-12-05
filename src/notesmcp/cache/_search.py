@@ -6,6 +6,7 @@ import logging
 import re
 import sqlite3
 from collections.abc import Collection
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 import aiosqlite
@@ -223,8 +224,12 @@ class SearchMixin(CacheHost):
                     snip = tidy_snippet(str(d.pop("_snippet", "") or ""))
                     out.append((d, snip))
                 return out
-        except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
-            logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
+        except sqlite3.OperationalError:
+            # Search text is user content: log only its length and a short fingerprint.
+            logger.warning(
+                "fts_query_failed_falling_back",
+                extra={"q_len": len(text), "q_hash": sha256(text.encode()).hexdigest()[:8]},
+            )
         rows = await self._list_matching(
             text, limit=limit, offset=offset, source=source, filters=filters
         )

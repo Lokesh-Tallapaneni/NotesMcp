@@ -242,7 +242,7 @@ async def settings_connect_phone(request: Request, svc: _Agg) -> ConnectPhoneRes
     from an earlier click that was never used is replaced, so clicking again does not pile up keys.
     """
     bind_host = request.app.state.settings.web_host
-    candidates = connect_phone.reachable_addresses(bind_host, connect_phone.local_addresses())
+    candidates = connect_phone.reachable_addresses(bind_host, await connect_phone.local_addresses())
     base, reachable = connect_phone.phone_base_url(str(request.base_url), candidates)
     if not reachable:
         return ConnectPhoneResponse(
