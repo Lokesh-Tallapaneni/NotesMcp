@@ -8,9 +8,11 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._types import IdempotencyRecord
+from notesmcp.security.scope import is_agent
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.security.scope import Actor
 else:
     CacheHost = object
 
@@ -143,6 +145,35 @@ class ChangesMixin(CacheHost):
             await conn.execute(
                 "DELETE FROM item_changes WHERE at < ?", ((now - timedelta(days=90)).isoformat(),)
             )
+
+    async def record_refusal(
+        self,
+        *,
+        item_id: str,
+        op: str,
+        needed: str,
+        actor: Actor,
+        request_id: str | None,
+        require_item: bool = True,
+    ) -> bool:
+        """Log that ``actor`` was refused ``op`` on an item, as ``refused:<op>:<needed>``.
+
+        With ``require_item`` an id that does not exist is not logged; returns whether it was.
+        """
+        if require_item:
+            conn = self._require_conn()
+            async with conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)) as cur:
+                if await cur.fetchone() is None:
+                    return False
+        await self.record_item_change(
+            item_id=item_id,
+            op=f"refused:{op}:{needed}",
+            actor_prefix=actor.prefix,
+            actor_label=actor.label,
+            request_id=request_id,
+            by_agent=is_agent(actor),
+        )
+        return True
 
     def _announce_change(self, item_id: str, op: str, actor_label: str, by_agent: bool) -> None:
         """Tell the live-update listener that data changed (a refused write changes nothing).
