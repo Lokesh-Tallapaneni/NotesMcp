@@ -35,7 +35,7 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -205,9 +205,10 @@ class AzureSource(BaseSource):
                     await self._upsert_workitem(wi, identity)
                     state.upserted += 1
                 fetched += len(batch)
-                if since is None:
-                    changed = [str(w["fields"].get("System.ChangedDate") or "") for w in batch]
-                    await checkpoint.advance(max(changed))
+                changed = [str(w["fields"].get("System.ChangedDate") or "") for w in batch]
+                changed = [c for c in changed if c]
+                if since is None and changed:
+                    await checkpoint.advance(max(changed, key=checkpoint_instant))
                 budget.spend(len(batch))
                 if budget.exhausted and fetched < len(ids):
                     more = True

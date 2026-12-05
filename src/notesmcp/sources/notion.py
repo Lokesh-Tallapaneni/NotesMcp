@@ -39,7 +39,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -202,10 +202,12 @@ class NotionSource(BaseSource):
                 for page in page_set:
                     await self._upsert_page(page, identity)
                     state.upserted += 1
-                if page_set and since is None:
-                    await checkpoint.advance(str(page_set[-1]["last_edited_time"]))
+                last_edited = str(page_set[-1]["last_edited_time"]) if page_set else None
+                if last_edited is not None and since is None:
+                    await checkpoint.advance(last_edited)
                 budget.spend(len(page_set))
-                if budget.exhausted:
+                # Edit times have minute precision: stop only past the minute this run began at.
+                if budget.exhausted and last_edited and is_after(last_edited, resume_from):
                     state.partial = True
                     break
             if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing

@@ -33,7 +33,7 @@ from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
 from notesmcp.sources._helpers import (
     is_assigned_to_me,
     remove_reported_deleted,
@@ -564,10 +564,12 @@ class GitHubSource(BaseSource):
                     issue, identity, repo_full=repo_full, with_dependencies=True
                 )
                 count += 1
-            if page and since is None:
-                await checkpoint.advance(str(page[-1]["updated_at"]))
+            last_updated = str(page[-1]["updated_at"]) if page else None
+            if last_updated is not None and since is None:
+                await checkpoint.advance(last_updated)
             budget.spend(len(page))
-            if budget.exhausted:
+            # ``since`` is inclusive: stop only past the instant this run began at.
+            if budget.exhausted and last_updated and is_after(last_updated, resume_from):
                 return count, True
         return count, False
 
