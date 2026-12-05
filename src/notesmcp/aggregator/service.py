@@ -462,6 +462,8 @@ class AggregatorService:
 
     set_plan = Delegate("_writes", WritesCollaborator.set_plan)
 
+    set_repeat = Delegate("_writes", WritesCollaborator.set_repeat)
+
     async def add_dependency(
         self,
         blocker_id: ItemId,

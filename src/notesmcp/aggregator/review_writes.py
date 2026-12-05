@@ -135,3 +135,5 @@ class ReviewWrites:
             old_plan = diff["plan"][0]
             day = str(old_plan["day"]) if old_plan else None
             await self.set_plan(item_id, day, evening=bool(old_plan and old_plan["evening"]))
+        if "repeat" in diff:
+            await self.set_repeat(item_id, diff["repeat"][0])

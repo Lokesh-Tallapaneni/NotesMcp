@@ -14,10 +14,11 @@ from notesmcp.aggregator._change_log import _item_state
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import HeldByRuleError, ReadOnlyError
+from notesmcp.core.errors import HeldByRuleError, ReadOnlyError, ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, ScopeError, acting_as
+from notesmcp.services import recurrence
 
 AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
 READER = Actor(prefix="nmk_read", label="reader", scope="read")
@@ -250,3 +251,39 @@ async def test_a_folded_edit_and_priority_change_reverts_both(
     await agg.revert_change(int(change["id"]))
     assert (await cache.get_item_row(item) or {})["title"] == "Before"
     assert await cache.get_priorities([item]) == {}
+
+
+# ---------------------------------------------------------------- repeat
+
+
+async def test_a_local_repeat_is_logged_with_the_actor_and_can_be_reverted(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    item = await _local(agg)
+    with acting_as(AGENT):
+        await recurrence.set_recurrence(agg, item, "every 2 weeks")
+    [change] = _rows(await cache.list_unreviewed_changes(), "set_repeat")
+    assert change["actor_label"] == "claude-desktop"
+    assert json.loads(change["diff"]) == {"repeat": [None, "weeks:2"]}
+    await agg.revert_change(int(change["id"]))
+    assert await cache.get_recurrences([item]) == {}
+
+
+async def test_a_reader_key_is_refused_a_repeat(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    item = await _local(agg)
+    with acting_as(READER), pytest.raises(ScopeError):
+        await recurrence.set_recurrence(agg, item, "daily")
+    assert _rows(await cache.list_item_changes(item), "refused:set_repeat:write")
+    assert await cache.get_recurrences([item]) == {}
+
+
+async def test_a_repeat_on_a_todoist_task_keeps_the_synced_item_rule(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    item = await _synced(cache, "td-1", "todoist")
+    with acting_as(AGENT), pytest.raises(HeldByRuleError):
+        await recurrence.set_recurrence(agg, item, "daily")
+    with pytest.raises(ValidationError):
+        await agg.set_repeat(item, "days:1")

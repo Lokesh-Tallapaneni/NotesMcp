@@ -462,6 +462,8 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"archived": [False, True]}, ["Archived"]),
         ({"pinned": [False, True]}, ["Pinned"]),
         ({"pinned": [True, False]}, ["Unpinned"]),
+        ({"repeat": [None, "weeks:2"]}, ["Set to repeat"]),
+        ({"repeat": ["weeks:2", None]}, ["No longer repeats"]),
         ({"plan": [{"day": "2026-01-02", "evening": False}, None]}, ["Plan removed"]),
     ],
 )
@@ -497,6 +499,8 @@ def test_a_plan_reads_as_a_day_and_its_evening() -> None:
         ("unpin_item", "unpinned"),
         ("set_priority", "changed the priority of"),
         ("set_plan", "planned"),
+        ("set_repeat", "changed the repeat of"),
+        ("set_remote_repeat", "changed the repeat of"),
     ],
 )
 def test_the_settings_writes_have_verbs(op: str, verb: str) -> None:

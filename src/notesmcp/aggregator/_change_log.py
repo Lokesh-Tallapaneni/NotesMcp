@@ -55,6 +55,7 @@ _LOGGED_OPS = frozenset(
         "unpin_item",
         "set_priority",
         "set_plan",
+        "set_repeat",
     }
 )
 _ITEM_ARG = {
@@ -77,12 +78,13 @@ _REVIEWED_FIELDS = (
     "archived",
 )
 # Settings kept beside an item on this server; an op reads only the one it changes.
-OVERLAY_FIELDS = ("pinned", "priority", "plan")
+OVERLAY_FIELDS = ("pinned", "priority", "plan", "repeat")
 _OVERLAY_OF_OP = {
     "pin_item": "pinned",
     "unpin_item": "pinned",
     "set_priority": "priority",
     "set_plan": "plan",
+    "set_repeat": "repeat",
 }
 # Operations that carry no reviewable diff (they touch other tables or the remote only).
 _NO_DIFF_OPS = frozenset(
@@ -127,6 +129,8 @@ async def _overlay_value(cache: UnifiedCache, item_id: str, field: str) -> Any:
         return (await cache.get_priorities([item_id])).get(item_id)
     if field == "plan":
         return (await cache.get_plans([item_id])).get(item_id)
+    if field == "repeat":
+        return (await cache.get_recurrences([item_id])).get(item_id)
     raise ValueError(f"unknown overlay field: {field!r}")
 
 
