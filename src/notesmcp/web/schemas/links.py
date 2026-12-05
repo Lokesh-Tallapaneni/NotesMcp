@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from notesmcp.web.schemas._base import WireModel
 
 
-class LinkedItemResponse(BaseModel):
-    """One row inside outgoing/incoming of the links listing."""
+class LinkedItemResponse(WireModel):
+    """One row of the links listing; the other item's title and source are null when it is gone."""
 
     item_id: str
     link_type: str
     created_at: str
-    item_title: str
-    item_source: str
-
-    model_config = ConfigDict(extra="allow")
+    item_title: str | None
+    item_source: str | None
 
 
-class LinksListResponse(BaseModel):
+class LinksListResponse(WireModel):
     outgoing: list[LinkedItemResponse]
     incoming: list[LinkedItemResponse]
     truncated: dict[str, bool]
@@ -25,7 +23,7 @@ class LinksListResponse(BaseModel):
     next_offsets: dict[str, int] | None = None
 
 
-class LinkOkResponse(BaseModel):
+class LinkOkResponse(WireModel):
     """link_items success payload."""
 
     ok: bool
@@ -34,7 +32,7 @@ class LinkOkResponse(BaseModel):
     link_type: str
 
 
-class UnlinkResponse(BaseModel):
+class UnlinkResponse(WireModel):
     """unlink_items success payload — ``removed=False`` means the edge was absent."""
 
     ok: bool

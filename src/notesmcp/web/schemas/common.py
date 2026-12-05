@@ -2,32 +2,36 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from notesmcp.web.schemas._base import WireModel, omit_none
 
 
-class OkResponse(BaseModel):
+class OkResponse(WireModel):
     """``{ok: True}`` — the standard no-body-needed success reply."""
 
     ok: bool = True
 
 
-class ErrorResponse(BaseModel):
-    """Wire shape for a route-level error branch.
+class ErrorDetailsResponse(WireModel):
+    """Which source a refused webhook delivery was for."""
 
-    Matches the ``{code, message}`` dicts our JSONResponse error branches
-    emit today (webhook_too_large, azure_unconfigured, not_remote, etc.).
-    ``extra="allow"`` accommodates the optional fields those branches
-    tack on when the caller can act on them (``limit`` on 413,
-    ``max`` on the SSE cap 503, ``hint`` on webhook-secret-required).
+    source: str
+
+
+class ErrorResponse(WireModel):
+    """Wire shape for a route-level error branch (``{code, message}``).
+
+    The optional fields appear only where the caller can act on them: ``limit`` on the webhook
+    413, ``max`` on the SSE cap 503, ``details`` on webhook-secret-required.
     """
 
     code: str
     message: str
+    limit: int | None = omit_none()
+    max: int | None = omit_none()
+    details: ErrorDetailsResponse | None = omit_none()
 
-    model_config = ConfigDict(extra="allow")
 
-
-class OkDetailResponse(BaseModel):
+class OkDetailResponse(WireModel):
     """``{ok: True, detail: ...}`` — success reply carrying a short message."""
 
     ok: bool = True

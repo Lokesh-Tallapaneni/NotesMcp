@@ -37,6 +37,7 @@ from notesmcp.web.schemas import (
     SourceCardResponse,
     SourceStatusResponse,
     SyncResultResponse,
+    TaskStatusResponse,
 )
 
 
@@ -136,7 +137,9 @@ async def serialize_item_rows(
         total=rows.total,
         next_offset=rows.next_offset,
         next_cursor=rows.next_cursor,
-        statuses=rows.statuses,
+        statuses=None
+        if rows.statuses is None
+        else {k: TaskStatusResponse.model_validate(v) for k, v in rows.statuses.items()},
         searched_sources=None
         if searched is None
         else [SearchedSourceResponse(**asdict(s)) for s in searched],

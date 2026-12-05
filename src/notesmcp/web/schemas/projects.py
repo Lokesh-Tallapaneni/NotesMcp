@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
-
 from notesmcp.web.schemas._base import IsoDatetime, WireModel
 from notesmcp.web.schemas.tasks import TaskRowResponse
 
 
-class ProjectResponse(BaseModel):
+class ProjectResponse(WireModel):
     """Wire shape for a single Project."""
 
     id: str
@@ -19,7 +17,7 @@ class ProjectResponse(BaseModel):
     updated_at: IsoDatetime
 
 
-class ProjectTargetResponse(BaseModel):
+class ProjectTargetResponse(WireModel):
     """A project's stored target date (ISO), or null once cleared."""
 
     target_at: str | None
@@ -31,7 +29,7 @@ class ProjectRestoreResponse(ProjectResponse):
     moved_to_root: bool
 
 
-class ProjectsListResponse(BaseModel):
+class ProjectsListResponse(WireModel):
     projects: list[ProjectResponse]
     truncated: bool
     total: int | None = None

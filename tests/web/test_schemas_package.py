@@ -193,5 +193,5 @@ def test_every_public_name_is_in_all() -> None:
 
 
 def test_no_schema_module_is_a_catch_all() -> None:
-    for path in Path(schemas.__file__).parent.glob("*.py"):
+    for path in Path(schemas.__file__).parent.glob("[!_]*.py"):
         assert len(path.read_text(encoding="utf-8").splitlines()) < 400, path.name

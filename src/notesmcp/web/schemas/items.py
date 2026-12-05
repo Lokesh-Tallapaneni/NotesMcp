@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import ConfigDict, Field
 
 from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel
 from notesmcp.web.schemas.tasks import PlanResponse
 
 
-class ItemResponse(BaseModel):
+class ItemResponse(WireModel):
     """Wire shape for a single Item (matches the retired serialize_item dict)."""
 
     id: str
@@ -44,19 +44,19 @@ class ItemResponse(BaseModel):
     snippet: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class CommentResponse(BaseModel):
+class CommentResponse(WireModel):
     author: str
     body: str
     created_at: str
 
 
-class CommentsResponse(BaseModel):
+class CommentsResponse(WireModel):
     item_id: str
     source: str
     comments: list[CommentResponse]
 
 
-class ItemChangeResponse(BaseModel):
+class ItemChangeResponse(WireModel):
     """One entry of an item's change log."""
 
     op: str
@@ -74,12 +74,12 @@ class ItemChangeResponse(BaseModel):
     actor_kind: str = "person"
 
 
-class ItemHistoryResponse(BaseModel):
+class ItemHistoryResponse(WireModel):
     item_id: str
     changes: list[ItemChangeResponse]
 
 
-class RelationNodeResponse(BaseModel):
+class RelationNodeResponse(WireModel):
     """An item referenced from a relationship (parent, child, blocker, ...)."""
 
     id: str
@@ -98,7 +98,7 @@ class RelationChildResponse(RelationNodeResponse):
     descendants_total: int = 0
 
 
-class RelationshipsResponse(BaseModel):
+class RelationshipsResponse(WireModel):
     """Where an item sits: hierarchy, roll-up progress and dependency explanation."""
 
     item_id: str
@@ -113,7 +113,7 @@ class RelationshipsResponse(BaseModel):
     is_blocked: bool
 
 
-class LastChangeResponse(BaseModel):
+class LastChangeResponse(WireModel):
     """Who last changed an item, how, and when (from the change log)."""
 
     actor: str
@@ -122,7 +122,7 @@ class LastChangeResponse(BaseModel):
     at: str
 
 
-class ItemDetailResponse(BaseModel):
+class ItemDetailResponse(WireModel):
     """GET /api/v1/items/{id} — item plus project name, tag names, dependency edges."""
 
     item: ItemResponse
@@ -172,6 +172,18 @@ class MentionResponse(WireModel):
     is_task: bool
 
 
+class RemoteAttachmentResponse(WireModel):
+    """A file the source says is attached; `from` names that source."""
+
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    name: str
+    # Azure gives a byte size; Notion files have none.
+    size: int | None
+    href: str
+    source: str = Field(alias="from")
+
+
 class ItemViewResponse(WireModel):
     """Everything the item page shows: item, rendered body, relationships, links, history."""
 
@@ -188,8 +200,7 @@ class ItemViewResponse(WireModel):
     relationships: RelationshipsResponse
     days_overdue: int
     placeholder: bool
-    # name, size, href and from (the source) of each file the source says is attached.
-    remote_attachments: list[dict[str, Any]]
+    remote_attachments: list[RemoteAttachmentResponse]
     priority: str | None
     repeat: RepeatResponse | None
     plan: PlanResponse | None

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -11,7 +11,9 @@ from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.items import ItemResponse
+from notesmcp.web.schemas.tasks import TaskStatusResponse
 
 # Callers use `total` to render "showing 100 of 847" and `next_offset` to
 # fetch the next page without recomputing `offset + len(items)` themselves.
@@ -21,17 +23,17 @@ from notesmcp.web.schemas.items import ItemResponse
 # already load the full result set to slice a window populate them for free.
 
 
-class TodayResponse(BaseModel):
+class TodayResponse(WireModel):
     overdue: list[ItemResponse]
     due_today: list[ItemResponse]
     snoozed_waking_today: list[ItemResponse]
     recently_done: list[ItemResponse]
-    planned_today: list[ItemResponse] = []
+    planned_today: list[ItemResponse] = Field(default=[])
     truncated: dict[str, bool]
     totals: dict[str, int] | None = None
 
 
-class ReviewResponse(BaseModel):
+class ReviewResponse(WireModel):
     created: list[ItemResponse]
     completed: list[ItemResponse]
     still_open: list[ItemResponse]
@@ -40,7 +42,7 @@ class ReviewResponse(BaseModel):
     totals: dict[str, int] | None = None
 
 
-class ActivityEventResponse(BaseModel):
+class ActivityEventResponse(WireModel):
     kind: str
     item_id: str
     item_title: str
@@ -48,14 +50,14 @@ class ActivityEventResponse(BaseModel):
     actor: str | None = None
 
 
-class RecentActivityResponse(BaseModel):
+class RecentActivityResponse(WireModel):
     events: list[ActivityEventResponse]
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
 
 
-class SearchedSourceResponse(BaseModel):
+class SearchedSourceResponse(WireModel):
     """One source covered by a search, so callers know what the results could not include."""
 
     name: str
@@ -63,7 +65,7 @@ class SearchedSourceResponse(BaseModel):
     last_sync_age_secs: int | None
 
 
-class RemoteHitResponse(BaseModel):
+class RemoteHitResponse(WireModel):
     """A provider search result that was never synced; import it to work with it here."""
 
     source: str
@@ -74,7 +76,7 @@ class RemoteHitResponse(BaseModel):
     synced: bool = False
 
 
-class HealthResponse(BaseModel):
+class HealthResponse(WireModel):
     """One-call health: database, per-source state, key counts."""
 
     status: str
@@ -87,7 +89,7 @@ class HealthResponse(BaseModel):
     instance_id: str | None = None
 
 
-class SummaryRowResponse(BaseModel):
+class SummaryRowResponse(WireModel):
     group: list[str]
     count: int
     open: int
@@ -96,14 +98,14 @@ class SummaryRowResponse(BaseModel):
     waiting: int
 
 
-class SummaryResponse(BaseModel):
+class SummaryResponse(WireModel):
     """Group-by summary: one row per combination of the requested dimensions."""
 
     group_by: list[str]
     rows: list[SummaryRowResponse]
 
 
-class StatsResponse(BaseModel):
+class StatsResponse(WireModel):
     """Workspace counts for planning: by source/project and created/done per day."""
 
     total: int
@@ -114,7 +116,7 @@ class StatsResponse(BaseModel):
     done_unreviewed: int = 0
 
 
-class ItemsListResponse(BaseModel):
+class ItemsListResponse(WireModel):
     items: list[ItemResponse]
     truncated: bool
     total: int | None = None
@@ -122,7 +124,7 @@ class ItemsListResponse(BaseModel):
     # Keyset paging: pass next_cursor back as `cursor`; truncated is exact (no guessing at limit).
     next_cursor: str | None = None
     # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
-    statuses: dict[str, dict[str, Any]] | None = None
+    statuses: dict[str, TaskStatusResponse] | None = None
     # A text search (find_items text=) adds the facts below; a plain listing leaves them out.
     searched_sources: list[SearchedSourceResponse] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -156,7 +158,7 @@ class ItemQueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project_id: str | None = None
-    tag_ids: list[str] = []
+    tag_ids: list[str] = Field(default=[])
     is_task: bool | None = None
     done: bool | None = None
     due_before: str | None = None

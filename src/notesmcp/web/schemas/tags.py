@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from notesmcp.web.schemas._base import WireModel
 
 
-class TagManageResponse(BaseModel):
+class TagManageResponse(WireModel):
     action: str
     name: str
     new_name: str | None = None
@@ -13,13 +13,13 @@ class TagManageResponse(BaseModel):
     changed: bool = True
 
 
-class TagCountResponse(BaseModel):
+class TagCountResponse(WireModel):
     id: str
     name: str
     item_count: int
 
 
-class TagsListResponse(BaseModel):
+class TagsListResponse(WireModel):
     tags: list[TagCountResponse]
     truncated: bool
     total: int | None = None

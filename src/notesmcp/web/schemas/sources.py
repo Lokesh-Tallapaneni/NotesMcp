@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import Field
 
 from notesmcp.web.schemas._base import IsoDatetimeOpt, WireModel
 
 
-class SourceStatusResponse(BaseModel):
+class SourceStatusResponse(WireModel):
     """Per-source diagnostic snapshot (source_status endpoint + backend_sync_status)."""
 
     name: str
@@ -17,10 +17,10 @@ class SourceStatusResponse(BaseModel):
     ratelimit_resets_at: IsoDatetimeOpt
     error: str | None
     next_retry_after: IsoDatetimeOpt
-    warnings: list[str] = []
+    warnings: list[str] = Field(default=[])
 
 
-class SourceCardResponse(BaseModel):
+class SourceCardResponse(WireModel):
     """One row of the sources dashboard (list_sources / sources tool)."""
 
     name: str
@@ -32,10 +32,10 @@ class SourceCardResponse(BaseModel):
     last_sync_age_secs: int | None
     state: str  # ok | stale | failing | never_synced | not_configured
     error: str | None
-    warnings: list[str] = []
+    warnings: list[str] = Field(default=[])
 
 
-class SyncResultResponse(BaseModel):
+class SyncResultResponse(WireModel):
     """Outcome of a single sync_source call."""
 
     items_upserted: int
@@ -45,26 +45,26 @@ class SyncResultResponse(BaseModel):
     error: str | None
 
 
-class HealthCheckResponse(BaseModel):
+class HealthCheckResponse(WireModel):
     """Live health-check result for one source."""
 
     healthy: bool
     latency_ms: int
     exc_class: str | None
-    warnings: list[str] = []
+    warnings: list[str] = Field(default=[])
 
 
-class SourcesListResponse(BaseModel):
+class SourcesListResponse(WireModel):
     sources: list[SourceCardResponse]
 
 
-class SyncResultsMapResponse(BaseModel):
+class SyncResultsMapResponse(WireModel):
     """{results: {source_name: SyncResultResponse}} — sync_all / sync tool."""
 
     results: dict[str, SyncResultResponse]
 
 
-class BackendSyncResponse(BaseModel):
+class BackendSyncResponse(WireModel):
     """Per-backend synchronous sync (backends.py routes) with the run's counts."""
 
     ok: bool

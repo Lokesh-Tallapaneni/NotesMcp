@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import Field
+
+from notesmcp.web.schemas._base import WireModel
 
 
-class SkippedItemResponse(BaseModel):
+class SkippedItemResponse(WireModel):
     """One item skipped during a bulk_* operation."""
 
     item_id: str
@@ -13,7 +15,7 @@ class SkippedItemResponse(BaseModel):
     reason: str
 
 
-class BulkResultResponse(BaseModel):
+class BulkResultResponse(WireModel):
     """Outcome of a bulk_snooze / bulk_archive / bulk_tag / bulk_apply call."""
 
     matched: int
@@ -21,4 +23,4 @@ class BulkResultResponse(BaseModel):
     skipped: int
     skipped_items: list[SkippedItemResponse]
     duration_ms: int
-    applied_ids: list[str] = []
+    applied_ids: list[str] = Field(default=[])

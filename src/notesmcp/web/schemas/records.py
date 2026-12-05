@@ -12,7 +12,7 @@ class NamedRefResponse(WireModel):
     name: str
 
 
-class RecordTypeBriefResponse(LooseModel):
+class RecordTypeBriefResponse(WireModel):
     """A record type in the short form (the project overview adds its mode)."""
 
     name: str
@@ -27,7 +27,7 @@ class RecordTypesResponse(WireModel):
     types: list[RecordTypeBriefResponse]
 
 
-class RecordTypeDetailResponse(LooseModel):
+class RecordTypeDetailResponse(WireModel):
     """One record type with its fields, rules, unique key and summary fields."""
 
     id: str
@@ -87,14 +87,34 @@ class RecordSearchResponse(WireModel):
     rows: list[RecordSearchRowResponse]
 
 
-class RecordFindResponse(LooseModel):
+class RecordErrorResponse(WireModel):
+    """One rule a record or input breaks, in the shape every record surface returns."""
+
+    path: str
+    rule: str
+    # Free-form: a sentence, a number or a list, whatever the rule names.
+    expected: Any
+    received: Any
+    options: list[Any]
+
+
+class RecordFindErrorResponse(WireModel):
+    """Why a page came back empty although records matched (it would have been too large)."""
+
+    code: str
+    message: str
+    hint: str
+
+
+class RecordFindResponse(WireModel):
     """A page of records; each row is the record's id plus the fields asked for."""
 
     total: int
     truncated: bool
     next_cursor: str | None
+    # The user's own fields, so each row stays open.
     rows: list[dict[str, Any]]
-    error: dict[str, Any] | None = omit_none()
+    error: RecordFindErrorResponse | None = omit_none()
 
 
 class RecordPageTypeResponse(WireModel):
@@ -114,24 +134,48 @@ class RecordRefResponse(WireModel):
     type: str
 
 
-class RecordPageResponse(LooseModel):
+class RecordReferrerResponse(WireModel):
+    id: str
+    title: str
+
+
+class RecordReferrerGroupResponse(WireModel):
+    """Records of one type pointing here through one field: the count and the first few."""
+
+    type: str
+    field: str
+    count: int
+    items: list[RecordReferrerResponse]
+
+
+class RecordItemLinkResponse(WireModel):
+    """A note or task linked to the record."""
+
+    item_id: str
+    title: str
+    link_type: str
+
+
+class RecordPageResponse(WireModel):
     """One record with its type, resolved references, what points at it, links and violations."""
 
     id: str
     project: NamedRefResponse
     type: RecordPageTypeResponse
     title: str
+    # The user's own fields plus id, archived, created_at and updated_at.
     record: dict[str, Any]
     references: dict[str, list[RecordRefResponse]]
-    referenced_by: list[dict[str, Any]]
-    links: list[dict[str, Any]]
-    violations: list[dict[str, Any]]
+    referenced_by: list[RecordReferrerGroupResponse]
+    links: list[RecordItemLinkResponse]
+    violations: list[RecordErrorResponse]
 
 
-class RecordWriteResponse(LooseModel):
+class RecordWriteResponse(WireModel):
+    # The user's own fields plus id, archived, created_at and updated_at.
     record: dict[str, Any]
     created: bool
-    violations: list[dict[str, Any]]
+    violations: list[RecordErrorResponse]
 
 
 class RecordVersionResponse(WireModel):
@@ -145,11 +189,12 @@ class RecordVersionsResponse(WireModel):
     versions: list[RecordVersionResponse]
 
 
-class RecordViolationRowResponse(LooseModel):
+class RecordViolationRowResponse(WireModel):
     id: str
     version: int
-    errors: list[dict[str, Any]]
+    errors: list[RecordErrorResponse]
     detected_at: str
+    # The record's compact row: its id and the type's summary fields.
     summary: dict[str, Any]
 
 
@@ -160,9 +205,35 @@ class RecordViolationsResponse(WireModel):
     rows: list[RecordViolationRowResponse]
 
 
-class RecordFailuresResponse(LooseModel):
+class RecordFailurePayloadResponse(WireModel):
+    """The rejected input; `values` is null and `size` set when it was too big to keep."""
+
+    # The user's own fields as sent.
+    values: dict[str, Any] | None
+    record_id: str | None
+    upsert: bool
+    clipped: bool
+    size: int | None = omit_none()
+
+
+class RecordFailureResponse(WireModel):
+    """One logged rejected write; `count` is how often the same caller made the same mistake."""
+
+    id: str
+    project_id: str
+    type_name: str
+    author: str
+    actor_kind: str
+    errors: list[RecordErrorResponse]
+    payload: RecordFailurePayloadResponse
+    count: int
+    first_at: str
+    last_at: str
+
+
+class RecordFailuresResponse(WireModel):
     """Recent rejected writes with their input; the same mistake is one entry with a count."""
 
     total: int
     truncated: bool
-    entries: list[dict[str, Any]]
+    entries: list[RecordFailureResponse]

@@ -46,7 +46,12 @@ from notesmcp.web.schemas.agents import (
 from notesmcp.web.schemas.archive import PurgeResponse
 from notesmcp.web.schemas.attachments import AttachmentResponse, AttachmentsListResponse
 from notesmcp.web.schemas.bulk import BulkResultResponse, SkippedItemResponse
-from notesmcp.web.schemas.common import ErrorResponse, OkDetailResponse, OkResponse
+from notesmcp.web.schemas.common import (
+    ErrorDetailsResponse,
+    ErrorResponse,
+    OkDetailResponse,
+    OkResponse,
+)
 from notesmcp.web.schemas.dates import DateParseResponse
 from notesmcp.web.schemas.graph import (
     GraphNodeResponse,
@@ -85,6 +90,7 @@ from notesmcp.web.schemas.items import (
     RelationChildResponse,
     RelationNodeResponse,
     RelationshipsResponse,
+    RemoteAttachmentResponse,
     RepeatResponse,
 )
 from notesmcp.web.schemas.links import (
@@ -129,12 +135,19 @@ from notesmcp.web.schemas.queries import (
 )
 from notesmcp.web.schemas.records import (
     NamedRefResponse,
+    RecordErrorResponse,
+    RecordFailurePayloadResponse,
+    RecordFailureResponse,
     RecordFailuresResponse,
+    RecordFindErrorResponse,
     RecordFindResponse,
+    RecordItemLinkResponse,
     RecordOverviewProjectResponse,
     RecordOverviewResponse,
     RecordPageResponse,
     RecordPageTypeResponse,
+    RecordReferrerGroupResponse,
+    RecordReferrerResponse,
     RecordRefResponse,
     RecordSearchResponse,
     RecordSearchRowResponse,
@@ -251,6 +264,7 @@ __all__ = [
     "DayEntryResponse",
     "DisconnectSourceResponse",
     "EnvOverrideResponse",
+    "ErrorDetailsResponse",
     "ErrorResponse",
     "GraphNodeResponse",
     "GraphViewResponse",
@@ -314,13 +328,20 @@ __all__ = [
     "PurgeResponse",
     "RecentActivityResponse",
     "RecentEntryResponse",
+    "RecordErrorResponse",
+    "RecordFailurePayloadResponse",
+    "RecordFailureResponse",
     "RecordFailuresResponse",
+    "RecordFindErrorResponse",
     "RecordFindResponse",
+    "RecordItemLinkResponse",
     "RecordOverviewProjectResponse",
     "RecordOverviewResponse",
     "RecordPageResponse",
     "RecordPageTypeResponse",
     "RecordRefResponse",
+    "RecordReferrerGroupResponse",
+    "RecordReferrerResponse",
     "RecordSearchResponse",
     "RecordSearchRowResponse",
     "RecordTypeBriefResponse",
@@ -336,6 +357,7 @@ __all__ = [
     "RelationNodeResponse",
     "RelationshipsResponse",
     "ReloginResponse",
+    "RemoteAttachmentResponse",
     "RemoteHitResponse",
     "RepeatResponse",
     "ReviewResponse",

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
-
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.items import ItemResponse
 from notesmcp.web.schemas.sources import SourceCardResponse
 
 
-class AgentContextCountsResponse(BaseModel):
+class AgentContextCountsResponse(WireModel):
     overdue: int
     due_today: int
     inbox: int
@@ -22,7 +20,7 @@ class AgentContextCountsResponse(BaseModel):
     sources_unconfigured: int = 0
 
 
-class AgentContextResponse(BaseModel):
+class AgentContextResponse(WireModel):
     """One-shot LLM briefing across every triage bucket + source health."""
 
     generated_at: str
@@ -38,7 +36,7 @@ class AgentContextResponse(BaseModel):
     partial: bool
 
 
-class AgentWhoamiResponse(BaseModel):
+class AgentWhoamiResponse(WireModel):
     prefix: str
     display_name: str | None
     registered: bool
@@ -46,24 +44,24 @@ class AgentWhoamiResponse(BaseModel):
     kind: str
 
 
-class AgentBroadcastResponse(BaseModel):
+class AgentBroadcastResponse(WireModel):
     sent_to: list[str]
     skipped: dict[str, str]
 
 
-class AgentPeerResponse(BaseModel):
+class AgentPeerResponse(WireModel):
     prefix: str
     display_name: str
 
 
-class AgentResponse(BaseModel):
+class AgentResponse(WireModel):
     prefix: str
     display_name: str
     registered_at: str
     last_seen_at: str
 
 
-class AgentMessageResponse(BaseModel):
+class AgentMessageResponse(WireModel):
     id: str
     from_prefix: str
     to_prefix: str
@@ -80,23 +78,23 @@ class AgentRegisterResponse(AgentResponse):
     welcome: str
 
 
-class AgentRecvResponse(BaseModel):
+class AgentRecvResponse(WireModel):
     messages: list[AgentMessageResponse]
     next_cursor: str | None
 
 
-class AgentDrainResponse(BaseModel):
+class AgentDrainResponse(WireModel):
     messages: list[AgentMessageResponse]
     truncated: bool
 
 
-class AgentListResponse(BaseModel):
+class AgentListResponse(WireModel):
     you: str
     agents: list[AgentResponse]
     peers: list[AgentResponse]
 
 
-class AgentMessagesHistoryResponse(BaseModel):
+class AgentMessagesHistoryResponse(WireModel):
     messages: list[AgentMessageResponse]
     next_cursor: str | None
 
