@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
@@ -366,6 +367,27 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
         )
 
+    @asynccontextmanager
+    async def _healing_drift(
+        self, op: str, source: str, item_id: str, **context: str
+    ) -> AsyncIterator[None]:
+        """After a remote write succeeded: a failing cache mirror is logged, synced, re-raised."""
+        try:
+            yield
+        except Exception:
+            logger.exception(
+                "tag_mirror_drift",
+                extra={
+                    "op": op,
+                    "source": source,
+                    "item_id": item_id,
+                    **context,
+                    "hint": "remote write succeeded; cache mirror failed - a sync will heal it",
+                },
+            )
+            self._sync.spawn_on_access_sync(source)
+            raise
+
     def _lock(self, source: str) -> asyncio.Lock:
         """Per-source write lock (created on demand for sources not configured at startup)."""
         return self._locks[source]
@@ -698,9 +720,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             row = await self._require_item(str(item_id))
             self._check_expected(row, expected_updated_at)
             merged = {**row, **field_updates}
-            if not is_local(source):
+            if is_local(source):
+                await self._write_cache_row(merged)
+            else:
                 await self._remote_write(row, op, **remote_kwargs)
-            await self._write_cache_row(merged)
+                async with self._healing_drift(op, source, str(item_id)):
+                    await self._write_cache_row(merged)
         updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
@@ -1020,8 +1045,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         """Write a label change to the remote item, then mirror it in the local tags.
 
         If the remote write succeeds but the mirror raises, the divergence is logged at ERROR
-        with ``tag_mirror_drift`` and the exception propagates; the next full sync of the
-        source re-derives the tags from the remote and heals the cache.
+        with ``tag_mirror_drift``, a sync of the source is scheduled to heal the cache, and the
+        exception propagates.
         """
         row = await self._require_item(str(item_id))
         source_name = str(row["source"])
@@ -1030,20 +1055,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         async with self._locks[source_name]:
             self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
             await self._remote_write(row, op=op, label=label)
-            try:
+            async with self._healing_drift(op, source_name, str(item_id), label=label):
                 await mirror()
-            except Exception:
-                logger.exception(
-                    "tag_mirror_drift",
-                    extra={
-                        "op": op,
-                        "source": source_name,
-                        "item_id": str(item_id),
-                        "label": label,
-                        "hint": "remote write succeeded; cache mirror failed - next sync will heal",
-                    },
-                )
-                raise
         refreshed = await self._read_back(str(item_id), "between remote write and read-back")
         return await self._enrich(row_to_item(refreshed))
 
