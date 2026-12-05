@@ -20,6 +20,7 @@ from notesmcp.services import record_types as type_service
 from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.schemas import (
     OkResponse,
+    RecordErrorResponse,
     RecordFindResponse,
     RecordOverviewResponse,
     RecordPageResponse,
@@ -212,7 +213,7 @@ async def write_record(
     return RecordWriteResponse(
         record=record_reads.record_view(result.record),
         created=result.created,
-        violations=list(result.violations),
+        violations=[RecordErrorResponse.model_validate(v) for v in result.violations],
     )
 
 

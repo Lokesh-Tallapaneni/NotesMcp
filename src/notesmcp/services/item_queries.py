@@ -50,6 +50,17 @@ def validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
     return cast(OrderBy, order_by), cast(Order, order)
 
 
+RemoteMode = Literal["auto", "off", "always"]
+REMOTE_MODES: tuple[RemoteMode, ...] = ("auto", "off", "always")
+
+
+def validate_remote(remote: str) -> RemoteMode:
+    """Validate the wire `remote` param of a text search (422 on bad input)."""
+    if remote not in REMOTE_MODES:
+        raise ValidationError(field="remote", reason=f"must be one of {sorted(REMOTE_MODES)}")
+    return remote
+
+
 def sort_value(item: Item, order_by: str) -> str:
     """The stored sort key of ``item`` for the given ordering (empty for a missing due date)."""
     value = {
@@ -271,6 +282,7 @@ async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
 
     ``params`` holds every find_items argument by name.
     """
+    validate_remote(params["remote"])
     mode = lookup_mode(params)
     if mode == "ids":
         return await _read_by_ids(svc, params["ids"])

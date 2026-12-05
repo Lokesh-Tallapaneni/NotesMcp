@@ -1,0 +1,214 @@
+"""Items: the item shape, its detail and page views, history, comments and authors."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import ConfigDict, Field
+
+from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel
+from notesmcp.web.schemas.tasks import PlanResponse
+
+
+class ItemResponse(WireModel):
+    """Wire shape for a single Item (matches the retired serialize_item dict)."""
+
+    id: str
+    title: str
+    body: str
+    is_task: bool
+    done: bool
+    done_at: IsoDatetimeOpt
+    due_at: IsoDatetimeOpt
+    snoozed_until: IsoDatetimeOpt
+    project_id: str | None
+    tag_ids: list[str]
+    created_at: IsoDatetime
+    updated_at: IsoDatetime
+    archived: bool
+    source: str
+    parent_id: str | None = None
+    # True when a compact listing cut the body down to a preview.
+    body_truncated: bool = False
+    # Tag names, sorted. Present on list and search results; null where only tag_ids are given.
+    tag_names: list[str] | None = None
+    # Local items: free text; synced items: the source's assignee name; null when unassigned.
+    assignee: str | None = None
+    # Pinned to the top of the Notes list; filled on item reads and writes, false elsewhere.
+    pinned: bool = False
+    # When it was pinned (newest pin first in the Pinned group); left out when not pinned.
+    pinned_at: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Set by writes only (an empty list when nothing was skipped); left out of every list row.
+    warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Set by a text search only: the excerpt around the match, [term] marking it.
+    snippet: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class CommentResponse(WireModel):
+    author: str
+    body: str
+    created_at: str
+
+
+class CommentsResponse(WireModel):
+    item_id: str
+    source: str
+    comments: list[CommentResponse]
+
+
+class ItemChangeResponse(WireModel):
+    """One entry of an item's change log."""
+
+    op: str
+    actor: str
+    at: str
+    request_id: str | None = None
+    change_id: int | None = None
+    # Review outcome of an agent's change: pending, accepted, reverted or dismissed; None when
+    # the change is not reviewed (a person's edit, a refusal, a change with no diff).
+    review: str | None = None
+    diff: dict[str, Any] | None = None
+    # From the key's kind when the change was made: agent keys true, people and the dashboard false.
+    is_agent: bool = False
+    # "person", "agent" or "system" (the server itself); `actor` is the key's label.
+    actor_kind: str = "person"
+
+
+class ItemHistoryResponse(WireModel):
+    item_id: str
+    changes: list[ItemChangeResponse]
+
+
+class RelationNodeResponse(WireModel):
+    """An item referenced from a relationship (parent, child, blocker, ...)."""
+
+    id: str
+    title: str
+    done: bool
+    source: str
+    is_placeholder: bool = False
+    external_url: str | None = None
+    status: str = "open"
+
+
+class RelationChildResponse(RelationNodeResponse):
+    """A child plus its own roll-up so the parent can show per-child progress."""
+
+    descendants_done: int = 0
+    descendants_total: int = 0
+
+
+class RelationshipsResponse(WireModel):
+    """Where an item sits: hierarchy, roll-up progress and dependency explanation."""
+
+    item_id: str
+    ancestors: list[RelationNodeResponse]
+    children: list[RelationChildResponse]
+    progress_done: int
+    progress_total: int
+    progress_overdue: int
+    waits_on: list[RelationNodeResponse]
+    holds_up: list[RelationNodeResponse]
+    root_blockers: list[RelationNodeResponse]
+    is_blocked: bool
+
+
+class LastChangeResponse(WireModel):
+    """Who last changed an item, how, and when (from the change log)."""
+
+    actor: str
+    actor_kind: str = "person"
+    op: str
+    at: str
+
+
+class ItemDetailResponse(WireModel):
+    """GET /api/v1/items/{id} — item plus project name, tag names, dependency edges."""
+
+    item: ItemResponse
+    project_name: str | None
+    tag_names: list[str]
+    blockers: list[str]
+    blocked_by: list[str]
+    relationships: RelationshipsResponse | None = None
+    last_changed: LastChangeResponse | None = None
+
+
+class ItemLinkResponse(WireModel):
+    """One link on the item page; the other item's title and source are empty when it is gone."""
+
+    item_id: str
+    link_type: str
+    created_at: str
+    item_title: str | None
+    item_source: str | None
+
+
+class ItemViewLinksResponse(WireModel):
+    outgoing: list[ItemLinkResponse]
+    incoming: list[ItemLinkResponse]
+
+
+class RepeatResponse(WireModel):
+    """How a task repeats; ``managed_by`` is set when the source (Todoist) owns the repeat."""
+
+    rule: str | None
+    label: str
+    managed_by: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class CreatedByResponse(WireModel):
+    """Who created an item: the label, and whether an agent key did."""
+
+    actor: str
+    is_agent: bool
+
+
+class MentionResponse(WireModel):
+    """An item that mentions this one by title without linking to it."""
+
+    id: str
+    title: str
+    is_task: bool
+
+
+class RemoteAttachmentResponse(WireModel):
+    """A file the source says is attached; `from` names that source."""
+
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    name: str
+    # Azure gives a byte size; Notion files have none.
+    size: int | None
+    href: str
+    source: str = Field(alias="from")
+
+
+class ItemViewResponse(WireModel):
+    """Everything the item page shows: item, rendered body, relationships, links, history."""
+
+    item: ItemResponse
+    project_name: str | None
+    tag_names: list[str]
+    external_url: str
+    external_id: str
+    source: str
+    # The source's own record of the item (free-form, differs per source).
+    meta: dict[str, Any]
+    last_changed: LastChangeResponse | None
+    links: ItemViewLinksResponse
+    relationships: RelationshipsResponse
+    days_overdue: int
+    placeholder: bool
+    remote_attachments: list[RemoteAttachmentResponse]
+    priority: str | None
+    repeat: RepeatResponse | None
+    plan: PlanResponse | None
+    mentioned_in: list[MentionResponse]
+    created_by: CreatedByResponse | None
+    rendered_body: str
+    status: str
+
+
+class ItemAuthorsResponse(WireModel):
+    authors: dict[str, CreatedByResponse]
