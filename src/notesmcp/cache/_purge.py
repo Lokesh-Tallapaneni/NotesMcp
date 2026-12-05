@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 _DEPENDENT_TABLES = (
     ("item_tags", "item_id"),
@@ -21,12 +24,8 @@ _DEPENDENT_TABLES = (
 )
 
 
-class PurgeMixin:
+class PurgeMixin(CacheHost):
     """Delete archived local items for good."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def delete_archived_items(
         self, item_ids: list[str]
@@ -57,18 +56,19 @@ class PurgeMixin:
         return deleted, skipped, files
 
     async def _remove_item(self, item_id: str) -> list[str]:
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT stored_name FROM attachments WHERE item_id = ? AND stored_name IS NOT NULL",
-            (item_id,),
-        ) as cur:
-            files = [str(r["stored_name"]) async for r in cur]
-        for table, column in _DEPENDENT_TABLES:
-            await conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
-        await conn.execute(
-            "UPDATE items SET parent_item_id = NULL WHERE parent_item_id = ?", (item_id,)
-        )
-        await conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+        """Delete one item and its dependent rows in one transaction; returns its file names."""
+        async with self.transaction() as conn:
+            async with conn.execute(
+                "SELECT stored_name FROM attachments WHERE item_id = ? AND stored_name IS NOT NULL",
+                (item_id,),
+            ) as cur:
+                files = [str(r["stored_name"]) async for r in cur]
+            for table, column in _DEPENDENT_TABLES:
+                await conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
+            await conn.execute(
+                "UPDATE items SET parent_item_id = NULL WHERE parent_item_id = ?", (item_id,)
+            )
+            await conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
         return files
 
     async def list_archived_local_ids(
