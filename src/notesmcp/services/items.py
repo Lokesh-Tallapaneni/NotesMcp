@@ -13,7 +13,6 @@ from notesmcp.services._shared import (
 )
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind
-from notesmcp.services.pins import pinned_among
 from notesmcp.services.types import WriteService
 
 
@@ -47,7 +46,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
 
     from notesmcp.core.ids import as_item_id
     from notesmcp.core.wikilinks import extract_wikilink_titles
-    from notesmcp.operations.serialization import serialize_item, serialize_relationships
+    from notesmcp.operations.serialization import serialize_relationships, serialize_rows
     from notesmcp.services.markdown import render_markdown
     from notesmcp.sources._remote_attachments import remote_attachments
 
@@ -55,10 +54,9 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     item = view.item
     now = svc.local_day.now()
     row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
+    [shown] = await serialize_rows(svc, [item])
     out: dict[str, Any] = {
-        "item": serialize_item(
-            item, pinned_at=(await pinned_among(svc, [str(item.id)])).get(str(item.id))
-        ).model_dump(mode="json"),
+        "item": shown.model_dump(mode="json"),
         "project_name": view.project_name,
         "tag_names": list(view.tag_names),
         "external_url": "",
