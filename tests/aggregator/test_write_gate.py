@@ -287,3 +287,55 @@ async def test_a_repeat_on_a_todoist_task_keeps_the_synced_item_rule(
         await recurrence.set_recurrence(agg, item, "daily")
     with pytest.raises(ValidationError):
         await agg.set_repeat(item, "days:1")
+
+
+# ---------------------------------------------------------------- dependencies and parent
+
+
+@pytest.mark.parametrize("method", ["add_dependency", "remove_dependency", "set_item_parent"])
+async def test_dependency_and_parent_writes_take_the_local_lock_in_a_transaction(
+    agg: AggregatorService,
+    cache: UnifiedCache,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+) -> None:
+    blocker, blocked = await _local(agg, "Blocker"), await _synced(cache)
+    seen: dict[str, bool] = {}
+    real = getattr(cache, method)
+
+    async def spy(**kwargs: Any) -> Any:
+        seen["local_locked"] = agg._locks["local"].locked()
+        seen["in_transaction"] = cache._current_transaction() is not None
+        return await real(**kwargs)
+
+    monkeypatch.setattr(cache, method, spy)
+    if method == "set_item_parent":
+        await agg.set_parent(ItemId(blocked), ItemId(blocker))
+    else:
+        await getattr(agg, method)(ItemId(blocker), ItemId(blocked))
+    assert seen == {"local_locked": True, "in_transaction": True}
+
+
+async def test_an_agent_still_links_synced_items_and_the_change_is_logged_not_reviewable(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    blocker, blocked = await _local(agg, "Blocker"), await _synced(cache)
+    with acting_as(AGENT):
+        await agg.add_dependency(ItemId(blocker), ItemId(blocked))
+        await agg.set_parent(ItemId(blocked), ItemId(blocker))
+    changes = await cache.list_item_changes(blocked)
+    for op in ("add_dependency", "set_parent"):
+        [row] = _rows(changes, op)
+        assert row["actor_label"] == "claude-desktop" and row["diff"] is None
+        with pytest.raises(ValidationError, match="cannot be reverted"):
+            await agg.revert_change(int(row["id"]))
+
+
+async def test_a_reader_key_is_refused_a_dependency(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    blocker, blocked = await _local(agg, "Blocker"), await _local(agg, "Blocked")
+    with acting_as(READER), pytest.raises(ScopeError):
+        await agg.add_dependency(ItemId(blocker), ItemId(blocked))
+    assert _rows(await cache.list_item_changes(blocked), "refused:add_dependency:write")
+    assert await cache.list_blockers(item_id=blocked) == []

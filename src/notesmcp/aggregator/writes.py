@@ -971,31 +971,39 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         # Both items must exist; either being remote is fine for reads but
         # the edge itself is recorded locally and only meaningful for local
         # items. Match ItemService: existence-check both sides.
-        blocker = await self._cache.get_item_row(str(blocker_id))
-        if blocker is None:
-            raise NotFoundError(f"item not found: {blocker_id}")
-        blocked = await self._cache.get_item_row(str(blocked_id))
-        if blocked is None:
-            raise NotFoundError(f"item not found: {blocked_id}")
-        self._check_expected(blocked, expected_updated_at)
-        if not bool(blocker["is_task"]):
-            raise ValidationError(
-                field="blocker_id",
-                reason="A note cannot block a task because a note can never be marked done. "
-                "Turn it into a task first.",
+        blocker = await self._require_item(str(blocker_id))
+
+        async def apply(_blocked: dict[str, Any]) -> bool:
+            if not bool(blocker["is_task"]):
+                raise ValidationError(
+                    field="blocker_id",
+                    reason="A note cannot block a task because a note can never be marked done. "
+                    "Turn it into a task first.",
+                )
+            return await self._cache.add_dependency(
+                blocker_id=str(blocker_id), blocked_id=str(blocked_id)
             )
-        return await self._cache.add_dependency(
-            blocker_id=str(blocker_id), blocked_id=str(blocked_id)
+
+        # The edge is kept only on this server, so the synced-item hold rule does not apply.
+        return await self._gated(
+            str(blocked_id),
+            "add_dependency",
+            apply,
+            local_only=True,
+            expected_updated_at=expected_updated_at,
         )
 
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
-        # Under the lock, two re-parents cannot both pass the cycle check before either lands.
-        async with self._lock(LOCAL_SOURCE):
+
+        async def apply(_row: dict[str, Any]) -> None:
             await self.check_parent(item_id, parent_id)
             await self._cache.set_item_parent(
                 item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
             )
+
+        # Under the one local lock, two re-parents cannot both pass the cycle check.
+        await self._gated(str(item_id), "set_parent", apply, local_only=True)
 
     async def check_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Raise unless ``parent_id`` can become ``item_id``'s parent; changes nothing."""
@@ -1021,10 +1029,18 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         *,
         expected_updated_at: datetime | None = None,
     ) -> bool:
-        if expected_updated_at is not None:
-            self._check_expected(await self._require_item(str(blocked_id)), expected_updated_at)
-        return await self._cache.remove_dependency(
-            blocker_id=str(blocker_id), blocked_id=str(blocked_id)
+
+        async def apply(_blocked: dict[str, Any]) -> bool:
+            return await self._cache.remove_dependency(
+                blocker_id=str(blocker_id), blocked_id=str(blocked_id)
+            )
+
+        return await self._gated(
+            str(blocked_id),
+            "remove_dependency",
+            apply,
+            local_only=True,
+            expected_updated_at=expected_updated_at,
         )
 
     # --- cross-source links --------------------------------------------
