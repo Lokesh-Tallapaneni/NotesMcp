@@ -22,7 +22,6 @@ to serve, and the master key so the entry point can install it on
 from __future__ import annotations
 
 import logging
-import os
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
@@ -68,10 +67,10 @@ def _resolve_source_names(settings: Settings) -> list[str]:
     Legacy 'sqlite'/'postgres' map to 'local'; legacy 'blob' splits to
     dropbox/s3/gdrive via storage_backend.
     """
+    # storage_backend defaults to "sqlite"; only a value from some settings source is a choice.
+    backend_set = "storage_backend" in settings.model_fields_set
     if settings.sources:
-        # Settings.storage_backend has a default ("sqlite"), so check the env
-        # directly to detect a user-supplied value. Both set is a misconfiguration.
-        if "NOTESMCP_STORAGE_BACKEND" in os.environ:
+        if backend_set:
             raise ConfigError(
                 f"NOTESMCP_SOURCES is set ({settings.sources!r}) but NOTESMCP_STORAGE_BACKEND "
                 f"is also set ({settings.storage_backend!r}). Pick one — they conflict."
@@ -79,7 +78,6 @@ def _resolve_source_names(settings: Settings) -> list[str]:
         names = [s.strip() for s in settings.sources.split(",") if s.strip()]
         return [_rewrite_legacy_blob(n, settings) for n in names]
     backend = settings.storage_backend
-    backend_set = "NOTESMCP_STORAGE_BACKEND" in os.environ
     if backend in _LEGACY_LOCAL_BACKENDS:
         if not backend_set:
             # Default Settings.storage_backend is "sqlite" — treat it as "no

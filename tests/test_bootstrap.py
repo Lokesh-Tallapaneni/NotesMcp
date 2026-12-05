@@ -104,3 +104,41 @@ async def test_build_service_with_postgres(postgres_container) -> None:
         assert isinstance(svc._adapter, PostgresAdapter)
     finally:
         await svc._adapter.close()
+
+
+def _no_notesmcp_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for key in list(os.environ):
+        if key.startswith("NOTESMCP_"):
+            monkeypatch.delenv(key)
+    monkeypatch.chdir(tmp_path)
+
+
+def test_a_backend_set_in_the_env_file_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_notesmcp_env(monkeypatch, tmp_path)
+    (tmp_path / ".env").write_text("NOTESMCP_STORAGE_BACKEND=sqlite\n", encoding="utf-8")
+    assert _resolve_source_names(Settings()) == ["local"]
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_a_backend_set_in_config_toml_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_notesmcp_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "config.toml").write_text('storage_backend = "sqlite"\n', encoding="utf-8")
+    assert _resolve_source_names(Settings()) == ["local"]
+
+
+def test_sources_and_a_backend_in_the_env_file_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.core.errors import ConfigError
+
+    _no_notesmcp_env(monkeypatch, tmp_path)
+    (tmp_path / ".env").write_text(
+        "NOTESMCP_SOURCES=local\nNOTESMCP_STORAGE_BACKEND=sqlite\n", encoding="utf-8"
+    )
+    with pytest.raises(ConfigError, match="conflict"):
+        _resolve_source_names(Settings())
