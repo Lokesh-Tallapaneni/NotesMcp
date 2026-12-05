@@ -6,19 +6,25 @@ Subclasses declare two ClassVars:
 
 Subclasses that need per-version SQL massaging override `_run_migration_sql`
 (see `UnifiedCache` for the version-2 BLOCK splitter).
+
+Every public coroutine method of a subclass reports a `sqlite3.OperationalError` (a locked
+database, a missing table) as `AdapterError`, except inside a `transaction()` block, whose caller
+gets the raw connection and its raw errors.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import logging
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import aiosqlite
 
@@ -61,6 +67,25 @@ _active_transaction: ContextVar[TransactionBlock | None] = ContextVar(
     "notesmcp_sqlite_transaction", default=None
 )
 
+_TRANSLATED = "_notesmcp_translates_operational_errors"
+
+
+def _operational_errors_as_adapter_errors(
+    method: Callable[..., Awaitable[Any]],
+) -> Callable[..., Awaitable[Any]]:
+    @functools.wraps(method)
+    async def translated(self: SqliteCacheBase, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await method(self, *args, **kwargs)
+        except sqlite3.OperationalError as e:
+            # Inside transaction() the caller owns the raw connection and its errors.
+            if self._current_transaction() is not None:
+                raise
+            raise AdapterError(backend=self._BACKEND, message=f"{method.__name__}: {e}") from e
+
+    setattr(translated, _TRANSLATED, True)
+    return translated
+
 
 class SqliteCacheBase(CacheHost):
     """Shared async aiosqlite lifecycle plus per-backend filtered reads and deps."""
@@ -68,6 +93,15 @@ class SqliteCacheBase(CacheHost):
     _BACKEND: ClassVar[str] = "sqlite_cache"
     _MIGRATIONS_DIR: ClassVar[Path] = Path()
     _NOT_OPEN_MESSAGE: ClassVar[str] = "cache not opened"
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for name in dir(cls):
+            if name.startswith("_"):
+                continue
+            method = inspect.getattr_static(cls, name)
+            if inspect.iscoroutinefunction(method) and not getattr(method, _TRANSLATED, False):
+                setattr(cls, name, _operational_errors_as_adapter_errors(method))
 
     def __init__(
         self, *, path: Path, keep_migration_backups: int = _KEEP_PRE_MIGRATE_BACKUPS
