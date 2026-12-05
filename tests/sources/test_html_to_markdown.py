@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+
+from notesmcp.services.markdown import render_markdown
 from notesmcp.sources._html import html_to_markdown
 
 
@@ -108,6 +111,49 @@ def test_code_inline_and_block() -> None:
     block = html_to_markdown("<pre>uv build\nuv publish</pre>")
     assert "```" in block
     assert "uv build" in block
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            "<object><param name=a value=b></object><p>Rest of the description</p>",
+            "Rest of the description",
+        ),
+        ("<svg><path d=1></svg><p>After</p>", "After"),
+        ("<head><meta charset=utf-8><title>T</title></head><p>Body</p>", "Body"),
+        ("<iframe><img src=x></iframe><p>Kept</p>", "Kept"),
+        ("<svg><svg><path></svg><text>hidden</text></svg><p>Shown</p>", "Shown"),
+    ],
+)
+def test_void_tag_inside_dropped_tag_keeps_the_rest(html: str, expected: str) -> None:
+    assert html_to_markdown(html) == expected
+
+
+def test_image_alt_and_url_are_escaped() -> None:
+    out = html_to_markdown('<img src="x y)" alt="q]">')
+    assert out == "![q\\]](x%20y%29)"
+    assert render_markdown(out).count("<img") == 1
+
+
+def test_link_text_and_href_are_escaped() -> None:
+    out = html_to_markdown('<a href="https://e.com/a b)c">see [1]</a>')
+    assert out == "[see \\[1\\]](https://e.com/a%20b%29c)"
+    html = render_markdown(out)
+    assert 'href="https://e.com/a%20b%29c"' in html
+    assert "see [1]</a>" in html
+
+
+def test_linked_image_keeps_image_markdown() -> None:
+    out = html_to_markdown('<a href="https://e.com"><img src="p.png" alt="pic"></a>')
+    assert out == "[![pic](p.png)](https://e.com)"
+
+
+def test_javascript_href_is_not_rendered_as_a_link() -> None:
+    out = html_to_markdown('<a href="javascript:alert(1)">x</a><img src="javascript:alert(1)">')
+    html = render_markdown(out)
+    assert 'href="javascript' not in html.lower()
+    assert 'src="javascript' not in html.lower()
 
 
 def test_blockquote() -> None:
