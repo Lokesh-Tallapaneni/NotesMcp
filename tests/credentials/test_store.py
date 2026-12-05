@@ -37,6 +37,21 @@ async def test_locked_when_no_master_key(tmp_path: Path) -> None:
         await cache.close()
 
 
+async def test_a_locked_store_tells_which_key_reads_its_credentials(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key=None)
+        assert await store.has_credentials() is False
+        assert await store.any_readable_with("k") is False
+        await CredentialStore(cache=cache, master_key="other").set("notion", "token", "x")
+        await CredentialStore(cache=cache, master_key="k").set("github", "token", "y")
+        assert await store.has_credentials() is True
+        assert await store.any_readable_with("k") is True
+        assert await store.any_readable_with("unknown") is False
+    finally:
+        await cache.close()
+
+
 async def test_list_for(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:

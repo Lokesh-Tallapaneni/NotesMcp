@@ -121,6 +121,29 @@ class CredentialStore:
             rows = await cur.fetchall()
         return {k: decrypt(ct, master_key=mk) for (k, ct) in rows}
 
+    async def has_credentials(self) -> bool:
+        """Whether any credential is stored; works on a locked store."""
+        async with (
+            self._cache.connect() as conn,
+            conn.execute("SELECT 1 FROM credentials LIMIT 1") as cur,
+        ):
+            return await cur.fetchone() is not None
+
+    async def any_readable_with(self, master_key: str) -> bool:
+        """Whether ``master_key`` decrypts any stored credential; works on a locked store."""
+        async with (
+            self._cache.connect() as conn,
+            conn.execute("SELECT value_encrypted FROM credentials ORDER BY source, key") as cur,
+        ):
+            ciphertexts = [bytes(row[0]) for row in await cur.fetchall()]
+        for ciphertext in ciphertexts:
+            try:
+                decrypt(ciphertext, master_key=master_key)
+            except (CredentialsUnreadableError, ValueError):
+                continue
+            return True
+        return False
+
     async def rotate_master_key(self, *, new_key: str) -> int:
         """Re-encrypt every stored credential under ``new_key`` and swap.
 

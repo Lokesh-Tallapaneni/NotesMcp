@@ -4,7 +4,8 @@ upserts items into UnifiedCache.
 Unlike the other remote sources, blob is single-user personal storage: there
 is no remote multi-user assignment model, so `assigned_to_me` is always False
 and `identity` is unused. The blob payload is the same canonical schema the
-legacy BlobAdapter writes (`{"version": 1, "items": [...], ...}`).
+legacy BlobAdapter writes (`{"version": 1, "items": [...], "projects": [...],
+"tags": [...], "dependencies": [...]}`); items keep their projects, tags and blockers.
 
 Bypasses the legacy `_Cache` and writes straight to the unified `items` table,
 matching the pattern used by NotionSource / TodoistSource / AzureSource.
@@ -14,14 +15,16 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.core.ids import new_project_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._helpers import remove_deleted_upstream, resolve_or_mint
+from notesmcp.sources._helpers import remove_deleted_upstream, resolve_or_mint, sync_tags
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
 from notesmcp.sources.base import BaseSource
@@ -236,16 +239,28 @@ class BlobSource(BaseSource):
             await self._ensure_open()
             data = await self._store.download()
             if data is not None:
-                # Every item is checked before the first write, so a bad file changes nothing.
-                rows = _parse_items(_parse_payload(data))
-                for row in rows:
-                    await self._upsert_item(row)
+                # The whole file is checked before the first write, so a bad file changes nothing.
+                doc = _parse_document(_parse_payload(data))
+                project_ids = await self._sync_projects(doc.projects)
+                item_ids: dict[str, str] = {}
+                for row in doc.items:
+                    file_project = row["project_id"]
+                    row = {**row, "project_id": project_ids[file_project] if file_project else None}
+                    item_ids[row["external_id"]] = await self._upsert_item(row)
                     state.upserted += 1
+                for external_id, item_id in item_ids.items():
+                    await sync_tags(self._cache, item_id, doc.tag_names[external_id])
+                    await self._cache.replace_origin_dependencies(
+                        item_id=item_id,
+                        blocker_ids=frozenset(
+                            item_ids[b] for b in doc.blockers.get(external_id, ())
+                        ),
+                        blocked_ids=None,
+                        origin=self.name,
+                    )
                 # The file holds every item, so one that is gone from it was deleted.
                 state.deleted += await remove_deleted_upstream(
-                    self._cache,
-                    source=self.name,
-                    present_external_ids=(row["external_id"] for row in rows),
+                    self._cache, source=self.name, present_external_ids=item_ids
                 )
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
@@ -301,11 +316,34 @@ class BlobSource(BaseSource):
         await self._store.open()
         self._opened = True
 
-    async def _upsert_item(self, row: dict[str, Any]) -> None:
+    async def _upsert_item(self, row: dict[str, Any]) -> str:
         item_id = await resolve_or_mint(
             self._cache, source=self.name, external_id=row["external_id"]
         )
         await self._cache.upsert_item(id=item_id, source=self.name, assigned_to_me=False, **row)
+        return item_id
+
+    async def _sync_projects(self, projects: list[dict[str, Any]]) -> dict[str, str]:
+        """Upsert the file's projects; returns {file project id: local project id}."""
+        existing = await self._cache.list_project_rows(source=self.name)
+        by_external = {str(r["external_id"]): str(r["id"]) for r in existing}
+        local = {
+            p["external_id"]: by_external.get(p["external_id"]) or str(new_project_id())
+            for p in projects
+        }
+        for p in projects:
+            parent = p["parent_id"]
+            await self._cache.upsert_project(
+                id=local[p["external_id"]],
+                source=self.name,
+                external_id=p["external_id"],
+                name=p["name"],
+                parent_id=local[parent] if parent else None,
+                archived=p["archived"],
+                created_at=p["created_at"],
+                updated_at=p["updated_at"],
+            )
+        return local
 
 
 def _parse_payload(data: bytes) -> dict[str, Any]:
@@ -328,47 +366,154 @@ _TIME_FIELDS = ("done_at", "due_at", "snoozed_until", "created_at", "updated_at"
 _FLAG_FIELDS = ("is_task", "done", "archived")
 
 
-def _parse_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """Validate every listed item into ``upsert_item`` fields; any bad item fails them all."""
-    listed = payload.get("items", [])
+@dataclass(slots=True, frozen=True)
+class _Document:
+    """A checked blob file; every reference in it points at something the file holds."""
+
+    items: list[dict[str, Any]]
+    projects: list[dict[str, Any]]
+    tag_names: dict[str, list[str]]
+    blockers: dict[str, set[str]]
+
+
+def _bad(what: str, reason: str) -> AdapterError:
+    return AdapterError(backend=_BACKEND, message=f"malformed blob {what}: {reason}")
+
+
+def _parse_document(payload: dict[str, Any]) -> _Document:
+    """Validate the file's items, projects, tags and dependencies; any bad entry fails them all."""
+    projects = [_parse_project(i, raw) for i, raw in enumerate(_listed(payload, "projects"))]
+    project_parents = {p["external_id"]: p["parent_id"] for p in projects}
+    for p in projects:
+        _check_project_ancestry(p["external_id"], project_parents)
+    tags = dict(_parse_tag(i, raw) for i, raw in enumerate(_listed(payload, "tags")))
+    items: list[dict[str, Any]] = []
+    tag_names: dict[str, list[str]] = {}
+    for i, raw in enumerate(_listed(payload, "items")):
+        what = f"item #{i}"
+        row = _parse_item(i, raw)
+        if row["project_id"] is not None and row["project_id"] not in project_parents:
+            raise _bad(what, f"unknown project {row['project_id']!r}")
+        tag_ids = _string_list(raw.get("tag_ids"), what, "tag_ids")
+        unknown = [tag_id for tag_id in tag_ids if tag_id not in tags]
+        if unknown:
+            raise _bad(what, f"unknown tag {unknown[0]!r}")
+        tag_names[row["external_id"]] = [tags[tag_id] for tag_id in tag_ids]
+        items.append(row)
+    blockers: dict[str, set[str]] = {}
+    for i, raw in enumerate(_listed(payload, "dependencies")):
+        if not isinstance(raw, dict):
+            raise _bad(f"dependency #{i}", "not an object")
+        blocker, blocked = raw.get("blocker_id"), raw.get("blocked_id")
+        if not isinstance(blocker, str) or not isinstance(blocked, str):
+            raise _bad(f"dependency #{i}", "blocker_id and blocked_id must be strings")
+        if blocker not in tag_names or blocked not in tag_names:
+            raise _bad(f"dependency #{i}", "does not name two items of the file")
+        blockers.setdefault(blocked, set()).add(blocker)
+    return _Document(items=items, projects=projects, tag_names=tag_names, blockers=blockers)
+
+
+def _listed(payload: dict[str, Any], key: str) -> list[Any]:
+    listed = payload.get(key, [])
     if listed is None:
         return []
     if not isinstance(listed, list):
-        raise AdapterError(backend=_BACKEND, message="blob document items is not a list")
-    return [_parse_item(i, raw) for i, raw in enumerate(listed)]
+        raise AdapterError(backend=_BACKEND, message=f"blob document {key} is not a list")
+    return listed
+
+
+def _string_list(value: Any, what: str, key: str) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise _bad(what, f"{key} is not a list of strings")
+    return value
+
+
+def _parse_id(raw: dict[str, Any], what: str) -> str:
+    value = raw.get("id")
+    if isinstance(value, bool) or not isinstance(value, str | int) or value == "":
+        raise _bad(what, "missing id")
+    return str(value)
+
+
+def _parse_flag(raw: dict[str, Any], key: str, what: str) -> bool:
+    flag = raw.get(key, False)
+    if flag not in (True, False, 0, 1):
+        raise _bad(what, f"{key} is not a boolean")
+    return bool(flag)
+
+
+def _parse_time(raw: dict[str, Any], key: str, what: str) -> datetime | None:
+    value = raw.get(key)
+    if value is not None and not isinstance(value, str):
+        raise _bad(what, f"{key} is not a timestamp")
+    try:
+        return parse_iso(value)
+    except ValueError as e:
+        raise _bad(what, f"{key} is not a timestamp") from e
+
+
+def _parse_project(index: int, raw: Any) -> dict[str, Any]:
+    what = f"project #{index}"
+    if not isinstance(raw, dict):
+        raise _bad(what, "not an object")
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise _bad(what, "name is missing")
+    parent_id = raw.get("parent_id")
+    if parent_id is not None and not isinstance(parent_id, str):
+        raise _bad(what, "parent_id is not a string")
+    return {
+        "external_id": _parse_id(raw, what),
+        "name": name,
+        "parent_id": parent_id,
+        "archived": _parse_flag(raw, "archived", what),
+        "created_at": _parse_time(raw, "created_at", what),
+        "updated_at": _parse_time(raw, "updated_at", what),
+    }
+
+
+def _check_project_ancestry(project_id: str, parents: dict[str, str | None]) -> None:
+    """Every parent must be a project of the file, and no project may sit under itself."""
+    seen = {project_id}
+    parent = parents[project_id]
+    while parent is not None:
+        if parent not in parents:
+            raise _bad(f"project {project_id!r}", f"unknown parent {parent!r}")
+        if parent in seen:
+            raise _bad(f"project {project_id!r}", "its parents form a cycle")
+        seen.add(parent)
+        parent = parents[parent]
+
+
+def _parse_tag(index: int, raw: Any) -> tuple[str, str]:
+    what = f"tag #{index}"
+    if not isinstance(raw, dict):
+        raise _bad(what, "not an object")
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise _bad(what, "name is missing")
+    return _parse_id(raw, what), name
 
 
 def _parse_item(index: int, raw: Any) -> dict[str, Any]:
-    def bad(reason: str) -> AdapterError:
-        return AdapterError(backend=_BACKEND, message=f"malformed blob item #{index}: {reason}")
-
+    what = f"item #{index}"
     if not isinstance(raw, dict):
-        raise bad("not an object")
-    external_id = raw.get("id")
-    if isinstance(external_id, bool) or not isinstance(external_id, str | int) or external_id == "":
-        raise bad("missing id")
-    row: dict[str, Any] = {"external_id": str(external_id)}
+        raise _bad(what, "not an object")
+    row: dict[str, Any] = {"external_id": _parse_id(raw, what)}
     for key in ("title", "body"):
         value = raw.get(key, "")
         if not isinstance(value, str):
-            raise bad(f"{key} is not a string")
+            raise _bad(what, f"{key} is not a string")
         row[key] = value
     for key in _FLAG_FIELDS:
-        flag = raw.get(key, False)
-        if flag not in (True, False, 0, 1):
-            raise bad(f"{key} is not a boolean")
-        row[key] = bool(flag)
+        row[key] = _parse_flag(raw, key, what)
     for key in _TIME_FIELDS:
-        value = raw.get(key)
-        if value is not None and not isinstance(value, str):
-            raise bad(f"{key} is not a timestamp")
-        try:
-            row[key] = parse_iso(value)
-        except ValueError as e:
-            raise bad(f"{key} is not a timestamp") from e
+        row[key] = _parse_time(raw, key, what)
     project_id = raw.get("project_id")
     if project_id is not None and not isinstance(project_id, str):
-        raise bad("project_id is not a string")
+        raise _bad(what, "project_id is not a string")
     row["project_id"] = project_id
     return row
 
