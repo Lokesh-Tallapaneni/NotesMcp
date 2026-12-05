@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -177,6 +179,87 @@ async def test_an_unreachable_image_host_is_a_clean_not_found(
 
     with pytest.raises(NotFoundError, match="could not be reached"):
         await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b::a00:1",
+        "::127.0.0.1",
+        "::a9fe:a9fe",
+        "::ffff:0:a00:1",
+    ],
+)
+def test_an_ipv6_address_carrying_an_internal_ipv4_is_not_public(address: str) -> None:
+    assert remote_media._public(address) is False
+
+
+@pytest.mark.parametrize("address", ["64:ff9b::808:808", "2606:4700::1111", PUBLIC])
+def test_a_public_address_stays_public(address: str) -> None:
+    assert remote_media._public(address) is True
+
+
+async def test_the_image_is_asked_for_uncompressed(public_host: list[str]) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=PNG)
+
+    await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+    assert seen[0].headers["accept-encoding"] == "identity"
+
+
+async def test_a_compressed_body_is_not_decompressed(public_host: list[str]) -> None:
+    packed = gzip.compress(PNG + b"\x00" * 100_000)
+    handler = lambda r: httpx.Response(200, content=packed, headers={"content-encoding": "gzip"})  # noqa: E731
+    with pytest.raises(NotFoundError):
+        await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+
+
+async def test_a_body_that_trickles_in_stops_at_the_deadline(
+    public_host: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote_media, "_DEADLINE_SECONDS", 0.2)
+
+    async def trickle() -> AsyncIterator[bytes]:
+        yield PNG
+        while True:
+            await asyncio.sleep(0.05)
+            yield b"\x00"
+
+    handler = lambda r: httpx.Response(200, content=trickle())  # noqa: E731
+    with pytest.raises(NotFoundError, match="took too long"):
+        await asyncio.wait_for(
+            remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler)),
+            timeout=5,
+        )
+
+
+async def test_fetches_run_a_few_at_a_time(
+    public_host: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote_media, "MAX_CONCURRENT_FETCHES", 2)
+    monkeypatch.setattr(remote_media, "_slots", None)
+    in_flight = peak = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.02)
+        in_flight -= 1
+        return httpx.Response(200, content=PNG)
+
+    results = await asyncio.gather(
+        *(
+            remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+            for _ in range(6)
+        )
+    )
+    assert len(results) == 6 and peak == 2
 
 
 async def test_an_address_httpx_cannot_parse_is_a_validation_error() -> None:
