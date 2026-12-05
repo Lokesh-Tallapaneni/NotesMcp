@@ -65,7 +65,7 @@ class ReviewWrites:
         if "__created__" in diff:
             await self.archive_item(item_id)
         else:
-            from notesmcp.aggregator.writes import _item_state
+            from notesmcp.aggregator._change_log import _item_state
 
             current = await _item_state(self, str(item_id))
             if current is None:

@@ -10,6 +10,12 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator._change_log import (
+    _logged_write,
+    _record_change,
+    _record_refusal,
+    _snapshot_before,
+)
 from notesmcp.aggregator._idempotency import (
     _fingerprint,
     validate_idempotency_key,
@@ -55,13 +61,7 @@ from notesmcp.core.models import (
     validate_body,
     validate_title,
 )
-from notesmcp.security.scope import (
-    ScopeError,
-    current_actor,
-    current_request_id,
-    guard_methods,
-    is_agent,
-)
+from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -105,43 +105,6 @@ def _item_request_hash(
     return _fingerprint(fields)
 
 
-# Item operations whose first argument is the item id unless noted in _ITEM_ARG.
-_LOGGED_OPS = frozenset(
-    {
-        "add_item",
-        "update_item",
-        "set_body",
-        "archive_item",
-        "restore_item",
-        "unsnooze",
-        "mark_done",
-        "mark_undone",
-        "snooze",
-        "set_due",
-        "add_comment",
-        "set_assignee",
-        "set_remote_status",
-        "add_remote_label",
-        "remove_remote_label",
-        "set_remote_repeat",
-        "set_project",
-        "add_tags",
-        "remove_tags",
-        "add_dependency",
-        "remove_dependency",
-        "set_parent",
-        "link_items",
-        "unlink_items",
-    }
-)
-_ITEM_ARG = {
-    "add_dependency": ("blocked_id", 1),
-    "remove_dependency": ("blocked_id", 1),
-    "link_items": ("from_item_id", None),
-    "unlink_items": ("from_item_id", None),
-}
-
-
 # The operations a provider may implement for a remote write; a name outside this set is a typo.
 REMOTE_OPS = frozenset(
     {
@@ -157,128 +120,6 @@ REMOTE_OPS = frozenset(
         "remove_remote_label",
     }
 )
-
-# Item columns whose change a person can accept or revert from the Inbox.
-_REVIEWED_FIELDS = (
-    "title",
-    "body",
-    "is_task",
-    "done",
-    "due_at",
-    "snoozed_until",
-    "project_id",
-    "archived",
-)
-# Operations that carry no reviewable diff (they touch other tables or the remote only).
-_NO_DIFF_OPS = frozenset(
-    {
-        "add_comment",
-        "set_assignee",
-        "set_remote_status",
-        "add_remote_label",
-        "remove_remote_label",
-        "set_remote_repeat",
-        "add_dependency",
-        "remove_dependency",
-        "set_parent",
-        "link_items",
-        "unlink_items",
-    }
-)
-
-
-def _logged_item_id(op: str, args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> str:
-    if op == "add_item":
-        return str(getattr(result, "id", "") or "")
-    name, position = _ITEM_ARG.get(op, ("item_id", 0))
-    raw = kwargs.get(name)
-    if raw is None and position is not None and len(args) > position:
-        raw = args[position]
-    if raw is None and args and name != "from_item_id":
-        raw = args[0]
-    return str(raw or "")
-
-
-async def _item_state(self: ReviewWrites, item_id: str) -> dict[str, Any] | None:
-    row = await self._cache.get_item_row(item_id)
-    if row is None:
-        return None
-    state = {
-        f: (bool(row[f]) if f in {"is_task", "done", "archived"} else row[f])
-        for f in _REVIEWED_FIELDS
-    }
-    state["tags"] = (await self._cache.get_tag_names_for_items([item_id])).get(item_id, [])
-    return state
-
-
-async def _snapshot_before(
-    self: WritesCollaborator, op: str, args: tuple[Any, ...], kwargs: dict[str, Any]
-) -> dict[str, Any] | None:
-    """The item as it was before a logged write, so the change can be diffed and reverted."""
-    if op not in _LOGGED_OPS or op in _NO_DIFF_OPS or op == "add_item":
-        return None
-    item_id = _logged_item_id(op, args, kwargs, None)
-    return await _item_state(self, item_id) if item_id else None
-
-
-async def _record_refusal(
-    self: WritesCollaborator,
-    op: str,
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-    refusal: ScopeError,
-) -> None:
-    """Log that a key was refused an item write, over MCP as well as HTTP."""
-    actor = refusal.actor
-    if actor is None or op not in _LOGGED_OPS or op == "add_item":
-        return
-    item_id = _logged_item_id(op, args, kwargs, None)
-    if not item_id:
-        return
-    refusal.logged = await self._cache.record_refusal(
-        item_id=item_id,
-        op=op,
-        needed=refusal.needed,
-        actor=actor,
-        request_id=current_request_id(),
-    )
-
-
-async def _record_change(
-    self: WritesCollaborator,
-    op: str,
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-    result: Any,
-    before: dict[str, Any] | None = None,
-) -> None:
-    """After a successful item write, log which key made it and what it changed."""
-    if op not in _LOGGED_OPS:
-        return
-    if op in {"add_dependency", "remove_dependency"} and result is False:
-        return  # the edge was already as asked, so nothing changed to log
-    item_id = _logged_item_id(op, args, kwargs, result)
-    if not item_id:
-        return
-    diff: dict[str, Any] | None = None
-    if op == "add_item":
-        diff = {"__created__": [None, str(getattr(result, "title", ""))]}
-    elif before is not None:
-        after = await _item_state(self, item_id)
-        if after is not None:
-            diff = {k: [before[k], after[k]] for k in after if before.get(k) != after[k]} or None
-        if diff is None:
-            return  # nothing a person could review changed, so there is nothing to log
-    actor = current_actor()
-    await self._cache.record_item_change(
-        item_id=item_id,
-        op=op,
-        actor_prefix=actor.prefix if actor else "system",
-        actor_label=actor.label if actor else "system",
-        request_id=current_request_id(),
-        by_agent=is_agent(actor),
-        diff=diff,
-    )
 
 
 def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
@@ -690,8 +531,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             if is_task is not None:
                 fields["is_task"] = is_task
 
-            merged = {**row, **fields}
-            await self._write_local_row(merged)
+            async with _logged_write(self, iid):
+                await self._write_local_row({**row, **fields})
             if body is not None:
                 await self.refresh_wikilinks(iid, body)
         updated = await self._read_back(iid, "between update and read-back")
@@ -720,12 +561,13 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             row = await self._require_item(str(item_id))
             self._check_expected(row, expected_updated_at)
             merged = {**row, **field_updates}
-            if is_local(source):
-                await self._write_cache_row(merged)
-            else:
-                await self._remote_write(row, op, **remote_kwargs)
-                async with self._healing_drift(op, source, str(item_id)):
+            async with _logged_write(self, str(item_id)):
+                if is_local(source):
                     await self._write_cache_row(merged)
+                else:
+                    await self._remote_write(row, op, **remote_kwargs)
+                    async with self._healing_drift(op, source, str(item_id)):
+                        await self._write_cache_row(merged)
         updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
@@ -855,10 +697,11 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         async with self._lock(LOCAL_SOURCE):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
-            changes = await build(row)
-            if changes is not None:
-                merged = {**row, **changes, "updated_at": self._clock().isoformat()}
-                await self._write_local_row(merged)
+            async with _logged_write(self, str(item_id)):
+                changes = await build(row)
+                if changes is not None:
+                    merged = {**row, **changes, "updated_at": self._clock().isoformat()}
+                    await self._write_local_row(merged)
         return await self._read_back(str(item_id), "between write and read-back")
 
     async def snooze(

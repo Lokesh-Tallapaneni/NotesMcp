@@ -9,6 +9,7 @@ import inspect
 
 import pytest
 
+from notesmcp.aggregator import _change_log as change_log
 from notesmcp.aggregator import writes
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.provider import WebhookAcceptingSource
@@ -77,9 +78,9 @@ async def test_k4_a_provider_without_a_webhook_method_is_rejected_not_crashed() 
 
 def test_k5_every_logged_op_is_a_real_write_method() -> None:
     methods = {n for n, _ in inspect.getmembers(writes.WritesCollaborator)}
-    assert sorted(writes._LOGGED_OPS - methods) == []
-    assert sorted(set(writes._ITEM_ARG) - writes._LOGGED_OPS) == []
-    assert sorted(writes._NO_DIFF_OPS - writes._LOGGED_OPS) == []
+    assert sorted(change_log._LOGGED_OPS - methods) == []
+    assert sorted(set(change_log._ITEM_ARG) - change_log._LOGGED_OPS) == []
+    assert sorted(change_log._NO_DIFF_OPS - change_log._LOGGED_OPS) == []
 
 
 # A public write method that changes no item, so it is not in the item change log.
@@ -99,7 +100,7 @@ def test_k5_a_new_public_write_method_must_be_logged_or_listed_as_not_an_item_ch
         for n, f in inspect.getmembers(writes.WritesCollaborator, inspect.iscoroutinefunction)
         if not n.startswith("_")
     }
-    assert sorted(public - writes._LOGGED_OPS - _NOT_ITEM_CHANGES) == []
+    assert sorted(public - change_log._LOGGED_OPS - _NOT_ITEM_CHANGES) == []
 
 
 # Sources that never report a rate limit, so they need no floor setting.

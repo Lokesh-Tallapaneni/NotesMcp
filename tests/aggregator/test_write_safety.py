@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
+from notesmcp.security.scope import Actor, acting_as
 from tests.aggregator.test_remote_writes_extended import (
     _make_svc,
     _seed_remote,
@@ -117,6 +119,36 @@ async def test_a_deep_cycle_is_refused(cache: UnifiedCache) -> None:
         await svc.set_parent("A", "D")  # type: ignore[arg-type]
     await svc.set_parent("A", None)  # type: ignore[arg-type]
     await svc.set_parent("D", "B")  # type: ignore[arg-type]
+
+
+async def _rename_behind_the_lock(cache: UnifiedCache) -> None:
+    conn = cache._require_conn()
+    await conn.execute("UPDATE items SET title = 'renamed elsewhere' WHERE id = 'L1'")
+
+
+async def _logged_diff(cache: UnifiedCache) -> dict[str, Any]:
+    changes = await cache.list_item_changes("L1")
+    assert len(changes) == 1, changes
+    return dict(json.loads(changes[0]["diff"]))
+
+
+@pytest.mark.parametrize("hook", ["_read_back", "_guard_row"])
+async def test_the_change_log_diff_holds_only_this_write(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch, hook: str
+) -> None:
+    """A write by someone else just before the lock or just after it must not enter the diff."""
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    await cache.upsert_item(id="L1", source="local", external_id=None, title="t", is_task=True)
+    original = getattr(svc._writes, hook)
+
+    async def interleaved(*args: Any, **kwargs: Any) -> Any:
+        await _rename_behind_the_lock(cache)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(svc._writes, hook, interleaved)
+    with acting_as(Actor(prefix="nmk_agent", label="agent", scope="write")):
+        await svc.set_due("L1", datetime(2030, 1, 1, tzinfo=UTC))  # type: ignore[arg-type]
+    assert set(await _logged_diff(cache)) == {"due_at"}
 
 
 def _upsert_args(row: dict[str, Any]) -> dict[str, Any]:
