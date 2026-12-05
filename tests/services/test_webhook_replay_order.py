@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -58,6 +59,47 @@ async def test_an_accepted_delivery_repeated_is_a_replay() -> None:
     first = await webhooks.process_webhook(_agg(True), "github", headers=HEADERS, body=b"{}")
     again = await webhooks.process_webhook(_agg(True), "github", headers=HEADERS, body=b"{}")
     assert first.replay is False and again.replay is True
+
+
+async def test_two_concurrent_deliveries_with_one_id_are_processed_once() -> None:
+    calls = 0
+
+    async def slow_handle(source: str, *, headers: dict, body: bytes) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.05)
+        return {"accepted": True, "detail": "ok", "triggered_sync": False, "changed_item_ids": []}
+
+    agg = _agg(True)
+    agg.handle_webhook_for = slow_handle
+    outcomes = await asyncio.gather(
+        *(webhooks.process_webhook(agg, "github", headers=HEADERS, body=b"{}") for _ in range(2))
+    )
+    assert calls == 1
+    assert sorted(o.replay for o in outcomes) == [False, True]
+
+
+async def test_a_refused_delivery_lets_a_concurrent_real_one_through() -> None:
+    results = iter([False, True])
+
+    async def handle(source: str, *, headers: dict, body: bytes) -> dict[str, Any]:
+        accepted = next(results)
+        await asyncio.sleep(0.02)
+        return {
+            "accepted": accepted,
+            "detail": "ok" if accepted else "bad signature",
+            "triggered_sync": False,
+            "changed_item_ids": [],
+        }
+
+    agg = _agg(True)
+    agg.handle_webhook_for = handle
+    forged, real = await asyncio.gather(
+        *(webhooks.process_webhook(agg, "github", headers=HEADERS, body=b"{}") for _ in range(2)),
+        return_exceptions=True,
+    )
+    assert isinstance(forged, webhooks.WebhookRefused)
+    assert isinstance(real, webhooks.WebhookOutcome) and real.replay is False
 
 
 async def test_a_delivery_with_no_id_is_always_processed() -> None:
