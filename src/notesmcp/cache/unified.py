@@ -40,6 +40,7 @@ from notesmcp.cache._recurrence import RecurrenceMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
+from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ class UnifiedCache(
     ChangesMixin,
     RelationshipsMixin,
     SearchMixin,
+    SnapshotMixin,
     SqliteCacheBase,
 ):
     """Async SQLite cache shared across all sources."""

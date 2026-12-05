@@ -24,9 +24,12 @@ async def export_everything(agg: _Agg) -> StreamingResponse:
     first = await anext(chunks)  # a failure before the first piece is a plain error response
 
     async def stream() -> AsyncIterator[bytes]:
-        yield first
-        async for chunk in chunks:
-            yield chunk
+        try:
+            yield first
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            await chunks.aclose()  # a dropped download releases the read snapshot now
 
     return StreamingResponse(
         stream(),

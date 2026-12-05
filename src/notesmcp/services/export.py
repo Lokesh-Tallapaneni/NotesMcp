@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -104,7 +104,7 @@ _PAGED: dict[str, Callable[[UnifiedCache], _Pages]] = {
 
 
 async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
-    """Every section that is not paged, read before anything is sent so a failure is a plain error."""
+    """The unpaged sections, read before anything is sent so a failure is a plain error."""
     _, edges = await cache.load_relationship_rows()
     plans = await cache.get_plans()
     repeats = await cache.get_recurrences()
@@ -146,33 +146,35 @@ async def _section(name: str, cache: UnifiedCache, small: dict[str, Any]) -> Asy
     yield b"]"
 
 
-async def export_chunks(agg: AggregatorService) -> AsyncIterator[bytes]:
+async def export_chunks(agg: AggregatorService) -> AsyncGenerator[bytes]:
     """The export document in pieces: paged sections stream page by page, the rest in one go.
 
+    Every section is read from one read snapshot, so the file shows a single point in time; the
+    snapshot never blocks writers and is closed when the document ends or the stream is dropped.
     The small sections and the first page of items are read before the first piece is yielded, so
     the route can answer a plain error if they fail. A failure on a later page can only cut the
     transfer short (the client sees an incomplete download, never a complete file).
     """
-    cache = agg.cache
-    small = await _small_sections(cache)
-    items = _section("items", cache, small)
-    opening = await anext(items) + await anext(items)
-    stamp = datetime.now(UTC).isoformat()
-    head = (
-        b'{"exported_at": '
-        + await _encode(stamp)
-        + b', "export_version": '
-        + await _encode(EXPORT_VERSION)
-        + b', "items": '
-    )
-    yield head + opening
-    async for piece in items:
-        yield piece
-    for name in SECTIONS[1:]:
-        yield b", " + await _encode(name) + b": "
-        async for piece in _section(name, cache, small):
+    async with agg.cache.read_snapshot() as cache:
+        small = await _small_sections(cache)
+        items = _section("items", cache, small)
+        opening = await anext(items) + await anext(items)
+        stamp = datetime.now(UTC).isoformat()
+        head = (
+            b'{"exported_at": '
+            + await _encode(stamp)
+            + b', "export_version": '
+            + await _encode(EXPORT_VERSION)
+            + b', "items": '
+        )
+        yield head + opening
+        async for piece in items:
             yield piece
-    yield b"}"
+        for name in SECTIONS[1:]:
+            yield b", " + await _encode(name) + b": "
+            async for piece in _section(name, cache, small):
+                yield piece
+        yield b"}"
 
 
 async def build_export(agg: AggregatorService) -> dict[str, Any]:
