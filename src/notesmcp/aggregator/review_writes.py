@@ -65,9 +65,10 @@ class ReviewWrites:
         if "__created__" in diff:
             await self.archive_item(item_id)
         else:
-            from notesmcp.aggregator._change_log import _item_state
+            from notesmcp.aggregator._change_log import OVERLAY_FIELDS, _item_state
 
-            current = await _item_state(self, str(item_id))
+            overlays = tuple(f for f in OVERLAY_FIELDS if f in diff)
+            current = await _item_state(self, str(item_id), overlays)
             if current is None:
                 raise NotFoundError(f"item not found: {item_id}")
             for field, (_, new) in diff.items():
@@ -122,3 +123,17 @@ class ReviewWrites:
                 await self.add_tags(item_id, sorted(old_tags - new_tags))
             if new_tags - old_tags:
                 await self.remove_tags(item_id, sorted(new_tags - old_tags))
+        await self._apply_overlay_inverse(item_id, diff)
+
+    async def _apply_overlay_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
+        if "pinned" in diff:
+            await (self.pin_item if diff["pinned"][0] else self.unpin_item)(item_id)
+        if "priority" in diff:
+            await self.set_priority(item_id, diff["priority"][0])
+        if "plan" in diff:
+            # A plan day that has passed since is restored as is: past plans roll over to today.
+            old_plan = diff["plan"][0]
+            day = str(old_plan["day"]) if old_plan else None
+            await self.set_plan(item_id, day, evening=bool(old_plan and old_plan["evening"]))
+        if "repeat" in diff:
+            await self.set_repeat(item_id, diff["repeat"][0])

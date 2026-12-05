@@ -42,10 +42,10 @@ async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dic
     if row["source"] == "todoist":
         return await _set_at_todoist(agg, item_id, text)
     if text.strip().lower() == CLEAR:
-        await agg.cache.set_recurrence(item_id, None)
+        await agg.set_repeat(item_id, None)
         return {"repeat": None}
     rule = parse_rule(text)
-    await agg.cache.set_recurrence(item_id, rule.key())
+    await agg.set_repeat(item_id, rule.key())
     return {"repeat": {"rule": rule.key(), "label": rule.label()}}
 
 
