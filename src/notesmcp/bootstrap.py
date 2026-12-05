@@ -34,6 +34,7 @@ from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import ALL_SOURCE_NAMES, SourceName
 from notesmcp.core.ports import StorageAdapter
 from notesmcp.credentials.master_key import MasterKey, load_or_generate
+from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources._adapters import require_setting
 from notesmcp.sources._registry import get_source
@@ -134,6 +135,7 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
     )
     await cache.open()
     await cache.migrate()
+    await reconcile_staged_rotation(CredentialStore(cache=cache, master_key=None))
     master_key = load_or_generate()
     credential_store = CredentialStore(cache=cache, master_key=master_key.value)
     names = _resolve_source_names(settings)
