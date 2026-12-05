@@ -49,7 +49,7 @@ def test_the_readme_walks_install_run_connect_sources_deploy_in_that_order() -> 
     order = [
         "Claude Code wiring",
         "Claude Desktop wiring",
-        "GitHub Issues backend",
+        "Remote sources",
         "Deploy (single-host Linux, personal use)",
         "Postgres / Supabase backend (not used by the server)",
     ]

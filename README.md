@@ -185,194 +185,100 @@ Every item change records the key label and request id: the item page says "Edit
 the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
 connected keys with their last activity.
 
-## GitHub Issues backend
+## Remote sources
 
-Use a GitHub repository's Issues as the storage. Each item is a GitHub issue, each project a milestone, and tags map to labels. A local SQLite cache mirrors the repo for fast reads and full-text search; writes go to GitHub first, then the cache. Pull updates with the `github_sync` MCP tool.
+Every source is read into the one SQLite database the server uses (the unified cache), next to your local items, and searched there. Enable sources with `NOTESMCP_SOURCES` (a comma list) or in Settings > Sources; the older `NOTESMCP_STORAGE_BACKEND=<name>` still works and enables only that source. Credentials can come from the environment (below) or be saved in Settings, where they are encrypted with the master key. Sync runs in the background and on demand: `POST /api/v1/sources/sync` (MCP `sync`, `source` omitted or `all` for every source) and `GET /api/v1/sources?detail=status` (MCP `sources`) for counts, last sync, errors and rate-limit state.
+
+A synced item belongs to its provider: its title and project come from the provider on every sync (a resync replaces the provider's tags and keeps tags you added here), and it cannot be archived or snoozed here. The fields listed per source can be changed from NotesMCP and are written to the provider first; anything else is read-only. By default an agent key's edit to a synced item is held for your review (the `hold_synced_edits` rule above).
+
+### GitHub Issues
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=github
+NOTESMCP_SOURCES=local,github
 NOTESMCP_GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
-NOTESMCP_GITHUB_OWNER=your-username-or-org
-NOTESMCP_GITHUB_REPO=your-repo
-# Multi-repo aggregation (when github is enabled via the multi-source
-# aggregator): comma-separated list of `owner` or `owner/repo` values.
-# Each `owner` expands via /users/{owner}/repos; each `owner/repo` is
-# used directly.
-# NOTESMCP_GITHUB_OWNERS=owner1,owner2/repo
+NOTESMCP_GITHUB_LOGIN=your-username
+# Comma list of `owner` (every repo it has) or `owner/repo`:
+NOTESMCP_GITHUB_OWNERS=owner1,owner2/repo
 # Optional:
-# NOTESMCP_GITHUB_CACHE_PATH=/full/path/to/github_cache.db
+# NOTESMCP_GITHUB_WEBHOOK_SECRET=...
 # NOTESMCP_GITHUB_REQUEST_TIMEOUT=30.0
 ```
 
-### Token
+Create a fine-grained personal access token at https://github.com/settings/personal-access-tokens with **Issues: Read and write** and (optionally) **Metadata: Read** for the repositories you list. Classic PATs with the `repo` scope also work but grant more access than needed.
 
-Create a fine-grained personal access token at
-https://github.com/settings/personal-access-tokens with **Issues: Read and write** and (optionally) **Metadata: Read** for the target repository. Classic PATs with the `repo` scope also work but grant more access than this backend needs.
+- Issues become tasks (pull requests are skipped); each repository is a project, and a milestone is kept in the item's details. Labels become tags.
+- Writable from NotesMCP: done and reopened (status sets the close reason), body, assignee, labels and comments. GitHub has no due date.
+- Issues are not created, retitled or moved from here. A later sync asks only for issues changed since the last one.
 
-### What works
-
-- Items map to issues (open/closed = task done/undone).
-- Tags map to labels (created on demand via `get_or_create_tag`).
-- Projects map to milestones (flat — milestone hierarchy isn't a GitHub concept; `parent_id` is stored only in the local cache).
-- Dependencies, snooze, due dates, and archive are stored **only in the local cache** — GitHub has no first-class concept for them.
-- Full-text search runs against the local cache (SQLite FTS5). Run `github_sync` to refresh after editing issues on GitHub.
-
-### Sync model
-
-- First sync: `github_sync` pulls all labels, milestones, and issues.
-- Subsequent syncs use `since=last_sync_at` so only changed issues are fetched.
-- Pull requests are skipped (the issues endpoint returns both).
-
-### Caveats
-
-- Cache local-only fields (`due_at`, `snoozed_until`, `archived`, `parent_id`, dependencies) are wiped if you delete the cache file.
-- Rate limit: each sync touches ~3 endpoints + 1 request per pagination page. The adapter refuses to call when the rate limit hits zero; use `github_sync_status` to inspect the remaining count and reset time.
-- Issues touched concurrently from inside and outside Claude can diverge until the next `github_sync`.
-
-## Todoist backend
-
-Use your Todoist account as the storage. Each item is a Todoist task, each project a Todoist project, and tags map to Todoist labels. A local SQLite cache mirrors your account for fast reads and full-text search; writes go to Todoist's Sync API first (one command per write), then the cache. Pull updates with the `todoist_sync` MCP tool.
+### Todoist
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=todoist
+NOTESMCP_SOURCES=local,todoist
 NOTESMCP_TODOIST_TOKEN=your_personal_api_token
+NOTESMCP_TODOIST_USER_ID=your_user_id
 # Optional:
-# NOTESMCP_TODOIST_CACHE_PATH=/full/path/to/todoist_cache.db
 # NOTESMCP_TODOIST_REQUEST_TIMEOUT=30.0
 ```
 
-### Token
+Get your Personal API token from Todoist Settings > Integrations > Developer > API token. It grants full access to your account: keep it secret.
 
-Get your Personal API token from Todoist Settings → Integrations → Developer → API token. The token grants full access to your account (it is the credential — keep it secret, don't paste it in chat).
+- Tasks become tasks, projects become projects (flat for now: sub-projects are not nested) and labels become tags; a subtask sits under its parent. Priority and the section id are kept in the item's details (no synthetic tags).
+- Writable from NotesMCP: done and reopened, due date, assignee, labels and comments (not the body or a status).
+- Syncs are incremental through Todoist's own sync token; a task deleted in Todoist is removed here.
 
-### What works
-
-- Items map to Todoist tasks (`content` → title, `description` → body, `checked` → done).
-- Tags map to Todoist labels (created on demand via `get_or_create_tag`).
-- Projects use native parent_id hierarchy — sub-projects survive round-trip.
-- Priorities 2/3/4 surface as synthetic tags `p3` / `p2` / `p1` (Todoist priority 4 = urgent → our `p1`). Priority 1 (default) gets no tag.
-- Sections surface as synthetic tags `section:<name>`.
-- Subtasks collapse to local dependencies (parent blocks child, `source='subtask'`).
-- User-added dependencies, snooze, archived flag are stored **only in the local cache**.
-- Full-text search runs against the local cache (SQLite FTS5). Run `todoist_sync` to refresh after editing in Todoist directly.
-
-### Sync model
-
-- First sync: `todoist_sync` pulls all projects, labels, sections, and tasks.
-- Subsequent syncs use Todoist's native `sync_token` for incremental fetch (only changed entities).
-- Pull requests, archived projects: handled per Todoist's response.
-
-### Caveats
-
-- Comments (task notes) are not synced.
-- Priority/section changes do not round-trip to Todoist — synthetic tags are derived during sync, not pushed back. Toggling `p1` locally won't change the task's priority in Todoist.
-- Recurring tasks: we store only the next occurrence. When you complete a recurring task in Todoist, it auto-advances on the server; our next `sync()` picks up the new date.
-- Subtask hierarchy collapses to a chain of dependencies; deeply nested trees become linear blockers.
-- Local-only fields (`snoozed_until`, `archived`, user-added deps) are lost if the cache file is deleted.
-- Rate limit: ~450 partial-sync requests per 15 minutes per user; the adapter refuses calls when the limit hits zero (check `todoist_sync_status`).
-
-## Azure DevOps backend
-
-Use an Azure DevOps project's Boards work items as the storage. Each item is a work item, each project an area path, and tags map to work-item tags. A local SQLite cache mirrors the project for fast reads and full-text search; writes go to the REST API first, then the cache. Pull updates with the `azure_sync` MCP tool.
+### Azure DevOps Boards
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=azure
+NOTESMCP_SOURCES=local,azure
 NOTESMCP_AZURE_ORG=your-organization
 NOTESMCP_AZURE_PROJECT=your-project
 NOTESMCP_AZURE_TOKEN=your_personal_access_token
+NOTESMCP_AZURE_UPN=you@example.com
 # Optional:
-# NOTESMCP_AZURE_CACHE_PATH=/full/path/to/azure_cache.db
 # NOTESMCP_AZURE_REQUEST_TIMEOUT=30.0
 ```
 
-### Token
+Create a Personal Access Token at `https://dev.azure.com/{org}/_usersSettings/tokens` with **Work Items: Read & Write** scope. It is sent as HTTP Basic auth: keep it secret.
 
-Create a Personal Access Token at `https://dev.azure.com/{org}/_usersSettings/tokens` with **Work Items: Read & Write** scope. The token is used as HTTP Basic auth — keep it secret.
+- Work items become tasks in one project per org/project; the area path is kept in the item's details. Tags become tags.
+- Done follows the states of the project's process (the Completed category). Marking a task done needs such a state and fails with a clear error otherwise.
+- Writable from NotesMCP: done, due date, assignee, status, tags and comments. Work items and area paths are not created from here.
 
-### What works
-
-- Items map to work items (`System.Title` → title, `System.Description` → body, state → done).
-- Tags map to work-item tags (semicolon-separated `System.Tags`).
-- Projects map to area paths — hierarchical, so sub-projects round-trip.
-- New items are always created as the `Task` work-item type.
-- Full-text search runs against the local cache (SQLite FTS5). Run `azure_sync` to refresh.
-
-### Sync model
-
-- First sync: `azure_sync` pulls all area paths and work items.
-- Subsequent syncs use a WIQL query filtered on `System.ChangedDate` so only changed work items are fetched.
-- Done/undone maps to the project's work-item-type state categories (Completed → done).
-
-### Caveats
-
-- Dependencies, due dates, snooze, and the archived flag are stored **only in the local cache** — Azure DevOps has no portable equivalent. Lost if the cache file is deleted.
-- Work-item type is always `Task` on create; Bug / User Story / etc. are not surfaced.
-- State mapping uses category heuristics; an unusual custom process may need adjustment.
-- No native search — search is local FTS over the cache.
-
-## Notion backend
-
-Use a Notion database as the storage. Each item is a page in that database; fields map to database properties (`Body`, `Done`, `Tags`, `Project`, `Due`, plus the database's title property). A local SQLite cache mirrors the database for fast reads and full-text search; writes go to the Notion API first, then the cache. Pull updates with the `notion_sync` MCP tool.
+### Notion
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=notion
+NOTESMCP_SOURCES=local,notion
 NOTESMCP_NOTION_TOKEN=your_integration_token
 NOTESMCP_NOTION_DATABASE_ID=your_database_id
+NOTESMCP_NOTION_USER_ID=your_notion_user_id
 # Optional:
-# NOTESMCP_NOTION_CACHE_PATH=/full/path/to/notion_cache.db
 # NOTESMCP_NOTION_REQUEST_TIMEOUT=30.0
 ```
 
-### Setup
-
 1. Create an internal integration at `https://www.notion.so/my-integrations` and copy its token.
-2. Create (or pick) a database, open it as a full page, and **share it with the integration** (`•••` menu → Connections).
+2. Create (or pick) a database, open it as a full page, and **share it with the integration** (`•••` menu > Connections).
 3. Copy the database ID from its URL (the 32-character hex string).
 
-On first connect the adapter inspects the database schema and adds any missing `Body` / `Done` / `Tags` / `Project` / `Due` properties automatically.
+- Pages of that database become items in one project for the database; the `Tags` multi-select becomes tags and the title property the title.
+- Writable from NotesMCP: done and reopened, body, due date, assignee, status, tags and comments. Pages are not created from here.
+- A later sync resumes from the newest edit it already stored.
 
-### What works
+### Blob files (Dropbox / S3 / Google Drive)
 
-- Items map to pages (title property → title, `Body` rich-text → body, `Done` checkbox → done).
-- Tags map to the `Tags` multi-select; projects to the `Project` select (flat).
-- `Due` date round-trips. Archiving an item archives the Notion page.
-- Full-text search runs against the local cache (SQLite FTS5). Run `notion_sync` to refresh.
-
-### Sync model
-
-- First sync: `notion_sync` pulls every page in the database (cursor-paginated).
-- Subsequent syncs filter on `last_edited_time` so only changed pages are fetched.
-
-### Caveats
-
-- `Item.body` maps to a `Body` rich-text property, not page block content — rich page bodies edited in Notion are not synced.
-- Projects are a flat `Project` select; hierarchy is not represented.
-- Renaming a project or tag locally does not retroactively rename the option on already-written Notion pages until those pages are next updated.
-- Dependencies and snooze are stored only in the local cache — lost if the cache file is deleted.
-- The integration must be explicitly shared with the target database.
-
-## Blob backends (Dropbox / S3 / Google Drive)
-
-Store the entire dataset as a single JSON file in a cloud blob store. The whole document (items, projects, tags, dependencies) is serialized to one blob; a local SQLite cache holds a working copy for fast reads and full-text search. Every write re-uploads the blob; `blob_sync` re-downloads it.
-
-Because the JSON format is fully under our control, **every feature works** — project hierarchy, dependencies, due dates, snooze, archived — unlike the SaaS backends which have model mismatches.
-
-### Dropbox
+A JSON file in a cloud store (`{"version": 1, "items": [...]}`) read as a source. NotesMCP only reads it: items written here are local items, and the file is never uploaded.
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=dropbox
+NOTESMCP_SOURCES=local,dropbox
 NOTESMCP_DROPBOX_APP_KEY=your_app_key
 NOTESMCP_DROPBOX_APP_SECRET=your_app_secret
 NOTESMCP_DROPBOX_REFRESH_TOKEN=your_refresh_token
 # Optional:
 # NOTESMCP_DROPBOX_PATH=/notesmcp.json
 ```
-Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.write` + `files.content.read`) and get a refresh token through the offline OAuth flow (`token_access_type=offline`). NotesMCP trades the refresh token for short-lived access tokens itself and renews them before they expire.
-
-### Amazon S3
+Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.read`) and get a refresh token through the offline OAuth flow (`token_access_type=offline`). NotesMCP trades the refresh token for short-lived access tokens itself and renews them before they expire.
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=s3
+NOTESMCP_SOURCES=local,s3
 NOTESMCP_S3_BUCKET=your-bucket
 NOTESMCP_S3_REGION=us-east-1
 NOTESMCP_S3_ACCESS_KEY_ID=AKIA...
@@ -380,25 +286,19 @@ NOTESMCP_S3_SECRET_ACCESS_KEY=your_secret
 # Optional:
 # NOTESMCP_S3_KEY=notesmcp.json
 ```
-Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` and `s3:PutObject` on the object.
-
-### Google Drive
+Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` on the object.
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=gdrive
+NOTESMCP_SOURCES=local,gdrive
 NOTESMCP_GDRIVE_CLIENT_ID=your_oauth_client_id
 NOTESMCP_GDRIVE_CLIENT_SECRET=your_oauth_client_secret
 NOTESMCP_GDRIVE_REFRESH_TOKEN=your_refresh_token
 NOTESMCP_GDRIVE_FILE_ID=the_drive_file_id
 ```
-Create an empty file in Google Drive to hold the document and copy its ID from the URL. The refresh token (offline access) needs `drive.file` scope for that file; NotesMCP exchanges it for access tokens and renews them.
+Copy the file's ID from its URL. The refresh token (offline access) needs the `drive.file` scope for that file; NotesMCP exchanges it for access tokens and renews them.
 
-### Caveats
-
-- **Last-writer-wins:** two devices writing concurrently — the later upload overwrites the earlier. The blob is replaced wholesale on every write.
-- The entire dataset is re-uploaded on every write — fine for personal scale (hundreds of items), not for tens of thousands.
-- Google Drive: you must pre-create the file and supply its ID.
-- No server-side search — everything runs against the local cache.
+- Only the file's items are read today; its projects, tags and dependencies are not (a known gap).
+- The whole file is downloaded on every sync, so keep it small (personal scale, hundreds of items).
 
 ## Sync limits
 
@@ -464,7 +364,7 @@ A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file w
 
 ## Architecture
 
-Ports-and-adapters. The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Delivery layers — MCP server and FastAPI web — both consume the same `ItemService` constructed by `bootstrap.py`. Storage is pluggable via the `StorageAdapter` Protocol; SQLite is the only v1 implementation. Future backends (Notion, Supabase, etc.) drop into the same Protocol and must pass the conformance suite in `tests/adapters/_conformance.py`.
+The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Both delivery surfaces (MCP and the web app) are the same routes over one `AggregatorService`, built by `bootstrap.build_service`. It keeps every enabled source's items in one SQLite file (the unified cache); each system (local, GitHub, Notion, Azure DevOps, Todoist, Dropbox, S3, Google Drive) is a `SourceProvider` in `sources/` over its HTTP client in `adapters/`. A new source must pass the conformance suite in `tests/sources/_conformance.py`.
 
 ## Deploy (single-host Linux, personal use)
 
