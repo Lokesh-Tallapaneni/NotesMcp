@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
 from tests.aggregator.test_remote_writes_extended import (
     _make_svc,
     _seed_remote,
@@ -79,6 +80,43 @@ async def test_set_remote_repeat_keeps_a_change_made_while_it_waited_for_the_loc
     after = await cache.get_item_row("R1")
     assert after is not None and after["title"] == "renamed by sync"
     assert json.loads(after["raw_payload"])["due"]["string"] == "every day"
+
+
+async def test_two_concurrent_reparents_cannot_create_a_cycle(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    for item_id in ("A", "B"):
+        await cache.upsert_item(id=item_id, source="local", external_id=None, title=item_id)
+    write_parent = cache.set_item_parent
+
+    async def slow_write(**kwargs: Any) -> None:
+        await asyncio.sleep(0.05)  # both checks would finish before either write lands
+        await write_parent(**kwargs)
+
+    monkeypatch.setattr(cache, "set_item_parent", slow_write)
+    results = await asyncio.gather(
+        svc.set_parent("A", "B"),  # type: ignore[arg-type]
+        svc.set_parent("B", "A"),  # type: ignore[arg-type]
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, ValidationError) for r in results) == 1, results
+    a, b = await cache.get_item_row("A"), await cache.get_item_row("B")
+    assert a is not None and b is not None
+    assert not (a["parent_item_id"] == "B" and b["parent_item_id"] == "A")
+
+
+async def test_a_deep_cycle_is_refused(cache: UnifiedCache) -> None:
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    for item_id in ("A", "B", "C", "D"):
+        await cache.upsert_item(id=item_id, source="local", external_id=None, title=item_id)
+    await svc.set_parent("B", "A")  # type: ignore[arg-type]
+    await svc.set_parent("C", "B")  # type: ignore[arg-type]
+    await svc.set_parent("D", "C")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="cycle"):
+        await svc.set_parent("A", "D")  # type: ignore[arg-type]
+    await svc.set_parent("A", None)  # type: ignore[arg-type]
+    await svc.set_parent("D", "B")  # type: ignore[arg-type]
 
 
 def _upsert_args(row: dict[str, Any]) -> dict[str, Any]:

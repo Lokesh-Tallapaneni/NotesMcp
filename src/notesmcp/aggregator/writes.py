@@ -1169,10 +1169,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
 
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
-        await self.check_parent(item_id, parent_id)
-        await self._cache.set_item_parent(
-            item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
-        )
+        # Under the lock, two re-parents cannot both pass the cycle check before either lands.
+        async with self._lock(LOCAL_SOURCE):
+            await self.check_parent(item_id, parent_id)
+            await self._cache.set_item_parent(
+                item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
+            )
 
     async def check_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Raise unless ``parent_id`` can become ``item_id``'s parent; changes nothing."""
@@ -1184,16 +1186,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             if await self._cache.get_item_row(str(parent_id)) is None:
                 raise NotFoundError(f"item not found: {parent_id}")
             # A cycle exists when this item is already one of the new parent's ancestors.
-            ancestor: str | None = str(parent_id)
-            seen: set[str] = set()
-            while ancestor is not None and ancestor not in seen:
-                if ancestor == str(item_id):
-                    raise ValidationError(
-                        field="parent_id", reason="parent would create a cycle in the hierarchy"
-                    )
-                seen.add(ancestor)
-                row = await self._cache.get_item_row(ancestor)
-                ancestor = str(row["parent_item_id"]) if row and row["parent_item_id"] else None
+            if await self._cache.is_self_or_ancestor(
+                candidate_id=str(item_id), item_id=str(parent_id)
+            ):
+                raise ValidationError(
+                    field="parent_id", reason="parent would create a cycle in the hierarchy"
+                )
 
     async def remove_dependency(
         self,
