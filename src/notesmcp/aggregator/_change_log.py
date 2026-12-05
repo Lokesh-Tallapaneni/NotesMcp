@@ -51,6 +51,10 @@ _LOGGED_OPS = frozenset(
         "set_parent",
         "link_items",
         "unlink_items",
+        "pin_item",
+        "unpin_item",
+        "set_priority",
+        "set_plan",
     }
 )
 _ITEM_ARG = {
@@ -72,6 +76,14 @@ _REVIEWED_FIELDS = (
     "project_id",
     "archived",
 )
+# Settings kept beside an item on this server; an op reads only the one it changes.
+OVERLAY_FIELDS = ("pinned", "priority", "plan")
+_OVERLAY_OF_OP = {
+    "pin_item": "pinned",
+    "unpin_item": "pinned",
+    "set_priority": "priority",
+    "set_plan": "plan",
+}
 # Operations that carry no reviewable diff (they touch other tables or the remote only).
 _NO_DIFF_OPS = frozenset(
     {
@@ -102,7 +114,25 @@ def _logged_item_id(op: str, args: tuple[Any, ...], kwargs: dict[str, Any], resu
     return str(raw or "")
 
 
-async def _item_state(self: _CacheOwner, item_id: str) -> dict[str, Any] | None:
+def overlays_for(op: str) -> tuple[str, ...]:
+    """The overlay field ``op`` changes, if it changes one."""
+    field = _OVERLAY_OF_OP.get(op)
+    return (field,) if field else ()
+
+
+async def _overlay_value(cache: UnifiedCache, item_id: str, field: str) -> Any:
+    if field == "pinned":
+        return item_id in await cache.pinned_times()
+    if field == "priority":
+        return (await cache.get_priorities([item_id])).get(item_id)
+    if field == "plan":
+        return (await cache.get_plans([item_id])).get(item_id)
+    raise ValueError(f"unknown overlay field: {field!r}")
+
+
+async def _item_state(
+    self: _CacheOwner, item_id: str, overlays: tuple[str, ...] = ()
+) -> dict[str, Any] | None:
     row = await self._cache.get_item_row(item_id)
     if row is None:
         return None
@@ -111,6 +141,8 @@ async def _item_state(self: _CacheOwner, item_id: str) -> dict[str, Any] | None:
         for f in _REVIEWED_FIELDS
     }
     state["tags"] = (await self._cache.get_tag_names_for_items([item_id])).get(item_id, [])
+    for field in overlays:
+        state[field] = await _overlay_value(self._cache, item_id, field)
     return state
 
 
@@ -120,6 +152,7 @@ class _PendingDiff:
 
     item_id: str
     before: dict[str, Any] | None
+    overlays: tuple[str, ...] = ()
     after: dict[str, Any] | None = None
     captured: bool = False
     token: Token[_PendingDiff | None] | None = None
@@ -137,7 +170,10 @@ async def _snapshot_before(
     item_id = _logged_item_id(op, args, kwargs, None)
     if not item_id:
         return None
-    pending = _PendingDiff(item_id=item_id, before=await _item_state(self, item_id))
+    overlays = overlays_for(op)
+    pending = _PendingDiff(
+        item_id=item_id, before=await _item_state(self, item_id, overlays), overlays=overlays
+    )
     pending.token = _PENDING_DIFF.set(pending)
     return pending
 
@@ -188,7 +224,11 @@ async def _record_change(
         diff = {"__created__": [None, str(getattr(result, "title", ""))]}
     elif pending is not None and pending.before is not None:
         before = pending.before
-        after = pending.after if pending.captured else await _item_state(self, item_id)
+        after = (
+            pending.after
+            if pending.captured
+            else await _item_state(self, item_id, pending.overlays)
+        )
         if after is not None:
             diff = {k: [before[k], after[k]] for k in after if before.get(k) != after[k]} or None
         if diff is None:
@@ -213,7 +253,7 @@ async def _logged_write(owner: _CacheOwner, item_id: str) -> AsyncIterator[None]
         yield
         return
     if not pending.captured:
-        pending.before = await _item_state(owner, item_id)
+        pending.before = await _item_state(owner, item_id, pending.overlays)
     yield
-    pending.after = await _item_state(owner, item_id)
+    pending.after = await _item_state(owner, item_id, pending.overlays)
     pending.captured = True

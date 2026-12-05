@@ -30,10 +30,10 @@ from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
 from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.overlay_writes import OverlayWrites
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
-from notesmcp.aggregator.write_gate import WriteGate
 from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
@@ -148,7 +148,7 @@ def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
     before=_snapshot_before,
     on_refused=_record_refusal,
 )
-class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrites, WriteGate):
+class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrites, OverlayWrites):
     """All item / project / tag / link / dependency mutations plus row writers."""
 
     def __init__(

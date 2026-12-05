@@ -460,6 +460,9 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"snoozed_until": [DUE, None]}, ["Woken from snooze"]),
         ({"title": ["Old", "New [x](http://y)"]}, ["Renamed to “New x”"]),
         ({"archived": [False, True]}, ["Archived"]),
+        ({"pinned": [False, True]}, ["Pinned"]),
+        ({"pinned": [True, False]}, ["Unpinned"]),
+        ({"plan": [{"day": "2026-01-02", "evening": False}, None]}, ["Plan removed"]),
     ],
 )
 def test_a_change_reads_as_sentences(diff: dict[str, Any], sentences: list[str]) -> None:
@@ -479,6 +482,25 @@ def test_a_date_change_is_a_day_never_a_timestamp() -> None:
 def test_an_unknown_field_is_named_in_words_not_as_a_key() -> None:
     out = run_ds('NM.diff({"story_points": [1, 3]})')
     assert out == ["Story points changed to 3"]
+
+
+def test_a_plan_reads_as_a_day_and_its_evening() -> None:
+    out = run_ds('NM.diff({"plan": [null, {"day": "2026-01-02", "evening": true}]})')
+    assert out[0].startswith("Planned for ") and out[0].endswith(" evening")
+    assert not re.search(r"\d{4}-\d{2}-\d{2}", out[0])
+
+
+@pytest.mark.parametrize(
+    ("op", "verb"),
+    [
+        ("pin_item", "pinned"),
+        ("unpin_item", "unpinned"),
+        ("set_priority", "changed the priority of"),
+        ("set_plan", "planned"),
+    ],
+)
+def test_the_settings_writes_have_verbs(op: str, verb: str) -> None:
+    assert run_ds(f'NM.verb("{op}")') == verb
 
 
 def test_one_verb_list_names_every_operation() -> None:

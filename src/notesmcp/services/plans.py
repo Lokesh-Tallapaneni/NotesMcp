@@ -58,7 +58,7 @@ async def set_plan(
     """Plan an open task for a day (``none`` clears it) and return what is now stored."""
     chosen = await check_plan(agg, item_id, day)
     if chosen is None:
-        await agg.cache.set_plan(item_id, None)
+        await agg.set_plan(item_id, None)
         return {"plan": None}
-    await agg.cache.set_plan(item_id, chosen.isoformat(), evening=evening)
+    await agg.set_plan(item_id, chosen.isoformat(), evening=evening)
     return {"plan": {"day": chosen.isoformat(), "evening": evening}}

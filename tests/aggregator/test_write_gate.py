@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 
+from notesmcp.aggregator import _change_log
+from notesmcp.aggregator._change_log import _item_state
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import HeldByRuleError
+from notesmcp.core.errors import HeldByRuleError, ReadOnlyError
+from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.security.scope import Actor, acting_as
+from notesmcp.security.scope import Actor, ScopeError, acting_as
 
 AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
+READER = Actor(prefix="nmk_read", label="reader", scope="read")
 
 
 @pytest.fixture
@@ -107,4 +113,140 @@ async def test_a_failing_local_only_write_rolls_back(
 
     with pytest.raises(RuntimeError):
         await agg._writes._gated(item, "set_priority", apply, local_only=True)
+    assert await cache.get_priorities([item]) == {}
+
+
+# ---------------------------------------------------------------- settings writes (D-5)
+
+
+async def _local(agg: AggregatorService, title: str = "Local task") -> str:
+    return str((await agg.add_item(title=title, is_task=True)).id)
+
+
+def _rows(changes: list[dict[str, Any]], op: str) -> list[dict[str, Any]]:
+    return [c for c in changes if c["op"] == op]
+
+
+async def test_each_settings_write_is_logged_with_the_actor_and_its_diff(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    item = await _local(agg)
+    with acting_as(AGENT):
+        await agg.pin_item(item)
+        await agg.set_priority(item, "high")
+        await agg.set_plan(item, "2099-01-02", evening=True)
+        await agg.unpin_item(item)
+    changes = await cache.list_item_changes(item)
+    expected = {
+        "pin_item": {"pinned": [False, True]},
+        "set_priority": {"priority": [None, "high"]},
+        "set_plan": {"plan": [None, {"day": "2099-01-02", "evening": True}]},
+        "unpin_item": {"pinned": [True, False]},
+    }
+    for op, diff in expected.items():
+        [row] = _rows(changes, op)
+        assert row["actor_label"] == "claude-desktop" and row["by_agent"] == 1
+        assert json.loads(row["diff"]) == diff
+
+
+async def test_a_settings_write_that_changes_nothing_is_not_logged(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    item = await _local(agg)
+    await agg.pin_item(item)
+    await agg.pin_item(item)
+    assert len(_rows(await cache.list_item_changes(item), "pin_item")) == 1
+
+
+async def test_an_agent_held_on_synced_items_still_sets_their_local_settings(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    item = await _synced(cache)
+    with acting_as(AGENT):
+        await agg.set_priority(item, "urgent")
+        await agg.pin_item(item)
+        await agg.set_plan(item, "2099-01-02")
+        with pytest.raises(HeldByRuleError):
+            await agg.set_body(ItemId(item), "rewritten")
+        with pytest.raises(ReadOnlyError):
+            await agg.update_item(ItemId(item), title="renamed")
+    assert await cache.get_priorities([item]) == {item: "urgent"}
+    queued = {c["op"] for c in await cache.list_unreviewed_changes()}
+    assert {"set_priority", "pin_item", "set_plan"} <= queued
+    assert (await cache.get_item_row(item) or {})["title"] == "Synced issue"
+
+
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("pin_item", ()),
+        ("unpin_item", ()),
+        ("set_priority", ("low",)),
+        ("set_plan", ("2099-01-02",)),
+    ],
+)
+async def test_a_reader_key_is_refused_every_settings_write_and_the_refusal_is_logged(
+    agg: AggregatorService, cache: UnifiedCache, op: str, args: tuple[Any, ...]
+) -> None:
+    item = await _local(agg)
+    with acting_as(READER), pytest.raises(ScopeError):
+        await getattr(agg, op)(item, *args)
+    assert _rows(await cache.list_item_changes(item), f"refused:{op}:write")
+    assert await cache.get_priorities([item]) == {} and await cache.pinned_times() == {}
+
+
+async def test_the_event_for_a_settings_write_comes_after_commit(
+    agg: AggregatorService, cache: UnifiedCache, tmp_path
+) -> None:  # type: ignore[no-untyped-def]
+    item = await _local(agg)
+    seen: list[tuple[str, object]] = []
+
+    def listener(event: dict[str, Any]) -> None:
+        # A second connection sees only committed rows.
+        with sqlite3.connect(tmp_path / "u.db") as other:
+            level = other.execute(
+                "SELECT level FROM item_priorities WHERE item_id = ?", (item,)
+            ).fetchone()
+        seen.append((event["op"], level[0] if level else None))
+
+    cache.set_change_listener(listener)
+    with acting_as(READER), pytest.raises(ScopeError):
+        await agg.set_priority(item, "low")
+    await agg.set_priority(item, "medium")
+    assert seen == [("set_priority", "medium")]
+
+
+@pytest.mark.parametrize(
+    ("op", "args", "field"),
+    [
+        ("pin_item", (), "pinned"),
+        ("set_priority", ("high",), "priority"),
+        ("set_plan", ("2099-01-02",), "plan"),
+    ],
+)
+async def test_a_person_reverts_an_agents_settings_change(
+    agg: AggregatorService, cache: UnifiedCache, op: str, args: tuple[Any, ...], field: str
+) -> None:
+    item = await _local(agg)
+    with acting_as(AGENT):
+        await getattr(agg, op)(item, *args)
+    [change] = _rows(await cache.list_unreviewed_changes(), op)
+    await agg.revert_change(int(change["id"]))
+    after = await _item_state(agg._writes, item, (field,))
+    assert after is not None and after[field] == json.loads(change["diff"])[field][0]
+    assert (await cache.get_change(int(change["id"])) or {})["review_state"] == "reverted"
+
+
+async def test_a_folded_edit_and_priority_change_reverts_both(
+    agg: AggregatorService, cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await _local(agg, "Before")
+    monkeypatch.setattr(_change_log, "current_request_id", lambda: "req-1")
+    with acting_as(AGENT):
+        await agg.update_item(ItemId(item), title="After")
+        await agg.set_priority(item, "low")
+    [change] = await cache.list_unreviewed_changes()
+    assert set(json.loads(change["diff"])) == {"title", "priority"}
+    await agg.revert_change(int(change["id"]))
+    assert (await cache.get_item_row(item) or {})["title"] == "Before"
     assert await cache.get_priorities([item]) == {}

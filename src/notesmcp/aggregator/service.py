@@ -454,6 +454,14 @@ class AggregatorService:
 
     remove_tags = Delegate("_writes", WritesCollaborator.remove_tags)
 
+    pin_item = Delegate("_writes", WritesCollaborator.pin_item)
+
+    unpin_item = Delegate("_writes", WritesCollaborator.unpin_item)
+
+    set_priority = Delegate("_writes", WritesCollaborator.set_priority)
+
+    set_plan = Delegate("_writes", WritesCollaborator.set_plan)
+
     async def add_dependency(
         self,
         blocker_id: ItemId,

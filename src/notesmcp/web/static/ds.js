@@ -750,7 +750,7 @@
   };
 
   /* What a change did to an item, as a verb ("edited", "completed"), for every op the log records. */
-  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from" };
+  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned" };
   NM.verb = function (op) { return NM.VERBS[op] || String(op || "").replace(/_/g, " "); };
 
   /* A recorded change ({field: [before, after]}) as sentences: "Due changed to Fri 27 Nov", "Marked done".
@@ -772,6 +772,8 @@
     title: function (b, a) { return ["Renamed to “" + NM.clip(NM.plainTitle(a), 80) + "”"]; },
     priority: function (b, a) { return [empty(a) ? "Priority removed" : "Priority set to " + String(a).charAt(0).toUpperCase() + String(a).slice(1)]; },
     is_task: function (b, a) { return [a ? "Turned into a task" : "Turned into a note"]; },
+    pinned: function (b, a) { return [a ? "Pinned" : "Unpinned"]; },
+    plan: function (b, a) { return [empty(a) ? "Plan removed" : "Planned for " + dayWords(a.day) + (a.evening ? " evening" : "")]; },
     assignee: function (b, a) { return [empty(a) ? "Unassigned" : "Assigned to " + a]; },
     tags: function (b, a) {
       var before = listOf(b), after = listOf(a), out = [];
