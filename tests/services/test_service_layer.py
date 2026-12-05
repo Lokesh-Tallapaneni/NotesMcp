@@ -32,7 +32,7 @@ SRC = Path(services_pkg.__file__).resolve().parent.parent
 WEB_ROOT = SRC / "web"
 # These modules hand the cache on by design: the websocket owns a long-lived connection and gives
 # it to the wake registry, deps.py is the dependency provider, app.py wires the gates.
-TRANSPORT_EXCEPTIONS = {"agents_ws.py", "deps.py", "app.py"}
+TRANSPORT_EXCEPTIONS = {"api/agents_ws.py", "deps.py", "app.py"}
 
 
 @pytest.fixture
@@ -62,11 +62,19 @@ def _web_modules() -> list[Path]:
     return list(WEB_ROOT.rglob("*.py"))
 
 
+def _cache_offenders(root: Path) -> list[str]:
+    """Cache uses under ``root``, labelled by path relative to it, outside the exempt modules."""
+    offenders = []
+    for f in sorted(root.rglob("*.py")):
+        relative = f.relative_to(root).as_posix()
+        if relative in TRANSPORT_EXCEPTIONS:
+            continue
+        offenders += [f"{relative}:{hit.rsplit(':', 1)[1]}" for hit in _uses_cache(f)]
+    return offenders
+
+
 def test_routes_and_pages_never_reach_into_the_cache() -> None:
-    offenders = [
-        hit for f in _web_modules() if f.name not in TRANSPORT_EXCEPTIONS for hit in _uses_cache(f)
-    ]
-    assert offenders == []
+    assert _cache_offenders(WEB_ROOT) == []
 
 
 def test_the_web_layer_runs_no_sql_even_where_it_holds_the_cache() -> None:
@@ -122,6 +130,16 @@ def test_the_cache_guard_catches_a_violation(tmp_path: Path) -> None:
         "async def h(agg):\n    return await agg.cache.list_things()\n", encoding="utf-8"
     )
     assert _uses_cache(bad) == ["route.py:2"]
+
+
+def test_only_the_named_transport_module_is_exempt_not_one_with_the_same_name(
+    tmp_path: Path,
+) -> None:
+    uses_cache = "def h(agg):\n    return agg.cache\n"
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "app.py").write_text(uses_cache, encoding="utf-8")
+    (tmp_path / "pages" / "app.py").write_text(uses_cache, encoding="utf-8")
+    assert _cache_offenders(tmp_path) == ["pages/app.py:2"]
 
 
 # ---------------------------------------------------------------- project updates
