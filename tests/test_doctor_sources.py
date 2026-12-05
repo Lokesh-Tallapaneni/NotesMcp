@@ -175,17 +175,6 @@ async def test_run_doctor_returns_nonzero_when_any_source_unhealthy(
 
     await _prime_credentials(db, "test-key", {"github": {"token": "ghp_x"}})
 
-    class _FakeAdapter:
-        async def schema_versions(self) -> list[int]:
-            return [1]
-
-        async def close(self) -> None:
-            return None
-
-    async def _fake_build_adapter(_settings: Settings) -> _FakeAdapter:
-        return _FakeAdapter()
-
-    monkeypatch.setattr("notesmcp.doctor.build_adapter", _fake_build_adapter)
     outcomes = {"github": HealthCheck(healthy=False, latency_ms=1, exc_class="HTTPError")}
     monkeypatch.setattr(
         "notesmcp.doctor.trial_health_check",

@@ -142,6 +142,26 @@ async def test_s05_a_postgres_backend_still_goes_through_its_adapter(
     assert "== Database ==" not in out and not db.exists()
 
 
+async def test_a_remote_backend_checks_the_unified_database_not_a_legacy_adapter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _must_not_build(settings: object) -> None:
+        raise AssertionError("the legacy adapter must not be built for a remote backend")
+
+    db = tmp_path / "remote.db"
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(db))
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
+    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "tester")
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "tester")
+    monkeypatch.setattr("notesmcp.doctor.build_adapter", _must_not_build)
+    assert await run_doctor() == 0
+    out = capsys.readouterr().out
+    assert "== Database ==" in out and "schema versions: [1, 2" in out
+    assert "items_search" in await _tables(db)
+
+
 async def test_s06_an_unusable_path_is_one_readable_failure_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

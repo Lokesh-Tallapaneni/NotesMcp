@@ -185,11 +185,12 @@ async def run_doctor() -> int:
     for k, v in _redact(settings.model_dump()).items():
         print(f"  {k}: {v}")
     _report_master_key()
-    if settings.storage_backend == "sqlite":
-        # The server's own store is the unified cache; inspect that, not a legacy adapter.
+    if settings.storage_backend != "postgres":
+        # Every other setup runs on the unified cache; inspect that, never a legacy adapter.
         if await _check_unified_database(settings):
             return 1
     else:
+        # Legacy Postgres schema check until the Postgres store gets its own (WP9).
         adapter = await build_adapter(settings)
         try:
             versions = await adapter.schema_versions()
