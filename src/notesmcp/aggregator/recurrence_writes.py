@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, tzinfo
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from notesmcp.core.ids import ItemId
+from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item
 from notesmcp.core.recurrence import next_due, parse_rule
 
@@ -25,7 +25,23 @@ class RecurrenceWrites:
 
     if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
-        def __getattr__(self, name: str) -> Any: ...
+        async def add_item(
+            self,
+            *,
+            title: str | None = None,
+            body: str | None = None,
+            project_id: ProjectId | None = None,
+            tags: Iterable[str] = (),
+            is_task: bool = False,
+            due_at: datetime | None = None,
+            snoozed_until: datetime | None = None,
+            idempotency_key: str | None = None,
+            priority: str | None = None,
+        ) -> Item: ...
+
+        async def archive_item(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> None: ...
 
     async def _spawn_next_occurrence(self, done: Item) -> None:
         """Completing a repeating task creates the next one, due at the next occurrence."""
