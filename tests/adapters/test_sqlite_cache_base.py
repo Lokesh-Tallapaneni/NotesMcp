@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 from typing import ClassVar
 
+import aiosqlite
 import pytest
 
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
@@ -91,6 +93,112 @@ async def test_subclass_BACKEND_propagates_into_AdapterError_message(tmp_path: P
             await cache.migrate()
         assert "my_backend" in str(exc.value)
         assert "migration 1 failed" in str(exc.value)
+    finally:
+        await cache.close()
+
+
+async def _columns(cache: SqliteCacheBase, table: str) -> list[str]:
+    async with cache._require_conn().execute(f"PRAGMA table_info({table})") as cur:
+        return [row[1] async for row in cur]
+
+
+async def test_failure_after_script_before_version_row_leaves_db_as_before(
+    tmp_path: Path,
+) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    _write_migration(
+        migrations, 2, "ALTER TABLE t ADD COLUMN a TEXT;\nALTER TABLE t ADD COLUMN b TEXT;"
+    )
+    fail = {"on": True}
+
+    class _CrashingCache(SqliteCacheBase):
+        _BACKEND: ClassVar[str] = "crashing"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+        async def _run_migration_sql(self, version: int, sql: str) -> None:
+            await super()._run_migration_sql(version, sql)
+            if version == 2 and fail["on"]:
+                raise sqlite3.OperationalError("disk I/O error")
+
+    cache = _CrashingCache(path=tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        with pytest.raises(AdapterError, match="migration 2 failed"):
+            await cache.migrate()
+        assert await cache.schema_versions() == [1]
+        assert await _columns(cache, "t") == ["id"]
+        fail["on"] = False
+        await cache.migrate()
+        assert await cache.schema_versions() == [1, 2]
+        assert await _columns(cache, "t") == ["id", "a", "b"]
+    finally:
+        await cache.close()
+
+
+async def test_failure_in_the_middle_of_a_multi_statement_script_rolls_it_back(
+    tmp_path: Path,
+) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    _write_migration(
+        migrations,
+        2,
+        "ALTER TABLE t ADD COLUMN a TEXT;\nSELECT fail_once();\nALTER TABLE t ADD COLUMN b TEXT;\n",
+    )
+    calls = {"n": 0}
+
+    def fail_once() -> int:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ValueError("boom")
+        return 0
+
+    class _FailOnceCache(SqliteCacheBase):
+        _BACKEND: ClassVar[str] = "failonce"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+        async def _prepare_connection(self, conn: aiosqlite.Connection) -> None:
+            await conn.create_function("fail_once", 0, fail_once)
+
+    cache = _FailOnceCache(path=tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        with pytest.raises(AdapterError, match="migration 2 failed"):
+            await cache.migrate()
+        assert await cache.schema_versions() == [1]
+        assert await _columns(cache, "t") == ["id"]
+        await cache.migrate()
+        assert await cache.schema_versions() == [1, 2]
+        assert await _columns(cache, "t") == ["id", "a", "b"]
+    finally:
+        await cache.close()
+
+
+async def test_trigger_bodies_and_explicit_transactions_in_a_script_apply(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(
+        migrations,
+        1,
+        "-- leading comment; with a semicolon\n"
+        "BEGIN;\n"
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER);\n"
+        "CREATE TABLE log (id INTEGER);\n"
+        "CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN\n"
+        "  INSERT INTO log VALUES (new.id);\n"
+        "  UPDATE t SET n = 1 WHERE id = new.id;\n"
+        "END;\n"
+        "COMMIT;\n",
+    )
+    cache = _make_subclass(migrations)(path=tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        conn = cache._require_conn()
+        await conn.execute("INSERT INTO t (id) VALUES (7)")
+        async with conn.execute("SELECT id FROM log") as cur:
+            assert [row[0] async for row in cur] == [7]
+        assert await cache.schema_versions() == [1]
     finally:
         await cache.close()
 

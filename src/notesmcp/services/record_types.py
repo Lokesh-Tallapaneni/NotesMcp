@@ -225,11 +225,11 @@ async def define_type(
     await require_project(agg, project_id)
     _raise_if(await _schema_problems(agg, project_id, type_def))
     compile_record_model(type_def)
-    if len(await agg.cache.list_record_types(project_id)) >= limits.MAX_RECORD_TYPES_PER_PROJECT:
-        raise ConflictError(
-            f"a project holds at most {limits.MAX_RECORD_TYPES_PER_PROJECT} record types"
-        )
     async with agg.cache.transaction():
+        # Counted inside the transaction so two concurrent defines cannot both pass the limit.
+        limit = limits.MAX_RECORD_TYPES_PER_PROJECT
+        if len(await agg.cache.list_record_types(project_id)) >= limit:
+            raise ConflictError(f"a project holds at most {limit} record types")
         return await agg.cache.create_record_type(
             project_id=project_id,
             name=type_def.name.strip(),
@@ -258,17 +258,18 @@ async def edit_type(
     confirm_breaking: bool = False,
 ) -> dict[str, Any]:
     """Replace a type's definition. A breaking edit that affects records needs confirmation."""
-    row = await _require_row(agg, type_id)
-    if type_def.name != row["name"]:
-        _raise_if([RecordError("name", "immutable_name", row["name"], type_def.name)])
-    old = RecordTypeDef.from_json(row["schema"])
-    keep = frozenset(target.lower() for _, target in _references(old.fields))
-    _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
-    compile_record_model(type_def)
-    changes = _diff(old, type_def)
-    breaking = [sentence for is_breaking, sentence in changes if is_breaking]
-    summary = "; ".join(sentence for _, sentence in changes) or "No changes"
     async with agg.cache.transaction():
+        # Read inside the transaction so a concurrent edit is diffed against, never overwritten.
+        row = await _require_row(agg, type_id)
+        if type_def.name != row["name"]:
+            _raise_if([RecordError("name", "immutable_name", row["name"], type_def.name)])
+        old = RecordTypeDef.from_json(row["schema"])
+        keep = frozenset(target.lower() for _, target in _references(old.fields))
+        _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
+        compile_record_model(type_def)
+        changes = _diff(old, type_def)
+        breaking = [sentence for is_breaking, sentence in changes if is_breaking]
+        summary = "; ".join(sentence for _, sentence in changes) or "No changes"
         broken = await _validate_all(agg, type_id, type_def)
         _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
         rekey = None

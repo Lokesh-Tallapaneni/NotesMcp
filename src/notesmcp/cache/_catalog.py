@@ -241,6 +241,8 @@ class CatalogMixin(CacheHost):
         A listed tag becomes source-owned even if the user linked it first, because it now mirrors
         a provider label; a source-owned tag the provider no longer lists is unlinked. The swap is
         all or nothing: an unknown tag id raises ``ConflictError`` and leaves the old set.
+        Only the difference is written (each link write rebuilds the item's search row), so an
+        unchanged set writes nothing.
         """
         try:
             async with self.transaction() as conn:
@@ -249,18 +251,26 @@ class CatalogMixin(CacheHost):
                 if row is None:
                     raise KeyError(f"unknown item: {item_id}")
                 origin = str(row["source"])
-                for tag_id in sorted(tag_ids):
+                async with conn.execute(
+                    "SELECT tag_id, origin FROM item_tags WHERE item_id = ?", (item_id,)
+                ) as cur:
+                    linked = {str(r["tag_id"]): r["origin"] async for r in cur}
+                for tag_id in sorted(tag_ids - linked.keys()):
                     await conn.execute(
-                        "INSERT INTO item_tags (item_id, tag_id, origin) VALUES (?, ?, ?) "
-                        "ON CONFLICT(item_id, tag_id) DO UPDATE SET origin = excluded.origin",
+                        "INSERT INTO item_tags (item_id, tag_id, origin) VALUES (?, ?, ?)",
                         (item_id, tag_id, origin),
                     )
-                placeholders = ",".join("?" * len(tag_ids))
-                keep = f" AND tag_id NOT IN ({placeholders})" if tag_ids else ""
-                await conn.execute(
-                    f"DELETE FROM item_tags WHERE item_id = ? AND origin = ?{keep}",
-                    (item_id, origin, *sorted(tag_ids)),
-                )
+                for tag_id in sorted(t for t in tag_ids & linked.keys() if linked[t] != origin):
+                    await conn.execute(
+                        "UPDATE item_tags SET origin = ? WHERE item_id = ? AND tag_id = ?",
+                        (origin, item_id, tag_id),
+                    )
+                for tag_id in sorted(
+                    t for t, o in linked.items() if o == origin and t not in tag_ids
+                ):
+                    await conn.execute(
+                        "DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?", (item_id, tag_id)
+                    )
         except sqlite3.IntegrityError as e:
             raise ConflictError(f"a tag given for item {item_id} does not exist") from e
 

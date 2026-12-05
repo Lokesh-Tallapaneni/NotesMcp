@@ -80,6 +80,47 @@ async def test_a_user_tag_the_provider_then_lists_follows_the_provider(
     assert await _tag_names(cache, "i1") == set()
 
 
+async def _count_tag_link_writes(cache: UnifiedCache) -> None:
+    async with cache.connect() as conn:
+        await conn.execute("CREATE TABLE tag_link_writes (op TEXT NOT NULL)")
+        for op in ("INSERT", "UPDATE", "DELETE"):
+            await conn.execute(
+                f"CREATE TRIGGER count_tag_link_{op.lower()} AFTER {op} ON item_tags "
+                f"BEGIN INSERT INTO tag_link_writes (op) VALUES ('{op}'); END"
+            )
+
+
+async def _tag_link_writes(cache: UnifiedCache) -> list[str]:
+    async with cache.connect() as conn, conn.execute("SELECT op FROM tag_link_writes") as cur:
+        ops = [str(r[0]) async for r in cur]
+    async with cache.connect() as conn:
+        await conn.execute("DELETE FROM tag_link_writes")
+    return sorted(ops)
+
+
+async def test_a_sync_of_unchanged_labels_writes_no_tag_link(cache: UnifiedCache) -> None:
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
+    await _count_tag_link_writes(cache)
+    await sync_tags(cache, "i1", ["bug", "urgent", "ui"])
+    assert await _tag_link_writes(cache) == ["INSERT", "INSERT", "INSERT"]
+    await sync_tags(cache, "i1", ["bug", "urgent", "ui"])
+    assert await _tag_link_writes(cache) == []
+    await sync_tags(cache, "i1", ["bug", "urgent", "docs"])
+    assert await _tag_link_writes(cache) == ["DELETE", "INSERT"]
+    assert await _tag_names(cache, "i1") == {"bug", "urgent", "docs"}
+
+
+async def test_a_user_tag_the_provider_lists_is_taken_over_with_one_write(
+    cache: UnifiedCache,
+) -> None:
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
+    await cache.upsert_tag(id="bug-id", name="bug")
+    await cache.add_item_tag(item_id="i1", tag_id="bug-id")
+    await _count_tag_link_writes(cache)
+    await sync_tags(cache, "i1", ["bug"])
+    assert await _tag_link_writes(cache) == ["UPDATE"]
+
+
 async def test_another_sources_labels_are_not_touched(cache: UnifiedCache) -> None:
     await cache.upsert_item(id="g", source="github", external_id="g", title="t")
     await cache.upsert_item(id="t", source="todoist", external_id="t", title="t")

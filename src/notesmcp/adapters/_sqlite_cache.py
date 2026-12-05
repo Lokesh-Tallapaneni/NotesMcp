@@ -87,6 +87,39 @@ def _operational_errors_as_adapter_errors(
     return translated
 
 
+_TRANSACTION_CONTROL = frozenset(
+    {"BEGIN", "BEGIN TRANSACTION", "COMMIT", "COMMIT TRANSACTION", "END", "END TRANSACTION"}
+)
+
+
+def _strip_leading_comments(statement: str) -> str:
+    text = statement.lstrip()
+    while text.startswith(("--", "/*")):
+        if text.startswith("--"):
+            _, _, text = text.partition("\n")
+        else:
+            _, _, text = text.partition("*/")
+        text = text.lstrip()
+    return text
+
+
+def _split_statements(sql: str) -> list[str]:
+    """Split a script into statements; a trigger body with inner semicolons stays whole."""
+    statements: list[str] = []
+    start = 0
+    for index, char in enumerate(sql):
+        if char == ";" and sqlite3.complete_statement(sql[start : index + 1]):
+            statements.append(sql[start : index + 1])
+            start = index + 1
+    statements.append(sql[start:])
+    kept = []
+    for statement in statements:
+        body = _strip_leading_comments(statement).rstrip().rstrip(";").strip()
+        if body and " ".join(body.upper().split()) not in _TRANSACTION_CONTROL:
+            kept.append(statement)
+    return kept
+
+
 class SqliteCacheBase(CacheHost):
     """Shared async aiosqlite lifecycle plus per-backend filtered reads and deps."""
 
@@ -203,16 +236,23 @@ class SqliteCacheBase(CacheHost):
             await self._backup_before_migrate(pending[-1][0])
         for version, migration in pending:
             sql = migration.read_text(encoding="utf-8")
+            # The script and its version row land together or not at all.
+            await conn.execute("BEGIN IMMEDIATE")
             try:
                 await self._run_migration_sql(version, sql)
                 await conn.execute(
                     "INSERT INTO _schema_version(version, applied_at) VALUES (?, ?)",
                     (version, datetime.now(UTC).isoformat()),
                 )
-            except sqlite3.Error as e:
-                raise AdapterError(
-                    backend=self._BACKEND, message=f"migration {version} failed: {e}"
-                ) from e
+            except BaseException as e:
+                if conn.in_transaction:
+                    await conn.execute("ROLLBACK")
+                if isinstance(e, sqlite3.Error):
+                    raise AdapterError(
+                        backend=self._BACKEND, message=f"migration {version} failed: {e}"
+                    ) from e
+                raise
+            await conn.execute("COMMIT")
 
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""
@@ -242,9 +282,14 @@ class SqliteCacheBase(CacheHost):
             stale.unlink(missing_ok=True)
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:
-        """Apply one migration file's SQL. Override to special-case a version."""
+        """Apply one migration file's SQL inside the caller's transaction.
+
+        ``executescript`` would commit first, so statements run one by one; a script's own
+        BEGIN/COMMIT is dropped. Override to special-case a version.
+        """
         conn = self._require_conn()
-        await conn.executescript(sql)
+        for statement in _split_statements(sql):
+            await conn.execute(statement)
 
     async def schema_versions(self) -> list[int]:
         conn = self._require_conn()

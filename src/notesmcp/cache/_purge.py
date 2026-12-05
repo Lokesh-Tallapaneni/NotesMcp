@@ -20,6 +20,9 @@ _DEPENDENT_TABLES = (
     ("pinned_items", "item_id"),
     ("item_priorities", "item_id"),
     ("item_assignees", "item_id"),
+    ("item_plans", "item_id"),
+    ("item_recurrence", "item_id"),
+    ("item_recurrence_spawn", "item_id"),
     ("idempotency_keys", "target_id"),
 )
 
