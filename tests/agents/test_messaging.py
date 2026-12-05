@@ -218,23 +218,22 @@ async def test_wait_secs_clamped_with_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     await register(cache, prefix="a", display_name="A")
-    # Force a TimeoutError path so the clamp branch is the only side effect.
+    await register(cache, prefix="b", display_name="B")
     with caplog.at_level(logging.WARNING, logger="notesmcp.agents.messaging"):
         t0 = time.monotonic()
-        # Clamp to MAX_WAIT_SECS; we don't actually wait that long — patch the
-        # event so it wakes immediately.
+        # Clamp to MAX_WAIT_SECS; we don't actually wait that long: a message arrives at once.
         await asyncio.gather(
             recv(cache, wake, recipient_prefix="a", wait_secs=MAX_WAIT_SECS + 999),
-            _wake_soon(wake, "a"),
+            _send_soon(cache, wake, to_prefix="a"),
         )
         elapsed = time.monotonic() - t0
     assert any("agent_recv_wait_clamped" in r.message for r in caplog.records)
     assert elapsed < 2  # the actual wait should be near zero
 
 
-async def _wake_soon(wake: WakeRegistry, prefix: str) -> None:
+async def _send_soon(cache: UnifiedCache, wake: WakeRegistry, *, to_prefix: str) -> None:
     await asyncio.sleep(0.05)
-    wake.wake(prefix)
+    await send(cache, wake, from_prefix="b", to_prefix=to_prefix, body="hi")
 
 
 # 12 --------------------------------------------------------------------------
@@ -316,6 +315,48 @@ async def test_per_pair_unacked_cap_blocks_send(cache: UnifiedCache, wake: WakeR
         await send(cache, wake, from_prefix="a", to_prefix="b", body="post-ack")
     finally:
         messaging.MAX_UNACKED_PER_PAIR = real_cap  # type: ignore[misc]
+
+
+async def test_concurrent_sends_never_pass_the_per_pair_cap(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 3)
+    results = await asyncio.gather(
+        *(send(cache, wake, from_prefix="a", to_prefix="b", body=f"x{i}") for i in range(8)),
+        return_exceptions=True,
+    )
+    refused = [r for r in results if isinstance(r, ValidationError)]
+    assert len(refused) == 5, results
+    assert all("pending_limit_exceeded" in str(r) for r in refused)
+    assert len(await recv(cache, wake, recipient_prefix="b", limit=50)) == 3
+
+
+async def test_a_filtered_recv_keeps_waiting_when_another_sender_wakes_it(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    for prefix in ("a", "b", "c"):
+        await register(cache, prefix=prefix, display_name=prefix)
+    waiter = asyncio.create_task(
+        recv(cache, wake, recipient_prefix="b", from_prefix="a", wait_secs=5)
+    )
+    await asyncio.sleep(0.1)
+    await send(cache, wake, from_prefix="c", to_prefix="b", body="not for this filter")
+    await asyncio.sleep(0.1)
+    assert not waiter.done(), "returned on another sender's message"
+    wanted = await send(cache, wake, from_prefix="a", to_prefix="b", body="the one")
+    assert [m.id for m in await asyncio.wait_for(waiter, 2)] == [wanted.id]
+
+
+async def test_shutdown_still_ends_a_filtered_wait(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="b", display_name="b")
+    waiter = asyncio.create_task(
+        recv(cache, wake, recipient_prefix="b", from_prefix="a", wait_secs=5)
+    )
+    await asyncio.sleep(0.1)
+    wake.wake_all()
+    assert await asyncio.wait_for(waiter, 1) == []
 
 
 # Misc safety -----------------------------------------------------------------

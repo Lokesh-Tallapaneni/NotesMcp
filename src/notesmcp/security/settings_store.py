@@ -64,7 +64,8 @@ class AppSettingsStore:
 
     async def save(self, s: AppSettings) -> None:
         now = datetime.now(UTC).isoformat()
-        async with self._cache.connect() as conn:
+        # One transaction: a failed INSERT after the DELETE would leave no allowlist (allow all).
+        async with self._cache.transaction() as conn:
             # Only the access-control rows: the session epoch is not part of this form.
             await conn.execute(
                 f"DELETE FROM app_settings WHERE key IN ({','.join('?' * len(_ACCESS_KEYS))})",

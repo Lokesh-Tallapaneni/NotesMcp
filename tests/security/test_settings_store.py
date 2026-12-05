@@ -1,4 +1,7 @@
+import sqlite3
 from pathlib import Path
+
+import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.security.settings_store import AppSettings, AppSettingsStore
@@ -98,5 +101,24 @@ async def test_saving_access_settings_keeps_the_instance_id(tmp_path: Path) -> N
         before = await store.instance_id()
         await store.save(AppSettings(allowed_ips=("10.0.0.0/8",)))
         assert await AppSettingsStore(cache=cache).instance_id() == before
+    finally:
+        await cache.close()
+
+
+async def test_a_failed_save_keeps_the_previous_allowlist(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        store = AppSettingsStore(cache=cache)
+        await store.save(AppSettings(allowed_origins=("http://a",), allowed_ips=("10.0.0.0/8",)))
+        async with cache.connect() as conn:
+            await conn.execute(
+                "CREATE TRIGGER fail_ips BEFORE INSERT ON app_settings "
+                "WHEN NEW.key = 'allowed_ips' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="disk full"):
+            await store.save(AppSettings(allowed_origins=("http://b",), allowed_ips=("1.2.3.4",)))
+        s = await AppSettingsStore(cache=cache).snapshot()
+        assert s.allowed_origins == ("http://a",)
+        assert s.allowed_ips == ("10.0.0.0/8",)
     finally:
         await cache.close()
