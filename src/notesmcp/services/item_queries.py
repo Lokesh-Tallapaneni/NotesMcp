@@ -1,13 +1,14 @@
-"""Filtered, cursor-paged item listing."""
+"""The ``find_items`` read model: filtered cursor-paged listing and the lookup modes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
+from notesmcp.aggregator.provider import RemoteHit
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.ids import TagId, as_project_id
+from notesmcp.core.ids import TagId, as_item_id, as_project_id
 from notesmcp.core.models import (
     ORDER_BY_COLUMN,
     ORDER_DIRECTION,
@@ -17,7 +18,10 @@ from notesmcp.core.models import (
     OrderBy,
     normalize_tag_name,
 )
+from notesmcp.services.guards import require_source
 from notesmcp.services.pagination import clip_limit, clip_offset, decode_cursor, encode_cursor
+from notesmcp.services.search import SearchedSource, did_you_mean, searched_sources
+from notesmcp.services.tasks import statuses_for
 from notesmcp.services.types import WriteService
 
 
@@ -235,4 +239,124 @@ async def find_items_page(
         next_offset=(offset + len(items)) if has_more else None,
         next_cursor=next_cursor,
         total=total,
+    )
+
+
+MAX_BATCH_IDS = 100
+
+# find_items arguments that pick a way of reading or shape rows, not list filters.
+_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "ids", "external_id", "text", "remote"})
+
+
+@dataclass(frozen=True, slots=True)
+class ItemRows:
+    """What ``find_items`` returns for every way of reading; search facts only for text."""
+
+    items: list[Item]
+    truncated: bool
+    total: int | None = None
+    next_offset: int | None = None
+    next_cursor: str | None = None
+    statuses: dict[str, dict[str, Any]] | None = None
+    snippets: dict[str, str] | None = None
+    searched_sources: list[SearchedSource] | None = None
+    remote_hits: list[RemoteHit] | None = None
+    remote_status: dict[str, str] | None = None
+    did_you_mean: str | None = None
+    did_you_mean_count: int | None = None
+
+
+async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
+    """Run ``find_items``: a filtered list, or a read by ids, by provider id or by text.
+
+    ``params`` holds every find_items argument by name.
+    """
+    mode = lookup_mode(params)
+    if mode == "ids":
+        return await _read_by_ids(svc, params["ids"])
+    if mode == "external":
+        return await _read_by_external(svc, params["source"], params["external_id"])
+    require_source(svc, params["source"])
+    if mode == "text":
+        return await _search(
+            svc,
+            text=params["text"],
+            limit=params["limit"],
+            offset=params["offset"],
+            source=params["source"],
+            remote=params["remote"],
+        )
+    filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
+    page = await find_items_page(svc, **filters)
+    statuses = None
+    if params["with_status"]:
+        statuses = await statuses_for(svc, [str(i.id) for i in page.items if i.is_task])
+    return ItemRows(
+        items=page.items,
+        truncated=page.has_more,
+        next_offset=page.next_offset,
+        next_cursor=page.next_cursor,
+        total=page.total,
+        statuses=statuses,
+    )
+
+
+async def _read_by_ids(svc: WriteService, ids: list[str]) -> ItemRows:
+    """Items in the order given; unknown ids are skipped."""
+    if len(ids) > MAX_BATCH_IDS:
+        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
+    items = await svc.items_by_ids([str(as_item_id(i)) for i in ids])
+    return ItemRows(items=items, truncated=False, total=len(items))
+
+
+async def _read_by_external(svc: WriteService, source: str, external_id: str) -> ItemRows:
+    """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
+    require_source(svc, source, enabled=True)
+    item = await svc.find_item_by_external(source, external_id)
+    items = [] if item is None else [item]
+    return ItemRows(items=items, truncated=False, total=len(items))
+
+
+async def _search(
+    svc: WriteService,
+    *,
+    text: str,
+    limit: int,
+    offset: int,
+    source: str | None,
+    remote: str,
+) -> ItemRows:
+    """Full-text search across item title and body, with highlighted snippets."""
+    limit = clip_limit(limit)
+    offset = clip_offset(offset)
+    # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
+    hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
+    window = hits[:limit]
+    truncated = len(hits) > limit
+    remote_hits: list[RemoteHit] = []
+    remote_status: dict[str, str] = {}
+    if (
+        remote != "off"
+        and offset == 0
+        and (remote == "always" or not window)
+        and svc.has_remote_search()
+    ):
+        found = await svc.remote_search(
+            text, limit=min(limit, 10), only=[source] if source else None
+        )
+        remote_hits = list(found.hits)
+        remote_status = found.sources
+    suggestion, suggestion_count = (
+        await did_you_mean(svc, text, source) if not window and offset == 0 else (None, None)
+    )
+    return ItemRows(
+        items=[h.item for h in window],
+        truncated=truncated,
+        next_offset=(offset + len(window)) if truncated else None,
+        snippets={str(h.item.id): h.snippet for h in window},
+        searched_sources=await searched_sources(svc, source),
+        remote_hits=remote_hits,
+        remote_status=remote_status,
+        did_you_mean=suggestion,
+        did_you_mean_count=suggestion_count,
     )

@@ -152,7 +152,7 @@ class ViewsCollaborator:
     async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
         """The local item for a provider id (``acme/web#501``, a Notion page id, ...)."""
         row = await self._cache.get_item_by_external(source=source, external_id=external_id)
-        return None if row is None else row_to_item(row)
+        return None if row is None else (await self._items_with_tags([row]))[0]
 
     async def item_history(self, item_id: ItemId, *, limit: int = 50) -> list[dict[str, Any]]:
         """Change-log entries for one item, newest first."""

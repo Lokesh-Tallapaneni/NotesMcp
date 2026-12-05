@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import Annotated
 
 from veloce import APIRouter, Body, Depends
@@ -14,15 +13,13 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import (
     serialize_agent_context,
     serialize_item,
+    serialize_item_rows,
 )
 from notesmcp.security.scope import require_scope
 from notesmcp.services import items as item_service
-from notesmcp.services import pins as pin_service
-from notesmcp.services import search as search_service
-from notesmcp.services import tasks as tasks_service
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_source
-from notesmcp.services.item_queries import find_items_page, lookup_mode
+from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
     MAX_LIMIT,
     clip_limit,
@@ -37,9 +34,7 @@ from notesmcp.web.schemas import (
     ItemResponse,
     ItemsListResponse,
     RecentActivityResponse,
-    RemoteHitResponse,
     ReviewResponse,
-    SearchedSourceResponse,
     StatsResponse,
     SummaryResponse,
     SummaryRowResponse,
@@ -47,8 +42,6 @@ from notesmcp.web.schemas import (
 )
 
 router = APIRouter(prefix="/queries", tags=["queries"])
-
-MAX_BATCH_IDS = 100
 
 
 # Read ops register on both GET (canonical) and POST (deprecation-window alias).
@@ -247,71 +240,8 @@ async def find_items(
     remote: str = "auto",
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions, or read them by ids, provider id or text."""
-    mode = lookup_mode({k: v for k, v in locals().items() if k != "svc"})
-    if mode == "ids":
-        assert ids is not None
-        return await _read_by_ids(svc, ids, compact)
-    if mode == "external":
-        assert source is not None and external_id is not None
-        return await _read_by_external(svc, source, external_id, compact)
-    require_source(svc, source)
-    if mode == "text":
-        assert text is not None
-        return await _search(
-            svc,
-            text=text,
-            limit=limit,
-            offset=offset,
-            source=source,
-            compact=compact,
-            remote=remote,
-        )
-    page = await find_items_page(
-        svc,
-        project_id=project_id,
-        tag_ids=tag_ids,
-        is_task=is_task,
-        done=done,
-        due_before=due_before,
-        due_after=due_after,
-        include_snoozed=include_snoozed,
-        include_archived=include_archived,
-        ready_only=ready_only,
-        limit=limit,
-        offset=offset,
-        order_by=order_by,
-        order=order,
-        source=source,
-        cursor=cursor,
-        no_project=no_project,
-        assigned_to_me=assigned_to_me,
-        updated_before=updated_before,
-        created_after=created_after,
-        done_after=done_after,
-        has_due=has_due,
-        tags=tags,
-        archived_only=archived_only,
-        with_total=with_total,
-        pinned=pinned,
-    )
-    names = await _tag_names(svc)
-    pinned_ids = await pin_service.pinned_among(svc, [str(i.id) for i in page.items])
-    statuses = None
-    if with_status:
-        statuses = await tasks_service.statuses_for(
-            svc, [str(i.id) for i in page.items if i.is_task]
-        )
-    return ItemsListResponse(
-        items=[
-            serialize_item(i, compact=compact, tag_names=names, pinned_at=pinned_ids.get(str(i.id)))
-            for i in page.items
-        ],
-        truncated=page.has_more,
-        next_offset=page.next_offset,
-        next_cursor=page.next_cursor,
-        total=page.total,
-        statuses=statuses,
-    )
+    params = {k: v for k, v in locals().items() if k != "svc"}
+    return await serialize_item_rows(svc, await read_items(svc, params), compact)
 
 
 @router.get(
@@ -366,93 +296,6 @@ async def stats(
     require_source(agg, source)
     data = await agg.stats(source=source, days=days)
     return StatsResponse(**data)
-
-
-async def _tag_names(svc: WriteService) -> dict[str, str]:
-    """Tag id to name, read once per request so a list can show every item's tags."""
-    return {str(t.id): t.name for t in await svc.list_tags()}
-
-
-async def _search(
-    svc: WriteService,
-    *,
-    text: str,
-    limit: int,
-    offset: int,
-    source: str | None,
-    compact: bool,
-    remote: str,
-) -> ItemsListResponse:
-    """Full-text search across item title and body, with highlighted snippets."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
-    hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
-    window = hits[:limit]
-    truncated = len(hits) > limit
-    remote_hits: list[RemoteHitResponse] = []
-    remote_status: dict[str, str] = {}
-    if (
-        remote != "off"
-        and offset == 0
-        and (remote == "always" or not window)
-        and svc.has_remote_search()
-    ):
-        found = await svc.remote_search(
-            text, limit=min(limit, 10), only=[source] if source else None
-        )
-        remote_hits = [RemoteHitResponse(**asdict(h)) for h in found.hits]
-        remote_status = found.sources
-    suggestion, suggestion_count = (
-        await search_service.did_you_mean(svc, text, source)
-        if not window and offset == 0
-        else (None, None)
-    )
-    names = await _tag_names(svc)
-    pinned_ids = await pin_service.pinned_among(svc, [str(h.item.id) for h in window])
-    return ItemsListResponse(
-        did_you_mean=suggestion,
-        did_you_mean_count=suggestion_count,
-        items=[
-            serialize_item(
-                h.item, compact=compact, tag_names=names, pinned_at=pinned_ids.get(str(h.item.id))
-            ).model_copy(update={"snippet": h.snippet})
-            for h in window
-        ],
-        truncated=truncated,
-        next_offset=(offset + len(window)) if truncated else None,
-        searched_sources=[
-            SearchedSourceResponse(**asdict(s))
-            for s in await search_service.searched_sources(svc, source)
-        ],
-        remote_hits=remote_hits,
-        remote_status=remote_status,
-    )
-
-
-async def _read_by_ids(svc: WriteService, ids: list[str], compact: bool) -> ItemsListResponse:
-    """Items in the order given; unknown ids are skipped."""
-    if len(ids) > MAX_BATCH_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    items = await svc.items_by_ids([str(as_item_id(i)) for i in ids])
-    pinned_ids = await pin_service.pinned_among(svc, [str(i.id) for i in items])
-    return ItemsListResponse(
-        items=[
-            serialize_item(i, compact=compact, pinned_at=pinned_ids.get(str(i.id))) for i in items
-        ],
-        truncated=False,
-        total=len(items),
-    )
-
-
-async def _read_by_external(
-    svc: WriteService, source: str, external_id: str, compact: bool
-) -> ItemsListResponse:
-    """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
-    require_source(svc, source, enabled=True)
-    item = await svc.find_item_by_external(source, external_id)
-    items = [] if item is None else [serialize_item(item, compact=compact)]
-    return ItemsListResponse(items=items, truncated=False, total=len(items))
 
 
 @router.post(
