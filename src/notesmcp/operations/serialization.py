@@ -12,12 +12,15 @@ Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas.p
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 
 from notesmcp.aggregator import AgentContext, BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
 from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
+from notesmcp.services.item_queries import ItemRows
+from notesmcp.services.types import WriteService
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
     AgentContextResponse,
@@ -28,6 +31,8 @@ from notesmcp.web.schemas import (
     RelationChildResponse,
     RelationNodeResponse,
     RelationshipsResponse,
+    RemoteHitResponse,
+    SearchedSourceResponse,
     SkippedItemResponse,
     SourceCardResponse,
     SourceStatusResponse,
@@ -100,6 +105,47 @@ def serialize_item(
             if tag_names is not None
             else None
         ),
+    )
+
+
+async def serialize_rows(
+    svc: WriteService, items: Sequence[Item], compact: bool = False
+) -> list[ItemResponse]:
+    """Item rows with their tag names and pins, read once for the whole list."""
+    from notesmcp.services.pins import pinned_among
+
+    names = {str(t.id): t.name for t in await svc.list_tags()}
+    pinned = await pinned_among(svc, [str(i.id) for i in items])
+    return [
+        serialize_item(i, compact=compact, tag_names=names, pinned_at=pinned.get(str(i.id)))
+        for i in items
+    ]
+
+
+async def serialize_item_rows(
+    svc: WriteService, rows: ItemRows, compact: bool = False
+) -> ItemsListResponse:
+    """The ``find_items`` response for every way of reading: one row shape for all of them."""
+    responses = await serialize_rows(svc, rows.items, compact)
+    if rows.snippets is not None:
+        responses = [r.model_copy(update={"snippet": rows.snippets.get(r.id)}) for r in responses]
+    searched = rows.searched_sources
+    return ItemsListResponse(
+        items=responses,
+        truncated=rows.truncated,
+        total=rows.total,
+        next_offset=rows.next_offset,
+        next_cursor=rows.next_cursor,
+        statuses=rows.statuses,
+        searched_sources=None
+        if searched is None
+        else [SearchedSourceResponse(**asdict(s)) for s in searched],
+        remote_hits=None
+        if rows.remote_hits is None
+        else [RemoteHitResponse(**asdict(h)) for h in rows.remote_hits],
+        remote_status=rows.remote_status,
+        did_you_mean=rows.did_you_mean,
+        did_you_mean_count=rows.did_you_mean_count,
     )
 
 
@@ -244,8 +290,10 @@ __all__ = [
     "serialize_agent_context",
     "serialize_bulk_result",
     "serialize_item",
+    "serialize_item_rows",
     "serialize_project",
     "serialize_relationships",
+    "serialize_rows",
     "serialize_source_card",
     "serialize_source_status",
     "serialize_sync_result",

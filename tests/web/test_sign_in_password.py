@@ -166,12 +166,13 @@ def test_s07_the_key_file_path_is_not_shown_to_a_remote_visitor(
 def test_the_throttled_login_page_asks_for_the_password_when_one_is_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from notesmcp.security import settings_auth
     from notesmcp.web.pages.settings import security
 
     client, svc = _signed_in(monkeypatch)
     assert client.put(API, json={"new_password": GOOD, "confirm": GOOD}).status_code == 200
-    monkeypatch.setattr(security, "_login_is_loopback", lambda _request: False)
-    security._LOGIN_FAILURES.clear()
+    monkeypatch.setattr(security, "login_is_loopback", lambda _request: False)
+    settings_auth._LOGIN_FAILURES.clear()
     anonymous = TestClient(create_app(service=svc))
     assert _sign_in(anonymous, "wrong one") == 401
     throttled = anonymous.post(
@@ -181,4 +182,4 @@ def test_the_throttled_login_page_asks_for_the_password_when_one_is_set(
     assert "Too many attempts" in throttled.text
     assert "Master key" not in throttled.text
     assert "Password" in throttled.text
-    security._LOGIN_FAILURES.clear()
+    settings_auth._LOGIN_FAILURES.clear()

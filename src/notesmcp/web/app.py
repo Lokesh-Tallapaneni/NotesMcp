@@ -42,6 +42,7 @@ from notesmcp.security.api_key_middleware import (
     rate_limit_key,
 )
 from notesmcp.security.middleware import build_gate, is_https_request
+from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services.sources import health_report
 from notesmcp.services.types import WriteService
@@ -250,7 +251,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("server_zone", _server_zone(self._app))
         context.setdefault("release", _release())
         if request is not None and "csrf_token" not in context:
-            from notesmcp.web.pages.settings import current_csrf_token
+            from notesmcp.security.settings_auth import current_csrf_token
 
             context["csrf_token"] = current_csrf_token(request)
         return super().TemplateResponse(
@@ -331,7 +332,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # Session + CSRF gate for every /settings/* path (except /login and
     # /logout). Replaces the per-handler @require_master_session decorator
     # that used to sit on 9 individual handlers.
-    app.add_middleware(routes_settings.SettingsAuthMiddleware, name="settings_auth")
+    app.add_middleware(SettingsAuthMiddleware, name="settings_auth")
 
     # The gating middleware needs the aggregator's UnifiedCache as its
     # backing store. Defaults stay permissive until the operator writes

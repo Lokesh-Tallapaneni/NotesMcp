@@ -118,6 +118,24 @@ def test_a_plain_listing_has_no_search_facts(client: TestClient) -> None:  # noq
     )
 
 
+def test_every_way_of_reading_returns_the_same_row(client: TestClient) -> None:  # noqa: F811
+    item_id = _add(client, "Needle row", tags=["red"])
+    client.patch(f"/api/v1/items/{item_id}", json={"pinned": True}, headers=H)
+    rows = {
+        "list": _find(client).json()["items"],
+        "ids": _find(client, ids=[item_id]).json()["items"],
+        # A local item's provider id is its own id.
+        "external": _find(client, source="local", external_id=item_id).json()["items"],
+        "text": _find(client, text="needle").json()["items"],
+    }
+    shapes = {
+        mode: {k: v for k, v in found[0].items() if k != "snippet"} for mode, found in rows.items()
+    }
+    assert shapes["list"]["tag_names"] == ["red"] and shapes["list"]["pinned"] is True
+    for mode, shape in shapes.items():
+        assert shape == shapes["list"], mode
+
+
 def test_text_pages_with_limit_and_offset_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
     for n in range(3):
         _add(client, f"needle {n}")

@@ -1,14 +1,4 @@
-"""Items API — the JSON/MCP CRUD surface and the item page read model.
-
-The HTML block (``/today``, ``/inbox``, ``/project/{id}``, ``/tag/{name}``,
-``/search``, ``/source/{name}``) funnels every list view into ``/console`` so
-users only ever see one triage view. ``/item/{id}`` renders a single item
-with its links, tags, and rendered markdown.
-
-The JSON/MCP block (``/api/v1/items``, ``/api/v1/items/{id}`` and friends) is the
-programmatic surface; most handlers carry ``expose_as_mcp_tool=True`` so the
-same code answers browsers, curl, and MCP tool calls.
-"""
+"""Items API: read, history, create, edit and duplicate items (most routes are also MCP tools)."""
 
 from __future__ import annotations
 
@@ -22,9 +12,8 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
-from notesmcp.operations.serialization import serialize_item, serialize_relationships
+from notesmcp.operations.serialization import serialize_relationships, serialize_rows
 from notesmcp.security.scope import require_scope
-from notesmcp.services import pins
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields
@@ -54,17 +43,14 @@ async def _written(
 ) -> ItemResponse:
     """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
     warnings = (await svc.wikilink_warnings(body) if body else []) + (notes or [])
-    pinned_at = (await pins.pinned_among(svc, [str(item.id)])).get(str(item.id))
-    return serialize_item(item, pinned_at=pinned_at).model_copy(update={"warnings": warnings})
+    [row] = await serialize_rows(svc, [item])
+    return row.model_copy(update={"warnings": warnings})
 
 
 _EXPECTED_HELP = (
     "Pass expected_updated_at (the updated_at you last read) to refuse the change with a 409 "
     "conflict if the item changed since; details.current_updated_at carries the new value."
 )
-
-
-# --- JSON / MCP CRUD surface -----------------------------------------------
 
 
 @router.get(
@@ -93,12 +79,10 @@ async def get_item(
             op=str(latest["op"]),
             at=str(latest["at"]),
         )
+    [row] = await serialize_rows(svc, [view.item])
     return ItemDetailResponse(
         last_changed=last_changed,
-        item=serialize_item(
-            view.item,
-            pinned_at=(await pins.pinned_among(svc, [str(view.item.id)])).get(str(view.item.id)),
-        ),
+        item=row,
         project_name=view.project_name,
         tag_names=list(view.tag_names),
         blockers=[str(b) for b in view.blockers],
@@ -250,7 +234,9 @@ async def duplicate(
     title_suffix: Annotated[str, Body(" (copy)", embed=True)] = " (copy)",
 ) -> ItemResponse:
     """Clone the given item's editable fields into a new local item."""
-    return serialize_item(await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix))
+    copy = await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix)
+    [row] = await serialize_rows(svc, [copy])
+    return row
 
 
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
@@ -272,9 +258,9 @@ async def toggle_body_task(
     expected = parse_expected(expected_updated_at)
     current = (await svc.get_item(as_item_id(item_id))).item
     updated = toggle_task_line(current.body, line, checked)
-    return serialize_item(
-        await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
-    )
+    saved = await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
+    [row] = await serialize_rows(svc, [saved])
+    return row
 
 
 @router.patch(
