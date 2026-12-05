@@ -8,7 +8,7 @@ from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.sources.github import GitHubSource
 
 _URL = "https://github.com/owner/repo/issues/42"
@@ -113,6 +113,22 @@ async def test_a_redirected_comment_or_label_delete_is_a_failure(
             await src.add_comment(external_id="42", external_url=_URL, body="hi")
         with pytest.raises(AdapterError, match=f"failed: {status}"):
             await src.remove_remote_label(external_id="42", external_url=_URL, label="bug")
+
+
+@pytest.mark.asyncio
+async def test_a_422_is_a_validation_error(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    refusal = {
+        "message": "Validation Failed",
+        "errors": [{"resource": "Issue", "code": "invalid", "field": "assignees"}],
+    }
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.post("/repos/owner/repo/issues/42/comments").mock(
+            return_value=Response(422, json=refusal)
+        )
+        with pytest.raises(ValidationError, match="Validation Failed") as ei:
+            await src.add_comment(external_id="42", external_url=_URL, body="hi")
+    assert ei.value.field == "payload"
 
 
 @pytest.mark.asyncio

@@ -13,7 +13,7 @@ from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError, NotFoundError
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.sources.todoist import TodoistSource
 
 
@@ -156,6 +156,24 @@ async def test_set_due_on_a_recurring_task_fails_when_the_command_fails(
 ) -> None:
     with pytest.raises(AdapterError, match="item_update failed"):
         await _set_recurring_due(cache, {"error": "Invalid date", "error_code": 20})
+
+
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        (22, NotFoundError),
+        (25, NotFoundError),
+        (8, ValidationError),
+        (15, ValidationError),
+        (28, ValidationError),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_command_error_code_maps_to_the_project_error(
+    cache: UnifiedCache, code: int, error: type[Exception]
+) -> None:
+    with pytest.raises(error, match="Upstream says no"):
+        await _set_recurring_due(cache, {"error": "Upstream says no", "error_code": code})
 
 
 @pytest.mark.asyncio
