@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ipaddress
+import logging
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -8,6 +10,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +38,15 @@ _SIGNED_OUT_PREFIX = "signed_out_session:"
 _PASSWORD_KEY = "sign_in_password_hash"
 # Names this server to clients (the phone keeps its outbox only for the same instance).
 _INSTANCE_KEY = "instance_id"
+
+
+def _warn_invalid_ips(entries: tuple[str, ...]) -> None:
+    """Name each stored allowlist entry the gate will ignore (it matches no address)."""
+    for entry in entries:
+        try:
+            ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            logger.warning("allowlist entry %r is not an IP or CIDR; it is ignored", entry)
 
 
 class AppSettingsStore:
@@ -164,11 +177,13 @@ class AppSettingsStore:
         updated_at = max(
             (ts for (key, (_v, ts)) in values.items() if key in _ACCESS_KEYS), default=None
         )
+        allowed_ips = tuple(s for s in values.get("allowed_ips", ("", ""))[0].split(",") if s)
+        _warn_invalid_ips(allowed_ips)
         return AppSettings(
             allowed_origins=tuple(
                 s for s in values.get("allowed_origins", ("", ""))[0].split(",") if s
             ),
-            allowed_ips=tuple(s for s in values.get("allowed_ips", ("", ""))[0].split(",") if s),
+            allowed_ips=allowed_ips,
             require_master_key_for_dashboard=values.get(
                 "require_master_key_for_dashboard", ("0", "")
             )[0]
