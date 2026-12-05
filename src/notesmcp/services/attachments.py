@@ -113,17 +113,23 @@ async def store(
     attachment_id = str(new_item_id())
     folder = attachments_dir(agg)
     await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread((folder / attachment_id).write_bytes, data)
-    await agg.cache.add_attachment(
-        id=attachment_id,
-        item_id=item_id,
-        file_name=name,
-        mime_type=detect_mime(data),
-        size_bytes=len(data),
-        stored_name=attachment_id,
-        added_by=added_by,
-        created_at=datetime.now(UTC).isoformat(),
-    )
+    path = folder / attachment_id
+    try:
+        await asyncio.to_thread(path.write_bytes, data)
+        await agg.cache.add_attachment(
+            id=attachment_id,
+            item_id=item_id,
+            file_name=name,
+            mime_type=detect_mime(data),
+            size_bytes=len(data),
+            stored_name=attachment_id,
+            added_by=added_by,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+    except Exception:
+        # No row points at the file, so nothing would ever remove it.
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        raise
     row = await agg.cache.get_attachment(attachment_id)
     assert row is not None
     return public_view(row)

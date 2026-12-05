@@ -28,16 +28,33 @@ logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES: Final[int] = limits.MAX_REMOTE_IMAGE_BYTES
 MAX_REDIRECTS: Final[int] = 3
 MAX_URL_LEN: Final[int] = 2000
+MAX_CONCURRENT_FETCHES: Final[int] = 4
 _TIMEOUT: Final = httpx.Timeout(5.0, read=8.0)
+# The read timeout restarts with every chunk, so one fetch also has an overall limit.
+_DEADLINE_SECONDS: Final[float] = 20.0
 _USER_AGENT: Final[str] = "NotesMCP-image-preview"
 _BAD_HOST_CHARS: Final = re.compile(r"[\s\x00-\x1f\x7f/\\@]")
+# IPv4-compatible, IPv4-mapped, IPv4-translated and NAT64: the last 32 bits are an IPv4 address.
+_EMBEDS_IPV4: Final = tuple(
+    ipaddress.IPv6Network(n) for n in ("::/96", "::ffff:0:0/96", "::ffff:0:0:0/96", "64:ff9b::/96")
+)
+_slots: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
 
 
 def _public(address: str) -> bool:
     ip = ipaddress.ip_address(address)
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address) and any(ip in net for net in _EMBEDS_IPV4):
+        ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip.is_global and not ip.is_multicast
+
+
+def _fetch_slots() -> asyncio.Semaphore:
+    """The semaphore bounding concurrent fetches on the running loop."""
+    global _slots
+    loop = asyncio.get_running_loop()
+    if _slots is None or _slots[0] is not loop:
+        _slots = (loop, asyncio.Semaphore(MAX_CONCURRENT_FETCHES))
+    return _slots[1]
 
 
 async def _resolve(host: str, port: int) -> str:
@@ -71,7 +88,12 @@ async def fetch_image(
 ) -> tuple[bytes, str]:
     """The image at ``url`` and its content type; raises if it is unsafe, large or not an image."""
     try:
-        return await _fetch(url, transport)
+        async with _fetch_slots():
+            async with asyncio.timeout(_DEADLINE_SECONDS):
+                return await _fetch(url, transport)
+    except TimeoutError as exc:
+        logger.info("remote image not fetched", extra={"error": "deadline"})
+        raise NotFoundError("the image host took too long") from exc
     except httpx.InvalidURL as exc:
         raise ValidationError(field="url", reason="not a valid web address") from exc
     except httpx.HTTPError as exc:
@@ -81,7 +103,12 @@ async def fetch_image(
 
 async def _fetch(url: str, transport: httpx.AsyncBaseTransport | None) -> tuple[bytes, str]:
     current = url
-    headers = {"User-Agent": _USER_AGENT, "Accept": "image/png,image/jpeg,image/gif,image/webp"}
+    # Identity only, so the size cap counts what the network sent, not a decompressed bomb.
+    headers = {
+        "User-Agent": _USER_AGENT,
+        "Accept": "image/png,image/jpeg,image/gif,image/webp",
+        "Accept-Encoding": "identity",
+    }
     async with httpx.AsyncClient(
         timeout=_TIMEOUT, follow_redirects=False, transport=transport, headers=headers
     ) as http:
@@ -103,6 +130,8 @@ async def _fetch(url: str, transport: httpx.AsyncBaseTransport | None) -> tuple[
                 if response.status_code != 200:
                     raise NotFoundError("the image could not be loaded")
                 data = bytearray()
+                if response.headers.get("content-encoding", "identity").lower() != "identity":
+                    raise NotFoundError("the image was sent compressed")
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
                     if len(data) > MAX_IMAGE_BYTES:

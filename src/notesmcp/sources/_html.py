@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 _INLINE_OPEN = {"strong": "**", "b": "**", "em": "*", "i": "*", "code": "`"}
 _INLINE_CLOSE = {"strong": "**", "b": "**", "em": "*", "i": "*", "code": "`"}
@@ -95,7 +96,12 @@ class _HtmlToMarkdown(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._skip_depth:
-            self._skip_depth += 1
+            # Only the dropped tag itself nests: void tags inside it never close.
+            if tag == self._skip_tag:
+                self._skip_depth += 1
+            elif self._skip_tag == "head" and tag == "body":
+                self._skip_depth = 0
+                self._skip_tag = None
             return
         if tag in _DROP_CONTENT:
             self._skip_depth = 1
@@ -136,7 +142,7 @@ class _HtmlToMarkdown(HTMLParser):
             if self._image_resolver and src:
                 src, alt = self._image_resolver(src, alt)
             if src:
-                self._emit(f"![{alt}]({src})")
+                self._emit(f"![{_escape_text(' '.join(alt.split()))}]({_encode_url(src)})")
             return
 
         if tag == "ul":
@@ -175,8 +181,6 @@ class _HtmlToMarkdown(HTMLParser):
                 self._skip_depth -= 1
                 if self._skip_depth == 0:
                     self._skip_tag = None
-                return
-            self._skip_depth = max(0, self._skip_depth - 1)
             return
 
         if tag in _HEADINGS:
@@ -195,10 +199,10 @@ class _HtmlToMarkdown(HTMLParser):
         if tag == "a" and self._link_stack:
             href = self._link_stack.pop()
             start = self._link_text_starts.pop() if self._link_text_starts else len(self._out)
-            text = "".join(self._out[start:]).strip() or href
+            text = "".join(self._out[start:]).strip() or _escape_text(href)
             del self._out[start:]
             if href:
-                self._emit(f"[{text}]({href})")
+                self._emit(f"[{text}]({_encode_url(href)})")
             else:
                 self._emit(text)
             return
@@ -243,6 +247,8 @@ class _HtmlToMarkdown(HTMLParser):
         collapsed = " ".join(data.split())
         if not collapsed:
             return
+        if self._link_stack:
+            collapsed = _escape_text(collapsed)
         # Preserve a leading space when joining inline runs.
         if data[:1].isspace() and self._out and not self._out[-1].endswith((" ", "\n")):
             self._emit(" ")
@@ -265,6 +271,16 @@ class _HtmlToMarkdown(HTMLParser):
                 blank = 0
                 out.append(line)
         return "\n".join(out).strip()
+
+
+def _escape_text(text: str) -> str:
+    """Backslash-escape the characters that would end a link or image label."""
+    return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
+def _encode_url(url: str) -> str:
+    """Percent-encode what would end a markdown link destination (spaces, parens, angles)."""
+    return quote(url, safe=":/?#[]@!$&'*+,;=%~")
 
 
 def _attr(attrs: list[tuple[str, str | None]], name: str) -> str | None:

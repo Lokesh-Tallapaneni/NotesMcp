@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -20,6 +22,11 @@ WEBHOOK_MAX_BODY_BYTES: Final[int] = limits.MAX_WEBHOOK_BODY_BYTES
 DELIVERY_TTL: Final[timedelta] = timedelta(days=7)
 
 _DELIVERY_HEADERS = ("x-github-delivery", "x-todoist-delivery-id", "x-notion-delivery-id")
+
+# One lock per (source, delivery id) in flight; an entry disappears once no request holds it.
+_delivery_locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
 
 
 class WebhookRefused(Exception):
@@ -96,8 +103,23 @@ async def process_webhook(
         raise WebhookRefused("source_unconfigured", f"source {source!r} unconfigured", 503)
     await _require_secret_when_declared(agg, source)
     delivery_id = _delivery_id(headers)
-    if delivery_id and await delivery_seen(agg, source, delivery_id):
-        return WebhookOutcome(detail="delivery id already seen", replay=True)
+    if not delivery_id:
+        return await _handle(agg, source, headers, body, None)
+    # The source verifies and applies in one call, so the same id is serialised around it.
+    lock = _delivery_locks.setdefault((source, delivery_id), asyncio.Lock())
+    async with lock:
+        if await delivery_seen(agg, source, delivery_id):
+            return WebhookOutcome(detail="delivery id already seen", replay=True)
+        return await _handle(agg, source, headers, body, delivery_id)
+
+
+async def _handle(
+    agg: AggregatorService,
+    source: str,
+    headers: Mapping[str, str],
+    body: bytes,
+    delivery_id: str | None,
+) -> WebhookOutcome:
     result = await agg.handle_webhook_for(source, headers=dict(headers), body=body)
     if not result["accepted"]:
         raise WebhookRefused("webhook_rejected", result["detail"], 400)
