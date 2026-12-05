@@ -15,7 +15,7 @@ from veloce import TestClient
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import HeldByRuleError
+from notesmcp.core.errors import AdapterError, HeldByRuleError
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.services.item_updates import update_item_fields
 from notesmcp.web.app import create_app
@@ -190,6 +190,42 @@ def test_a_failure_after_a_local_field_saved_keeps_it_and_warns() -> None:
     assert r.status_code == 200, r.text
     assert r.json()["warnings"][0].startswith("assignee was not changed")
     assert r.json()["pinned"] is True
+
+
+def test_a_failure_in_a_middle_step_names_it_and_keeps_the_saved_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _client_unused, world = _client()
+
+    async def _due_fails(*_args: object, **_kwargs: object) -> None:
+        raise AdapterError(backend="local", message="disk full")
+
+    monkeypatch.setattr(world.svc, "set_due", _due_fails)
+    notes: list[str] = []
+
+    async def edit() -> Any:
+        return await update_item_fields(
+            world.svc,
+            "L1",
+            title="renamed",
+            body=None,
+            is_task=None,
+            due="2030-01-01",
+            project_id=None,
+            parent_id=None,
+            add_tags=["later"],
+            remove_tags=None,
+            clear_due=False,
+            clear_project=False,
+            expected_updated_at=None,
+            warnings=notes,
+        )
+
+    item = asyncio.run(edit())
+    assert item.title == "renamed"
+    assert len(notes) == 1 and notes[0].startswith("due was not changed"), notes
+    tags = asyncio.run(world.cache.get_tag_names_for_items(["L1"]))
+    assert tags.get("L1") == ["later"]
 
 
 def test_a_held_edit_is_refused_before_any_local_field_is_saved() -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -146,6 +147,30 @@ async def _check_provider_fields(
     await svc.check_provider_writes(item_id, ops, assignee=assignee, expected_updated_at=expected)
 
 
+class _Steps:
+    """The writes of one edit, applied in order; a failure after a saved write becomes a warning.
+
+    A refusal a rule or a stale read causes still raises. A write that failed while nothing was
+    saved yet raises too, so the caller sees the same error the dedicated route used to give.
+    """
+
+    def __init__(self, warnings: list[str]) -> None:
+        self.warnings = warnings
+        self.saved = False
+
+    async def run(self, field: str, write: Callable[[], Awaitable[object]]) -> None:
+        try:
+            await write()
+        except (HeldByRuleError, ConflictError):
+            raise
+        except NotesMCPError as exc:
+            if not self.saved:
+                raise
+            self.warnings.append(f"{field} was not changed: {exc}")
+        else:
+            self.saved = True
+
+
 async def _write_provider_fields(
     agg: AggregatorService,
     item_id: ItemId,
@@ -155,32 +180,19 @@ async def _write_provider_fields(
     add_labels: list[str] | None,
     remove_labels: list[str] | None,
     expected: datetime | None,
-    saved: bool,
-    warnings: list[str],
+    steps: _Steps,
 ) -> None:
-    """Push the provider-side fields in order; a failure after earlier writes became a warning.
-
-    A refusal a rule or a stale read causes still raises. A write that failed while nothing was
-    saved yet raises too, so the caller sees the same error the dedicated route used to give.
-    """
-    steps: list[tuple[str, Callable[..., Awaitable[object]], str | None]] = []
+    """Push the provider-side fields in order; only the first write carries the conflict check."""
+    writes: list[tuple[str, Callable[..., Awaitable[object]], str | None]] = []
     if assignee is not None:
-        steps.append(("assignee", agg.set_assignee, assignee or None))
+        writes.append(("assignee", agg.set_assignee, assignee or None))
     if status is not None:
-        steps.append(("status", agg.set_remote_status, status))
-    steps += [(f"add_labels ({x})", agg.add_remote_label, x) for x in add_labels or []]
-    steps += [(f"remove_labels ({x})", agg.remove_remote_label, x) for x in remove_labels or []]
-    for field, write, value in steps:
-        try:
-            await write(item_id, value, expected_updated_at=None if saved else expected)
-        except (HeldByRuleError, ConflictError):
-            raise
-        except NotesMCPError as exc:
-            if not saved:
-                raise
-            warnings.append(f"{field} was not changed: {exc}")
-        else:
-            saved = True
+        writes.append(("status", agg.set_remote_status, status))
+    writes += [(f"add_labels ({x})", agg.add_remote_label, x) for x in add_labels or []]
+    writes += [(f"remove_labels ({x})", agg.remove_remote_label, x) for x in remove_labels or []]
+    for field, write, value in writes:
+        checked = None if steps.saved else expected
+        await steps.run(field, partial(write, item_id, value, expected_updated_at=checked))
 
 
 async def update_item_fields(
@@ -219,8 +231,9 @@ async def update_item_fields(
     rule can still refuse (a hold-deletes rule, a note, open blockers), so they are applied first,
     archive then done, and the first one carries the conflict check. Pin, priority, plan and
     repeat are overlays kept on this server; they are applied after the other local fields. The
-    provider fields (assignee, status, labels) come last: one that fails after something was
-    saved is reported in ``warnings`` instead of undoing or hiding the saved fields.
+    provider fields (assignee, status, labels) come last. Any step that fails after an earlier
+    one was saved is named in ``warnings`` and the rest still apply, so the caller learns what was
+    saved instead of getting an error that hides it.
     """
     notes = warnings if warnings is not None else []
     iid = as_item_id(item_id)
@@ -265,69 +278,64 @@ async def update_item_fields(
         remove_labels=remove_labels,
         expected=expected,
     )
-    saved = False
+    steps = _Steps(notes)
     if archived is not None:
-        saved = True
-        await _set_archived(svc, iid, archived, expected_updated_at)
+        await steps.run("archived", partial(_set_archived, svc, iid, archived, expected_updated_at))
         expected, expected_updated_at = None, None  # that write carried the check
     if done is not None:
-        saved = True
         target, checked = with_expected(svc, expected_updated_at)
         if done:
-            await target.mark_done(iid, force=force, **checked)
+            await steps.run("done", partial(target.mark_done, iid, force=force, **checked))
         else:
-            await target.mark_undone(iid, **checked)
+            await steps.run("done", partial(target.mark_undone, iid, **checked))
         expected = None  # that write carried the check, and the row has moved on since
     core_fields = title is not None or body is not None or is_task is not None
+    core_names = ", ".join(
+        name
+        for name, value in (("title", title), ("body", body), ("is_task", is_task))
+        if value is not None
+    )
     if expected is not None and (core_fields or not provider_fields):
         # Verify against the current row up front so a stale caller changes nothing at all.
-        await svc.update_item(
-            iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
+        check = partial(
+            svc.update_item,
+            iid,
+            title=title,
+            body=body,
+            is_task=is_task,
+            expected_updated_at=expected,
         )
-        saved, expected = True, None
+        await steps.run(core_names or "expected_updated_at", check)
+        expected = None
     elif core_fields:
-        await svc.update_item(iid, title=title, body=body, is_task=is_task)
-        saved = True
-    if due is not None or clear_due:
-        await svc.set_due(iid, parsed_due)
-    if project_id is not None or clear_project:
-        await svc.set_project(iid, None if clear_project else as_project_id(project_id))
-    if parent_id is not None:
-        await svc.set_parent(iid, as_item_id(parent_id) if parent_id else None)
-    if add_tags:
-        await svc.add_tags(iid, list(add_tags))
-    if remove_tags:
-        await svc.remove_tags(iid, list(remove_tags))
-    if parsed_snooze is not None:
-        await svc.snooze(iid, parsed_snooze)
-    elif snoozed_until == "":
-        await svc.unsnooze(iid)
-    if pinned is not None or priority is not None or plan is not None or repeat is not None:
-        if pinned is not None:
-            await (pins.pin if pinned else pins.unpin)(svc, item_id)
-        if priority is not None:
-            await priorities.set_priority(svc, item_id, priority)
-        if plan is not None:
-            await plans.set_plan(svc, item_id, plan, evening=plan_evening)
-        if repeat is not None:
-            await recurrence.set_recurrence(svc, item_id, repeat)
-    if provider_fields:
-        saved = saved or any(
-            (
-                due is not None,
-                clear_due,
-                project_id is not None,
-                clear_project,
-                parent_id is not None,
-                bool(add_tags),
-                bool(remove_tags),
-                snoozed_until is not None,
-                pinned is not None,
-                priority is not None,
-                plan is not None,
-                repeat is not None,
-            )
+        await steps.run(
+            core_names, partial(svc.update_item, iid, title=title, body=body, is_task=is_task)
         )
+    if due is not None or clear_due:
+        await steps.run("due", partial(svc.set_due, iid, parsed_due))
+    if project_id is not None or clear_project:
+        project = None if clear_project else as_project_id(project_id)
+        await steps.run("project_id", partial(svc.set_project, iid, project))
+    if parent_id is not None:
+        parent = as_item_id(parent_id) if parent_id else None
+        await steps.run("parent_id", partial(svc.set_parent, iid, parent))
+    if add_tags:
+        await steps.run("add_tags", partial(svc.add_tags, iid, list(add_tags)))
+    if remove_tags:
+        await steps.run("remove_tags", partial(svc.remove_tags, iid, list(remove_tags)))
+    if parsed_snooze is not None:
+        await steps.run("snoozed_until", partial(svc.snooze, iid, parsed_snooze))
+    elif snoozed_until == "":
+        await steps.run("snoozed_until", partial(svc.unsnooze, iid))
+    if pinned is not None:
+        await steps.run("pinned", partial(pins.pin if pinned else pins.unpin, svc, item_id))
+    if priority is not None:
+        await steps.run("priority", partial(priorities.set_priority, svc, item_id, priority))
+    if plan is not None:
+        await steps.run("plan", partial(plans.set_plan, svc, item_id, plan, evening=plan_evening))
+    if repeat is not None:
+        await steps.run("repeat", partial(recurrence.set_recurrence, svc, item_id, repeat))
+    if provider_fields:
         await _write_provider_fields(
             svc,
             iid,
@@ -336,8 +344,7 @@ async def update_item_fields(
             add_labels=add_labels,
             remove_labels=remove_labels,
             expected=expected,
-            saved=saved,
-            warnings=notes,
+            steps=steps,
         )
     # Every change above is already persisted; return the item as it now stands.
     return (await svc.get_item(iid)).item
