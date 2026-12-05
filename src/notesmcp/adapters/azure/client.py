@@ -103,6 +103,7 @@ class _AzureClient(HttpClientBase):
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         content_type: str | None = None,
+        idempotent: bool | None = None,
     ) -> httpx.Response:
         q = dict(params or {})
         q.setdefault("api-version", _API_VERSION)
@@ -114,6 +115,7 @@ class _AzureClient(HttpClientBase):
             params=q,
             headers=headers,
             content_type=content_type,
+            idempotent=idempotent,
         )
         if not path.startswith(_ATTACHMENTS_PATH) and _is_sign_in_page(resp):
             raise AdapterError(
@@ -195,6 +197,7 @@ class _AzureClient(HttpClientBase):
             json={"query": query},
             content_type="application/json",
             params={"$top": top} if top is not None else None,
+            idempotent=True,  # a query only reads
         )
         return [int(w["id"]) for w in body.get("workItems", [])]
 
