@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import ipaddress
 import logging
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.credentials.master_key import (
-    MasterKey,
-    commit_rotation,
-    discard_staged_rotation,
-    stage_rotation,
-)
+from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
+from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.middleware import ip_allowed
 from notesmcp.security.settings_store import AppSettings
@@ -100,27 +97,24 @@ async def rotate_master_key(
 ) -> MasterKey:
     """Re-encrypt every credential under a new key, persist it, and return the new key.
 
-    The key file never disagrees with the database: the new key is staged first, the database
-    commit comes second, and the atomic swap last; a failed swap re-encrypts under the old key.
+    The new key is staged, the database committed, then the key file swapped. A failure or
+    cancellation in between is reconciled from what is on disk, so it is recoverable at the
+    latest at the next start.
     """
     cleaned = check_rotation(
         existing, current=current, new_key=new_key, confirm=confirm, source=source
     )
-    assert existing is not None  # check_rotation refuses a missing current key
-    stage_rotation(new_key=cleaned)
+    store_rotated = False
     try:
+        stage_rotation(new_key=cleaned)
         rotated = await store.rotate_master_key(new_key=cleaned)
-    except BaseException:
-        discard_staged_rotation()
-        raise
-    try:
+        store_rotated = True
         path = commit_rotation()
-    except OSError:
-        discard_staged_rotation()
+    except BaseException:
         try:
-            await store.rotate_master_key(new_key=existing)
+            await asyncio.shield(reconcile_staged_rotation(store, promote_when_empty=store_rotated))
         except Exception:
-            logger.critical("master_key_rotation_rollback_failed", exc_info=True)
+            logger.exception("master_key_rotation_reconcile_failed")
         raise
     logger.info(
         "master_key_rotated", extra={"path": str(path), "credentials_re_encrypted": rotated}

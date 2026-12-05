@@ -1,7 +1,7 @@
 """Bootstrap resolution + rotation for the master key.
 
 Covers the three-step cascade — env > file > auto-generate — and the
-`rotate_to` write-back used by the /settings/security/master-key handler.
+stage-then-commit write-back used by a rotation.
 The auto-generate path must produce a per-deploy random key (no shared
 default that would be identical across every install).
 """
@@ -76,17 +76,22 @@ def test_generated_key_file_has_0o600_mode(monkeypatch: pytest.MonkeyPatch, tmp_
     assert mode == 0o600, f"expected 0o600, got 0o{mode:o}"
 
 
-def test_rotate_to_writes_new_key(tmp_path: Path) -> None:
-    """rotate_to persists the new key so the next boot picks it up."""
-    path = mk.rotate_to(new_key="brand-new-secret", config_dir=tmp_path)
+def test_staged_key_becomes_live_on_commit(tmp_path: Path) -> None:
+    """A staged key leaves master.key alone until the commit replaces it."""
+    (tmp_path / "master.key").write_text("old-secret\n", encoding="utf-8")
+    staged = mk.stage_rotation(new_key="brand-new-secret", config_dir=tmp_path)
+    assert staged == tmp_path / "master.key.new"
+    assert (tmp_path / "master.key").read_text(encoding="utf-8").strip() == "old-secret"
+    path = mk.commit_rotation(config_dir=tmp_path)
     assert path == tmp_path / "master.key"
     assert path.read_text(encoding="utf-8").strip() == "brand-new-secret"
+    assert not staged.exists()
 
 
-def test_rotate_to_rejects_empty_key(tmp_path: Path) -> None:
-    """Refuse to wipe the key file with an empty value."""
+def test_stage_rotation_rejects_empty_key(tmp_path: Path) -> None:
+    """Refuse to stage an empty value."""
     with pytest.raises(ValueError):
-        mk.rotate_to(new_key="", config_dir=tmp_path)
+        mk.stage_rotation(new_key="", config_dir=tmp_path)
 
 
 def test_default_config_dir_honors_override(
