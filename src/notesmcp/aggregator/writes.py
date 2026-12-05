@@ -333,7 +333,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
         # Checking for a follow-up and creating it must not interleave with another completion.
-        self._spawn_lock = asyncio.Lock()
+        self._spawn_locks = LockRegistry()
 
     # --- row-write helpers ---------------------------------------------
 
@@ -815,7 +815,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             remote_kwargs={},
             expected_updated_at=expected_updated_at,
         )
-        await self._withdraw_next_occurrence(item_id)
+        await self._withdraw_next_occurrence(item_id, follow_up)
         return reopened
 
     async def _edit_local(

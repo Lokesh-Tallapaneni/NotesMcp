@@ -9,6 +9,7 @@ from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError
 from notesmcp.sources.todoist import TodoistSource
 from tests.sources.test_todoist_source import _TASK, _sync_response
 
@@ -87,6 +88,23 @@ async def test_the_token_is_stored_once_the_run_succeeds(cache: UnifiedCache) ->
         result = await _source(cache).sync(since=None, identity="user-uuid-1")
     assert result.outcome == "ok"
     assert await cache.get_sync_checkpoint("todoist:sync_token") == "T1"
+
+
+async def test_a_token_that_cannot_be_saved_fails_the_run(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failing_checkpoint(key: str, checkpoint: str) -> None:
+        raise AdapterError(backend="sqlite", message="disk full")
+
+    monkeypatch.setattr(cache, "set_sync_checkpoint", failing_checkpoint)
+    fake = _FakeTodoist(full_syncs=[Response(200, json=_sync_response([_TASK]))])
+    src = _source(cache)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(side_effect=fake)
+        result = await src.sync(since=None, identity="user-uuid-1")
+    assert result.outcome == "failed"
+    assert src._last_error is not None and "disk full" in src._last_error
+    assert await cache.get_sync_checkpoint("todoist:sync_token") is None
 
 
 async def test_settling_unlisted_tasks_is_retried_after_a_failed_run(cache: UnifiedCache) -> None:

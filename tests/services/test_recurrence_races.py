@@ -52,8 +52,58 @@ async def test_an_agent_may_reopen_a_repeating_task_whose_follow_up_is_already_d
     assert reopened.done is False
 
 
+async def test_a_reopen_looks_up_the_follow_up_once_and_archives_the_one_it_checked(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = await agg.add_item(title="Backup", is_task=True)
+    await recurrence.set_recurrence(agg, str(task.id), "weekly")
+    await agg.mark_done(task.id)
+    (follow_up,) = await _open_titled(agg, "Backup")
+    lookups: list[str] = []
+    real_get_spawn = agg.cache.get_spawn
+
+    async def counting_get_spawn(item_id: str) -> str | None:
+        lookups.append(item_id)
+        return await real_get_spawn(item_id)
+
+    monkeypatch.setattr(agg.cache, "get_spawn", counting_get_spawn)
+    await agg.mark_undone(task.id)
+    assert lookups == [str(task.id)]
+    assert bool((await agg.cache.get_item_row(str(follow_up["id"])))["archived"]) is True
+    assert await real_get_spawn(str(task.id)) is None
+
+
 async def test_concurrent_completions_create_one_follow_up(agg: AggregatorService) -> None:
     task = await agg.add_item(title="Water plants", is_task=True)
     await recurrence.set_recurrence(agg, str(task.id), "every 3 days")
     await asyncio.gather(*(agg.mark_done(task.id) for _ in range(5)))
     assert len(await _open_titled(agg, "Water plants")) == 1
+
+
+async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = await agg.add_item(title="Slow", is_task=True)
+    quick = await agg.add_item(title="Quick", is_task=True)
+    for task in (slow, quick):
+        await recurrence.set_recurrence(agg, str(task.id), "weekly")
+    entered, release = asyncio.Event(), asyncio.Event()
+    real_add_item = agg._writes.add_item
+
+    async def held_add_item(**kwargs: object) -> object:
+        if kwargs.get("title") == "Slow":
+            entered.set()
+            await release.wait()
+        return await real_add_item(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(agg._writes, "add_item", held_add_item)
+    slow_done = asyncio.create_task(agg.mark_done(slow.id))
+    await asyncio.wait_for(entered.wait(), 5)
+    quick_done = asyncio.create_task(agg.mark_done(quick.id))
+    finished, _ = await asyncio.wait({quick_done}, timeout=5)
+    quick_follow_ups = await _open_titled(agg, "Quick")
+    release.set()
+    await asyncio.gather(slow_done, quick_done)
+    assert quick_done in finished
+    assert len(quick_follow_ups) == 1
+    assert len(await _open_titled(agg, "Slow")) == 1

@@ -136,7 +136,6 @@ class TodoistSource(BaseSource):
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        delta = _Delta()
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             delta = await self._read_delta()
@@ -163,9 +162,10 @@ class TodoistSource(BaseSource):
                 upserted, deleted = await self._settle_unlisted(listed, identity)
                 state.upserted += upserted
                 state.deleted += deleted
-        if state.result.outcome == "ok":
+            # Last, so a run that fails anywhere above (or here) re-reads the same delta.
             if delta.next_token:
                 await self._cache.set_sync_checkpoint(f"{self.name}:sync_token", delta.next_token)
+        if state.last_error is None:
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result

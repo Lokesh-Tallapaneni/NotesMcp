@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Annotated, Any
 
 from veloce import APIRouter, Depends, Request
@@ -13,8 +12,6 @@ from notesmcp.services import sources as source_service
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import settings_error
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["settings", "sources"])
 
@@ -59,11 +56,8 @@ async def settings_source_post(
         return settings_error(request, f"No credential schema for source {source_name!r}.")
 
     form = await request.form()
-    submitted: dict[str, str | None] = {
-        f.key: (form.get(f.key) or "").strip() or None for f in schema.fields
-    }
     try:
-        saved = await source_service.save_credentials(svc, schema, submitted)
+        saved = await source_service.save_credentials(svc, schema, form)
     except ValidationError as exc:
         return settings_error(request, exc.reason)
 

@@ -114,8 +114,7 @@ async def settings_save_source(
     require_scope("admin")  # before anything is tested or stored, not after
     schema = _editable_schema(svc, name)
     to_clear = frozenset(_fields_to_clear(schema, values, clear or []))
-    submitted = {f.key: (values.get(f.key) or "").strip() or None for f in schema.fields}
-    saved = await source_service.save_credentials(svc, schema, submitted, to_clear=to_clear)
+    saved = await source_service.save_credentials(svc, schema, values, to_clear=to_clear)
     return SaveSourceResponse(
         ok=True,
         latency_ms=saved.health.latency_ms,

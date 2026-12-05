@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from notesmcp.aggregator import AggregatorService
@@ -115,19 +116,32 @@ class SavedCredentials:
     env_overrides: list[str]
 
 
+def _submitted_fields(schema: CredentialSchema, raw: Mapping[str, object]) -> dict[str, str | None]:
+    """The schema's fields from a form or body, trimmed; a blank or missing one is None."""
+    submitted: dict[str, str | None] = {}
+    for f in schema.fields:
+        value = raw.get(f.key)
+        if value is not None and not isinstance(value, str):
+            raise ValidationError(field=f.key, reason="must be text")
+        submitted[f.key] = (value or "").strip() or None
+    return submitted
+
+
 async def save_credentials(
     agg: AggregatorService,
     schema: CredentialSchema,
-    submitted: dict[str, str | None],
+    raw: Mapping[str, object],
     *,
     to_clear: frozenset[str] = frozenset(),
 ) -> SavedCredentials:
     """Test the credentials against the provider, store them and rebuild the source.
 
-    A missing value keeps the stored one; fields in ``to_clear`` are removed. The provider's own
-    error text is logged by class only and never returned, as it can carry tokens or URLs.
+    A blank or missing value keeps the stored one; fields in ``to_clear`` are removed. Every field
+    is written in one transaction, so a failed save changes nothing. The provider's own error
+    text is logged by class only and never returned, as it can carry tokens or URLs.
     """
     name = schema.source
+    submitted = _submitted_fields(schema, raw)
     store = agg.credential_store
     stored = await store.readable_for(name)
     merged = {
@@ -152,11 +166,12 @@ async def save_credentials(
                 "Check them and try again."
             ),
         )
-    for key, value in submitted.items():
-        if value is not None:
-            await store.set(name, key, value)
-    for key in to_clear:
-        await store.delete(name, key)
+    async with agg.cache.transaction():
+        for key, value in submitted.items():
+            if value is not None:
+                await store.set(name, key, value)
+        for key in to_clear:
+            await store.delete(name, key)
     await agg.rebuild_source(name)
     overrides = env_overrides(schema)
     if overrides:
