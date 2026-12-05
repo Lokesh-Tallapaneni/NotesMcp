@@ -48,10 +48,15 @@ def _attach_csrf(c: TestClient, master_key: str) -> None:
     c._base_headers[CSRF_HEADER] = csrf_token(cookie, master_key=master_key)
 
 
+def aggregator_app() -> tuple[AggregatorService, TestClient]:
+    """A local-only aggregator and a client for an app built on it."""
+    svc = asyncio.run(_build_aggregator())
+    return svc, TestClient(create_app(service=svc))
+
+
 @pytest.fixture
 def client() -> TestClient:
-    svc = asyncio.run(_build_aggregator())
-    return TestClient(create_app(service=svc))
+    return aggregator_app()[1]
 
 
 @pytest.fixture

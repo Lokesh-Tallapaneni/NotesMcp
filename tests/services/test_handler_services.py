@@ -9,7 +9,7 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.services import item_queries, item_updates, settings, webhooks
-from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
+from notesmcp.services.guards import UnknownSourceError
 from tests.web.conftest import _build_aggregator
 
 
@@ -246,14 +246,6 @@ def test_an_ip_list_that_locks_the_caller_out_is_rejected() -> None:
 
 def test_an_empty_ip_list_never_locks_anyone_out() -> None:
     assert _security(allowed_ips=[], client_ip="192.168.0.9").allowed_ips == ()
-
-
-def test_the_aggregator_guard_names_what_needs_it() -> None:
-    from notesmcp.core.services import ItemService
-    from notesmcp.services.guards import require_aggregator
-
-    with pytest.raises(NotAggregatorError, match="cursor paging"):
-        require_aggregator(object.__new__(ItemService), what="cursor paging")
 
 
 # ---------------------------------------------------------------- shared helpers

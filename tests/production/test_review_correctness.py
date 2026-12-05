@@ -17,21 +17,20 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import MAX_BODY_LEN
-from notesmcp.core.services import ItemService
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import _build_aggregator
 
 # --- body size is enforced on update_item ---------------------------------------------------
 
 
 async def test_update_item_rejects_an_oversized_body() -> None:
-    service = ItemService(adapter=FakeAdapter())
+    service = await _build_aggregator()
     item = await service.add_item(title="t", body="ok")
     with pytest.raises(ValidationError):
         await service.update_item(item.id, body="x" * (MAX_BODY_LEN + 1))
 
 
 async def test_update_item_accepts_a_body_at_the_limit() -> None:
-    service = ItemService(adapter=FakeAdapter())
+    service = await _build_aggregator()
     item = await service.add_item(title="t", body="ok")
     updated = await service.update_item(item.id, body="x" * MAX_BODY_LEN)
     assert len(updated.body) == MAX_BODY_LEN

@@ -10,8 +10,8 @@ from notesmcp.services.types import WriteService
 
 
 async def latest_changes(svc: WriteService, item_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """The newest logged change per item id; empty without the aggregator's change log."""
-    if not isinstance(svc, AggregatorService) or not item_ids:
+    """The newest logged change per item id."""
+    if not item_ids:
         return {}
     return await svc.cache.latest_changes(item_ids)
 

@@ -50,7 +50,7 @@ def settings_store(request: Request) -> AppSettingsStore | None:
 
 
 def service(app: Any) -> WriteService:
-    """The write service (``ItemService`` or ``AggregatorService``) the app was built with."""
+    """The ``AggregatorService`` the app was built with."""
     value: WriteService = app.state.service
     return value
 

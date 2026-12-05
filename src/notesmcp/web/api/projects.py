@@ -14,7 +14,6 @@ from notesmcp.operations.serialization import serialize_project
 from notesmcp.security.scope import require_scope
 from notesmcp.services import project_updates
 from notesmcp.services import projects as projects_service
-from notesmcp.services.guards import require_aggregator
 from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
@@ -76,11 +75,7 @@ async def get_project(
 async def _create_project(
     svc: WriteService, name: str, parent: ProjectId | None, idempotency_key: str | None
 ) -> Project:
-    if idempotency_key is None:
-        return await svc.create_project(name, parent)
-    return await require_aggregator(svc, what="idempotency_key").create_project(
-        name, parent, idempotency_key=idempotency_key
-    )
+    return await svc.create_project(name, parent, idempotency_key=idempotency_key)
 
 
 # HTTP-only: restore an archived project (the MCP surface keeps archive final).
@@ -90,8 +85,7 @@ async def unarchive_project(
     project_id: Annotated[str, Body(embed=True)],
 ) -> ProjectRestoreResponse:
     """Restore ``project_id`` only; under an archived parent it comes back at the top level."""
-    agg = require_aggregator(svc, what="restoring a project")
-    project, moved_to_root = await agg.unarchive_project(ProjectId(project_id))
+    project, moved_to_root = await svc.unarchive_project(ProjectId(project_id))
     return ProjectRestoreResponse(
         **serialize_project(project).model_dump(), moved_to_root=moved_to_root
     )
@@ -146,9 +140,8 @@ async def manage_project(
         raise ValidationError(field="project_id", reason=f"required for action={action}")
     pid = ProjectId(project_id)
     if action == "target":
-        agg = require_aggregator(svc, what="a project target")
         return ProjectTargetResponse(
-            target_at=await project_updates.set_target(agg, project_id, target)
+            target_at=await project_updates.set_target(svc, project_id, target)
         )
     if action == "rename":
         if not name:

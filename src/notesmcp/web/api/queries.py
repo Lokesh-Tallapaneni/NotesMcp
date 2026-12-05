@@ -21,7 +21,7 @@ from notesmcp.services import pins as pin_service
 from notesmcp.services import search as search_service
 from notesmcp.services import tasks as tasks_service
 from notesmcp.services.changes import latest_changes
-from notesmcp.services.guards import NotAggregatorError, require_aggregator, require_source
+from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import find_items_page, lookup_mode
 from notesmcp.services.pagination import (
     MAX_LIMIT,
@@ -298,9 +298,6 @@ async def find_items(
     pinned_ids = await pin_service.pinned_among(svc, [str(i.id) for i in page.items])
     statuses = None
     if with_status:
-        # Statuses need the relationship graph: only the aggregator can answer (as tasks/statuses).
-        if not isinstance(svc, AggregatorService):
-            raise NotAggregatorError("endpoint requires multi-source aggregator")
         statuses = await tasks_service.statuses_for(
             svc, [str(i.id) for i in page.items if i.is_task]
         )
@@ -396,8 +393,7 @@ async def _search(
     remote_hits: list[RemoteHitResponse] = []
     remote_status: dict[str, str] = {}
     if (
-        isinstance(svc, AggregatorService)
-        and remote != "off"
+        remote != "off"
         and offset == 0
         and (remote == "always" or not window)
         and svc.has_remote_search()
@@ -436,11 +432,10 @@ async def _search(
 
 async def _read_by_ids(svc: WriteService, ids: list[str], compact: bool) -> ItemsListResponse:
     """Items in the order given; unknown ids are skipped."""
-    agg = require_aggregator(svc, what="ids")
     if len(ids) > MAX_BATCH_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
-    pinned_ids = await pin_service.pinned_among(agg, [str(i.id) for i in items])
+    items = await svc.items_by_ids([str(as_item_id(i)) for i in ids])
+    pinned_ids = await pin_service.pinned_among(svc, [str(i.id) for i in items])
     return ItemsListResponse(
         items=[
             serialize_item(i, compact=compact, pinned_at=pinned_ids.get(str(i.id))) for i in items
@@ -454,9 +449,8 @@ async def _read_by_external(
     svc: WriteService, source: str, external_id: str, compact: bool
 ) -> ItemsListResponse:
     """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
-    agg = require_aggregator(svc, what="external_id")
-    require_source(agg, source, enabled=True)
-    item = await agg.find_item_by_external(source, external_id)
+    require_source(svc, source, enabled=True)
+    item = await svc.find_item_by_external(source, external_id)
     items = [] if item is None else [serialize_item(item, compact=compact)]
     return ItemsListResponse(items=items, truncated=False, total=len(items))
 

@@ -33,7 +33,6 @@ from veloce import request as current_request
 from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
@@ -184,8 +183,7 @@ def _may_see_key_details(request: Any) -> bool:
 
 def _source_names(app: Veloce) -> list[str]:
     """The enabled sources, rendered into the shell so source chips are decided on first paint."""
-    svc = app.state.get("service")
-    return list(svc.sources) if isinstance(svc, AggregatorService) else []
+    return list(app_state.service(app).sources)
 
 
 @cache
@@ -196,8 +194,7 @@ def _release() -> str:
 
 def _server_zone(app: Veloce) -> str:
     """The zone whose "today" it is, rendered into the shell so a page need not ask for it."""
-    svc = app.state.get("service")
-    return svc.local_day.zone_name if isinstance(svc, AggregatorService) else "UTC"
+    return app_state.service(app).local_day.zone_name
 
 
 def warm_templates(templates: Jinja2Templates) -> int:
@@ -309,9 +306,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     ``add_instrumentation`` hooks (see ``_install_observability``), not
     middleware.
 
-    Aggregator-mode extras (AppSettings + API-key gates) are conditional on
-    ``service`` being an AggregatorService — ItemService deployments share
-    the same trust posture as MCP stdio (process-owner trust).
+    The AppSettings and API-key gates are backed by the service's unified cache.
     """
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
@@ -325,10 +320,6 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # decorator's exclude_middleware kwarg. Default backend is the async
     # InMemoryRateLimitBackend that ships with the strategy.
     #
-    # Aggregator-only routers (/settings/*, /api/v1/agents/*) are mounted only in
-    # AggregatorService deployments; strict_overrides=False downgrades the
-    # matching overrides to a warning in single-backend mode instead of
-    # failing startup, so both deployments share one static override map.
     app.add_middleware(
         _ApiRateLimit,
         strategy=_RATE_LIMIT_DEFAULT,
@@ -345,12 +336,11 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # The gating middleware needs the aggregator's UnifiedCache as its
     # backing store. Defaults stay permissive until the operator writes
     # settings via /settings/security.
-    if isinstance(service, AggregatorService):
-        app.state.app_settings_store = AppSettingsStore(cache=service.cache)
-        app.add_http_middleware(build_gate(app.state.app_settings_store))
-        # API key gate runs after the IP/origin gate so a banned IP can't
-        # mint or test tokens even on /api/v1/*.
-        app.add_http_middleware(build_api_key_gate(service.cache))
+    app.state.app_settings_store = AppSettingsStore(cache=service.cache)
+    app.add_http_middleware(build_gate(app.state.app_settings_store))
+    # API key gate runs after the IP/origin gate so a banned IP can't
+    # mint or test tokens even on /api/v1/*.
+    app.add_http_middleware(build_api_key_gate(service.cache))
 
     # Exception logger — preserves the traceback and correlation id that
     # would otherwise be lost when Veloce's default handler turns an
@@ -407,11 +397,9 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
 
 
 async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> None:
-    """Scrape-time snapshot of sync lag, cache size and SSE load (aggregator mode only)."""
+    """Scrape-time snapshot of sync lag, cache size and SSE load."""
     gauges = _runtime_gauges(app, registry)
     service = app_state.service(app)
-    if not isinstance(service, AggregatorService):
-        return
     gauges["sse"].set(service.event_subscriber_count())
     for card in await service.list_sources():
         if card.unconfigured:
@@ -427,9 +415,8 @@ async def _readiness(app: Veloce) -> Response:
     service = app_state.service(app)
     counts = {"ok": 0, "stale": 0, "failing": 0, "never_synced": 0, "not_configured": 0}
     try:
-        if isinstance(service, AggregatorService):
-            for state in (await health_report(service)).sources.values():
-                counts[state] += 1
+        for state in (await health_report(service)).sources.values():
+            counts[state] += 1
     except Exception:
         logger.exception("readiness_check_failed")
         return JSONResponse(
@@ -535,17 +522,13 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
     routes are exposed as MCP tools when ``app.mount_mcp()`` is called
     by the entry point.
 
-    Settings + agents-ws routers depend on aggregator-only state
-    (``_sources``, ``_credential_store``). ItemService deployments leave
-    ``/settings``, ``/api/v1/settings`` and ``/api/v1/agents/ws`` unmounted (404).
     """
     register_error_handlers(app)
     install_argument_check(app)
     app.include_router(routes_main.router)
-    if isinstance(service, AggregatorService):
-        app.include_router(routes_settings.router)
-        app.include_router(routes_settings_api.router, prefix=API_PREFIX)
-        app.include_router(routes_agents_ws.router, prefix=API_PREFIX)
+    app.include_router(routes_settings.router)
+    app.include_router(routes_settings_api.router, prefix=API_PREFIX)
+    app.include_router(routes_agents_ws.router, prefix=API_PREFIX)
 
 
 def create_app(
@@ -574,11 +557,8 @@ def create_app(
                 await asyncio.gather(*list(bg), return_exceptions=True)
             svc = app.state.get("service")
             if svc is not None:
-                if isinstance(svc, AggregatorService):
-                    await svc.stop_background_sync()
-                    await svc.close_adapter()
-                else:
-                    await svc.close()
+                await svc.stop_background_sync()
+                await svc.close_adapter()
 
     # `description` flows into `MCPServer.server_instructions` and out as
     # `serverInfo.instructions` on MCP initialize — clients like Claude Code

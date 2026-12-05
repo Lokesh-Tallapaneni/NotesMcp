@@ -6,13 +6,11 @@ import asyncio
 
 from veloce import TestClient
 
-from notesmcp.core.services import ItemService
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import aggregator_app
 
 
 def _client_with_tagged_items() -> tuple[TestClient, str, str]:
-    svc = ItemService(adapter=FakeAdapter())
+    svc, client = aggregator_app()
 
     async def _setup() -> tuple[str, str]:
         tagged = await svc.add_item(
@@ -22,7 +20,7 @@ def _client_with_tagged_items() -> tuple[TestClient, str, str]:
         return str(tagged.id), str(plain.id)
 
     tagged_id, plain_id = asyncio.run(_setup())
-    return TestClient(create_app(service=svc)), tagged_id, plain_id
+    return client, tagged_id, plain_id
 
 
 def test_find_items_lists_tag_names_sorted_and_empty_for_untagged() -> None:

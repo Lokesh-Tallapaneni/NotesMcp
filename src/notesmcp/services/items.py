@@ -33,21 +33,16 @@ MAX_AUTHOR_IDS = 200
 
 
 async def item_authors(svc: WriteService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Who created each of up to 200 items; empty without the aggregator's change log."""
+    """Who created each of up to 200 items, from the change log."""
     from notesmcp.core.errors import ValidationError
 
     if len(ids) > MAX_AUTHOR_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_AUTHOR_IDS} items at a time")
-    if not isinstance(svc, AggregatorService):
-        return {}
     return await svc.cache.creators(ids)
 
 
 async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
-    """Everything the item page shows: item, rendered body, relationships, links, history.
-
-    Single-backend deployments (``ItemService``) get the item, body and blockers only.
-    """
+    """Everything the item page shows: item, rendered body, relationships, links, history."""
     import json
 
     from notesmcp.core.ids import as_item_id
@@ -93,52 +88,49 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         "mentioned_in": [],
         "created_by": None,
     }
-    waiting = len(view.blockers)
-    wikilinks = None
-    if isinstance(svc, AggregatorService):
-        raw = await svc.cache.get_item_row(item_id) or {}
-        wikilinks = await svc.resolve_titles(
-            await asyncio.to_thread(extract_wikilink_titles, item.body)
-        )
-        if raw.get("raw_payload"):
-            try:
-                parsed = json.loads(str(raw["raw_payload"]))
-                out["meta"] = parsed if isinstance(parsed, dict) else {}
-            except json.JSONDecodeError:
-                out["meta"] = {}
-        latest = (await latest_changes(svc, [item_id])).get(item_id)
-        if latest:
-            out["last_changed"] = {
-                "actor": latest["actor_label"],
-                "actor_kind": actor_kind(latest),
-                "op": latest["op"],
-                "at": latest["at"],
-            }
-        relationships = await svc.item_relationships(item.id)
-        waiting = len(relationships.waits_on)
-        rels = serialize_relationships(relationships, now=now)
-        out["relationships"] = rels.model_dump(mode="json")
-        out["links"] = await svc.list_links(item_id)
-        out["external_url"] = raw.get("external_url") or ""
-        out["external_id"] = raw.get("external_id") or ""
-        out["source"] = raw.get("source") or "local"
-        out["placeholder"] = bool(raw.get("is_placeholder"))
-        out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
-        repeat = (await svc.cache.get_recurrences([item_id])).get(item_id)
-        out["plan"] = (await svc.cache.get_plans([item_id])).get(item_id)
-        out["mentioned_in"] = [
-            {"id": str(r["id"]), "title": r["title"], "is_task": bool(r["is_task"])}
-            for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
-        ]
-        author = (await svc.cache.creators([item_id])).get(item_id)
-        out["created_by"] = author
-        out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
-        if not repeat and out["source"] == "todoist":
-            # Todoist repeats a task itself (completing it moves the date), so show what it says.
-            due = (out.get("meta") or {}).get("due") or {}
-            if due.get("is_recurring") and due.get("string"):
-                out["repeat"] = {"rule": None, "label": str(due["string"]), "managed_by": "todoist"}
-        out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
+    raw = await svc.cache.get_item_row(item_id) or {}
+    wikilinks = await svc.resolve_titles(
+        await asyncio.to_thread(extract_wikilink_titles, item.body)
+    )
+    if raw.get("raw_payload"):
+        try:
+            parsed = json.loads(str(raw["raw_payload"]))
+            out["meta"] = parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:
+            out["meta"] = {}
+    latest = (await latest_changes(svc, [item_id])).get(item_id)
+    if latest:
+        out["last_changed"] = {
+            "actor": latest["actor_label"],
+            "actor_kind": actor_kind(latest),
+            "op": latest["op"],
+            "at": latest["at"],
+        }
+    relationships = await svc.item_relationships(item.id)
+    waiting = len(relationships.waits_on)
+    rels = serialize_relationships(relationships, now=now)
+    out["relationships"] = rels.model_dump(mode="json")
+    out["links"] = await svc.list_links(item_id)
+    out["external_url"] = raw.get("external_url") or ""
+    out["external_id"] = raw.get("external_id") or ""
+    out["source"] = raw.get("source") or "local"
+    out["placeholder"] = bool(raw.get("is_placeholder"))
+    out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
+    repeat = (await svc.cache.get_recurrences([item_id])).get(item_id)
+    out["plan"] = (await svc.cache.get_plans([item_id])).get(item_id)
+    out["mentioned_in"] = [
+        {"id": str(r["id"]), "title": r["title"], "is_task": bool(r["is_task"])}
+        for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
+    ]
+    author = (await svc.cache.creators([item_id])).get(item_id)
+    out["created_by"] = author
+    out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
+    if not repeat and out["source"] == "todoist":
+        # Todoist repeats a task itself (completing it moves the date), so show what it says.
+        due = (out.get("meta") or {}).get("due") or {}
+        if due.get("is_recurring") and due.get("string"):
+            out["repeat"] = {"rule": None, "label": str(due["string"]), "managed_by": "todoist"}
+    out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["rendered_body"] = render_markdown(item.body, wikilinks)
     out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
     return out

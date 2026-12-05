@@ -6,7 +6,6 @@ import difflib
 import re
 from dataclasses import dataclass
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services.types import WriteService
 
 _VOCABULARY_ROWS = 2000
@@ -27,7 +26,7 @@ async def did_you_mean(
 ) -> tuple[str | None, int | None]:
     """A close spelling of a single misspelled word, if it finds results; else (None, None)."""
     words = [w for w in text.split() if ":" not in w and not w.startswith("#") and len(w) >= 4]
-    if len(words) != 1 or not isinstance(svc, AggregatorService):
+    if len(words) != 1:
         return None, None
     titles = await svc.cache.list_item_titles(limit=_VOCABULARY_ROWS)
     vocabulary = {w.lower() for title in titles for w in _WORD.findall(title)}
@@ -43,9 +42,7 @@ async def did_you_mean(
 
 
 async def searched_sources(svc: WriteService, only: str | None) -> list[SearchedSource]:
-    """Which sources the index covers and how fresh each one is (aggregator mode only)."""
-    if not isinstance(svc, AggregatorService):
-        return []
+    """Which sources the index covers and how fresh each one is."""
     out: list[SearchedSource] = []
     for card in await svc.list_sources(with_counts=False):
         if card.unconfigured or (only is not None and card.name != only):

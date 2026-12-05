@@ -26,7 +26,6 @@ from notesmcp.operations.serialization import serialize_item, serialize_relation
 from notesmcp.security.scope import require_scope
 from notesmcp.services import pins
 from notesmcp.services.changes import latest_changes
-from notesmcp.services.guards import require_aggregator
 from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_view
@@ -54,9 +53,7 @@ async def _written(
     svc: WriteService, item: Item, body: str | None, notes: list[str] | None = None
 ) -> ItemResponse:
     """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
-    warnings = (
-        await svc.wikilink_warnings(body) if body and isinstance(svc, AggregatorService) else []
-    ) + (notes or [])
+    warnings = (await svc.wikilink_warnings(body) if body else []) + (notes or [])
     pinned_at = (await pins.pinned_among(svc, [str(item.id)])).get(str(item.id))
     return serialize_item(item, pinned_at=pinned_at).model_copy(update={"warnings": warnings})
 
@@ -84,10 +81,8 @@ async def get_item(
 ) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, and dependency edges."""
     view = await svc.get_item(as_item_id(item_id))
-    relationships = (
-        serialize_relationships(await svc.item_relationships(view.item.id), now=svc.local_day.now())
-        if isinstance(svc, AggregatorService)
-        else None
+    relationships = serialize_relationships(
+        await svc.item_relationships(view.item.id), now=svc.local_day.now()
     )
     last_changed = None
     latest = (await latest_changes(svc, [str(view.item.id)])).get(str(view.item.id))
@@ -225,19 +220,6 @@ async def add_item(
 ) -> ItemResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
     due_at = parse_when(due, day=svc.local_day, field="due") if due else None
-    if idempotency_key is not None or priority is not None:
-        what = "idempotency_key" if idempotency_key is not None else "priority"
-        item = await require_aggregator(svc, what=what).add_item(
-            title=title,
-            body=body,
-            project_id=as_project_id(project_id),
-            tags=list(tags or ()),
-            is_task=is_task,
-            due_at=due_at,
-            idempotency_key=idempotency_key,
-            priority=priority,
-        )
-        return await _written(svc, item, body)
     item = await svc.add_item(
         title=title,
         body=body,
@@ -245,6 +227,8 @@ async def add_item(
         tags=list(tags or ()),
         is_task=is_task,
         due_at=due_at,
+        idempotency_key=idempotency_key,
+        priority=priority,
     )
     return await _written(svc, item, body)
 
@@ -288,12 +272,9 @@ async def toggle_body_task(
     expected = parse_expected(expected_updated_at)
     current = (await svc.get_item(as_item_id(item_id))).item
     updated = toggle_task_line(current.body, line, checked)
-    if expected is not None:
-        agg = require_aggregator(svc, what="expected_updated_at")
-        return serialize_item(
-            await agg.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
-        )
-    return serialize_item(await svc.set_body(as_item_id(item_id), updated))
+    return serialize_item(
+        await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
+    )
 
 
 @router.patch(

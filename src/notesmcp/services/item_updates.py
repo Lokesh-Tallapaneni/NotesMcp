@@ -14,7 +14,6 @@ from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_names, require_text
 from notesmcp.services import pins, plans, priorities, recurrence
 from notesmcp.services._shared import require_item
-from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 
 
@@ -30,15 +29,12 @@ def parse_expected(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def with_expected(svc: WriteService, value: str | None) -> tuple[Any, dict[str, Any]]:
-    """The service to call and the ``expected_updated_at`` keyword for a guarded write.
-
-    Only the aggregator checks ``expected_updated_at``; asking for it elsewhere is refused.
-    """
+def with_expected(svc: WriteService, value: str | None) -> tuple[WriteService, dict[str, Any]]:
+    """The service to call and the ``expected_updated_at`` keyword for a guarded write."""
     expected = parse_expected(value)
     if expected is None:
         return svc, {}
-    return require_aggregator(svc, what="expected_updated_at"), {"expected_updated_at": expected}
+    return svc, {"expected_updated_at": expected}
 
 
 def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
@@ -65,8 +61,7 @@ async def _set_archived(
         target, checked = with_expected(svc, expected_updated_at)
         await target.archive_item(item_id, **checked)
         return
-    agg = require_aggregator(svc, what="restoring an item")
-    await agg.restore_item(item_id, expected_updated_at=parse_expected(expected_updated_at))
+    await svc.restore_item(item_id, expected_updated_at=parse_expected(expected_updated_at))
 
 
 async def _check_before_applying(
@@ -82,7 +77,7 @@ async def _check_before_applying(
     if project_id and (project := as_project_id(project_id)) is not None:
         await svc.get_project(project)
     if parent_id:
-        await require_aggregator(svc, what="parent_id").check_parent(item_id, as_item_id(parent_id))
+        await svc.check_parent(item_id, as_item_id(parent_id))
 
 
 async def _check_overlays(
@@ -99,14 +94,13 @@ async def _check_overlays(
     """Refuse a pin, priority, plan or repeat that cannot be applied, before any write."""
     if pinned is None and priority is None and plan is None and repeat is None:
         return
-    agg = require_aggregator(svc, what="pinned, priority, plan and repeat")
-    await require_item(agg, str(item_id))
+    await require_item(svc, str(item_id))
     if priority is not None:
         priorities.check_priority(priority)
     if plan is not None:
-        await plans.check_plan(agg, str(item_id), plan, is_task=is_task, done=done)
+        await plans.check_plan(svc, str(item_id), plan, is_task=is_task, done=done)
     if repeat is not None:
-        await recurrence.check_recurrence(agg, str(item_id), repeat, is_task=is_task)
+        await recurrence.check_recurrence(svc, str(item_id), repeat, is_task=is_task)
 
 
 def _provider_ops(
@@ -149,9 +143,7 @@ async def _check_provider_fields(
         raise ValidationError(
             field="add_labels", reason=f"cannot also be in remove_labels: {', '.join(both)}"
         )
-    await require_aggregator(svc, what="assignee, status and labels").check_provider_writes(
-        item_id, ops, assignee=assignee, expected_updated_at=expected
-    )
+    await svc.check_provider_writes(item_id, ops, assignee=assignee, expected_updated_at=expected)
 
 
 async def _write_provider_fields(
@@ -241,8 +233,7 @@ async def update_item_fields(
         clear_project = True
         project_id = None
     # Only call svc.update_item when a core field actually changed. Otherwise
-    # a tag-only edit against a remote item raises ReadOnlyError, and on
-    # ItemService it bumps updated_at spuriously (breaks order_by=updated).
+    # a tag-only edit against a remote item raises ReadOnlyError.
     # Parse before changing anything so a bad date cannot leave an edit half applied.
     parsed_due = None if clear_due else _parse_due(due, svc.local_day)
     parsed_snooze = _parse_snooze(snoozed_until, svc)
@@ -290,8 +281,7 @@ async def update_item_fields(
     core_fields = title is not None or body is not None or is_task is not None
     if expected is not None and (core_fields or not provider_fields):
         # Verify against the current row up front so a stale caller changes nothing at all.
-        agg = require_aggregator(svc, what="expected_updated_at")
-        await agg.update_item(
+        await svc.update_item(
             iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
         )
         saved, expected = True, None
@@ -303,9 +293,7 @@ async def update_item_fields(
     if project_id is not None or clear_project:
         await svc.set_project(iid, None if clear_project else as_project_id(project_id))
     if parent_id is not None:
-        await require_aggregator(svc, what="parent_id").set_parent(
-            iid, as_item_id(parent_id) if parent_id else None
-        )
+        await svc.set_parent(iid, as_item_id(parent_id) if parent_id else None)
     if add_tags:
         await svc.add_tags(iid, list(add_tags))
     if remove_tags:
@@ -315,15 +303,14 @@ async def update_item_fields(
     elif snoozed_until == "":
         await svc.unsnooze(iid)
     if pinned is not None or priority is not None or plan is not None or repeat is not None:
-        agg = require_aggregator(svc, what="pinned, priority, plan and repeat")
         if pinned is not None:
-            await (pins.pin if pinned else pins.unpin)(agg, item_id)
+            await (pins.pin if pinned else pins.unpin)(svc, item_id)
         if priority is not None:
-            await priorities.set_priority(agg, item_id, priority)
+            await priorities.set_priority(svc, item_id, priority)
         if plan is not None:
-            await plans.set_plan(agg, item_id, plan, evening=plan_evening)
+            await plans.set_plan(svc, item_id, plan, evening=plan_evening)
         if repeat is not None:
-            await recurrence.set_recurrence(agg, item_id, repeat)
+            await recurrence.set_recurrence(svc, item_id, repeat)
     if provider_fields:
         saved = saved or any(
             (
@@ -342,7 +329,7 @@ async def update_item_fields(
             )
         )
         await _write_provider_fields(
-            require_aggregator(svc, what="assignee, status and labels"),
+            svc,
             iid,
             assignee=assignee,
             status=status,

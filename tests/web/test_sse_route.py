@@ -40,18 +40,6 @@ def test_sse_endpoint_registered() -> None:
     assert "/webhooks/" in rules
 
 
-def test_sse_endpoint_rejects_non_aggregator() -> None:
-    """ItemService-backed deployments cannot serve push events."""
-    from notesmcp.core.services import ItemService
-    from tests.core.fake_adapter import FakeAdapter
-
-    svc = ItemService(adapter=FakeAdapter())
-    c = TestClient(create_app(service=svc))
-    r = c.get("/api/v1/events")
-    assert r.status_code == 400
-    assert r.json()["code"] == "not_aggregator"
-
-
 def test_sse_emits_event_after_publish() -> None:
     """A direct publish_event surfaces on a connected subscriber."""
     svc = asyncio.run(_build_service())

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services.types import WriteService
 
 # Commands the palette can run: id, label, hint. The client knows how to perform each id.
@@ -131,7 +130,7 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
                     }
                 )
     # Source lookup
-    elif q.lower().startswith("source:") and isinstance(svc, AggregatorService):
+    elif q.lower().startswith("source:"):
         frag = q.split(":", 1)[1].strip().lower()
         for s in await svc.list_sources(with_counts=False):
             if s.unconfigured:

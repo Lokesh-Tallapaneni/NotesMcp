@@ -3,19 +3,11 @@ import asyncio
 import pytest
 from veloce import TestClient
 
-from notesmcp.core.services import ItemService
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
-from tests.web.conftest import client  # noqa: F401
-
-
-def _single_backend() -> tuple[ItemService, TestClient]:
-    svc = ItemService(adapter=FakeAdapter())
-    return svc, TestClient(create_app(service=svc))
+from tests.web.conftest import aggregator_app, client  # noqa: F401
 
 
 def test_item_page_is_a_shell_and_the_view_api_renders_the_body() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="title", body="# heading\n\ncontent"))
     page = c.get(f"/item/{item.id}")
     assert page.status_code == 200
@@ -26,21 +18,21 @@ def test_item_page_is_a_shell_and_the_view_api_renders_the_body() -> None:
 
 
 def test_view_api_exposes_the_raw_markdown_for_editing() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     raw = "## Heading\n\n- [ ] task\n- item"
     item = asyncio.run(svc.add_item(title="t", body=raw))
     assert c.get(f"/api/v1/items/{item.id}/view").json()["item"]["body"] == raw
 
 
 def test_rendered_checkboxes_carry_their_source_line() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [x] two"))
     html = c.get(f"/api/v1/items/{item.id}/view").json()["rendered_body"]
     assert 'data-task-line="0"' in html and 'data-task-line="1"' in html
 
 
 def test_a_missing_item_gets_a_readable_404_page_on_this_machine() -> None:
-    _, c = _single_backend()
+    _, c = aggregator_app()
     page = c.get("/item/01NOSUCHITEM000000000000")
     assert page.status_code == 404
     assert "This item no longer exists" in page.text and 'href="/tasks"' in page.text
@@ -48,7 +40,7 @@ def test_a_missing_item_gets_a_readable_404_page_on_this_machine() -> None:
 
 
 def test_an_existing_item_still_gets_the_item_page() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="here"))
     page = c.get(f"/item/{item.id}")
     assert page.status_code == 200 and "no longer exists" not in page.text
@@ -68,7 +60,7 @@ def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> Non
 
 
 def test_toggle_body_task_route_persists_checkbox() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [ ] two"))
     r = c.post(
         f"/api/v1/items/{item.id}/body/task",

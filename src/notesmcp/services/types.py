@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.services import ItemService
 
-WriteService = ItemService | AggregatorService
+# The one service every route and service works against.
+WriteService = AggregatorService
 
 __all__ = ["WriteService"]

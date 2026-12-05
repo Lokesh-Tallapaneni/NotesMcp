@@ -141,24 +141,6 @@ class SourceStatusResponse(BaseModel):
     warnings: list[str] = []
 
 
-class AdapterSyncStatusResponse(BaseModel):
-    """Single-backend (non-aggregator) sync-status shape.
-
-    Every adapter's ``sync_status()`` returns at minimum a ``backend`` tag
-    and a base skeleton (``last_sync_at`` + a small count of cached rows).
-    Adapter-specific identity and rate-limit fields (github ``owner``/
-    ``repo``/``ratelimit_remaining``, azure ``org``/``project``, notion
-    ``database_id``, etc.) ride through via ``extra="allow"`` so per-
-    backend detail reaches the caller without an adapter-specific
-    response model on every route.
-    """
-
-    backend: str
-    last_sync_at: str | None = None
-
-    model_config = ConfigDict(extra="allow")
-
-
 class SourceCardResponse(BaseModel):
     """One row of the sources dashboard (list_sources / sources tool)."""
 
@@ -535,12 +517,7 @@ class SyncResultsMapResponse(BaseModel):
 
 
 class BackendSyncResponse(BaseModel):
-    """Per-backend synchronous sync (backends.py routes).
-
-    Aggregator deployments return the full counts; single-backend deployments
-    (ItemService) return the minimal ``ok`` / ``duration_ms`` pair. The
-    optional fields default to None to accommodate both shapes.
-    """
+    """Per-backend synchronous sync (backends.py routes) with the run's counts."""
 
     ok: bool
     duration_ms: int
@@ -1706,7 +1683,6 @@ __all__ = [
     "ActivityEventResponse",
     "ActivityFeedEventResponse",
     "ActivityFeedResponse",
-    "AdapterSyncStatusResponse",
     "AgentContextCountsResponse",
     "AgentContextResponse",
     "AgentDrainResponse",

@@ -164,3 +164,13 @@ async def test_the_status_route_refuses_a_source_that_is_not_configured(
     with pytest.raises(NotConfiguredError) as raised:
         await HANDLERS[name][1](svc)
     assert raised.value.source == name
+
+
+@pytest.mark.parametrize("handler", [0, 1], ids=["sync", "sync-status"])
+async def test_the_blob_routes_refuse_because_no_source_is_named_blob(
+    cache: UnifiedCache, handler: int
+) -> None:
+    svc = _service(cache, {})
+    with pytest.raises(NotConfiguredError) as raised:
+        await HANDLERS["blob"][handler](svc)
+    assert raised.value.source == "blob"

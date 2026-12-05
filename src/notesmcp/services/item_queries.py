@@ -17,7 +17,6 @@ from notesmcp.core.models import (
     OrderBy,
     normalize_tag_name,
 )
-from notesmcp.services.guards import require_aggregator
 from notesmcp.services.pagination import clip_limit, clip_offset, decode_cursor, encode_cursor
 from notesmcp.services.types import WriteService
 
@@ -173,18 +172,6 @@ async def find_items_page(
     pinned: bool | None = None,
 ) -> ItemPage:
     """Validate the filters, run the query and work out the next page."""
-    multi_source_only = {
-        "assigned_to_me": assigned_to_me,
-        "updated_before": updated_before,
-        "created_after": created_after,
-        "done_after": done_after,
-        "has_due": has_due,
-        "archived_only": archived_only,
-        "pinned": pinned,
-    }
-    for name, value in multi_source_only.items():
-        if value is not None:
-            require_aggregator(svc, what=f"the {name} filter")
     offset = clip_offset(offset)
     limit = clip_limit(limit)
     validated_order_by, validated_order = validate_order(order_by, order)
@@ -226,8 +213,6 @@ async def find_items_page(
         order=validated_order,
         after=after,
     )
-    if after is not None:
-        require_aggregator(svc, what="cursor paging")
     fetched = await svc.find_items(query, source=source)
     has_more = len(fetched) > limit
     items = fetched[:limit]
@@ -243,9 +228,8 @@ async def find_items_page(
     )
     total = None
     if with_total:
-        agg = require_aggregator(svc, what="with_total")
         counted = replace(query, after=None, offset=0)
-        total = await agg.cache.count_item_rows(source=source, **counted.row_filters())
+        total = await svc.cache.count_item_rows(source=source, **counted.row_filters())
     return ItemPage(
         items=items,
         next_offset=(offset + len(items)) if has_more else None,

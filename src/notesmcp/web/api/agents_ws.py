@@ -39,7 +39,6 @@ from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.trust import TrustPolicy
-from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
 
@@ -77,8 +76,7 @@ router = APIRouter(prefix="/agents", tags=["agents", "ws"])
 async def agents_ws(ws: WebSocket) -> None:
     # Veloce 0.13+ stamps ``ws.app`` on connection, mirroring ``request.app``.
     svc: WriteService = app_state.service(ws.app)
-    agg = require_aggregator(svc, what="agents_ws")
-    cache = agg.cache
+    cache = svc.cache
 
     token = _token_from_ws(ws)
     loopback = is_loopback_peer(ws.client, ws.headers)
@@ -116,19 +114,19 @@ async def agents_ws(ws: WebSocket) -> None:
         return
 
     # Same subscriber cap the HTTP SSE stream enforces (/api/v1/events). WS
-    # opens its own queue via agg.subscribe_events(), so an uncapped WS
+    # opens its own queue via svc.subscribe_events(), so an uncapped WS
     # surface would let 10k connections each hold a fan-out queue that
     # every published event pushes to. Reject at 1013 (Try Again Later)
     # before the subscription attaches so the browser sees a clean
     # rejection instead of a hung upgrade.
-    if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
+    if svc.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
         await ws.accept()
         await ws.close(code=_CLOSE_TOO_MANY_SUBSCRIBERS, reason="too_many_subscribers")
         return
 
     await ws.accept()
     try:
-        async with agg.subscribe_events() as queue:
+        async with svc.subscribe_events() as queue:
             while True:
                 event: dict[str, Any] = await queue.get()
                 if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:

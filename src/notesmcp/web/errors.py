@@ -8,7 +8,6 @@ from typing import Any
 from veloce import JSONResponse, Request, Response, Veloce
 from veloce.exceptions import TooManyRequests
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import (
     AdapterError,
     AlreadyReviewedError,
@@ -28,7 +27,7 @@ from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
 from notesmcp.services import changes
-from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
+from notesmcp.services.guards import UnknownSourceError
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -55,8 +54,6 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
     verb = match.group(2)
     op = _REFUSED_VERBS.get(verb or "", "update_item" if verb is None else verb)
     service = app_state.service(request.app)
-    if not isinstance(service, AggregatorService):
-        return
     try:
         await changes.record_refused_write(
             service,
@@ -122,10 +119,6 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(SessionExpired)
     async def _se(request: Request, exc: SessionExpired) -> Response:
         return session_expired_response(exc)
-
-    @app.exception_handler(NotAggregatorError)
-    async def _na(request: Request, exc: NotAggregatorError) -> JSONResponse:
-        return JSONResponse(_payload("not_aggregator", str(exc)), status_code=400)
 
     @app.exception_handler(TooManyRequests)
     async def _rate_limited(request: Request, exc: TooManyRequests) -> JSONResponse:
