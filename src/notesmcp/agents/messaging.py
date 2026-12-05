@@ -17,6 +17,7 @@ Body cap: 64 KiB. wait_secs cap: 60 s (clamped + WARNING log).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -171,6 +172,17 @@ async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_p
     return int(row["n"]) if row is not None else 0
 
 
+def _pending_limit_exceeded(pending: int, *, from_prefix: str, to_prefix: str) -> ValidationError:
+    return ValidationError(
+        field="to_prefix",
+        reason=(
+            f"pending_limit_exceeded; {pending} unacked messages from "
+            f"{from_prefix!r} to {to_prefix!r} (cap={MAX_UNACKED_PER_PAIR}). "
+            f"Recipient must agent_ack older messages first."
+        ),
+    )
+
+
 @requires_scope("write")
 async def send(
     cache: UnifiedCache,
@@ -217,14 +229,7 @@ async def send(
 
     pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
     if pending >= MAX_UNACKED_PER_PAIR:
-        raise ValidationError(
-            field="to_prefix",
-            reason=(
-                f"pending_limit_exceeded; {pending} unacked messages from "
-                f"{from_prefix!r} to {to_prefix!r} (cap={MAX_UNACKED_PER_PAIR}). "
-                f"Recipient must agent_ack older messages first."
-            ),
-        )
+        raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
 
     if reply_to is not None and not reply_to:
         raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
@@ -238,15 +243,33 @@ async def send(
 
     message_id = new_ulid()
     now = _now_iso()
+    # The cap is checked by the INSERT itself, so concurrent sends cannot all pass it.
     async with cache.connect() as conn:
-        await conn.execute(
+        cur = await conn.execute(
             """
             INSERT INTO agent_messages
               (id, from_prefix, to_prefix, reply_to, body, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            SELECT ?, ?, ?, ?, ?, ?
+            WHERE (SELECT COUNT(*) FROM agent_messages
+                   WHERE to_prefix = ? AND from_prefix = ? AND acked_at IS NULL) < ?
             """,
-            (message_id, from_prefix, to_prefix, reply_to, body, now),
+            (
+                message_id,
+                from_prefix,
+                to_prefix,
+                reply_to,
+                body,
+                now,
+                to_prefix,
+                from_prefix,
+                MAX_UNACKED_PER_PAIR,
+            ),
         )
+        inserted = cur.rowcount
+        await cur.close()
+    if inserted != 1:
+        pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
+        raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
     # Wake any current waiters on to_prefix AFTER the commit so their re-read
     # is guaranteed to see the row.
     wake.wake(to_prefix)
@@ -379,22 +402,13 @@ async def recv(
                 after_message_id=after_message_id,
                 limit=limit,
             )
-            if rows:
+            if rows or wake.closing:  # on shutdown, answer with whatever is there now
                 return rows
             if await is_key_dead(cache, recipient_prefix):
                 return []
-            try:
+            # A wake may come from a sender the filter skips, so every wake loops to look again.
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(event.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS))
-            except TimeoutError:
-                continue
-            # Woken (a send, or shutdown): answer with whatever is there now.
-            return await _select_inbox(
-                cache,
-                recipient_prefix=recipient_prefix,
-                from_prefix=from_prefix,
-                after_message_id=after_message_id,
-                limit=limit,
-            )
     return []
 
 

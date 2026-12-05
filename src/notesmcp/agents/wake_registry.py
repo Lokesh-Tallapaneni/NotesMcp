@@ -32,6 +32,7 @@ class WakeRegistry:
     def __init__(self) -> None:
         self._events: dict[str, asyncio.Event] = {}
         self._waiting: Counter[str] = Counter()
+        self.closing = False
 
     def subscribe(self, prefix: str) -> asyncio.Event:
         """Return (or lazily create) the event that signals new mail for ``prefix``."""
@@ -69,6 +70,7 @@ class WakeRegistry:
 
     def wake_all(self) -> None:
         """Wake every waiting receiver (used on shutdown so long-polls return at once)."""
+        self.closing = True
         for event in list(self._events.values()):
             event.set()
             event.clear()
