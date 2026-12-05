@@ -58,7 +58,7 @@ def validate_remote(remote: str) -> RemoteMode:
     """Validate the wire `remote` param of a text search (422 on bad input)."""
     if remote not in REMOTE_MODES:
         raise ValidationError(field="remote", reason=f"must be one of {sorted(REMOTE_MODES)}")
-    return cast(RemoteMode, remote)
+    return remote
 
 
 def sort_value(item: Item, order_by: str) -> str:
