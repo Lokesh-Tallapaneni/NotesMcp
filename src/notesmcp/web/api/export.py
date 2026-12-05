@@ -18,8 +18,13 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 @router.get("", dependencies=[needs_scope("read")])
 async def export_everything(agg: _Agg) -> StreamingResponse:
-    """Items, projects, tags, dependencies, links, pins, priorities, assignees, project updates and
-    saved views as one JSON download (read scope), streamed a page of items at a time."""
+    """The workspace as one JSON download (read scope), read at one point in time and streamed.
+
+    Items, projects, tags, dependencies, links, pins, priorities, assignees, project updates,
+    saved views, plans, repeat rules, project targets, attachment metadata, agent rules, record
+    types with their versions, records and record-to-item links; ``export_version`` is 2.
+    Attached files are not included: copy the attachments folder (each entry's ``stored_name``).
+    """
     chunks = service.export_chunks(agg)
     first = await anext(chunks)  # a failure before the first piece is a plain error response
 

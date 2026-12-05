@@ -406,6 +406,10 @@ sqlite3 "$NOTESMCP_SQLITE_PATH" ".backup /var/backups/notesmcp-$(date +%F).db"
 
 Restore is `cp /var/backups/notesmcp-YYYY-MM-DD.db "$NOTESMCP_SQLITE_PATH"` with the service stopped.
 
+The database copy (this command or `notesmcp --backup FILE`) does not hold attached files: copy the attachments folder (`NOTESMCP_ATTACHMENTS_PATH`, by default `attachments` beside the database) as well, and keep `master.key` separately.
+
+**JSON export** (`GET /api/v1/export`, Settings > Data): one streamed JSON file read at a single point in time, with `export_version` (currently 2; new versions only add keys). It holds items (archived too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, attachment metadata, agent rules, record types with their version history, records and record-to-item links. Attached files are not in it: each `attachments` entry names its file (`stored_name`, in the attachments folder) so the files can be copied separately. Change history, credentials, API keys, settings and agent messages are left out. There is no import yet; restore from a database backup.
+
 **Master-key rotation** — the encrypted credentials in the DB are pinned to the master key. Rotate via `/settings/security/master-key` from the UI; the transaction re-encrypts every stored credential atomically and swaps the on-disk key file. Old session cookies are invalidated automatically.
 
 **Signing out** of Settings revokes every browser session (sessions share an epoch stored in the database; the cookie is a signature, so revoking one means revoking all). Settings > Access > **Sign out everywhere** does the same on purpose, for example after losing a device; API keys are unaffected.
