@@ -1,5 +1,1 @@
-"""GitHub Issues storage adapter."""
-
-from notesmcp.adapters.github.adapter import GitHubAdapter
-
-__all__ = ["GitHubAdapter"]
+"""GitHub HTTP client used by the GitHub source."""

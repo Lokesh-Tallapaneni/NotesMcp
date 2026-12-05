@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
-from notesmcp.bootstrap import _resolve_source_names, build_service
+from notesmcp.bootstrap import _resolve_source_names, build_adapter, build_service
 from notesmcp.config import Settings
 
 
@@ -65,6 +65,25 @@ async def test_unknown_backend_raises(tmp_path: Path, monkeypatch: pytest.Monkey
 
     with pytest.raises(ConfigError):
         await build_service(s)
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "github", "dropbox"])
+async def test_build_adapter_opens_only_the_postgres_store(tmp_path: Path, backend: str) -> None:
+    from notesmcp.core.errors import ConfigError
+
+    s = Settings(sqlite_path=tmp_path / "notes.db")
+    object.__setattr__(s, "storage_backend", backend)
+    with pytest.raises(ConfigError, match="only opens storage_backend=postgres"):
+        await build_adapter(s)
+
+
+async def test_build_adapter_names_a_missing_postgres_url(tmp_path: Path) -> None:
+    from notesmcp.core.errors import ConfigError
+
+    s = Settings(sqlite_path=tmp_path / "notes.db")
+    object.__setattr__(s, "storage_backend", "postgres")
+    with pytest.raises(ConfigError, match="postgres_url is required"):
+        await build_adapter(s)
 
 
 @pytest.mark.skip(

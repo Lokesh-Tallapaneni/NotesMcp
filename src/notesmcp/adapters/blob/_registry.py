@@ -1,8 +1,7 @@
 """Registry of _BlobStore factories keyed by backend name.
 
 Each store module self-registers by applying `@register_store("<name>")` to its
-class at module import time. `BlobAdapter.for_store` looks up the registry to
-build a store + adapter pair without per-store branching at the call site.
+class at module import time.
 """
 
 from __future__ import annotations

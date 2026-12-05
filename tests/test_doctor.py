@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.doctor import run_doctor
+from tests.legacy_standalone_db import make_standalone_app_database
 
 
 async def test_doctor_redacts_and_runs_migrate(
@@ -104,10 +104,7 @@ async def test_s04_a_database_that_began_as_the_standalone_app_is_repaired_and_p
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = tmp_path / "legacy.db"
-    legacy = SQLiteAdapter(path=db)
-    await legacy.open()
-    await legacy.migrate()
-    await legacy.close()
+    await make_standalone_app_database(db)
     monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(db))
     assert await run_doctor() == 0
     out = capsys.readouterr().out

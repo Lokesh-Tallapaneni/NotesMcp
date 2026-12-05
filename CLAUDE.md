@@ -30,7 +30,7 @@ uv run notesmcp --doctor   # print redacted settings + run migrations, exit
 
 Privacy hooks (run once per clone: `sh .githooks/install.sh`) block commits and pushes that carry personal, remote-access or phone details; your own names and hosts go in a local denylist at `~/.config/notesmcp/personal-denylist.txt` that is never committed (see `.githooks/README.md`). `python .githooks/personal_scan.py tree` audits every tracked file.
 
-A PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back. `scripts/*_smoke.py` are manual live-credential checks per source, not part of pytest.
+A PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back. There are no per-source live-credential smoke scripts any more (the old `scripts/*_smoke.py` drove the removed single-backend adapters); the sources are tested against fake HTTP servers in `tests/sources/`.
 
 ## Architecture
 
@@ -41,21 +41,21 @@ Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, 
 - **Services** (`services/`) — the logic behind the routes, one module per domain (read models for pages, palette, attachments, saved views, project updates, inbox/activity, export, source status, ...). Routes only check scope, parse input, call a service and shape the response; they never touch `agg.cache` (guarded by `tests/services/test_service_layer.py`, which also forbids services importing `web`).
 - **Records** — user-defined record types per project, local to this server and not items: tables from `cache/migrations/0036_records.sql` behind `cache/_records.py`; `core/records.py` (type definitions, schema checks, unique-key normalization) and `core/record_model.py` (compiles a type to a Pydantic model and maps its errors to `{path, rule, expected, received, options}`); `services/record_types.py`, `services/records.py` (writes, reference checks, upsert) and `services/record_reads.py` (compact rows, limits, size cap); routes in `web/api/records.py`, four of them MCP tools (`record_types`, `find_records`, `write_record`, `link_record`); the evolve side (persisted violations, version history, the rejected-write log) is `cache/_record_history.py`, `services/record_history.py` and `web/api/record_history.py`; the pages are `web/pages/records.py`, `templates/recordspage.html` and `static/records.js` fed by `services/record_pages.py` (its `search_records` also feeds a Records group on the search page through `/api/v1/record-search`; web first; Android reads and writes records through a form built from the type definition, see `claudedocs/ui-declutter-plan.md` R14). Design and stories: `claudedocs/record-schemas-design.md`, `claudedocs/record-schemas-spec.md`. `tests/mcp_server/test_listing_budget.py` caps the `tools/list` size.
 - **Aggregator** (`aggregator/`) — `AggregatorService` fans reads/writes across enabled sources; owns per-source locks, on-access sync, bulk ops, SSE event bus, background sync. Contracts with sources live in `aggregator/provider.py` (`SourceProvider`); typed errors are in `core/errors.py`.
-- **Sources** (`sources/`) — one `SourceProvider` per system (local, github, notion, azure, todoist, dropbox/s3/gdrive). A new source subclasses `BaseSource`, declares a `CREDENTIAL_SCHEMA`, and is added to `sources/_registry.py`; if it can run as `storage_backend=<name>`, add its adapter factory to `sources/_adapters.py` (`bootstrap.build_adapter` is one registry lookup).
-- **Adapters** (`adapters/`) — storage/HTTP clients behind the sources (sqlite, postgres, github, notion, azure, todoist, blob), each with its own `migrations/*.sql`. Remote adapters keep a local SQLite cache; writes go remote-first, then cache. Local-only fields (dependencies, snooze, archived, due on some backends) live only in that cache.
-- **Core** (`core/`) — models, `StorageAdapter` port, errors, `ItemService`. Must not import from adapters / web / mcp.
+- **Sources** (`sources/`) — one `SourceProvider` per system (local, github, notion, azure, todoist, dropbox/s3/gdrive). A new source subclasses `BaseSource`, declares a `CREDENTIAL_SCHEMA`, and is added to `sources/_registry.py`. Every source writes into the unified cache; there is no single-backend mode (`storage_backend=<name>` only picks which sources are enabled).
+- **Adapters** (`adapters/`) — the HTTP clients the sources use (`github`, `notion`, `azure`, `todoist` `client.py`, `_http_base.py`, `_http_errors.py`), the blob stores (`adapters/blob/*_store.py`), the migration runner (`_migrations.py`) and `SqliteCacheBase` (`_sqlite_cache.py`, under `UnifiedCache`). `adapters/postgres/` is the legacy Postgres store, used only by `notesmcp --doctor`'s schema check until WP9 replaces it.
+- **Core** (`core/`) — models, errors, ids, clock, records. Must not import from adapters / web / mcp.
 - **Unified cache** (`cache/unified.py`, migrations in `cache/migrations/`) — single SQLite DB holding all sources' items plus credentials, api_keys, app_settings, agent messaging, FTS.
 - **Security** (`security/`, `credentials/`) — master key (env → `master.key` file → generated) encrypts credentials (Fernet); API-key middleware gates `/api/v1/*` and `/mcp` (loopback bypasses); `NOTESMCP_DISABLE_GATING=1` is the lockout escape hatch.
 
 Source selection: `NOTESMCP_SOURCES` (comma list) wins; legacy `NOTESMCP_STORAGE_BACKEND` is mapped (`sqlite`/`postgres` → `local`, blob → concrete store) and setting both raises `ConfigError`. Config precedence: defaults → `config.toml` → `.env` → `NOTESMCP_*` env.
 
-Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default: this computer's zone, UTC when it cannot be found) through `LocalDay` (`core/clock.py`; `agg.local_day` / `ItemService.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
+Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default: this computer's zone, UTC when it cannot be found) through `LocalDay` (`core/clock.py`; `agg.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
 
 Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s and `WakeRegistry`).
 
 ### Tests
 
-`tests/` mirrors `src/`. New storage adapters must pass `tests/adapters/_conformance.py`. Handler tests under `tests/mcp_server/` and `tests/operations/` drive the real app via Veloce's `TestClient` (loopback, so the API-key gate is bypassed).
+`tests/` mirrors `src/`. New remote sources must pass `tests/sources/_conformance.py` (`SourceConformance`); `tests/adapters/_conformance.py` is kept only for the legacy Postgres adapter. Handler tests under `tests/mcp_server/` and `tests/operations/` drive the real app via Veloce's `TestClient` (loopback, so the API-key gate is bypassed).
 
 `docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
 
@@ -262,7 +262,7 @@ These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_she
 - `pytest` is the test runner. Test files: `test_*.py`. Test functions: `test_*`. One behavior per test.
 - Use parametrize for input variations; do not write loops inside tests.
 - Fixtures, not setup methods. Scope fixtures as narrowly as possible (`function` default).
-- Unit tests in `tests/core/` use an in-memory fake `StorageAdapter`. Adapter tests in `tests/adapters/<name>/` exercise the real backend (real SQLite file in `tmp_path`).
+- Service and aggregator tests run on a real `UnifiedCache` (`:memory:` or a SQLite file in `tmp_path`); there is no fake storage adapter. Source tests in `tests/sources/` fake the provider at the HTTP layer; `tests/adapters/<name>/` covers the HTTP clients and blob stores.
 - Don't mock what you own. Mock external services at the HTTP layer (e.g., `respx`, `httpretty`), not at our own service interfaces.
 - Each bug fix gets a regression test that fails on the pre-fix code.
 - Coverage is a signal, not a target. Aim for behavior coverage; do not write tests just to lift a percentage.

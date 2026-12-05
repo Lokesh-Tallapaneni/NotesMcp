@@ -7,8 +7,8 @@ import threading
 import time
 from pathlib import Path
 
-from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from notesmcp.cache.unified import UnifiedCache
+from tests.legacy_standalone_db import make_standalone_app_database
 
 
 async def _counts(cache: UnifiedCache) -> dict[str, int]:
@@ -59,10 +59,7 @@ async def test_a_database_first_built_by_the_legacy_adapter_is_repaired_by_the_m
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "mixed.db"
-    legacy = SQLiteAdapter(path=path)
-    await legacy.open()
-    await legacy.migrate()
-    await legacy.close()
+    await make_standalone_app_database(path)
     cache = UnifiedCache(path=str(path))
     await cache.open()
     await cache.migrate()

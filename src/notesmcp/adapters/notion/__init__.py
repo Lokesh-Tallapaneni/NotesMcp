@@ -1,5 +1,1 @@
-"""Notion database storage adapter."""
-
-from notesmcp.adapters.notion.adapter import NotionAdapter
-
-__all__ = ["NotionAdapter"]
+"""Notion HTTP client used by the Notion source."""

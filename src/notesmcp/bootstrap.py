@@ -7,11 +7,11 @@ or event-loop policy — that's ``entrypoint``'s job.
 
 Two public builders:
 
-    build_adapter(settings) → StorageAdapter
+    build_adapter(settings) → PostgresAdapter
     build_service(settings) → (AggregatorService, MasterKey)
 
-``build_adapter`` picks the right backend (sqlite / postgres) from
-config, fails fast on missing required fields. ``build_service`` layers
+``build_adapter`` opens the legacy Postgres store for the doctor's schema
+check (removed with WP9). ``build_service`` layers
 on top: opens the unified cache, loads or generates the master key,
 wires the credential store, and fans out through
 ``notesmcp.aggregator.build_sources`` — returning the aggregator ready
@@ -25,19 +25,15 @@ import logging
 import os
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
-from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
 from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import ALL_SOURCE_NAMES, SourceName
-from notesmcp.core.ports import StorageAdapter
 from notesmcp.credentials.master_key import MasterKey, load_or_generate
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources._adapters import require_setting
-from notesmcp.sources._registry import get_source
 
 logger = logging.getLogger(__name__)
 
@@ -95,23 +91,18 @@ def _resolve_source_names(settings: Settings) -> list[str]:
     return [backend]
 
 
-async def build_adapter(settings: Settings) -> StorageAdapter:
+async def build_adapter(settings: Settings) -> PostgresAdapter:
+    """Open and migrate the legacy Postgres store for the doctor's schema check (until WP9)."""
     backend = settings.storage_backend
-    # sqlite/postgres are local-storage backends; every other value names a source whose
-    # registry entry knows how to build its single-backend adapter.
-    if backend == "sqlite":
-        adapter: StorageAdapter = SQLiteAdapter(path=settings.sqlite_path)
-    elif backend == "postgres":
-        adapter = PostgresAdapter(
-            url=require_setting(settings, "postgres_url", backend),
-            pool_min=settings.postgres_pool_min,
-            pool_max=settings.postgres_pool_max,
-        )
-    else:
-        entry = get_source(backend)
-        if entry is None or entry.adapter_factory is None:
-            raise ConfigError(f"unknown storage_backend: {backend!r}")
-        adapter = entry.adapter_factory(settings)
+    if backend != "postgres":
+        raise ConfigError(f"build_adapter only opens storage_backend=postgres, not {backend!r}")
+    if settings.postgres_url is None:
+        raise ConfigError(f"postgres_url is required for storage_backend={backend!r}")
+    adapter = PostgresAdapter(
+        url=settings.postgres_url,
+        pool_min=settings.postgres_pool_min,
+        pool_max=settings.postgres_pool_max,
+    )
     await adapter.open()
     await adapter.migrate()
     logger.info("opened adapter", extra={"backend": backend})

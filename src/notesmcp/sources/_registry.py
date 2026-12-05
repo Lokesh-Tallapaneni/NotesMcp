@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from notesmcp.core.models import SourceName
-from notesmcp.sources._adapters import ADAPTER_FACTORIES, AdapterFactory
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.blob import DropboxSource, GDriveSource, S3Source
 from notesmcp.sources.github import GitHubSource
@@ -38,8 +37,6 @@ class SourceProviderEntry:
     name: str
     cls: type[Any]
     title: str
-    # Builds the single-backend adapter for ``storage_backend=<name>``; None for local storage.
-    adapter_factory: AdapterFactory | None = None
 
 
 _ENTRIES: tuple[tuple[str, type[Any], str], ...] = (
@@ -54,10 +51,7 @@ _ENTRIES: tuple[tuple[str, type[Any], str], ...] = (
 )
 
 _SOURCES: dict[str, SourceProviderEntry] = {
-    name: SourceProviderEntry(
-        name=name, cls=cls, title=title, adapter_factory=ADAPTER_FACTORIES.get(name)
-    )
-    for name, cls, title in _ENTRIES
+    name: SourceProviderEntry(name=name, cls=cls, title=title) for name, cls, title in _ENTRIES
 }
 
 

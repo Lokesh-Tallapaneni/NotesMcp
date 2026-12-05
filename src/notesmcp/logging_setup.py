@@ -171,7 +171,6 @@ def configure_logging(
 
     _adapter_loggers = (
         *(f"notesmcp.adapters.{m.value}" for m in SourceName if m is not SourceName.LOCAL),
-        "notesmcp.adapters.sqlite",
         "notesmcp.adapters.postgres",
         "notesmcp.adapters.blob",
     )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import urlsplit
 
 import psycopg
@@ -15,7 +15,6 @@ from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Project, Tag
-from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +22,16 @@ _BACKEND = "postgres"
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
+class BackendInfo(TypedDict):
+    """Backend identity snapshot; never carries credentials."""
+
+    backend: str
+    identity: dict[str, str]
+    is_remote: bool
+
+
 class PostgresAdapter:
-    """Async Postgres-backed StorageAdapter via psycopg3 + AsyncConnectionPool."""
+    """Legacy Postgres store (psycopg3 pool); only the `--doctor` schema check uses it until WP9."""
 
     def __init__(self, *, url: str, pool_min: int = 1, pool_max: int = 10) -> None:
         self._url = url
