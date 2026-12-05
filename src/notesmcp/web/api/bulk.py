@@ -35,20 +35,12 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
     "/apply",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Apply one action to every item matching a query (same fields as "
-        "find_items). Use instead of calling a per-item tool N times.\n"
-        "- action=archive: archive matches\n"
-        "- action=snooze: needs until (ISO/natural language)\n"
-        "- action=tag: needs add and/or remove tag lists\n"
-        "- action=complete: mark matching tasks done (blocked ones are skipped)\n"
-        "- action=move: needs project_id (null moves them to the inbox)\n"
-        "- action=set_due: needs until (null clears the due date)\n"
-        "At most 1000 items per call: set query.limit to take only the first N matches (in "
-        "query order); without it more than 1000 matches is refused. An item that cannot be "
-        "changed is skipped and the rest still apply: reason read_only (provider item), "
-        "blocked, not_a_task, held_by_rule (one of your agent rules), conflict or not_found. "
-        "Returns {matched, applied, applied_ids, skipped, skipped_items (first 50), "
-        "duration_ms}. Example: {action: 'tag', query: {is_task: true}, add: ['triage']}."
+        "Apply one action to every item matching query (find_items filters) instead of N "
+        "per-item calls. archive; snooze (until); tag (add/remove); complete (blocked tasks "
+        "skipped); move (project_id, null = inbox); set_due (until, null clears). More than "
+        "1000 matches is refused unless query.limit takes the first N. Items that cannot "
+        "change are skipped with a reason (read_only, blocked, not_a_task, held_by_rule, "
+        "conflict, not_found); the rest apply."
     ),
 )
 async def bulk_apply(

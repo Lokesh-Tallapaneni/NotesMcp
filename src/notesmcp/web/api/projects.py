@@ -32,12 +32,8 @@ router = APIRouter(prefix="/projects", tags=["projects"])
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "List all projects. Pass include_archived=true to also list archived "
-        "projects. Paginated with limit/offset (defaults: 100/0). Response "
-        "carries {truncated, total, next_offset}: `total` is the full project "
-        "count, `next_offset` is the offset for the next page (null when "
-        "truncated is false). Example: {include_archived: true, limit: 50, "
-        "offset: 0}."
+        "List projects (include_archived=true adds archived ones). Page with limit/offset; "
+        "pass next_offset while truncated=true."
     ),
 )
 async def list_projects(
@@ -95,16 +91,13 @@ async def unarchive_project(
     "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Create, rename, move, or archive a project via one tool.\n"
-        "- action=create: requires name; optional parent_id to nest; optional idempotency_key "
-        "(any unique string) makes a retried create return the same project, and reusing it "
-        "with a different name or parent is refused with 409\n"
-        "- action=rename: requires project_id and name\n"
-        '- action=move: needs project_id; parent_id re-parents (omit/"" = root)\n'
-        "- action=archive: requires project_id; items remain but hide from default reads\n"
-        "- action=target: requires project_id; target is a date or plain words ('2030-06-30', "
-        "'end of next month'); omit or pass \"\" to clear it; returns {target_at}\n"
-        "Example: create → {action: 'create', name: 'Q3'}."
+        "Manage a project.\n"
+        "- create: name, optional parent_id; idempotency_key makes a retry return the same "
+        "project (same key, other name or parent: 409)\n"
+        "- rename: project_id, name\n"
+        '- move: project_id; parent_id re-parents (omitted or "" = root)\n'
+        "- archive: project_id; its items stay but are hidden from default reads\n"
+        "- target: project_id; target is a date or words ('end of next month'), \"\" clears"
     ),
 )
 async def manage_project(

@@ -1,0 +1,59 @@
+"""Short tool descriptions still carry the facts that prevent real mistakes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from notesmcp.agents.mcp_instructions import INSTRUCTIONS
+from tests.mcp_server._helpers import make_server, make_service
+
+MUST_MENTION: dict[str, tuple[str, ...]] = {
+    "find_items": ("truncated=true", "cursor=next_cursor", "archived and snoozed", "422"),
+    "update_item": ('"" clears', '"none" clears', "force=true", "409"),
+    "add_item": ("idempotency_key", "409"),
+    "add_comment": ("idempotency_key", "409", "read_only"),
+    "manage_project": ("idempotency_key", "archive", '"" clears'),
+    "manage_dependency": ("cycles", "409"),
+    "manage_tag": ("removes the tag from every item", "refused"),
+    "bulk_apply": ("1000", "query.limit", "skipped"),
+    "list_projects": ("next_offset", "truncated"),
+    "list_tags": ("next_offset", "truncated"),
+    "list_links": ("next_offsets",),
+    "sync": ("running", "wait=false"),
+    "sources": ("admin key",),
+    "agent_ack": ("backpressure",),
+    "agent_recv": ("blocks", "max 60", "next_cursor"),
+    "agent_drain_inbox": ("ack", "truncated=true"),
+    "agent_whoami": ("review",),
+}
+
+INSTRUCTIONS_MUST_MENTION = (
+    "truncated=true",
+    "time zone",
+    "idempotency_key",
+    "expected_updated_at",
+    "409",
+)
+
+
+async def _descriptions() -> dict[str, str]:
+    server = await make_server(await make_service())
+    resp = await server.handle_message(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    )
+    tools: list[dict[str, Any]] = resp["result"]["tools"]
+    return {t["name"]: t.get("description") or "" for t in tools}
+
+
+@pytest.mark.parametrize("tool", sorted(MUST_MENTION))
+async def test_description_keeps_the_facts_that_matter(tool: str) -> None:
+    description = (await _descriptions())[tool].lower()
+    missing = [p for p in MUST_MENTION[tool] if p.lower() not in description]
+    assert not missing, f"{tool} description lost {missing}"
+
+
+def test_instructions_keep_the_shared_rules() -> None:
+    missing = [p for p in INSTRUCTIONS_MUST_MENTION if p not in INSTRUCTIONS]
+    assert not missing, f"serverInfo.instructions lost {missing}"

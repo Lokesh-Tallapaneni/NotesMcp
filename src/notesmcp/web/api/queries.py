@@ -48,14 +48,10 @@ router = APIRouter(prefix="/queries", tags=["queries"])
     "/today",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Daily triage view. Returns five buckets: overdue, due_today, "
-        "snoozed_waking_today, recently_done (last 24h) and planned_today (open tasks "
-        "the person planned for today, or a day that slipped past, with no deadline "
-        "pulling them in). Each bucket is capped "
-        "at 500 rows; the per-bucket `truncated` flags say when the cap hit. "
-        "`totals` reports the pre-cap size of each bucket so the caller can "
-        "render 'showing 500 of N'. If any bucket is truncated, use find_items "
-        "with the equivalent filter and paginate via offset to see the rest."
+        "Daily triage: overdue, due_today, snoozed_waking_today, recently_done (24h) and "
+        "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
+        "bucket shows at most 500; `truncated` and `totals` per bucket. For the rest, page "
+        "find_items with the same filter."
     ),
 )
 async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
@@ -89,11 +85,9 @@ async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResp
     "/review",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Weekly review buckets since a date. Returns created, completed, "
-        "still_open, stale; each lists at most `limit` items (default and maximum 500). "
-        "Per-bucket `truncated` flags indicate when the list was cut. `totals` is the exact "
-        "size of each bucket. Pass compact=true for short body previews (much smaller). If "
-        "any bucket is truncated, use find_items with the equivalent filter and paginate."
+        "Weekly review since a date: created, completed, still_open and stale, each at most "
+        "`limit` items (max 500), with `truncated` and `totals` per bucket. compact=true "
+        "returns short body previews."
     ),
 )
 async def review(
@@ -127,10 +121,7 @@ async def review(
 @router.get(
     "/recent-activity",
     expose_as_mcp_tool=True,
-    mcp_description=(
-        "Workspace-wide change feed, newest first: kind, item_id, item_title, at and actor. "
-        "Paginate with limit/offset."
-    ),
+    mcp_description="Workspace change feed, newest first; page with limit/offset.",
 )
 async def recent_activity(
     svc: Annotated[WriteService, Depends(get_service)],
@@ -166,38 +157,19 @@ async def recent_activity(
     "/find-items",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, truncated, next_offset, next_cursor}. Use this for any list-style "
-        "read. Defaults hide archived items and snoozed items. If truncated=true, "
-        "call again with the same filters and cursor=next_cursor to get the next "
-        "page; the cursor stays correct while other sessions add or edit items "
-        "(each item is returned exactly once). Extra filters: no_project=true (the inbox), "
-        "assigned_to_me, updated_before (stale work), created_after, done_after, "
-        "has_due=false (undated), archived_only=true (the archive), pinned=true (pinned items). "
-        "Every item carries `pinned`. tag_ids takes tag ids "
-        "(list_tags returns them); tags takes "
-        "tag names; an unknown tag or project_id is not_found. Pass compact=true to get a "
-        "short body preview "
-        "(body_truncated=true when cut) instead of the full note text — much smaller for "
-        "long lists; fetch the full item with get_item. Keep order_by/order identical "
-        "between calls. Loop until truncated=false. offset still works but can "
-        "skip or repeat rows when the data changes between pages. with_total=true adds `total`, "
-        "the number of matching items across all pages. with_status=true adds `statuses`: "
-        "status, days_overdue and waiting_on for each task listed, so a list needs no second "
-        "call.\n"
-        "Three other ways to read, each used alone (mixing them with other filters is a 422 "
-        "naming the fields):\n"
-        "- ids: read up to 100 items by id, in the order given; unknown ids are skipped (use it "
-        "instead of calling get_item in a loop)\n"
-        "- source + external_id: resolve a provider id (github 'acme/web#501', an Azure work item "
-        "number) to the local item; items is empty when it is not synced\n"
-        "- text: full-text search across title and body, best match first (limit/offset/compact/"
-        "source only). Each item carries a highlighted `snippet` ([term] marks matches). The "
-        "response adds `searched_sources` (each source covered, its state and seconds since its "
-        "last sync, so you can say what the results could not include), `did_you_mean` when "
-        "nothing matched, and `remote_hits`: live provider results never synced (synced=false) "
-        "when nothing local matches; import one with import_remote. remote=off skips providers, "
-        "remote=always also searches them when there are hits. No `total` for a text search."
+        "List or search items; use it for any list read. Archived and snoozed items are hidden "
+        "by default. Paging: while truncated=true, call again with the same filters and "
+        "order and cursor=next_cursor (stable while others edit; offset can skip or repeat "
+        "rows). no_project=true is the inbox; tag_ids are ids from list_tags, tags are names; "
+        "an unknown tag or project is not_found. compact=true returns short body previews. "
+        "with_total=true adds `total`; with_status=true adds each task's status.\n"
+        "Three other modes, each used alone (mixing with other filters is a 422):\n"
+        "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
+        "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
+        "empty when not synced\n"
+        "- text: full-text search, best match first, with a `snippet` per item, "
+        "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
+        "bring one in with import_remote). remote=off|auto|always. No `total`."
     ),
 )
 async def find_items(
@@ -243,12 +215,9 @@ async def find_items(
     "/summarize",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Group-by counts in SQL. group_by is one or two of: source, project, status "
-        "(done / overdue / waiting / open), assignee, tag, due_week, created_month, done_week. "
-        "Each row gives count, open, done, overdue and waiting; items with no value fall in a "
-        "named bucket (No project, Unassigned, No due date, No tag, Not done). Optional source "
-        "and is_task filters. Example: {group_by: ['project', 'status']} answers 'what is "
-        "stuck in each project?'."
+        "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
+        "created_month, done_week. Each row: count, open, done, overdue, waiting. "
+        "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )
 async def summarize(
@@ -275,9 +244,8 @@ async def assignees(
     "/stats",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Workspace overview for planning: total items, counts by source and by project "
-        "(total / open / done) and items created and completed per day for the last `days` "
-        "days (default 14). Optional source filter."
+        "Workspace overview: counts by source and project, and items created and completed "
+        "per day for the last `days` days (1 to 365)."
     ),
 )
 async def stats(
@@ -297,9 +265,8 @@ async def stats(
     "/import-remote",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Import one item that search found in a provider but that was never synced (a "
-        "`remote_hits` entry from search). Pass its `source` and `external_id`; it becomes a "
-        "normal item with its own id."
+        "Import one `remote_hits` entry from a text search (a provider item never synced) by "
+        "its source and external_id; it becomes a normal item."
     ),
 )
 async def import_remote(
@@ -318,14 +285,10 @@ async def import_remote(
     "/agent-context",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "One-shot LLM briefing: overdue, due_today, assigned_to_me, inbox, stale, plus "
-        "snoozed_waking_today, recently_done, source health and counts. Deduplicated by item id "
-        "(an overdue assigned-to-me item appears only under overdue). Use as the FIRST call when "
-        "answering 'what's on my plate' — saves chaining 5+ tools. Example: user asks "
-        "'anything urgent?' → call agent_context, then narrate the overdue + due_today "
-        "buckets and mention the count of assigned_to_me items. `counts` are the full bucket "
-        "sizes (before de-duplication and caps). Pass limit (1-500) to list fewer items per "
-        "bucket and compact=true for short body previews."
+        "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
+        "stale, snoozed_waking_today, recently_done, source health and `counts` (full sizes). "
+        "Each item appears in one bucket only. limit (1-500) per bucket; compact=true for "
+        "short previews."
     ),
 )
 async def agent_context(

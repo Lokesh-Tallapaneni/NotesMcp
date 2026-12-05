@@ -3,8 +3,9 @@
 Veloce reads ``app.description`` at ``MCPServer`` construction and emits it as
 ``serverInfo.instructions`` on ``initialize`` — clients that honour the field
 (Claude Code, Gemini CLI) auto-inject it into the model's system prompt so
-every session starts with a primer on the agent-messaging surface. Wired at
-``create_app`` via ``Veloce(description=INSTRUCTIONS, ...)``.
+every session starts with a primer on agent messaging and on the rules every item tool
+shares (paging, dates, idempotency, conflicts), written once here instead of in each tool
+description. Wired at ``create_app`` via ``Veloce(description=INSTRUCTIONS, ...)``.
 """
 
 from __future__ import annotations
@@ -36,7 +37,21 @@ INSTRUCTIONS: Final[str] = (
     "`agent_drain_inbox()` — it returns every unacked message addressed to "
     "you AND acks them atomically — then reply via `agent_send` if "
     "warranted. Install the Monitor once at session start; it lives for "
-    "the whole session with zero polling cost."
+    "the whole session with zero polling cost.\n"
+    "\n"
+    "Notes and tasks: start with `agent_context` for 'what is on my plate', use "
+    "`find_items` for any list or search, and fetch several known items with "
+    "find_items(ids=[...]) instead of `get_item` in a loop. Rules every tool follows:\n"
+    "  - Lists page: while truncated=true, call again with the same filters and the "
+    "returned cursor or next_offset.\n"
+    "  - Dates take ISO 8601 or words ('next friday', 'tomorrow 9am'); days are decided in "
+    "the server's time zone.\n"
+    "  - Writes: pass idempotency_key where offered so a retry does not create twice, and "
+    "expected_updated_at (the updated_at you read) to get a 409 instead of overwriting "
+    "someone else's change.\n"
+    "  - compact=true returns short body previews; read the full item when you need it.\n"
+    "  - An agent key's changes wait for the owner's review; a write refused by a rule or "
+    "scope says why in its error code."
 )
 
 

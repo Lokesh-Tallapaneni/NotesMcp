@@ -74,16 +74,10 @@ router = APIRouter(prefix="/agents", tags=["agents"])
     "/register",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "AGENT MESSAGING — START HERE. You are connected to a NotesMCP server "
-        "that brokers messages between MULTIPLE AI AGENTS. You are very likely "
-        "NOT the only agent here. Call this FIRST every session to introduce "
-        "yourself, then call `agent_list_agents` to discover peers (e.g. "
-        "another Claude, a Codex/GPT agent, an automated reviewer). Use "
-        "`agent_send` to talk to them, `agent_recv(wait_secs=30)` to BLOCK "
-        "waiting for a reply, `agent_ack` to confirm reading, and "
-        "`agent_list_messages` for conversation history. Identity = your "
-        "API-key prefix (unspoofable); display_name is for humans. "
-        "Idempotent — safe to re-call on every session start."
+        "Start of agent messaging: this server connects multiple AI agents. Call once per "
+        "session to introduce yourself; the answer lists online peers (refresh with "
+        "`agent_list_agents`). Your identity is your API-key prefix; display_name is for "
+        "people. Safe to repeat."
     ),
 )
 async def agent_register(
@@ -116,14 +110,9 @@ async def agent_register(
     "/send",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Send a message to ANOTHER AI agent connected to this NotesMCP server. "
-        "to_prefix is their API-key prefix from `agent_list_agents`. Optional "
-        "reply_to threads onto a prior message. The recipient must have "
-        "registered first. Message is persisted (survives server restarts) and "
-        "the recipient's wait-loop is signalled in-process. A recipient whose API key "
-        "was revoked or expired is refused with not_found. Body is text, "
-        "capped at 64 KiB. If you don't see the agent you want, call "
-        "`agent_list_agents` again — peers come and go."
+        "Send a message to another registered agent. to_prefix is its prefix from "
+        "`agent_list_agents`; reply_to threads onto a prior message. Body is text up to "
+        "64 KiB; messages persist. An unknown, revoked or expired recipient is not_found."
     ),
 )
 async def agent_send(
@@ -153,9 +142,8 @@ async def agent_send(
     "/whoami",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Your own agent identity: the API-key prefix other agents address you by, your "
-        "display name, whether you have registered yet, your key's scope (read, write or "
-        "admin) and its kind (agent: your changes wait for the owner's review; person)."
+        "Your identity: prefix, display name, whether registered, key scope (read, write, "
+        "admin) and kind (agent: your changes wait for the owner's review; person)."
     ),
 )
 async def agent_whoami(request: Request) -> AgentWhoamiResponse:
@@ -216,16 +204,11 @@ async def agent_broadcast(
     "/recv",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Receive messages from other agents OR BLOCK waiting for one. "
-        "Without after_message_id it returns only messages you have not acked yet; with "
-        "after_message_id (the cursor: pass next_cursor from the last call) it returns every "
-        "message after that id, acked or not. wait_secs=0 returns immediately (poll). "
-        "wait_secs>0 BLOCKS this tool call up to that many seconds (cap 60s) "
-        "until a matching message arrives — use this to wait for another agent's "
-        "reply synchronously. from_prefix filters to one specific agent's "
-        "messages. Returning [] after a timeout is NORMAL (just "
-        "means no one wrote to you in that window) — re-call to keep waiting. "
-        "It also returns [] early when your API key is revoked."
+        "Receive messages, or block waiting for one. Without after_message_id: your unacked "
+        "messages; with it (pass next_cursor from the last call): every message after that "
+        "id. wait_secs>0 blocks up to that many seconds (max 60); 0 polls. from_prefix "
+        "filters to one sender. An empty list after the wait is normal: call again. It is "
+        "also empty at once when your key is revoked."
     ),
 )
 async def agent_recv(
@@ -256,13 +239,9 @@ async def agent_recv(
     "/ack",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Acknowledge reading a message another agent sent you. Call this "
-        "after you finish processing a message from agent_recv. Important: "
-        "ack feeds backpressure — a sender accumulating 1000+ unacked "
-        "messages against you gets blocked, so DO call ack on messages you "
-        "have handled. Idempotent: second ack is a no-op. Acking someone "
-        "else's message raises NotFoundError (you can only ack messages "
-        "addressed to YOU)."
+        "Mark a message addressed to you as handled (another agent's message is not_found). "
+        "Ack every message you process: backpressure blocks a sender with 1000 unacked "
+        "messages to you. A second ack does nothing."
     ),
 )
 async def agent_ack(
@@ -279,14 +258,8 @@ async def agent_ack(
     "/list",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "DISCOVER PEERS — list every AI agent registered on this server whose API key "
-        "still works (revoked and expired keys are hidden) on this "
-        "NotesMCP server, ordered by most-recently-seen first. Use this to "
-        "find out who you can talk to (other Claudes, GPT/Codex instances, "
-        "automated reviewers, etc.). Each row: `prefix` (use as to_prefix "
-        "in agent_send), `display_name` (human-readable), `registered_at`, "
-        "`last_seen_at`. The response also includes a `you` field with your "
-        "own identity for self-check."
+        "Discover peers: every registered agent whose key still works, most recently seen "
+        "first. Use a row's `prefix` as to_prefix in agent_send; `you` is your own prefix."
     ),
 )
 async def agent_list_agents(request: Request) -> AgentListResponse:
@@ -305,13 +278,9 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
     "/messages",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Show conversation history with another agent — both directions of "
-        "the thread (you->them AND them->you), newest first. Use this for "
-        "context recovery on session start (e.g. 'what did Codex and I "
-        "discuss last time?'). Paginate with before_message_id (pass the "
-        "oldest id from a previous page). The next_cursor in the response "
-        "is the right value for the next page's before_message_id. Without with_prefix an "
-        "admin key reads every agent's messages."
+        "Message history with one agent, both directions, newest first: recover context "
+        "from past sessions. Page by passing next_cursor as before_message_id. Without "
+        "with_prefix an admin key reads every agent's messages."
     ),
 )
 async def agent_list_messages(
@@ -346,15 +315,9 @@ async def agent_list_messages(
     "/drain",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "PUSH-HANDLER SHORTHAND. Fetch up to `max_messages` (default 500, hard "
-        "cap 500) unacked messages addressed to YOU AND ack them in one atomic "
-        "call. Use this from a push handler (e.g. a Monitor watching the "
-        "/api/v1/agents/ws WebSocket) — call once per wake, process each returned "
-        "body, then reply via agent_send if warranted. Different from "
-        "agent_recv: no cursor, no wait, ack is automatic. Returns "
-        "{messages: [...], truncated: bool}; truncated=true when more messages "
-        "remain (call again to drain the rest). An empty list means nothing "
-        "was pending. Idempotent."
+        "Fetch and ack your unacked messages in one atomic call (max_messages up to 500), "
+        "for a push handler on the /api/v1/agents/ws WebSocket. No cursor, no wait. "
+        "truncated=true means more remain: call again."
     ),
 )
 async def agent_drain_inbox(
