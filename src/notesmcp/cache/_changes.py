@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
-from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
 from notesmcp.cache._types import IdempotencyRecord
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
@@ -21,18 +23,10 @@ _SYNC_STATE_PREFIX = "source_sync_state:"
 _NOT_TAG = "item_id NOT LIKE 'tag:%'"
 
 
-class ChangesMixin:
+class ChangesMixin(CacheHost):
     """Sync checkpoints, the item change log with its review queue, and idempotency keys."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(
-            self, *, commit: bool = True
-        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
+    _change_writes: int
 
     async def get_sync_checkpoint(self, key: str) -> str | None:
         """How far a source has ingested, or None before its first run completes a page."""
@@ -151,19 +145,25 @@ class ChangesMixin:
             )
 
     def _announce_change(self, item_id: str, op: str, actor_label: str, by_agent: bool) -> None:
-        """Tell the live-update listener that data changed (a refused write changes nothing)."""
+        """Tell the live-update listener that data changed (a refused write changes nothing).
+
+        Inside a transaction the event waits for COMMIT and is dropped on rollback.
+        """
         listener = getattr(self, "_change_listener", None)
         if listener is None or op.startswith("refused:"):
             return
-        listener(
-            {
-                "type": "item_changed",
-                "item_id": item_id,
-                "op": op,
-                "actor": actor_label,
-                "by_agent": by_agent,
-            }
-        )
+        event = {
+            "type": "item_changed",
+            "item_id": item_id,
+            "op": op,
+            "actor": actor_label,
+            "by_agent": by_agent,
+        }
+        block = self._current_transaction()
+        if block is None:
+            listener(event)
+        else:
+            block.on_commit(lambda: listener(event))
 
     async def list_unreviewed_changes(self, *, limit: int = 100) -> list[dict[str, Any]]:
         """Changes made by agents that nobody has accepted or reverted."""

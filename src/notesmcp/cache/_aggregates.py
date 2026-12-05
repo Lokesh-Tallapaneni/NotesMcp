@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 from zoneinfo import ZoneInfo
@@ -11,6 +10,11 @@ from zoneinfo import ZoneInfo
 import aiosqlite
 
 from notesmcp.cache._types import ItemTally, instant, utc_iso
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
@@ -43,18 +47,8 @@ async def register_text_functions(conn: aiosqlite.Connection) -> None:
     await conn.create_function("ulower", 1, _unicode_lower, deterministic=True)
 
 
-class AggregatesMixin:
+class AggregatesMixin(CacheHost):
     """Exact counts, tallies and group-by summaries computed in SQL."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(
-            self, *, commit: bool = True
-        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
 
     async def count_items(
         self,

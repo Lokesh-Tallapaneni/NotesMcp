@@ -3,30 +3,24 @@
 from __future__ import annotations
 
 import logging
-from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
-
-import aiosqlite
 
 from notesmcp.core.errors import CycleError
 from notesmcp.core.models import LinkType
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
+
 logger = logging.getLogger(__name__)
 
 
-class RelationshipsMixin:
+class RelationshipsMixin(CacheHost):
     """Dependencies, cross-links and the parent hierarchy."""
 
     if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(
-            self, *, commit: bool = True
-        ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
 
         async def get_item_by_external(
             self, *, source: str, external_id: str
