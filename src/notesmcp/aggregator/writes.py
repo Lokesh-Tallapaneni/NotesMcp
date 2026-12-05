@@ -33,6 +33,7 @@ from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
+from notesmcp.aggregator.write_gate import WriteGate
 from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
@@ -41,7 +42,6 @@ from notesmcp.core.errors import (
     ConflictError,
     NotFoundError,
     ReadOnlyError,
-    StaleWriteError,
     ValidationError,
 )
 from notesmcp.core.ids import (
@@ -148,7 +148,7 @@ def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
     before=_snapshot_before,
     on_refused=_record_refusal,
 )
-class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrites):
+class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrites, WriteGate):
     """All item / project / tag / link / dependency mutations plus row writers."""
 
     def __init__(
@@ -229,21 +229,6 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             self._sync.spawn_on_access_sync(source)
             raise
 
-    def _lock(self, source: str) -> asyncio.Lock:
-        """Per-source write lock (created on demand for sources not configured at startup)."""
-        return self._locks[source]
-
-    @staticmethod
-    def _check_expected(row: dict[str, Any], expected: datetime | None) -> None:
-        """Optimistic concurrency: refuse to overwrite an item changed since the caller read it."""
-        if expected is None:
-            return
-        current = iso_to_dt(row.get("updated_at"))
-        if current != expected:
-            raise StaleWriteError(
-                item_id=str(row["id"]), current_updated_at=current.isoformat() if current else None
-            )
-
     async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:
         """Id a live earlier create with this key made; a reuse with other input is refused."""
         record = await self._cache.get_idempotency_record(
@@ -268,12 +253,6 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             now=now,
             expire_before=now - self._idempotency_ttl,
         )
-
-    async def _require_item(self, item_id: str) -> dict[str, Any]:
-        row = await self._cache.get_item_row(item_id)
-        if row is None:
-            raise NotFoundError(f"item not found: {item_id}")
-        return row
 
     async def _require_local(self, item_id: str) -> dict[str, Any]:
         row = await self._require_item(item_id)
@@ -553,21 +532,20 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         and the cache write so an in-flight sync cannot clobber the new row
         with stale upstream data.
         """
-        first = await self._require_item(str(item_id))
-        source = str(first["source"])
-        await self._guard_row(first, op)
-        async with self._lock(source):
-            # Re-read inside the lock: the row we merge into must be the latest committed one.
-            row = await self._require_item(str(item_id))
-            self._check_expected(row, expected_updated_at)
+
+        async def apply(row: dict[str, Any]) -> None:
+            source = str(row["source"])
             merged = {**row, **field_updates}
-            async with _logged_write(self, str(item_id)):
-                if is_local(source):
-                    await self._write_cache_row(merged)
-                else:
-                    await self._remote_write(row, op, **remote_kwargs)
-                    async with self._healing_drift(op, source, str(item_id)):
-                        await self._write_cache_row(merged)
+            if is_local(source):
+                await self._write_cache_row(merged)
+                return
+            await self._remote_write(row, op, **remote_kwargs)
+            async with self._healing_drift(op, source, str(item_id)):
+                await self._write_cache_row(merged)
+
+        await self._gated(
+            str(item_id), op, apply, local_only=False, expected_updated_at=expected_updated_at
+        )
         updated = await self._read_back(str(item_id), "between write and read-back")
         return await self._enrich(row_to_item(updated))
 
