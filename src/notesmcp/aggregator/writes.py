@@ -232,17 +232,15 @@ async def _record_refusal(
     if actor is None or op not in _LOGGED_OPS or op == "add_item":
         return
     item_id = _logged_item_id(op, args, kwargs, None)
-    if not item_id or await self._cache.get_item_row(item_id) is None:
-        return  # a refusal on an id that does not exist would only pad the change log
-    await self._cache.record_item_change(
+    if not item_id:
+        return
+    refusal.logged = await self._cache.record_refusal(
         item_id=item_id,
-        op=f"refused:{op}:{refusal.needed}",
-        actor_prefix=actor.prefix,
-        actor_label=actor.label,
+        op=op,
+        needed=refusal.needed,
+        actor=actor,
         request_id=current_request_id(),
-        by_agent=is_agent(actor),
     )
-    refusal.logged = True
 
 
 async def _record_change(
