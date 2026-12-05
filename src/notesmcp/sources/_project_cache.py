@@ -38,7 +38,8 @@ class _ProjectIdCache:
     def __init__(self, *, cache: UnifiedCache, source: str) -> None:
         self._cache = cache
         self._source = source
-        self._ids: dict[str, str] = {}
+        # external id -> (project id, name and archived flag last written)
+        self._ids: dict[str, tuple[str, str, bool]] = {}
 
     async def ensure(
         self,
@@ -50,13 +51,14 @@ class _ProjectIdCache:
         """Upsert one project row for ``external_id`` and return its internal id.
 
         Idempotent across calls within the same instance: a second call with
-        the same ``external_id`` is a dict lookup, not a DB round-trip. The
+        the same ``external_id``, name and archived flag is a dict lookup, not
+        a DB round-trip; a changed name or flag is written again. The
         first call seeds from ``get_project_by_external`` so re-instantiating
         the source (or calling ``reset``) never mints a duplicate row.
         """
         cached = self._ids.get(external_id)
-        if cached is not None:
-            return cached
+        if cached is not None and cached[1:] == (display_name, archived):
+            return cached[0]
         existing = await self._cache.get_project_by_external(
             source=self._source, external_id=external_id
         )
@@ -68,7 +70,7 @@ class _ProjectIdCache:
             name=display_name,
             archived=archived,
         )
-        self._ids[external_id] = project_id
+        self._ids[external_id] = (project_id, display_name, archived)
         return project_id
 
     def reset(self) -> None:

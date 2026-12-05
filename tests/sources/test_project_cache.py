@@ -73,6 +73,23 @@ async def test_reset_reresolves_via_get_project_by_external(cache: UnifiedCache)
     assert rows[0]["id"] == first
 
 
+@pytest.mark.parametrize(
+    ("name", "archived"), [("Renamed", False), ("Repo", True), ("Renamed", True)]
+)
+async def test_changed_name_or_archived_is_written_again(
+    cache: UnifiedCache, name: str, archived: bool
+) -> None:
+    """A container renamed or archived upstream updates its row, keeping the id."""
+    projects = _ProjectIdCache(cache=cache, source="src")
+    first = await projects.ensure(external_id="org/repo", display_name="Repo")
+
+    second = await projects.ensure(external_id="org/repo", display_name=name, archived=archived)
+
+    assert second == first
+    rows = await cache.list_project_rows(source="src")
+    assert [(r["id"], r["name"], bool(r["archived"])) for r in rows] == [(first, name, archived)]
+
+
 async def test_ensure_distinguishes_external_ids(cache: UnifiedCache) -> None:
     """Different external ids mint distinct project rows."""
     projects = _ProjectIdCache(cache=cache, source="src")
