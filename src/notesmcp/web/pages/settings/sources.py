@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Annotated, Any
 
 from veloce import APIRouter, Depends, Request
@@ -13,8 +12,6 @@ from notesmcp.services import sources as source_service
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import settings_error
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["settings", "sources"])
 
