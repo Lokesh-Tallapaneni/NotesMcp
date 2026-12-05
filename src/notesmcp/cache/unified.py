@@ -212,6 +212,8 @@ class UnifiedCache(
                     table_name,
                     exc_info=True,
                 )
+                if not conn.in_transaction:
+                    raise
 
     async def _rename_legacy_tables(self) -> None:
         """Rename legacy per-backend tables to _legacy_<name>_v1 after migration."""
