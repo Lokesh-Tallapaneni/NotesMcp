@@ -325,9 +325,7 @@ class NotionSource(BaseSource):
 
     async def _read_people(self, page_id: str) -> list[str]:
         await self._ensure_open()
-        resp = await self._client.get(f"/v1/pages/{page_id}")
-        self._client.require_ok(resp, "notion page fetch")
-        props = (resp.json() or {}).get("properties") or {}
+        props = await self._page_properties(page_id)
         people = (props.get(self._assignee_prop) or {}).get("people") or []
         return [str(p["id"]) for p in people if isinstance(p, dict) and p.get("id")]
 
@@ -395,11 +393,16 @@ class NotionSource(BaseSource):
 
     async def _read_tags(self, page_id: str) -> list[str]:
         await self._ensure_open()
-        resp = await self._client.get(f"/v1/pages/{page_id}")
-        self._client.require_ok(resp, "notion page fetch")
-        props = (resp.json() or {}).get("properties") or {}
+        props = await self._page_properties(page_id)
         tags_prop = props.get(self._tags_prop) or {}
         return _multi_select_names(tags_prop)
+
+    async def _page_properties(self, page_id: str) -> dict[str, Any]:
+        resp = await self._client.get(f"/v1/pages/{page_id}")
+        self._client.require_ok(resp, "notion page fetch")
+        body = self._client.parse_json(resp, what="notion page fetch")
+        props = body.get("properties") if isinstance(body, dict) else None
+        return props if isinstance(props, dict) else {}
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""

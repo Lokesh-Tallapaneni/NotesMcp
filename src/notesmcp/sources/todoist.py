@@ -386,8 +386,9 @@ class TodoistSource(BaseSource):
     async def _read_task_labels(self, task_id: str) -> list[str]:
         resp = await self._client.request("GET", f"/api/v1/tasks/{task_id}")
         self._client.require_ok(resp, "todoist task fetch")
-        labels = resp.json().get("labels") or []
-        return [str(x) for x in labels]
+        body = self._client.parse_json(resp, what="todoist task fetch")
+        labels = body.get("labels") if isinstance(body, dict) else None
+        return [str(x) for x in labels] if isinstance(labels, list) else []
 
     async def _write_task_labels(self, task_id: str, labels: list[str]) -> None:
         resp = await self._client.request(

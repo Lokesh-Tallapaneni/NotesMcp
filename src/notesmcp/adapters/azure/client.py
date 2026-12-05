@@ -221,9 +221,6 @@ class _AzureClient(HttpClientBase):
                     "$expand": "all",
                 },
             )
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend=self._BACKEND,
-                    message=f"batch work-item fetch failed: {resp.status_code}",
-                )
-            yield list(resp.json().get("value", []))
+            body = self.parse_json(resp, what="batch work-item fetch")
+            value = body.get("value") if isinstance(body, dict) else None
+            yield list(value) if isinstance(value, list) else []

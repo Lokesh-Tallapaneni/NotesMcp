@@ -379,8 +379,9 @@ class AzureSource(BaseSource):
     async def _read_tags(self, external_id: str) -> list[str]:
         await self._ensure_open()
         resp = await self._client.get(f"/wit/workitems/{external_id}?fields=System.Tags")
-        self._client.require_ok(resp, "azure work item fetch")
-        raw = ((resp.json() or {}).get("fields") or {}).get("System.Tags") or ""
+        body = self._client.parse_json(resp, what="azure work item fetch")
+        fields = (body.get("fields") if isinstance(body, dict) else None) or {}
+        raw = fields.get("System.Tags") or ""
         return [t.strip() for t in str(raw).split(";") if t.strip()]
 
     async def close(self) -> None:
@@ -426,13 +427,16 @@ class AzureSource(BaseSource):
         except (AdapterError, httpx.HTTPError):
             logger.warning("azure_state_discovery_failed", extra={"source": self.name})
             return False
-        if resp.status_code != 200:
+        try:
+            body = self._client.parse_json(resp, what="task state discovery")
+        except AdapterError:
             logger.warning(
                 "azure_state_discovery_failed",
                 extra={"source": self.name, "status": resp.status_code},
             )
             return False
-        states = resp.json().get("value", [])
+        value = body.get("value") if isinstance(body, dict) else None
+        states = [s for s in value if isinstance(s, dict)] if isinstance(value, list) else []
         done = {s["name"] for s in states if s.get("category") == "Completed"}
         if not done:
             return True
