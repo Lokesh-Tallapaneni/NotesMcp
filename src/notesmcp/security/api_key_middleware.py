@@ -42,7 +42,7 @@ from veloce import JSONResponse, Request, Response
 from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.scope import Actor, acting_as
-from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
+from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy, request_policy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -193,6 +193,19 @@ async def _dashboard_session_actor(request: Request) -> Actor | None:
     return Actor(prefix="local", label="local", scope="admin", kind="person")
 
 
+def _csrf_blocked() -> Response:
+    return JSONResponse(
+        {
+            "code": "csrf_blocked",
+            "message": (
+                "State-changing requests need either 'X-Requested-With: NotesMCP' "
+                "or a JSON body (Content-Type: application/json)."
+            ),
+        },
+        status_code=403,
+    )
+
+
 def _key_actor(key: APIKey) -> Actor:
     return Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind)
 
@@ -203,7 +216,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        policy = TrustPolicy.from_env()
+        policy = request_policy(request)
         path = request.url.path
         # Only gate /api/* and the streamable-HTTP MCP transport. Webhooks
         # are HMAC-signed at the route; SSE, settings, /static, /health,
@@ -218,17 +231,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             session_actor = await _dashboard_session_actor(request)
             if session_actor is not None:
                 if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
-                    return JSONResponse(
-                        {
-                            "code": "csrf_blocked",
-                            "message": (
-                                "State-changing requests need either "
-                                "'X-Requested-With: NotesMCP' or a JSON body "
-                                "(Content-Type: application/json)."
-                            ),
-                        },
-                        status_code=403,
-                    )
+                    return _csrf_blocked()
                 with acting_as(session_actor):
                     return await call_next(request)
 
@@ -243,17 +246,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             # POST form-encoded bodies without preflight — this closes that
             # by rejecting anything that isn't clearly same-origin.
             if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
-                return JSONResponse(
-                    {
-                        "code": "csrf_blocked",
-                        "message": (
-                            "State-changing requests need either "
-                            "'X-Requested-With: NotesMCP' or a JSON body "
-                            "(Content-Type: application/json)."
-                        ),
-                    },
-                    status_code=403,
-                )
+                return _csrf_blocked()
             token = _extract_token(request)
             if token is None:
                 # No key is presented, so the loopback trust alone is being used: a page in the
