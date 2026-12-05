@@ -51,9 +51,8 @@ class RecurrenceWrites:
             await self._cache.set_recurrence(str(follow_up.id), rule.key())
             await self._cache.record_spawn(key, str(follow_up.id))
 
-    async def _withdraw_next_occurrence(self, item_id: ItemId) -> None:
-        """Reopening a repeating task takes back the follow-up its completion created."""
-        follow_up = await self._open_follow_up(item_id)
+    async def _withdraw_next_occurrence(self, item_id: ItemId, follow_up: str | None) -> None:
+        """Reopening a repeating task takes back the follow-up found before the guard."""
         if follow_up is not None:
             await self.archive_item(ItemId(follow_up))
         await self._cache.clear_spawn(str(item_id))

@@ -52,6 +52,27 @@ async def test_an_agent_may_reopen_a_repeating_task_whose_follow_up_is_already_d
     assert reopened.done is False
 
 
+async def test_a_reopen_looks_up_the_follow_up_once_and_archives_the_one_it_checked(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = await agg.add_item(title="Backup", is_task=True)
+    await recurrence.set_recurrence(agg, str(task.id), "weekly")
+    await agg.mark_done(task.id)
+    (follow_up,) = await _open_titled(agg, "Backup")
+    lookups: list[str] = []
+    real_get_spawn = agg.cache.get_spawn
+
+    async def counting_get_spawn(item_id: str) -> str | None:
+        lookups.append(item_id)
+        return await real_get_spawn(item_id)
+
+    monkeypatch.setattr(agg.cache, "get_spawn", counting_get_spawn)
+    await agg.mark_undone(task.id)
+    assert lookups == [str(task.id)]
+    assert bool((await agg.cache.get_item_row(str(follow_up["id"])))["archived"]) is True
+    assert await real_get_spawn(str(task.id)) is None
+
+
 async def test_concurrent_completions_create_one_follow_up(agg: AggregatorService) -> None:
     task = await agg.add_item(title="Water plants", is_task=True)
     await recurrence.set_recurrence(agg, str(task.id), "every 3 days")

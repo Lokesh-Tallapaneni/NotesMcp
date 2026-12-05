@@ -815,7 +815,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             remote_kwargs={},
             expected_updated_at=expected_updated_at,
         )
-        await self._withdraw_next_occurrence(item_id)
+        await self._withdraw_next_occurrence(item_id, follow_up)
         return reopened
 
     async def _edit_local(
