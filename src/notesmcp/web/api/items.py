@@ -1,14 +1,4 @@
-"""Items API — the JSON/MCP CRUD surface and the item page read model.
-
-The HTML block (``/today``, ``/inbox``, ``/project/{id}``, ``/tag/{name}``,
-``/search``, ``/source/{name}``) funnels every list view into ``/console`` so
-users only ever see one triage view. ``/item/{id}`` renders a single item
-with its links, tags, and rendered markdown.
-
-The JSON/MCP block (``/api/v1/items``, ``/api/v1/items/{id}`` and friends) is the
-programmatic surface; most handlers carry ``expose_as_mcp_tool=True`` so the
-same code answers browsers, curl, and MCP tool calls.
-"""
+"""Items API: read, history, create, edit and duplicate items (most routes are also MCP tools)."""
 
 from __future__ import annotations
 
@@ -61,9 +51,6 @@ _EXPECTED_HELP = (
     "Pass expected_updated_at (the updated_at you last read) to refuse the change with a 409 "
     "conflict if the item changed since; details.current_updated_at carries the new value."
 )
-
-
-# --- JSON / MCP CRUD surface -----------------------------------------------
 
 
 @router.get(

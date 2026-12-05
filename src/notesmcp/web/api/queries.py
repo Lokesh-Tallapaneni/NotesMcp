@@ -44,11 +44,6 @@ from notesmcp.web.schemas import (
 router = APIRouter(prefix="/queries", tags=["queries"])
 
 
-# Read ops register on both GET (canonical) and POST (deprecation-window alias).
-# The MCP tool tag rides ONLY the first decorator (GET) so Veloce doesn't
-# collide on the tool name; POST is HTTP-only.
-
-
 @router.get(
     "/today",
     expose_as_mcp_tool=True,
