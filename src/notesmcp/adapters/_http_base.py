@@ -197,6 +197,15 @@ class HttpClientBase:
         """True while no requests are left and the reset time is unknown or still ahead."""
         return self._rate_limit_exhausted()
 
+    def _refuse_when_rate_limited(self) -> None:
+        if self._rate_limit_exhausted():
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=(
+                    f"{self._BACKEND} rate limit exhausted; resets at {self._ratelimit_resets_at}"
+                ),
+            )
+
     def _rate_limit_exhausted(self) -> bool:
         """True while no requests are left and the reset time is unknown or still ahead."""
         if self._ratelimit_remaining != 0:
@@ -247,14 +256,7 @@ class HttpClientBase:
             send_headers["Content-Type"] = content_type
         may_retry = method.upper() in _IDEMPOTENT_METHODS if idempotent is None else idempotent
         while True:
-            if self._rate_limit_exhausted():
-                raise AdapterError(
-                    backend=self._BACKEND,
-                    message=(
-                        f"{self._BACKEND} rate limit exhausted; "
-                        f"resets at {self._ratelimit_resets_at}"
-                    ),
-                )
+            self._refuse_when_rate_limited()
             try:
                 resp = await http.request(
                     method,
@@ -361,6 +363,49 @@ class HttpClientBase:
             raise AdapterError(
                 backend=self._BACKEND, message=f"{what} returned a body that is not JSON"
             ) from exc
+
+    async def download(
+        self,
+        path: str,
+        *,
+        max_bytes: int,
+        what: str,
+        params: dict[str, Any] | None = None,
+    ) -> tuple[bytes, str]:
+        """GET a file of at most ``max_bytes`` as ``(content, content type)``, streamed.
+
+        A larger file is refused before more than ``max_bytes`` of it is read, so a huge or
+        endless answer cannot exhaust memory. Any status outside 2xx is ``"<what> failed"``.
+        """
+        http = self._require_http()
+        self._refuse_when_rate_limited()
+        too_large = AdapterError(
+            backend=self._BACKEND, message=f"{what} is larger than {max_bytes} bytes"
+        )
+        try:
+            async with http.stream("GET", path, params=params) as resp:
+                self._record_rate_limit(resp)
+                if not 200 <= resp.status_code < 300:
+                    raise AdapterError(
+                        backend=self._BACKEND, message=f"{what} failed: {resp.status_code}"
+                    )
+                declared = resp.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise too_large
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise too_large
+                    chunks.append(chunk)
+                kind = resp.headers.get("Content-Type", "application/octet-stream")
+        except httpx.HTTPError as e:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"cannot reach {self._upstream_label()}: {type(e).__name__}",
+            ) from e
+        return b"".join(chunks), kind
 
     def require_ok(self, resp: httpx.Response, what: str) -> None:
         """Raise ``AdapterError`` ``"<what> failed: <status>"`` for any status outside 2xx.

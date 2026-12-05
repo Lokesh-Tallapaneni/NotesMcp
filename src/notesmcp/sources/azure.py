@@ -32,6 +32,7 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
+from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
@@ -66,10 +67,9 @@ _DONE_DATE_FIELDS = (
 )
 
 # Azure DevOps attachment URLs always include this segment followed by a GUID.
-_ATTACHMENT_GUID = re.compile(
-    r"_apis/wit/attachments/"
-    r"([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})"
-)
+_GUID = r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+_ATTACHMENT_GUID = re.compile(rf"_apis/wit/attachments/({_GUID})")
+_ATTACHMENT_ID = re.compile(_GUID)
 
 
 _ATTACHMENT_QS_ALLOWED: frozenset[str] = frozenset({"fileName", "download"})
@@ -395,14 +395,12 @@ class AzureSource(BaseSource):
         ``/api/v1/sources/azure/attachment/{id}`` proxy so embedded images in
         work-item descriptions render in the browser despite requiring auth.
         """
+        if not _ATTACHMENT_ID.fullmatch(attachment_id):
+            raise ValidationError(field="attachment_id", reason="must be an attachment GUID")
         await self._ensure_open()
-        resp = await self._client.get(f"/wit/attachments/{attachment_id}")
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"azure attachment fetch failed: {resp.status_code}",
-            )
-        return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+        return await self._client.download_attachment(
+            attachment_id, max_bytes=MAX_REMOTE_ATTACHMENT_BYTES
+        )
 
     async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
         await self._ensure_open()

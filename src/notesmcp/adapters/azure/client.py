@@ -129,6 +129,15 @@ class _AzureClient(HttpClientBase):
     async def get(self, path: str, *, params: dict[str, Any] | None = None) -> httpx.Response:
         return await self._request("GET", path, params=params)
 
+    async def download_attachment(self, attachment_id: str, *, max_bytes: int) -> tuple[bytes, str]:
+        """An attachment's bytes and content type; the id must already be validated."""
+        return await self.download(
+            f"{_ATTACHMENTS_PATH}{attachment_id}",
+            max_bytes=max_bytes,
+            what="azure attachment fetch",
+            params={"api-version": _API_VERSION},
+        )
+
     async def post_json(
         self, path: str, *, json: Any, params: dict[str, Any] | None = None
     ) -> httpx.Response:
