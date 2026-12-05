@@ -123,9 +123,7 @@ class _VerifyCache:
         self.generation += 1
 
 
-_VERIFY_CACHES: weakref.WeakKeyDictionary[UnifiedCache, _VerifyCache] = (
-    weakref.WeakKeyDictionary()
-)
+_VERIFY_CACHES: weakref.WeakKeyDictionary[UnifiedCache, _VerifyCache] = weakref.WeakKeyDictionary()
 
 
 def _verify_cache(cache: UnifiedCache) -> _VerifyCache:
@@ -277,9 +275,7 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
             expires_at=str(expires_at) if expires_at else None,
             kind=str(kind),
         )
-        verify_cache.store(
-            secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation
-        )
+        verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
         return key
 
 
