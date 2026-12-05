@@ -2,16 +2,31 @@ from __future__ import annotations
 
 import logging
 import os
+import tomllib
 from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
-from pydantic import Field, PrivateAttr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import (
+    Field,
+    PrivateAttr,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from notesmcp.core.clock import load_zone
+from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import SourceName
+from notesmcp.credentials.master_key import default_config_dir
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +95,43 @@ def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]
     return [f.env_var for f in schema.required_fields() if not _credential_value(f.env_var, loaded)]
 
 
+def config_toml_path() -> Path:
+    """Where ``config.toml`` is read from: the config directory (``NOTESMCP_CONFIG_DIR``)."""
+    return default_config_dir() / "config.toml"
+
+
+class _ConfigTomlSource(PydanticBaseSettingsSource):
+    """Settings from ``config.toml``: field names as keys; a bad file stops startup."""
+
+    def __init__(self, settings_cls: type[BaseSettings], path: Path) -> None:
+        super().__init__(settings_cls)
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        path = self._path
+        if not path.is_file():
+            return {}
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+            raise ConfigError(f"{path} could not be read as TOML: {e}") from e
+        fields = self.settings_cls.model_fields
+        unknown = sorted(set(data) - set(fields))
+        if unknown:
+            raise ConfigError(f"{path} has unknown settings: {', '.join(unknown)}")
+        for name, value in data.items():
+            try:
+                TypeAdapter(fields[name].annotation).validate_python(value)
+            except ValidationError as e:
+                # The message names the key and the rule, never the value (it may be a secret).
+                reason = e.errors(include_input=False)[0]["msg"]
+                raise ConfigError(f"{path}: {name} is not valid: {reason}") from None
+        return data
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="NOTESMCP_",
@@ -87,6 +139,24 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # First wins: arguments, NOTESMCP_* environment, .env, config.toml, then the defaults.
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            _ConfigTomlSource(settings_cls, config_toml_path()),
+            file_secret_settings,
+        )
 
     storage_backend: Literal[
         "sqlite",
@@ -295,6 +365,16 @@ class Settings(BaseSettings):
                 self.timezone,
                 "from NOTESMCP_TIMEZONE" if self._timezone_source == "setting" else "this computer",
             )
+
+    def log_config_files(self) -> None:
+        """Say once, at startup, which config.toml and .env were read (paths only, never values)."""
+        toml = config_toml_path()
+        env_file = Path(str(self.model_config.get("env_file") or ".env")).resolve()
+        logger.info(
+            "config_files: config.toml: %s, .env: %s",
+            toml if toml.is_file() else f"none (looked for {toml})",
+            env_file if env_file.is_file() else f"none (looked for {env_file})",
+        )
 
     @model_validator(mode="after")
     def _display_follows_server_timezone(self) -> Settings:

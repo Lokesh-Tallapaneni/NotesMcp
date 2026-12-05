@@ -179,20 +179,22 @@ async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     settings.log_timezone()
+    settings.log_config_files()
     service, master_key = await build_service(settings)
-    maybe_start_stdio_sync(service, settings)
-    # Same create_app() the web mode uses — the ONLY difference between the
-    # two modes is the mount_mcp transport arg on the next line. HTTP
-    # middleware and web routes are registered but nothing listens on them
-    # in stdio mode (no uvicorn), so they cost only the boot-time
-    # registration.
-    app = create_app(service=service, settings=settings, master_key=master_key)
     try:
+        maybe_start_stdio_sync(service, settings)
+        # Same create_app() the web mode uses — the ONLY difference between the
+        # two modes is the mount_mcp transport arg below. HTTP middleware and
+        # web routes are registered but nothing listens on them in stdio mode
+        # (no uvicorn), so they cost only the boot-time registration.
+        app = create_app(service=service, settings=settings, master_key=master_key)
         # Every tool call in this session runs as this actor (calls inherit the context).
         with await stdio_identity(app, service.cache, settings):
             await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
     finally:
+        # As in web mode: the cache's non-daemon SQLite worker thread would keep the process alive.
         await service.stop_background_sync()
+        await service.cache.close()
 
 
 # --- web mode -------------------------------------------------------------
@@ -248,6 +250,7 @@ def _run_web() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
     settings.log_timezone()
+    settings.log_config_files()
 
     async def _serve() -> None:
         # Build adapter + service inside the running event loop so
@@ -352,8 +355,8 @@ def _run_mint_key(
             path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
         )
         await cache.open()
-        await cache.migrate()
         try:
+            await cache.migrate()
             expires_at = (
                 datetime.now(UTC) + timedelta(days=expires_days)
                 if expires_days is not None
