@@ -65,10 +65,8 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Server health in one call: database reachable, each source's state (ok, stale, "
-        "failing, never_synced, not_configured), which sources still need credentials, and "
-        "instance_id "
-        "(this server's stable random id: the same value means the same server)."
+        "Server health: database, each source's state, sources missing credentials, and "
+        "instance_id (the same value means the same server)."
     ),
 )
 async def health(agg: _Agg) -> HealthResponse:
@@ -173,14 +171,10 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Inspect configured sources at three detail levels via one tool.\n"
-        "- detail=summary (default): every source's name/identity/is_remote/"
-        "items_total/assigned_to_me/last_sync_age_secs/state (ok, stale, failing, "
-        "never_synced, not_configured)\n"
-        "- detail=status: one source's diagnostic snapshot (needs name; no API call; "
-        "items_total and error are the card names)\n"
-        "- detail=health: force a live API ping for one source (needs name; admin key)\n"
-        "Example: overview → {}; ping github → {detail: 'health', name: 'github'}."
+        "Configured sources. detail=summary (default): every source with counts, last sync "
+        "age and state (ok, stale, failing, never_synced, not_configured). detail=status: "
+        "one source's snapshot (needs name, no API call). detail=health: a live API ping "
+        "(needs name and an admin key)."
     ),
 )
 async def sources(
@@ -215,12 +209,9 @@ async def sources(
     "/sync",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Trigger a sync. Pass source='all' (default) to fan out across every "
-        "configured remote source, or a source name to sync just one. Returns "
-        "{results: {name -> SyncResult}}. A sync that takes longer than about a second keeps "
-        "running in the background and is reported with outcome 'running'; pass wait=false to "
-        "get 'running' at once. Check sources(detail='status', name=...) for progress. "
-        "Example: sync github → {source: 'github'}."
+        "Sync every remote source (default) or the one named. A sync longer than about a "
+        "second continues in the background with outcome 'running' (wait=false returns that "
+        "at once); follow it with sources(detail='status')."
     ),
 )
 async def sync(

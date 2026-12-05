@@ -27,14 +27,8 @@ _LIST_TAGS_PAGE_SIZE = 200
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "List tags with their item counts. Returns "
-        "{tags: [{id, name, item_count}, ...], truncated, total, next_offset} "
-        "sorted by count desc. `total` is the pre-slice tag count; "
-        "`next_offset` is the offset to pass on the next call when truncated "
-        "(null when there are no more pages). Page size 200. Example: pick the "
-        "top 3 tags to feature on a dashboard → call list_tags with default "
-        "offset, take the first three entries in the response. Pass an `id` to "
-        "find_items(tag_ids=[...]), or the name to find_items(tags=[...])."
+        "Tags with item counts, most used first, 200 per page (pass next_offset while "
+        "truncated=true). Use an id in find_items(tag_ids=...) or a name in tags=..."
     ),
 )
 async def list_tags(
@@ -64,12 +58,9 @@ async def list_tags(
     "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Create, rename, merge or delete a tag. action=create makes an unused tag (so it can be "
-        "picked before any item carries it; changed=false when it already existed); "
-        "action=rename needs new_name (must not exist); "
-        "action=merge folds `name` into the existing tag new_name and removes `name`; "
-        "action=delete removes the tag from every item. Tags used by synced provider items "
-        "are refused: change those at the source."
+        "Change tags: create (an unused tag), rename (to a new_name that does not exist), "
+        "merge (fold name into the existing new_name) or delete (removes the tag from every "
+        "item). Tags on synced provider items are refused: change those at the source."
     ),
 )
 async def manage_tag(

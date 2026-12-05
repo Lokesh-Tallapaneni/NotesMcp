@@ -38,15 +38,10 @@ def _parse_link_type(raw: str | None) -> LinkType:
     "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Add or remove a typed link between two items.\n"
-        "- action=add: link them so they show up as related on each other's pages (a Notion "
-        "design, a GitHub PR and a Todoist task about the same work). link_type is one of "
-        "related_to, implements, references, duplicates (default references). Self-links are "
-        "rejected; a repeated link is idempotent. Returns {ok, from_item_id, to_item_id, "
-        "link_type}\n"
-        "- action=remove: needs link_type; returns {ok, removed}, where removed=false means no "
-        "matching link existed\n"
-        "Example: {action: 'add', from_item_id: 'A', to_item_id: 'B', link_type: 'implements'}."
+        "Add or remove a typed link between two items (for example a design note and the PR "
+        "that implements it). link_type: related_to, implements, references (default on add) "
+        "or duplicates. Adding twice is idempotent; remove needs link_type and returns "
+        "removed=false when no such link existed."
     ),
 )
 async def manage_link(
@@ -79,13 +74,8 @@ _LINKS_PAGE_SIZE = 500
     "/{item_id}/links",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "List all links touching this item. Returns "
-        "{outgoing, incoming, truncated, totals, next_offsets} where each entry "
-        "carries {item_id, link_type, created_at, item_title, item_source}. Both "
-        "direction lists page in windows of 500 — pass offset_outgoing / "
-        "offset_incoming to fetch subsequent pages. `totals` is the pre-slice "
-        "size of each direction; `next_offsets` gives the offset to use on the "
-        "next call per direction (null when that direction has no more pages)."
+        "An item's outgoing and incoming links, 500 per page per direction; page with "
+        "offset_outgoing / offset_incoming from `next_offsets` (null: no more)."
     ),
 )
 async def list_links(

@@ -24,12 +24,9 @@ router = APIRouter(prefix="/items", tags=["remote"])
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Append a comment to a remote item (github / todoist / azure / notion). "
-        "Local items reject as read-only. Comments are append-only and not "
-        "mirrored in the local cache. Pass idempotency_key so a retried call does not post "
-        "the comment twice (same key with a different body is refused with 409). "
-        "Pass expected_updated_at (the item's updated_at as you last read it) to refuse the write "
-        "with a 409 conflict if the item changed since."
+        "Post a comment on a synced provider item (local items are read_only; comments cannot "
+        "be edited). idempotency_key stops a retry posting twice (same key, other body: 409); "
+        "expected_updated_at makes it a 409 if the item changed since you read it."
     ),
 )
 async def add_comment(

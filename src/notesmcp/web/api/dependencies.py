@@ -18,13 +18,9 @@ router = APIRouter(prefix="/dependencies", tags=["dependencies"])
     "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Add or remove a blocker→blocked dependency edge.\n"
-        "- action=add: record that blocker_id must be done before blocked_id "
-        "(rejects cycles and self-dependencies)\n"
-        "- action=remove: delete the edge\n"
-        "Example: {action: 'add', blocker_id: 'A', blocked_id: 'B'}. Pass "
-        "expected_updated_at (blocked_id's updated_at as you last read it) to refuse the change "
-        "with a 409 conflict if that item changed since."
+        "Add or remove a dependency: blocker_id must be done before blocked_id (cycles and "
+        "self-dependencies are refused). expected_updated_at (blocked_id's updated_at as "
+        "read) makes it a 409 if that item changed since."
     ),
 )
 async def manage_dependency(

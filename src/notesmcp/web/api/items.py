@@ -57,8 +57,8 @@ _EXPECTED_HELP = (
     "/{item_id}",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Read a single item with expanded relations: project name, tag "
-        "names, blocker IDs, and IDs of items this one blocks."
+        "One item with its project name, tag names, blockers, the items it blocks, "
+        "relationships and last change."
     ),
 )
 async def get_item(
@@ -95,11 +95,9 @@ async def get_item(
     "/{item_id}/history",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Who changed an item, when, and how (newest first): operation, actor label, "
-        "is_agent (made with an agent key), request "
-        "id, the field diff and, for an agent's change, its review outcome (review: pending, "
-        "accepted, reverted or dismissed). Use it to see what other agents or people did to "
-        "an item, or whether the owner kept or reverted your own change."
+        "An item's change log, newest first: who, when, the field diff and, for an agent's "
+        "change, its review (pending, accepted, reverted, dismissed). Shows whether the owner "
+        "kept your change."
     ),
 )
 async def item_history(
@@ -132,9 +130,8 @@ async def item_history(
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Read an item's comment thread from its provider (GitHub issue comments, Azure DevOps "
-        "discussion, Notion page comments, Todoist task comments), oldest first. Local notes "
-        "have no comments and return an empty list."
+        "A synced item's comment thread from its provider, oldest first. Local items have "
+        "none (empty list)."
     ),
 )
 async def get_comments(
@@ -158,10 +155,8 @@ async def get_comments(
     "/{item_id}/relationships",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Explain where an item sits and why it may be stuck: its parent chain, children with "
-        "roll-up progress, what it waits on (open blockers), what it holds up, and the root "
-        "blockers (open upstream items that are not waiting on anything). Use it to answer "
-        "'what is holding up X?' or 'why is this blocked?'."
+        "Why an item may be stuck: parent chain, children with progress, open blockers it "
+        "waits on, what it holds up, and root blockers. Answers 'what is holding up X?'."
     ),
 )
 async def get_item_relationships(
@@ -178,17 +173,11 @@ async def get_item_relationships(
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Capture a new item (note or task). Arguments: title, body, project_id, tags, is_task, "
-        "due, priority, idempotency_key; anything else is refused. If 'title' is omitted, it is "
-        "derived from the first non-empty line of 'body'. Tags are auto-"
-        "created by name (lowercased, dash-case). 'due' takes ISO 8601 or words ('next "
-        "friday') and is stored as the item's due_at. 'priority' is urgent, high, medium or low. "
-        "Pass 'idempotency_key' (any unique "
-        "string) so "
-        "a retried call returns the same item instead of creating a duplicate; keys are "
-        "remembered for NOTESMCP_IDEMPOTENCY_TTL_DAYS (default 30 days), and reusing one with "
-        "different content is refused with 409. Returns the created item; `warnings` lists "
-        "any [[Title]] link in the body that matched no item or several."
+        "Create a note or task. Without title, the first line of body is used. tags are names, "
+        "created if new. priority: urgent, high, medium or low. Pass idempotency_key (any "
+        "unique string) so a retry returns the same item instead of a duplicate; reusing a "
+        "key with different content is a 409. `warnings` lists [[Title]] links in the body "
+        "that matched no item or several."
     ),
 )
 async def add_item(
@@ -221,11 +210,8 @@ async def add_item(
     "/{item_id}/duplicate",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Clone an item into a fresh copy. Copies title (with a ' (copy)' "
-        "suffix), body, tags, project, and task/note flag. Skips done state, "
-        "due_at, snoozed_until, dependencies, and links. Cross-source items "
-        "clone to a local copy; the original stays untouched. Returns the "
-        "new item. Example: {item_id}."
+        "Copy an item into a new local item: title plus title_suffix, body, tags, project and "
+        "task flag; not done state, due, snooze, dependencies or links."
     ),
 )
 async def duplicate(
@@ -267,30 +253,17 @@ async def toggle_body_task(
     "/{item_id}",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Edit an existing item. Pass only the fields to change:\n"
-        "- title / body / is_task: core fields\n"
-        "- due: ISO 8601 or natural language ('next friday'); pass \"\" to clear\n"
-        '- project_id: move to a project; pass "" to clear\n'
-        '- parent_id: nest under another item (single parent); pass "" to clear\n'
-        "- done: true completes a task, false re-opens it; a note or a task with open blockers "
-        "is refused unless force=true. Completion is applied first\n"
-        "- archived: true archives the item (hidden from default reads; held by the "
-        "hold-deletes rule), false restores it. Applied before every other field\n"
-        "- snoozed_until: hide the item from default reads until then (ISO 8601 or words like "
-        "'tomorrow 9am'); pass \"\" to wake it\n"
-        "- pinned: true pins the item to the top of the Notes list, false unpins it\n"
-        '- priority: urgent, high, medium or low; "none" clears it\n'
-        "- plan: plan a task for 'today', 'tomorrow' or a date (not a deadline); \"none\" clears "
-        "it; plan_evening=true puts it in the evening\n"
-        "- repeat: make a task repeat (daily, weekly, monthly, yearly, every weekday, every 2 "
-        'weeks); completing it creates the next copy; "none" stops it. A bad pin, priority, '
-        "plan or repeat changes nothing\n"
-        "- expected_updated_at: the item's updated_at you last read; the edit is refused with a "
-        "409 conflict if someone else changed the item since\n"
-        "- add_tags / remove_tags: tag names (lowercased, auto-created)\n"
-        "Returns the updated item; `warnings` lists any [[Title]] link in a new body that "
-        "matched no item or several. Example: update the body and add a tag → "
-        "{item_id, body: '...', add_tags: ['urgent']}."
+        "Edit an item; pass only the fields to change.\n"
+        '- due, project_id, parent_id: "" clears; snoozed_until: "" wakes it\n'
+        "- priority (urgent/high/medium/low), plan (today/tomorrow/a date; not a deadline), "
+        'repeat (daily, weekly, every weekday, every 2 weeks...): "none" clears\n'
+        "- done: true completes, false re-opens; a note or a task with open blockers is "
+        "refused unless force=true. Applied first\n"
+        "- archived: true archives (hidden from default reads), false restores. Applied "
+        "before the other fields\n"
+        "- expected_updated_at: the updated_at you read; refused with 409 if it changed since\n"
+        "An invalid pin, priority, plan or repeat changes nothing. `warnings` lists [[Title]] "
+        "links in a new body that matched no item or several."
     ),
 )
 async def update_item(
