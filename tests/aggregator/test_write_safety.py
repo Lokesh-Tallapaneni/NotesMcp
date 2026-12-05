@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from typing import Any
 
@@ -51,3 +53,40 @@ async def test_a_cache_write_failing_after_a_remote_write_is_logged_and_heals(
     drift = [r for r in caplog.records if r.getMessage() == "tag_mirror_drift"]
     assert drift and drift[0].__dict__["op"] == "set_body", caplog.records
     assert synced == ["github"]
+
+
+class _RepeatSource(_Source):
+    async def set_repeat(self, *, external_id, external_url, phrase) -> None:  # type: ignore[no-untyped-def]
+        self.calls.append(("set_repeat", {"external_id": external_id, "phrase": phrase}))
+
+
+async def test_set_remote_repeat_keeps_a_change_made_while_it_waited_for_the_lock(
+    cache: UnifiedCache,
+) -> None:
+    todoist = _RepeatSource("todoist")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "todoist": todoist})
+    await _seed_remote(cache, source="todoist")
+    lock = svc._writes._locks["todoist"]
+    await lock.acquire()
+    task = asyncio.create_task(svc.set_remote_repeat("R1", "every day"))  # type: ignore[arg-type]
+    while not lock._waiters:  # the write has read the row and now waits for the lock
+        await asyncio.sleep(0)
+    row = await cache.get_item_row("R1")
+    assert row is not None
+    await cache.upsert_item(**{**_upsert_args(row), "title": "renamed by sync"})
+    lock.release()
+    await task
+    after = await cache.get_item_row("R1")
+    assert after is not None and after["title"] == "renamed by sync"
+    assert json.loads(after["raw_payload"])["due"]["string"] == "every day"
+
+
+def _upsert_args(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "source": row["source"],
+        "external_id": row["external_id"],
+        "external_url": row["external_url"],
+        "title": row["title"],
+        "is_task": bool(row["is_task"]),
+    }

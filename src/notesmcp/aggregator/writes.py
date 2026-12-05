@@ -1028,11 +1028,15 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "set_remote_repeat")
         await self._guard_row(row, "set_remote_repeat")
-        async with self._locks[str(row["source"])]:
+        source_name = str(row["source"])
+        async with self._locks[source_name]:
+            # Re-read inside the lock so a change that landed while we waited is not overwritten.
+            row = await self._require_item(str(item_id))
             await self._remote_write(row, op="set_repeat", phrase=phrase)
-            await self._write_cache_row(
-                {**row, "raw_payload": _payload_with_repeat(row.get("raw_payload"), phrase)}
-            )
+            async with self._healing_drift("set_remote_repeat", source_name, str(item_id)):
+                await self._write_cache_row(
+                    {**row, "raw_payload": _payload_with_repeat(row.get("raw_payload"), phrase)}
+                )
 
     async def _remote_label_write(
         self,
