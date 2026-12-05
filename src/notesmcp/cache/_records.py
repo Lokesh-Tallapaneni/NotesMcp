@@ -374,3 +374,30 @@ class RecordsMixin:
         )
         async with self._require_conn().execute(sql, (record_id,)) as cur:
             return [dict(row) async for row in cur]
+
+    async def list_all_record_types(self) -> list[dict[str, Any]]:
+        """Every record type in every project, archived too, oldest first (for the export)."""
+        sql = "SELECT * FROM record_types ORDER BY created_at, id"
+        async with self._require_conn().execute(sql) as cur:
+            return [_type_row(row) async for row in cur]
+
+    async def list_all_records(
+        self, *, limit: int, after: tuple[str, str] | None = None
+    ) -> list[dict[str, Any]]:
+        """Records of every type, archived too, oldest first, keyset-paged after (created, id)."""
+        sql, params = "SELECT * FROM records", []
+        if after is not None:
+            sql += " WHERE (created_at, id) > (?, ?)"
+            params = list(after)
+        sql += " ORDER BY created_at, id LIMIT ?"
+        async with self._require_conn().execute(sql, [*params, limit]) as cur:
+            return [_record_row(row) async for row in cur]
+
+    async def list_all_record_item_links(self) -> list[dict[str, Any]]:
+        """Every record-to-item link, oldest first (for the export)."""
+        sql = (
+            "SELECT record_id, item_id, link_type, created_at FROM record_item_links "
+            "ORDER BY created_at, record_id, item_id, link_type"
+        )
+        async with self._require_conn().execute(sql) as cur:
+            return [dict(row) async for row in cur]

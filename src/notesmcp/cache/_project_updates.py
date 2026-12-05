@@ -74,3 +74,11 @@ class ProjectUpdatesMixin:
             (project_id, limit),
         ) as cur:
             return [dict(r) async for r in cur]
+
+    async def list_project_targets(self) -> list[dict[str, Any]]:
+        """Every project's target date (for the export)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT project_id, target_at FROM project_targets ORDER BY project_id"
+        ) as cur:
+            return [dict(r) async for r in cur]

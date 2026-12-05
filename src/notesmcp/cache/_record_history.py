@@ -204,3 +204,17 @@ class RecordHistoryMixin:
             "DELETE FROM record_failures WHERE id = ?", (failure_id,)
         )
         return cursor.rowcount > 0
+
+    async def list_all_type_versions(self) -> list[dict[str, Any]]:
+        """Every saved version of every type with its schema, oldest first (for the export)."""
+        sql = (
+            "SELECT type_id, version, schema_json, summary, author, created_at "
+            "FROM record_type_versions ORDER BY type_id, version"
+        )
+        async with self._require_conn().execute(sql) as cur:
+            rows = []
+            async for row in cur:
+                data = dict(row)
+                data["schema"] = json.loads(data.pop("schema_json"))
+                rows.append(data)
+        return rows
