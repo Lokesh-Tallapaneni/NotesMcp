@@ -102,7 +102,7 @@ async def test_github_source_sync_refused_by_floor_makes_no_http(tmp_path) -> No
         )
         source = GitHubSource(cache=cache, settings=settings)
         # Prime a low remaining budget directly so the floor triggers without HTTP.
-        source._ratelimit_remaining = 10
+        source._client._ratelimit_remaining = 10
         source._last_sync_at = datetime.now(UTC)
 
         svc = AggregatorService(

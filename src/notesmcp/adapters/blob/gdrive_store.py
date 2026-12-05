@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import datetime
 
@@ -14,6 +15,7 @@ from notesmcp.core.errors import ConfigError
 
 _BASE = "https://www.googleapis.com"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
+_FILE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @register_store("gdrive")
@@ -33,6 +35,8 @@ class _GoogleDriveStore(HttpBlobStoreBase):
         request_timeout: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
+        if not _FILE_ID.fullmatch(file_id):
+            raise ConfigError(f"google drive file id is not valid: {file_id!r}")
         super().__init__(request_timeout=request_timeout)
         self._auth = RefreshTokenAuth(
             label="google drive",

@@ -32,9 +32,10 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
+from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -66,10 +67,9 @@ _DONE_DATE_FIELDS = (
 )
 
 # Azure DevOps attachment URLs always include this segment followed by a GUID.
-_ATTACHMENT_GUID = re.compile(
-    r"_apis/wit/attachments/"
-    r"([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})"
-)
+_GUID = r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+_ATTACHMENT_GUID = re.compile(rf"_apis/wit/attachments/({_GUID})")
+_ATTACHMENT_ID = re.compile(_GUID)
 
 
 _ATTACHMENT_QS_ALLOWED: frozenset[str] = frozenset({"fileName", "download"})
@@ -205,9 +205,10 @@ class AzureSource(BaseSource):
                     await self._upsert_workitem(wi, identity)
                     state.upserted += 1
                 fetched += len(batch)
-                if since is None:
-                    changed = [str(w["fields"].get("System.ChangedDate") or "") for w in batch]
-                    await checkpoint.advance(max(changed))
+                changed = [str(w["fields"].get("System.ChangedDate") or "") for w in batch]
+                changed = [c for c in changed if c]
+                if since is None and changed:
+                    await checkpoint.advance(max(changed, key=checkpoint_instant))
                 budget.spend(len(batch))
                 if budget.exhausted and fetched < len(ids):
                     more = True
@@ -379,8 +380,9 @@ class AzureSource(BaseSource):
     async def _read_tags(self, external_id: str) -> list[str]:
         await self._ensure_open()
         resp = await self._client.get(f"/wit/workitems/{external_id}?fields=System.Tags")
-        self._client.require_ok(resp, "azure work item fetch")
-        raw = ((resp.json() or {}).get("fields") or {}).get("System.Tags") or ""
+        body = self._client.parse_json(resp, what="azure work item fetch")
+        fields = (body.get("fields") if isinstance(body, dict) else None) or {}
+        raw = fields.get("System.Tags") or ""
         return [t.strip() for t in str(raw).split(";") if t.strip()]
 
     async def close(self) -> None:
@@ -394,14 +396,12 @@ class AzureSource(BaseSource):
         ``/api/v1/sources/azure/attachment/{id}`` proxy so embedded images in
         work-item descriptions render in the browser despite requiring auth.
         """
+        if not _ATTACHMENT_ID.fullmatch(attachment_id):
+            raise ValidationError(field="attachment_id", reason="must be an attachment GUID")
         await self._ensure_open()
-        resp = await self._client.get(f"/wit/attachments/{attachment_id}")
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"azure attachment fetch failed: {resp.status_code}",
-            )
-        return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+        return await self._client.download_attachment(
+            attachment_id, max_bytes=MAX_REMOTE_ATTACHMENT_BYTES
+        )
 
     async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
         await self._ensure_open()
@@ -426,13 +426,16 @@ class AzureSource(BaseSource):
         except (AdapterError, httpx.HTTPError):
             logger.warning("azure_state_discovery_failed", extra={"source": self.name})
             return False
-        if resp.status_code != 200:
+        try:
+            body = self._client.parse_json(resp, what="task state discovery")
+        except AdapterError:
             logger.warning(
                 "azure_state_discovery_failed",
                 extra={"source": self.name, "status": resp.status_code},
             )
             return False
-        states = resp.json().get("value", [])
+        value = body.get("value") if isinstance(body, dict) else None
+        states = [s for s in value if isinstance(s, dict)] if isinstance(value, list) else []
         done = {s["name"] for s in states if s.get("category") == "Completed"}
         if not done:
             return True

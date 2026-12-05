@@ -205,14 +205,14 @@ async def test_failed_discovery_fails_the_sync_and_is_retried(cache: UnifiedCach
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         db = mock.get(_DB)
         schema = Response(200, json={"properties": _FULL_SCHEMA})
-        # The connection probe reads the same URL: probe ok, schema read fails, then both ok.
-        db.side_effect = [schema, Response(502), schema]
+        # The probe reads the same URL: probe ok, schema read and its retry fail, then both ok.
+        db.side_effect = [schema, Response(502), Response(502), schema]
         mock.post(_QUERY).mock(return_value=Response(200, json={"results": [page]}))
         first = await src.sync(since=None, identity=None)
         second = await src.sync(since=None, identity=None)
     assert first.outcome == "failed"
     assert second.outcome == "ok"
-    assert db.call_count == 3
+    assert db.call_count == 4
     rows = await cache.find_item_rows(source="notion", include_archived=True)
     assert rows[0]["done"] == 1
 

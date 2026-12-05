@@ -200,7 +200,7 @@ async def test_p31_a_slow_provider_times_out_without_hiding_the_others() -> None
 
 
 async def test_p31_sources_close_to_their_rate_limit_are_skipped(svc: AggregatorService) -> None:
-    svc.sources["github"]._ratelimit_remaining = 1  # below the configured floor
+    svc.sources["github"]._client._ratelimit_remaining = 1  # below the configured floor
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as gh:
         route = gh.get("/search/issues").mock(return_value=Response(200, json={"items": []}))
         result = await svc.remote_search("export", limit=5, timeout_secs=2, only=["github"])

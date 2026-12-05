@@ -109,7 +109,11 @@ class _NotionClient(HttpClientBase):
             if cursor is not None:
                 body["start_cursor"] = cursor
             payload = await self._json(
-                "POST", f"/v1/databases/{database_id}/query", what="the database query", json=body
+                "POST",
+                f"/v1/databases/{database_id}/query",
+                what="the database query",
+                json=body,
+                idempotent=True,  # a query only reads
             )
             yield list(payload.get("results", []))
             if not payload.get("has_more"):

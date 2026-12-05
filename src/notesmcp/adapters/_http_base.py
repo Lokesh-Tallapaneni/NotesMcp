@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import functools
 import logging
+import math
 import ssl
 from collections.abc import Collection, Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Any, ClassVar
 
 import httpx
@@ -18,6 +20,23 @@ from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError
 
 logger = logging.getLogger(__name__)
+
+_IDEMPOTENT_METHODS = frozenset({"GET", "HEAD"})
+# A Retry-After beyond this is not waited for: a hostile or long header must not stall a sync.
+MAX_RETRY_WAIT_SECONDS = 30.0
+_DEFAULT_RETRY_WAIT_SECONDS = 1.0
+
+
+async def _retry_sleep(seconds: float) -> None:
+    await asyncio.sleep(seconds)
+
+
+class RateLimitedError(AdapterError):
+    """The backend's rate limit is spent (a 429, or no requests left until the reset)."""
+
+
+def _is_retryable_status(status: int) -> bool:
+    return status == 429 or 500 <= status < 600
 
 
 @functools.cache
@@ -109,16 +128,24 @@ class HttpClientBase:
 
     # Lifecycle ----------------------------------------------------------
 
-    async def open(self) -> None:
+    async def _build_client(self) -> httpx.AsyncClient:
         # The client is built in a thread too: even with the certificates loaded it does real work.
         tls = await asyncio.to_thread(shared_tls_context)
-        self._http = await asyncio.to_thread(
+        return await asyncio.to_thread(
             httpx.AsyncClient,
             base_url=self._base_url,
             headers=self._build_auth_headers(),
             timeout=self._timeout,
             verify=tls,
         )
+
+    async def connect(self) -> None:
+        """Build the HTTP client without the auth probe; a no-op when it is already built."""
+        if self._http is None:
+            self._http = await self._build_client()
+
+    async def open(self) -> None:
+        self._http = await self._build_client()
         try:
             try:
                 resp = await self._http.request(
@@ -170,6 +197,19 @@ class HttpClientBase:
         """When the current rate-limit window resets, or None when the backend never said."""
         return self._ratelimit_reset_wallclock
 
+    def rate_limit_exhausted(self) -> bool:
+        """True while no requests are left and the reset time is unknown or still ahead."""
+        return self._rate_limit_exhausted()
+
+    def _refuse_when_rate_limited(self) -> None:
+        if self._rate_limit_exhausted():
+            raise RateLimitedError(
+                backend=self._BACKEND,
+                message=(
+                    f"{self._BACKEND} rate limit exhausted; resets at {self._ratelimit_resets_at}"
+                ),
+            )
+
     def _rate_limit_exhausted(self) -> bool:
         """True while no requests are left and the reset time is unknown or still ahead."""
         if self._ratelimit_remaining != 0:
@@ -190,8 +230,13 @@ class HttpClientBase:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         content_type: str | None = None,
+        idempotent: bool | None = None,
     ) -> httpx.Response:
         """Issue an HTTP request and translate retryable failures to ``AdapterError``.
+
+        An idempotent request (GET/HEAD by default; ``idempotent=True`` marks a read sent as
+        POST) that gets a 429 or 5xx is retried once, after its ``Retry-After`` (1 s without
+        one); a wait above ``MAX_RETRY_WAIT_SECONDS`` is not retried.
 
         Status-code translation contract:
         - **5xx** → raises ``AdapterError`` (transient upstream failure).
@@ -210,44 +255,75 @@ class HttpClientBase:
         if json is not None and data is not None:
             raise ValueError("HttpClientBase._request: pass either `json` or `data`, not both")
         http = self._require_http()
-        if self._rate_limit_exhausted():
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=(
-                    f"{self._BACKEND} rate limit exhausted; resets at {self._ratelimit_resets_at}"
-                ),
-            )
         send_headers = dict(headers) if headers else {}
         if content_type is not None:
             send_headers["Content-Type"] = content_type
-        try:
-            resp = await http.request(
-                method,
-                path,
-                json=json,
-                data=data,
-                params=params,
-                headers=send_headers or None,
+        may_retry = method.upper() in _IDEMPOTENT_METHODS if idempotent is None else idempotent
+        while True:
+            self._refuse_when_rate_limited()
+            try:
+                resp = await http.request(
+                    method,
+                    path,
+                    json=json,
+                    data=data,
+                    params=params,
+                    headers=send_headers or None,
+                )
+            except httpx.HTTPError as e:
+                raise AdapterError(
+                    backend=self._BACKEND,
+                    message=f"cannot reach {self._upstream_label()}: {type(e).__name__}",
+                ) from e
+            self._record_rate_limit(resp)
+            wait = self._retry_wait(resp) if may_retry else None
+            if wait is None:
+                break
+            may_retry = False
+            logger.info(
+                "http_retry",
+                extra={"backend": self._BACKEND, "status": resp.status_code, "wait_s": wait},
             )
-        except httpx.HTTPError as e:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"cannot reach {self._DISPLAY_NAME or self._BACKEND}: {type(e).__name__}",
-            ) from e
-        self._record_rate_limit(resp)
+            await _retry_sleep(wait)
         if 500 <= resp.status_code < 600:
             raise AdapterError(
                 backend=self._BACKEND,
                 message=f"{self._upstream_label()} upstream error: {resp.status_code}",
             )
         if resp.status_code == 429:
-            raise AdapterError(
+            raise RateLimitedError(
                 backend=self._BACKEND,
                 message=(
                     f"{self._BACKEND} rate limit (429); resets at {self._ratelimit_resets_at}"
                 ),
             )
         return resp
+
+    def _retry_wait(self, resp: httpx.Response) -> float | None:
+        """Seconds to wait before retrying ``resp``, or None when it is not worth a retry."""
+        if not _is_retryable_status(resp.status_code):
+            return None
+        raw = resp.headers.get("Retry-After")
+        if raw is None:
+            return _DEFAULT_RETRY_WAIT_SECONDS
+        wait = self._retry_after_seconds(raw.strip())
+        if wait is None or wait > MAX_RETRY_WAIT_SECONDS:
+            return None
+        return wait
+
+    def _retry_after_seconds(self, raw: str) -> float | None:
+        """A Retry-After value (delta-seconds or HTTP-date) in seconds; None when unreadable."""
+        try:
+            seconds = float(raw)
+        except ValueError:
+            try:
+                when = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, IndexError):
+                return None
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            seconds = (when - self._clock()).total_seconds()
+        return max(0.0, seconds) if math.isfinite(seconds) else None
 
     async def _json(
         self,
@@ -292,6 +368,49 @@ class HttpClientBase:
                 backend=self._BACKEND, message=f"{what} returned a body that is not JSON"
             ) from exc
 
+    async def download(
+        self,
+        path: str,
+        *,
+        max_bytes: int,
+        what: str,
+        params: dict[str, Any] | None = None,
+    ) -> tuple[bytes, str]:
+        """GET a file of at most ``max_bytes`` as ``(content, content type)``, streamed.
+
+        A larger file is refused before more than ``max_bytes`` of it is read, so a huge or
+        endless answer cannot exhaust memory. Any status outside 2xx is ``"<what> failed"``.
+        """
+        http = self._require_http()
+        self._refuse_when_rate_limited()
+        too_large = AdapterError(
+            backend=self._BACKEND, message=f"{what} is larger than {max_bytes} bytes"
+        )
+        try:
+            async with http.stream("GET", path, params=params) as resp:
+                self._record_rate_limit(resp)
+                if not 200 <= resp.status_code < 300:
+                    raise AdapterError(
+                        backend=self._BACKEND, message=f"{what} failed: {resp.status_code}"
+                    )
+                declared = resp.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise too_large
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise too_large
+                    chunks.append(chunk)
+                kind = resp.headers.get("Content-Type", "application/octet-stream")
+        except httpx.HTTPError as e:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"cannot reach {self._upstream_label()}: {type(e).__name__}",
+            ) from e
+        return b"".join(chunks), kind
+
     def require_ok(self, resp: httpx.Response, what: str) -> None:
         """Raise ``AdapterError`` ``"<what> failed: <status>"`` for any status outside 2xx.
 
@@ -304,4 +423,4 @@ class HttpClientBase:
         return self._DISPLAY_NAME or self._BACKEND
 
 
-__all__ = ["HttpClientBase"]
+__all__ = ["HttpClientBase", "RateLimitedError"]

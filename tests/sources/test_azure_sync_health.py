@@ -61,12 +61,12 @@ async def test_failed_state_discovery_is_retried_on_the_next_sync(cache: Unified
     with respx.mock(base_url=_BASE, assert_all_called=False) as mock:
         mock.get(_FIELDS).mock(return_value=Response(200, json={"value": []}))
         states = mock.get(_STATES)
-        states.side_effect = [Response(503), Response(200, json=_TASK_STATES)]
+        states.side_effect = [Response(503), Response(503), Response(200, json=_TASK_STATES)]
         _mock_listing(mock, [_item("Closed")])
         await src.sync(since=None, identity=None)
         assert src._default_done_state is None
         await src.sync(since=None, identity=None)
-    assert states.call_count == 2
+    assert states.call_count == 3
     assert src._default_done_state == "Closed"
 
 

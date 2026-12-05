@@ -53,3 +53,14 @@ def _no_user_config_toml(
 def config_toml(monkeypatch: pytest.MonkeyPatch) -> None:
     """Read config.toml from the config directory again (``NOTESMCP_CONFIG_DIR``)."""
     monkeypatch.setattr(config, "config_toml_path", _real_config_toml_path)
+
+
+@pytest.fixture(autouse=True)
+def _http_retries_do_not_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The one retry after a 429 or 5xx skips its wait, so a test answering 503 stays fast."""
+    from notesmcp.adapters import _http_base
+
+    async def no_wait(seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(_http_base, "_retry_sleep", no_wait)

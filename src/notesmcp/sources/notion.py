@@ -39,7 +39,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -202,10 +202,12 @@ class NotionSource(BaseSource):
                 for page in page_set:
                     await self._upsert_page(page, identity)
                     state.upserted += 1
-                if page_set and since is None:
-                    await checkpoint.advance(str(page_set[-1]["last_edited_time"]))
+                last_edited = str(page_set[-1]["last_edited_time"]) if page_set else None
+                if last_edited is not None and since is None:
+                    await checkpoint.advance(last_edited)
                 budget.spend(len(page_set))
-                if budget.exhausted:
+                # Edit times have minute precision: stop only past the minute this run began at.
+                if budget.exhausted and last_edited and is_after(last_edited, resume_from):
                     state.partial = True
                     break
             if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing
@@ -325,9 +327,7 @@ class NotionSource(BaseSource):
 
     async def _read_people(self, page_id: str) -> list[str]:
         await self._ensure_open()
-        resp = await self._client.get(f"/v1/pages/{page_id}")
-        self._client.require_ok(resp, "notion page fetch")
-        props = (resp.json() or {}).get("properties") or {}
+        props = await self._page_properties(page_id)
         people = (props.get(self._assignee_prop) or {}).get("people") or []
         return [str(p["id"]) for p in people if isinstance(p, dict) and p.get("id")]
 
@@ -395,11 +395,16 @@ class NotionSource(BaseSource):
 
     async def _read_tags(self, page_id: str) -> list[str]:
         await self._ensure_open()
-        resp = await self._client.get(f"/v1/pages/{page_id}")
-        self._client.require_ok(resp, "notion page fetch")
-        props = (resp.json() or {}).get("properties") or {}
+        props = await self._page_properties(page_id)
         tags_prop = props.get(self._tags_prop) or {}
         return _multi_select_names(tags_prop)
+
+    async def _page_properties(self, page_id: str) -> dict[str, Any]:
+        resp = await self._client.get(f"/v1/pages/{page_id}")
+        self._client.require_ok(resp, "notion page fetch")
+        body = self._client.parse_json(resp, what="notion page fetch")
+        props = body.get("properties") if isinstance(body, dict) else None
+        return props if isinstance(props, dict) else {}
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""

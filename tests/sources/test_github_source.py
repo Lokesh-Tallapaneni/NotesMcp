@@ -66,7 +66,7 @@ async def test_github_sync_refuses_when_ratelimit_zero(cache: UnifiedCache) -> N
     src = GitHubSource(cache=cache, settings=settings)
     # Force ratelimit_remaining to 0 (test-only access; the prod path drains
     # naturally via _record_rate_limit on real responses).
-    src._ratelimit_remaining = 0
+    src._client._ratelimit_remaining = 0
     result = await src.sync(since=None, identity="Lokesh-Tallapaneni")
     assert result.outcome == "failed"
     assert "rate limit" in (result.error or "").lower() or result.error in {"AdapterError"}

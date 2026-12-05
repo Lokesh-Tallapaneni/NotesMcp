@@ -120,7 +120,11 @@ async def test_settling_unlisted_tasks_is_retried_after_a_failed_run(cache: Unif
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(side_effect=fake)
         fetch = mock.get("/api/v1/tasks/task-42")
-        fetch.side_effect = [Response(500, json={}), Response(200, json=_CLOSED)]
+        fetch.side_effect = [
+            Response(500, json={}),
+            Response(500, json={}),
+            Response(200, json=_CLOSED),
+        ]
         await src.sync(since=None, identity="user-uuid-1")
         await cache.clear_sync_checkpoints("todoist")
         failed = await src.sync(since=None, identity="user-uuid-1")

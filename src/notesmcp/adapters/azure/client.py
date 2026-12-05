@@ -103,6 +103,7 @@ class _AzureClient(HttpClientBase):
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         content_type: str | None = None,
+        idempotent: bool | None = None,
     ) -> httpx.Response:
         q = dict(params or {})
         q.setdefault("api-version", _API_VERSION)
@@ -114,6 +115,7 @@ class _AzureClient(HttpClientBase):
             params=q,
             headers=headers,
             content_type=content_type,
+            idempotent=idempotent,
         )
         if not path.startswith(_ATTACHMENTS_PATH) and _is_sign_in_page(resp):
             raise AdapterError(
@@ -126,6 +128,15 @@ class _AzureClient(HttpClientBase):
 
     async def get(self, path: str, *, params: dict[str, Any] | None = None) -> httpx.Response:
         return await self._request("GET", path, params=params)
+
+    async def download_attachment(self, attachment_id: str, *, max_bytes: int) -> tuple[bytes, str]:
+        """An attachment's bytes and content type; the id must already be validated."""
+        return await self.download(
+            f"{_ATTACHMENTS_PATH}{attachment_id}",
+            max_bytes=max_bytes,
+            what="azure attachment fetch",
+            params={"api-version": _API_VERSION},
+        )
 
     async def post_json(
         self, path: str, *, json: Any, params: dict[str, Any] | None = None
@@ -195,6 +206,7 @@ class _AzureClient(HttpClientBase):
             json={"query": query},
             content_type="application/json",
             params={"$top": top} if top is not None else None,
+            idempotent=True,  # a query only reads
         )
         return [int(w["id"]) for w in body.get("workItems", [])]
 
@@ -218,9 +230,6 @@ class _AzureClient(HttpClientBase):
                     "$expand": "all",
                 },
             )
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend=self._BACKEND,
-                    message=f"batch work-item fetch failed: {resp.status_code}",
-                )
-            yield list(resp.json().get("value", []))
+            body = self.parse_json(resp, what="batch work-item fetch")
+            value = body.get("value") if isinstance(body, dict) else None
+            yield list(value) if isinstance(value, list) else []
