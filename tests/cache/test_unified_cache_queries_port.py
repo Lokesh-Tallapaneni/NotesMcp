@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import CycleError
+from notesmcp.core.errors import ConflictError, CycleError
 
 
 @pytest.fixture
@@ -179,6 +179,17 @@ async def test_replacing_provider_tags_swaps_the_set(cache: UnifiedCache) -> Non
     await cache.reconcile_provider_tags(item_id="i1", tag_ids={a})
     await cache.reconcile_provider_tags(item_id="i1", tag_ids={b})
     assert set(await cache.get_item_tag_ids("i1")) == {b}
+
+
+async def test_a_failed_provider_tag_replacement_keeps_the_old_tags(cache: UnifiedCache) -> None:
+    await _item(cache, "i1")
+    a = await cache.upsert_tag(id="a", name="a")
+    b = await cache.upsert_tag(id="b", name="b")
+    await cache.reconcile_provider_tags(item_id="i1", tag_ids={a})
+    # "b" sorts first and links before the unknown tag fails.
+    with pytest.raises(ConflictError):
+        await cache.reconcile_provider_tags(item_id="i1", tag_ids={b, "zz-no-such-tag"})
+    assert set(await cache.get_item_tag_ids("i1")) == {a}
 
 
 async def test_schema_versions_are_sorted_ints(cache: UnifiedCache) -> None:
