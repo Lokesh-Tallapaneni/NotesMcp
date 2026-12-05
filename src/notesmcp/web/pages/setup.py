@@ -8,13 +8,11 @@ from typing import Any
 
 from veloce import APIRouter, RedirectResponse, Request
 
+from notesmcp.security.middleware import resolve_master_key
+from notesmcp.security.settings_auth import login_is_loopback
 from notesmcp.services.settings import PasswordRefused, check_new_password
 from notesmcp.web import state as app_state
-from notesmcp.web.pages.settings.security import (
-    _current_master_key,
-    _login_is_loopback,
-    start_session,
-)
+from notesmcp.web.pages.settings.security import start_session
 
 router = APIRouter(tags=["setup"])
 
@@ -41,7 +39,7 @@ async def _gate(request: Request, token: str) -> Any | None:
         return RedirectResponse(url="/settings/login", status_code=303)
     if await store.password_hash() is not None:
         return RedirectResponse(url="/settings/login", status_code=303)  # already done
-    if not _login_is_loopback(request) or not _token_ok(request, token):
+    if not login_is_loopback(request) or not _token_ok(request, token):
         return app_state.templates(request).TemplateResponse(
             "settings/setup.html",
             {"request": request, "token": "", "error": None, "blocked": True},
@@ -65,7 +63,7 @@ async def setup_post(request: Request) -> Any:
         return blocked
     store = app_state.settings_store(request)
     assert store is not None  # _gate returned for a missing store
-    mk = _current_master_key(request)
+    mk = resolve_master_key(request)
     if not mk:
         # A session cookie signed with an empty key would be worthless; refuse rather than pretend.
         return await _page(

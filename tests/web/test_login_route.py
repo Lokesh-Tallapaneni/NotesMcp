@@ -73,26 +73,26 @@ def test_logout_clears_cookie() -> None:
 
 
 def test_login_backoff_math() -> None:
-    from notesmcp.web.pages import settings as sroutes
+    from notesmcp.security import settings_auth as sroutes
 
     sroutes._LOGIN_FAILURES.clear()
     now = 100.0
-    assert sroutes._login_retry_after("9.9.9.9", now) == 0.0
-    sroutes._login_record_failure("9.9.9.9", now)
-    assert 0 < sroutes._login_retry_after("9.9.9.9", now) <= 1.0
-    sroutes._login_record_failure("9.9.9.9", now)
-    assert sroutes._login_retry_after("9.9.9.9", now) == 2.0
+    assert sroutes.login_retry_after("9.9.9.9", now) == 0.0
+    sroutes.record_login_failure("9.9.9.9", now)
+    assert 0 < sroutes.login_retry_after("9.9.9.9", now) <= 1.0
+    sroutes.record_login_failure("9.9.9.9", now)
+    assert sroutes.login_retry_after("9.9.9.9", now) == 2.0
     for _ in range(10):
-        sroutes._login_record_failure("9.9.9.9", now)
-    assert sroutes._login_retry_after("9.9.9.9", now) == sroutes._LOGIN_BACKOFF_CAP_SECS
-    sroutes._login_clear("9.9.9.9")
-    assert sroutes._login_retry_after("9.9.9.9", now) == 0.0
+        sroutes.record_login_failure("9.9.9.9", now)
+    assert sroutes.login_retry_after("9.9.9.9", now) == sroutes.LOGIN_BACKOFF_CAP_SECS
+    sroutes.clear_login_failures("9.9.9.9")
+    assert sroutes.login_retry_after("9.9.9.9", now) == 0.0
 
 
 def test_login_loopback_never_throttled() -> None:
     from types import SimpleNamespace
 
-    from notesmcp.web.pages import settings as sroutes
+    from notesmcp.security import settings_auth as sroutes
 
     def req(host: str | None) -> SimpleNamespace:
         client = SimpleNamespace(host=host) if host is not None else None
@@ -100,9 +100,9 @@ def test_login_loopback_never_throttled() -> None:
 
     # A caller with no peer info gets no blank check on the login backoff.
     for ip in ("127.0.0.1", "::1", "localhost", "testclient"):
-        assert sroutes._login_is_loopback(req(ip))
-    assert not sroutes._login_is_loopback(req(None))
-    assert not sroutes._login_is_loopback(req("203.0.113.7"))
+        assert sroutes.login_is_loopback(req(ip))
+    assert not sroutes.login_is_loopback(req(None))
+    assert not sroutes.login_is_loopback(req("203.0.113.7"))
 
 
 def test_the_login_page_uses_the_current_design_not_the_legacy_shell(client: TestClient) -> None:

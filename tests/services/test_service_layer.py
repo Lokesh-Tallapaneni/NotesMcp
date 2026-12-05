@@ -124,6 +124,37 @@ def test_services_do_not_import_the_web_layer() -> None:
     assert offenders == []
 
 
+def _imported_modules(path: Path) -> list[str]:
+    found: list[str] = []
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom) and n.module:
+            found.append(n.module)
+        elif isinstance(n, ast.Import):
+            found += [a.name for a in n.names]
+    return found
+
+
+def _api_imports_of_pages(root: Path) -> list[str]:
+    return [
+        f"{f.name}:{module}"
+        for f in sorted((root / "api").rglob("*.py"))
+        for module in _imported_modules(f)
+        if module.startswith("notesmcp.web.pages")
+    ]
+
+
+def test_api_routes_never_import_the_page_modules() -> None:
+    assert _api_imports_of_pages(WEB_ROOT) == []
+
+
+def test_the_page_import_guard_catches_a_violation(tmp_path: Path) -> None:
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "x.py").write_text(
+        "def f():\n    from notesmcp.web.pages.settings.security import y\n", encoding="utf-8"
+    )
+    assert _api_imports_of_pages(tmp_path) == ["x.py:notesmcp.web.pages.settings.security"]
+
+
 def test_the_cache_guard_catches_a_violation(tmp_path: Path) -> None:
     bad = tmp_path / "route.py"
     bad.write_text(

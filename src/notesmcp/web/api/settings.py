@@ -16,6 +16,7 @@ from veloce import APIRouter, Body, Depends, Request
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.security.middleware import resolve_master_key
 from notesmcp.security.scope import KINDS, require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
@@ -32,7 +33,6 @@ from notesmcp.services.settings import (
 )
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator, needs_scope
-from notesmcp.web.pages.settings.security import _current_master_key
 from notesmcp.web.schemas import (
     ApiKeyRowResponse,
     ApiKeysResponse,
@@ -436,7 +436,7 @@ async def settings_password_set(
             current=current,
             new_password=new_password,
             confirm=confirm,
-            master_key=_current_master_key(request),
+            master_key=resolve_master_key(request),
         )
     except PasswordRefused as refused:
         raise ValidationError(field=refused.field, reason=refused.reason) from refused
@@ -469,7 +469,7 @@ async def settings_master_key_rotate(
     try:
         master_key = await rotate_master_key(
             store,
-            existing=_current_master_key(request),
+            existing=resolve_master_key(request),
             current=current,
             new_key=new_key,
             confirm=confirm,
