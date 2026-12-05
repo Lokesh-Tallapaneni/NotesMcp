@@ -76,3 +76,11 @@ class AttachmentsMixin:
         conn = self._require_conn()
         cur = await conn.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
         return cur.rowcount > 0
+
+    async def list_all_attachments(self) -> list[dict[str, Any]]:
+        """Every attachment row of every item, oldest first (for the export)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            f"SELECT {_COLUMNS} FROM attachments ORDER BY created_at, id"
+        ) as cur:
+            return [dict(r) async for r in cur]
