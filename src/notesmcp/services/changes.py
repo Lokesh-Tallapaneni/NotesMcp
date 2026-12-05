@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import Actor, is_agent
+from notesmcp.security.scope import Actor
 from notesmcp.services.types import WriteService
 
 
@@ -26,13 +26,6 @@ async def record_refused_write(
     request_id: str | None,
 ) -> None:
     """Log that a key was refused a write to an item; an id that does not exist is not logged."""
-    if await agg.cache.get_item_row(item_id) is None:
-        return
-    await agg.cache.record_item_change(
-        item_id=item_id,
-        op=f"refused:{op}:{needed}",
-        actor_prefix=actor.prefix,
-        actor_label=actor.label,
-        request_id=request_id,
-        by_agent=is_agent(actor),
+    await agg.cache.record_refusal(
+        item_id=item_id, op=op, needed=needed, actor=actor, request_id=request_id
     )

@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import ipaddress
 import logging
+import weakref
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
@@ -15,6 +16,10 @@ from notesmcp.security.middleware import ip_allowed
 from notesmcp.security.settings_store import AppSettings
 
 logger = logging.getLogger(__name__)
+
+_rotation_locks: weakref.WeakKeyDictionary[CredentialStore, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 # Shown when a rotation is refused because the environment supplies the key.
@@ -105,17 +110,21 @@ async def rotate_master_key(
         existing, current=current, new_key=new_key, confirm=confirm, source=source
     )
     store_rotated = False
-    try:
-        stage_rotation(new_key=cleaned)
-        rotated = await store.rotate_master_key(new_key=cleaned)
-        store_rotated = True
-        path = commit_rotation()
-    except BaseException:
+    # Rotations share master.key.new, so stage, re-encrypt and swap run one rotation at a time.
+    async with _rotation_locks.setdefault(store, asyncio.Lock()):
         try:
-            await asyncio.shield(reconcile_staged_rotation(store, promote_when_empty=store_rotated))
-        except Exception:
-            logger.exception("master_key_rotation_reconcile_failed")
-        raise
+            stage_rotation(new_key=cleaned)
+            rotated = await store.rotate_master_key(new_key=cleaned)
+            store_rotated = True
+            path = commit_rotation()
+        except BaseException:
+            try:
+                await asyncio.shield(
+                    reconcile_staged_rotation(store, promote_when_empty=store_rotated)
+                )
+            except Exception:
+                logger.exception("master_key_rotation_reconcile_failed")
+            raise
     logger.info(
         "master_key_rotated", extra={"path": str(path), "credentials_re_encrypted": rotated}
     )

@@ -59,6 +59,9 @@ _BACKEND = SourceName.TODOIST.value
 # Pull projects alongside items so the dashboard's projects panel populates and
 # each task gets a project_id matching its Todoist project.
 _RESOURCE_TYPES = ["items", "projects"]
+# Sync API command error codes: the object does not exist, or an argument was rejected.
+_NOT_FOUND_CODES = frozenset({22, 25})
+_INVALID_ARGUMENT_CODES = frozenset({8, 15, 28})
 
 
 @dataclass(slots=True)
@@ -402,12 +405,19 @@ class TodoistSource(BaseSource):
         return task
 
     async def _run_command(self, kind: str, args: dict[str, Any]) -> None:
-        """Run one sync API command; any status but ``ok`` raises ``AdapterError``."""
+        """Run one sync API command; a missing object or a rejected argument is the caller's."""
         command_id = str(uuid.uuid4())
         body = await self._client.sync(commands=[{"type": kind, "uuid": command_id, "args": args}])
         status = (body.get("sync_status") or {}).get(command_id)
-        if status != "ok":
-            raise AdapterError(backend=_BACKEND, message=f"todoist {kind} failed: {status!r}")
+        if status == "ok":
+            return
+        code = status.get("error_code") if isinstance(status, dict) else None
+        reason = str(status.get("error") or "") if isinstance(status, dict) else ""
+        if code in _NOT_FOUND_CODES:
+            raise NotFoundError(f"todoist {kind}: {reason}")
+        if code in _INVALID_ARGUMENT_CODES:
+            raise ValidationError(field="payload", reason=f"todoist {kind}: {reason}")
+        raise AdapterError(backend=_BACKEND, message=f"todoist {kind} failed: {status!r}")
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
@@ -524,22 +534,22 @@ class TodoistSource(BaseSource):
         """
         rows = await self._cache.list_project_rows(source=self.name)
         by_external = {str(r["external_id"]): str(r["id"]) for r in rows}
-        fresh: dict[str, str] = {}
-        for p in projects:
-            if p.get("is_deleted"):
-                continue
-            td_id = str(p.get("id") or "")
-            if not td_id:
-                continue
-            internal = by_external.get(td_id) or str(new_project_id())
+        listed = [p for p in projects if not p.get("is_deleted") and p.get("id")]
+        # Ids first, so a sub-project listed before its parent still finds it.
+        fresh = {
+            str(p["id"]): by_external.get(str(p["id"])) or str(new_project_id()) for p in listed
+        }
+        for p in listed:
+            td_id = str(p["id"])
+            parent = p.get("parent_id")
             await self._cache.upsert_project(
-                id=internal,
+                id=fresh[td_id],
                 source=self.name,
                 external_id=td_id,
                 name=str(p.get("name") or td_id),
+                parent_id=fresh.get(str(parent)) if parent else None,
                 archived=bool(p.get("is_archived")),
             )
-            fresh[td_id] = internal
         self._project_id_map = fresh
 
 

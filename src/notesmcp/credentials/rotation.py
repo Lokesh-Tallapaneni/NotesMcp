@@ -11,8 +11,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from notesmcp.core.errors import ConfigError, CredentialsUnreadableError
-from notesmcp.credentials.crypto import decrypt
+from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.master_key import _read_file, _staged_path
 from notesmcp.credentials.store import CredentialStore
 
@@ -21,24 +20,10 @@ logger = logging.getLogger(__name__)
 RotationState = Literal["normal", "not_committed", "promoted", "empty_discarded", "empty_promoted"]
 
 
-async def _stored_ciphertexts(store: CredentialStore) -> list[bytes]:
-    async with (
-        store._cache.connect() as conn,
-        conn.execute("SELECT value_encrypted FROM credentials ORDER BY source, key") as cur,
-    ):
-        return [bytes(row[0]) for row in await cur.fetchall()]
-
-
-def _reads_any(ciphertexts: list[bytes], key: str | None) -> bool:
+async def _reads_any(store: CredentialStore, key: str | None) -> bool:
     if not key:
         return False
-    for ciphertext in ciphertexts:
-        try:
-            decrypt(ciphertext, master_key=key)
-        except (CredentialsUnreadableError, ValueError):
-            continue
-        return True
-    return False
+    return await store.any_readable_with(key)
 
 
 async def reconcile_staged_rotation(
@@ -58,12 +43,11 @@ async def reconcile_staged_rotation(
     if not staged_path.exists():
         state = "normal"
     else:
-        ciphertexts = await _stored_ciphertexts(store)
-        if not ciphertexts:
+        if not await store.has_credentials():
             state = "empty_promoted" if promote_when_empty else "empty_discarded"
-        elif _reads_any(ciphertexts, _read_file(live_path)):
+        elif await _reads_any(store, _read_file(live_path)):
             state = "not_committed"
-        elif _reads_any(ciphertexts, _read_file(staged_path)):
+        elif await _reads_any(store, _read_file(staged_path)):
             state = "promoted"
         else:
             logger.error(

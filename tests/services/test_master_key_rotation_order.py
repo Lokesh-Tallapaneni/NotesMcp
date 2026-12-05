@@ -142,6 +142,40 @@ async def test_cancelling_between_commit_and_swap_keeps_the_credentials_readable
     assert mk.read_existing() == "new-key"
 
 
+async def test_two_concurrent_rotations_leave_a_key_that_reads_the_credentials(
+    tmp_path: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache, store = await _store_with_secret(tmp_path)
+    first_staged, release_first = asyncio.Event(), asyncio.Event()
+    rotate_in_database = store.rotate_master_key
+
+    async def hold_the_first(*, new_key: str) -> int:
+        if new_key == "key-a":
+            first_staged.set()
+            await release_first.wait()
+        return await rotate_in_database(new_key=new_key)
+
+    async def rotate_to(key: str) -> None:
+        await rotate_master_key(
+            store, existing="old-key", current="old-key", new_key=key, confirm=key
+        )
+
+    monkeypatch.setattr(store, "rotate_master_key", hold_the_first)
+    first = asyncio.create_task(rotate_to("key-a"))
+    try:
+        await first_staged.wait()
+        # The second rotation runs while the first sits between staging and re-encrypting.
+        second = asyncio.create_task(rotate_to("key-b"))
+        await asyncio.wait({second}, timeout=0.5)
+        release_first.set()
+        await asyncio.gather(first, second)
+        assert mk.read_existing() == "key-b"
+        assert not (config_dir / "master.key.new").exists()
+    finally:
+        await cache.close()
+    assert await _readable_after_restart(tmp_path)
+
+
 async def test_a_failed_re_encryption_keeps_the_old_key_live(
     tmp_path: Path, config_dir: Path
 ) -> None:

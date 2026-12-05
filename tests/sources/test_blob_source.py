@@ -305,3 +305,91 @@ async def test_blob_sync_whose_items_field_is_not_a_list_fails(cache: UnifiedCac
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "failed"
+
+
+def _full_document() -> dict[str, Any]:
+    stamp = "2026-06-01T00:00:00+00:00"
+    blocker = {**_item_row(id="I1", title="Blocker"), "project_id": "P2", "tag_ids": ["T1"]}
+    blocked = {**_item_row(id="I2", title="Blocked"), "tag_ids": ["T1", "T2"]}
+    return {
+        "version": 1,
+        "items": [blocker, blocked],
+        "projects": [
+            {
+                "id": "P1",
+                "name": "Work",
+                "parent_id": None,
+                "archived": 0,
+                "created_at": stamp,
+                "updated_at": stamp,
+            },
+            {
+                "id": "P2",
+                "name": "API",
+                "parent_id": "P1",
+                "archived": 0,
+                "created_at": stamp,
+                "updated_at": stamp,
+            },
+        ],
+        "tags": [{"id": "T1", "name": "urgent"}, {"id": "T2", "name": "home"}],
+        "dependencies": [{"blocker_id": "I1", "blocked_id": "I2"}],
+    }
+
+
+async def test_blob_sync_keeps_the_files_projects_tags_and_dependencies(
+    cache: UnifiedCache,
+) -> None:
+    src = BlobSource(cache=cache, settings=Settings(), store=FakeBlobStore(_full_document()))
+    assert (await src.sync(since=None, identity=None)).outcome == "ok"
+
+    projects = {p["external_id"]: p for p in await cache.list_project_rows(source="blob")}
+    assert projects["P1"]["name"] == "Work"
+    assert projects["P2"]["parent_id"] == projects["P1"]["id"]
+    rows = {r["external_id"]: r for r in await cache.find_item_rows(source="blob")}
+    assert rows["I1"]["project_id"] == projects["P2"]["id"]
+    assert rows["I2"]["project_id"] is None
+    names = await cache.get_tag_names_for_items([rows["I1"]["id"], rows["I2"]["id"]])
+    assert names == {rows["I1"]["id"]: ["urgent"], rows["I2"]["id"]: ["home", "urgent"]}
+    assert await cache.list_blockers(item_id=rows["I2"]["id"]) == [rows["I1"]["id"]]
+
+
+async def test_blob_resync_follows_the_file_for_tags_and_dependencies(
+    cache: UnifiedCache,
+) -> None:
+    doc = _full_document()
+    store = FakeBlobStore(doc)
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    await src.sync(since=None, identity=None)
+    doc["items"][1]["tag_ids"] = []
+    doc["dependencies"] = []
+    await src.sync(since=None, identity=None)
+
+    rows = {r["external_id"]: r for r in await cache.find_item_rows(source="blob")}
+    assert await cache.get_tag_names_for_items([rows["I2"]["id"]]) == {}
+    assert await cache.list_blockers(item_id=rows["I2"]["id"]) == []
+    project_ids = {p["id"] for p in await cache.list_project_rows(source="blob")}
+    assert rows["I1"]["project_id"] in project_ids
+
+
+@pytest.mark.parametrize(
+    ("where", "change"),
+    [
+        ("item project", lambda d: d["items"][0].update(project_id="P-missing")),
+        ("item tag", lambda d: d["items"][0].update(tag_ids=["T-missing"])),
+        ("project parent", lambda d: d["projects"][1].update(parent_id="P-missing")),
+        ("project cycle", lambda d: d["projects"][0].update(parent_id="P2")),
+        ("dependency", lambda d: d["dependencies"].append({"blocker_id": "X", "blocked_id": "I2"})),
+        ("tag name", lambda d: d["tags"][0].update(name="")),
+    ],
+)
+async def test_blob_sync_with_a_dangling_reference_fails_before_writing_anything(
+    cache: UnifiedCache, where: str, change: Any
+) -> None:
+    doc = _full_document()
+    change(doc)
+    src = BlobSource(cache=cache, settings=Settings(), store=FakeBlobStore(doc))
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "failed", where
+    assert await cache.find_item_rows(source="blob", include_archived=True) == []
+    assert await cache.list_project_rows(source="blob") == []

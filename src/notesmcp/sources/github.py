@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
+from notesmcp.adapters._http_errors import extract_error_message
 from notesmcp.adapters.github.client import github_auth_headers, parse_github_rate_limit
 from notesmcp.aggregator.provider import (
     Comment,
@@ -926,6 +927,8 @@ def _failure_summary(failed: Mapping[str, str]) -> str:
 
 def _require_2xx(resp: httpx.Response, what: str) -> None:
     """A write succeeded only on 2xx; a 3xx (renamed or transferred repository) is a failure."""
+    if resp.status_code == 422:
+        raise ValidationError(field="payload", reason=f"{what}: {extract_error_message(resp)}")
     if not 200 <= resp.status_code < 300:
         location = resp.headers.get("Location")
         moved = f" (moved to {location})" if location and 300 <= resp.status_code < 400 else ""

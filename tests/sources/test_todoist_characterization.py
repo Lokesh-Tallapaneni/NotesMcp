@@ -135,6 +135,18 @@ async def test_an_archived_project_is_cached_as_archived(cache: UnifiedCache) ->
     assert row["archived"] == 1
 
 
+async def test_a_sub_project_keeps_its_parent(cache: UnifiedCache) -> None:
+    # The child is listed before its parent, as Todoist does not promise an order.
+    child = {"id": "proj-2", "name": "API", "parent_id": "proj-1"}
+    parent = {"id": "proj-1", "name": "Work", "parent_id": None}
+    orphan = {"id": "proj-3", "name": "Lost", "parent_id": "proj-deleted"}
+    await _sync(_source(cache), [_TASK], [child, parent, orphan])
+    rows = {r["external_id"]: r for r in await cache.list_project_rows(source="todoist")}
+    assert rows["proj-2"]["parent_id"] == rows["proj-1"]["id"]
+    assert rows["proj-1"]["parent_id"] is None
+    assert rows["proj-3"]["parent_id"] is None
+
+
 async def test_a_subtask_is_not_a_blocking_dependency(cache: UnifiedCache) -> None:
     parent = {**_TASK, "id": "task-1", "content": "Parent"}
     sub = {**_TASK, "id": "task-2", "content": "Sub", "parent_id": "task-1"}
