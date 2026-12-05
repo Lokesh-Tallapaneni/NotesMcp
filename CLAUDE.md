@@ -47,7 +47,7 @@ Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, 
 - **Unified cache** (`cache/unified.py`, migrations in `cache/migrations/`) — single SQLite DB holding all sources' items plus credentials, api_keys, app_settings, agent messaging, FTS.
 - **Security** (`security/`, `credentials/`) — master key (env → `master.key` file → generated) encrypts credentials (Fernet); API-key middleware gates `/api/v1/*` and `/mcp` (loopback bypasses); `NOTESMCP_DISABLE_GATING=1` is the lockout escape hatch.
 
-Source selection: `NOTESMCP_SOURCES` (comma list) wins; legacy `NOTESMCP_STORAGE_BACKEND` is mapped (`sqlite`/`postgres` → `local`, blob → concrete store) and setting both raises `ConfigError`. Config precedence: defaults → `config.toml` → `.env` → `NOTESMCP_*` env.
+Source selection: `NOTESMCP_SOURCES` (comma list) wins; legacy `NOTESMCP_STORAGE_BACKEND` is mapped (`sqlite`/`postgres` → `local`, blob → concrete store) and setting both raises `ConfigError`. Config precedence: defaults → `<config dir>/config.toml` (`NOTESMCP_CONFIG_DIR`, beside `master.key`; a bad file is a `ConfigError`) → `.env` in the working directory → `NOTESMCP_*` env. Tests never read the developer's `config.toml`; the `config_toml` fixture turns it back on.
 
 Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default: this computer's zone, UTC when it cannot be found) through `LocalDay` (`core/clock.py`; `agg.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
 

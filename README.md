@@ -24,7 +24,10 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 
 ## Configuration
 
-Settings load (later wins): defaults → `~/.config/notesmcp/config.toml` (or `%APPDATA%\notesmcp\config.toml`) → `.env` in CWD → `NOTESMCP_*` env vars.
+Settings load (later wins): defaults → `config.toml` in the config directory → `.env` in the current working directory → `NOTESMCP_*` env vars.
+
+- The config directory is `NOTESMCP_CONFIG_DIR` when set, otherwise `~/.config/notesmcp` on Linux, `~/Library/Application Support/notesmcp` on macOS and `%LOCALAPPDATA%\notesmcp` on Windows (`master.key` lives there too). Keys in `config.toml` are the setting names in lower case without the prefix, for example `web_port = 9000` or `timezone = "Asia/Kolkata"`. A missing file is fine; a file that is not valid TOML, an unknown key or a value of the wrong type stops startup with an error naming the file.
+- `NOTESMCP_CONFIG_DIR`, `NOTESMCP_MASTER_KEY`, `NOTESMCP_TRUSTED_PROXIES` and `NOTESMCP_DISABLE_GATING` are read from the environment only.
 
 Common values:
 
