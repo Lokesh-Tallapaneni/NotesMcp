@@ -13,6 +13,7 @@ own 0x80 version), so 0x01 cannot collide with a legacy token.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from functools import lru_cache
 from typing import Final
@@ -43,6 +44,11 @@ def derive_key(master_key: str) -> bytes:
     if not master_key:
         raise CredentialsLockedError("master_key is empty")
     return _derive_key_cached(master_key)
+
+
+async def derive_key_off_loop(master_key: str) -> None:
+    """Derive (and cache) the key in a worker thread so later encrypt/decrypt calls are cheap."""
+    await asyncio.to_thread(derive_key, master_key)
 
 
 @lru_cache(maxsize=4)
@@ -81,4 +87,4 @@ def decrypt(ciphertext: bytes, *, master_key: str) -> str:
         raise CredentialsUnreadableError("ciphertext could not be decrypted") from e
 
 
-__all__ = ["decrypt", "derive_key", "encrypt"]
+__all__ = ["decrypt", "derive_key", "derive_key_off_loop", "encrypt"]

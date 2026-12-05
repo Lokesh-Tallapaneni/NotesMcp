@@ -70,11 +70,15 @@ def _phone_flow(server: Server) -> dict[str, Any]:
     return out
 
 
+async def _phone_addresses() -> list[str]:
+    return ["192.0.2.55"]
+
+
 @pytest.fixture
 def listens_everywhere(monkeypatch: pytest.MonkeyPatch) -> None:
     """A server bound to every interface with one LAN address, set before the server is built."""
     monkeypatch.setenv("NOTESMCP_WEB_HOST", "0.0.0.0")
-    monkeypatch.setattr("notesmcp.services.connect_phone.local_addresses", lambda: ["192.0.2.55"])
+    monkeypatch.setattr("notesmcp.services.connect_phone.local_addresses", _phone_addresses)
 
 
 async def test_s07_connect_a_phone_shows_a_qr_code_and_a_person_key(

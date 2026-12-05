@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import CredentialsLockedError, CredentialsUnreadableError
-from notesmcp.credentials.crypto import decrypt, encrypt
+from notesmcp.credentials.crypto import decrypt, derive_key_off_loop, encrypt
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -30,6 +30,7 @@ class CredentialStore:
         # then attempt to decrypt rows that are already encrypted under
         # caller A's new key.
         self._rotation_lock = asyncio.Lock()
+        self._derived_for: str | None = None
 
     @property
     def is_locked(self) -> bool:
@@ -40,8 +41,16 @@ class CredentialStore:
             raise CredentialsLockedError("master key not configured")
         return self._master_key
 
-    async def set(self, source: str, key: str, value: str) -> None:
+    async def _ready_key(self) -> str:
+        """The current key, its PBKDF2 derivation done off the event loop on first use."""
         mk = self._require_key()
+        if mk != self._derived_for:
+            await derive_key_off_loop(mk)
+            self._derived_for = mk
+        return mk
+
+    async def set(self, source: str, key: str, value: str) -> None:
+        mk = await self._ready_key()
         ct = encrypt(value, master_key=mk)
         now = datetime.now(UTC).isoformat()
         async with self._cache.connect() as conn:
@@ -55,7 +64,7 @@ class CredentialStore:
             )
 
     async def get(self, source: str, key: str) -> str | None:
-        mk = self._require_key()
+        mk = await self._ready_key()
         async with (
             self._cache.connect() as conn,
             conn.execute(
@@ -90,7 +99,7 @@ class CredentialStore:
         A field saved under another master key reads as not saved (and is logged by name, never by
         value), so a Settings page can still show the source and let it be entered again.
         """
-        mk = self._require_key()
+        mk = await self._ready_key()
         async with (
             self._cache.connect() as conn,
             conn.execute(
@@ -110,7 +119,7 @@ class CredentialStore:
         return readable
 
     async def list_for(self, source: str) -> dict[str, str]:
-        mk = self._require_key()
+        mk = await self._ready_key()
         async with (
             self._cache.connect() as conn,
             conn.execute(
@@ -136,6 +145,8 @@ class CredentialStore:
             conn.execute("SELECT value_encrypted FROM credentials ORDER BY source, key") as cur,
         ):
             ciphertexts = [bytes(row[0]) for row in await cur.fetchall()]
+        if ciphertexts:
+            await derive_key_off_loop(master_key)
         for ciphertext in ciphertexts:
             try:
                 decrypt(ciphertext, master_key=master_key)
@@ -160,7 +171,8 @@ class CredentialStore:
         if not new_key:
             raise ValueError("new master key must be non-empty")
         async with self._rotation_lock:
-            old = self._require_key()
+            old = await self._ready_key()
+            await derive_key_off_loop(new_key)
             async with self._cache.transaction() as conn:
                 # ORDER BY pins the per-row update sequence so the rollback
                 # behaviour stays deterministic across SQLite versions and
