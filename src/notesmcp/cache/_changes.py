@@ -142,8 +142,11 @@ class ChangesMixin(CacheHost):
         self._announce_change(item_id, op, actor_label, by_agent)
         self._change_writes += 1
         if self._change_writes % 200 == 0:
+            # A change still waiting in Review (same test as the review queue) stays until reviewed.
             await conn.execute(
-                "DELETE FROM item_changes WHERE at < ?", ((now - timedelta(days=90)).isoformat(),)
+                "DELETE FROM item_changes WHERE at < ? AND NOT (reviewed_at IS NULL "
+                f"AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG})",
+                ((now - timedelta(days=90)).isoformat(),),
             )
 
     async def record_refusal(

@@ -55,6 +55,31 @@ async def test_old_entries_go_on_the_next_prune_and_recent_ones_stay(cache: Unif
     assert "recent" in kept
 
 
+async def test_an_old_agent_change_nobody_reviewed_is_kept(cache: UnifiedCache) -> None:
+    for item in ("agent-unreviewed", "agent-reviewed"):
+        await cache.record_item_change(
+            item_id=item,
+            op="update_item",
+            actor_prefix="a",
+            actor_label="agent",
+            request_id=None,
+            by_agent=True,
+            diff={"title": ["before", "after"]},
+        )
+    async with cache.connect() as conn:
+        await conn.execute(
+            "UPDATE item_changes SET reviewed_at = ? WHERE item_id = 'agent-reviewed'",
+            (datetime.now(UTC).isoformat(),),
+        )
+    await _backdate(cache, "agent-unreviewed", 120)
+    await _backdate(cache, "agent-reviewed", 120)
+    for n in range(200):
+        await _log(cache, f"filler{n}")
+    kept = await _items(cache)
+    assert "agent-unreviewed" in kept
+    assert "agent-reviewed" not in kept
+
+
 async def test_nothing_is_pruned_before_the_200th_write(cache: UnifiedCache) -> None:
     await _log(cache, "old")
     await _backdate(cache, "old", 400)
