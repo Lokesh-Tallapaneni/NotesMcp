@@ -179,6 +179,7 @@ async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     settings.log_timezone()
+    settings.log_config_files()
     service, master_key = await build_service(settings)
     try:
         maybe_start_stdio_sync(service, settings)
@@ -249,6 +250,7 @@ def _run_web() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
     settings.log_timezone()
+    settings.log_config_files()
 
     async def _serve() -> None:
         # Build adapter + service inside the running event loop so

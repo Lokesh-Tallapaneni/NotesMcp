@@ -645,3 +645,31 @@ def test_a_bad_config_toml_fails_loudly_naming_the_file(
     assert str(path) in message
     assert named in message
     assert "12345" not in message
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_startup_log_names_the_config_files_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    toml = _config_dir(monkeypatch, tmp_path, "web_port = 9001\n")
+    (tmp_path / ".env").write_text("NOTESMCP_API_KEY=nmcp_secret_value\n", encoding="utf-8")
+    with caplog.at_level("INFO", logger="notesmcp.config"):
+        Settings().log_config_files()
+    assert str(toml) in caplog.text
+    assert str((tmp_path / ".env").resolve()) in caplog.text
+    assert "nmcp_secret_value" not in caplog.text
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_startup_log_says_when_no_config_file_is_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, None)
+    with caplog.at_level("INFO", logger="notesmcp.config"):
+        Settings().log_config_files()
+    assert "config.toml: none" in caplog.text
+    assert ".env: none" in caplog.text

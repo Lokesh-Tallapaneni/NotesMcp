@@ -366,6 +366,16 @@ class Settings(BaseSettings):
                 "from NOTESMCP_TIMEZONE" if self._timezone_source == "setting" else "this computer",
             )
 
+    def log_config_files(self) -> None:
+        """Say once, at startup, which config.toml and .env were read (paths only, never values)."""
+        toml = config_toml_path()
+        env_file = Path(str(self.model_config.get("env_file") or ".env")).resolve()
+        logger.info(
+            "config_files: config.toml: %s, .env: %s",
+            toml if toml.is_file() else f"none (looked for {toml})",
+            env_file if env_file.is_file() else f"none (looked for {env_file})",
+        )
+
     @model_validator(mode="after")
     def _display_follows_server_timezone(self) -> Settings:
         # Dates are shown in the zone that decides the calendar day unless a display zone is set

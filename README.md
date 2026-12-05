@@ -27,6 +27,7 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 Settings load (later wins): defaults → `config.toml` in the config directory → `.env` in the current working directory → `NOTESMCP_*` env vars.
 
 - The config directory is `NOTESMCP_CONFIG_DIR` when set, otherwise `~/.config/notesmcp` on Linux, `~/Library/Application Support/notesmcp` on macOS and `%LOCALAPPDATA%\notesmcp` on Windows (`master.key` lives there too). Keys in `config.toml` are the setting names in lower case without the prefix, for example `web_port = 9000` or `timezone = "Asia/Kolkata"`. A missing file is fine; a file that is not valid TOML, an unknown key or a value of the wrong type stops startup with an error naming the file.
+- `.env` is read from the directory the process starts in. An MCP client that spawns `notesmcp` chooses that directory, so a stdio server reads whatever `.env` sits in the client's directory, or none. Put settings for stdio sessions in `config.toml` or in the client's `env` block. At startup the log names the `config.toml` and `.env` files it read (paths only).
 - `NOTESMCP_CONFIG_DIR`, `NOTESMCP_MASTER_KEY`, `NOTESMCP_TRUSTED_PROXIES` and `NOTESMCP_DISABLE_GATING` are read from the environment only.
 
 Common values:
