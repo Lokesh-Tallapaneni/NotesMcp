@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import contextlib
 import logging
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Final
 
@@ -9,6 +9,7 @@ import httpx
 
 from notesmcp.adapters._http_base import HttpClientBase
 from notesmcp.adapters._http_errors import safe_json_dict
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
 
 logger = logging.getLogger(__name__)
@@ -29,19 +30,8 @@ def github_auth_headers(token: str) -> dict[str, str]:
     }
 
 
-def parse_github_rate_limit(headers: httpx.Headers) -> tuple[int | None, datetime | None]:
-    """Remaining requests and reset time from a response; each is None when absent or malformed."""
-    remaining: int | None = None
-    resets_at: datetime | None = None
-    with contextlib.suppress(KeyError, ValueError):
-        remaining = int(headers["X-RateLimit-Remaining"])
-    with contextlib.suppress(KeyError, ValueError, OverflowError, OSError):
-        resets_at = datetime.fromtimestamp(int(headers["X-RateLimit-Reset"]), tz=UTC)
-    return remaining, resets_at
-
-
 class _GitHubClient(HttpClientBase):
-    """Async httpx wrapper for the GitHub REST API."""
+    """Async httpx wrapper for the GitHub REST API; ``owner``/``repo`` only pick the auth probe."""
 
     _BACKEND: ClassVar[str] = "github"
     _DISPLAY_NAME: ClassVar[str] = "GitHub"
@@ -50,13 +40,15 @@ class _GitHubClient(HttpClientBase):
         self,
         *,
         token: str,
-        owner: str,
-        repo: str,
+        owner: str = "",
+        repo: str = "",
         request_timeout: float = 30.0,
+        clock: Clock = utc_now,
     ) -> None:
         super().__init__(
             base_url=_BASE_URL,
             timeout=httpx.Timeout(10.0, read=request_timeout),
+            clock=clock,
         )
         self._token = token
         self._owner = owner
@@ -87,8 +79,8 @@ class _GitHubClient(HttpClientBase):
         return f"/repos/{self._owner}/{self._repo}"
 
     def _parse_rate_limit_reset(self, raw: str) -> str:
-        ts = int(raw)
-        return datetime.fromtimestamp(ts, tz=UTC).isoformat()
+        reset = self._reset_wallclock(raw)
+        return reset.isoformat() if reset is not None else raw
 
     def _reset_wallclock(self, raw: str) -> datetime | None:
         try:
@@ -144,39 +136,36 @@ class _GitHubClient(HttpClientBase):
     async def delete(self, path: str) -> httpx.Response:
         return await self._request("DELETE", path)
 
+    async def iter_pages(
+        self, path: str, *, params: dict[str, Any] | None = None
+    ) -> AsyncIterator[list[Any]]:
+        """Yield one page at a time, following ``Link: rel="next"`` (nothing is accumulated)."""
+        next_url: str | None = path
+        next_params = params
+        while next_url is not None:
+            resp = await self._request("GET", next_url, params=next_params)
+            body = self.parse_json(resp, what=next_url)
+            if not isinstance(body, list):
+                raise AdapterError(
+                    backend=self._BACKEND, message=f"expected list response from {next_url}"
+                )
+            yield body
+            next_url = parse_next_link(resp.headers.get("Link"))
+            next_params = None  # follow-up URL already carries query
+
     async def get_paginated(
         self,
         path: str,
         *,
         params: dict[str, Any] | None = None,
         per_page: int = 100,
-    ) -> list[dict[str, Any]]:
-        """GET all pages by following Link: rel="next".
-
-        Caller may pass an absolute URL in `path` for follow-up pages, but the
-        initial call should pass a relative path. Each page must be a JSON array.
-        """
+    ) -> list[Any]:
+        """Every page of a list endpoint, in order."""
         q = dict(params or {})
         q.setdefault("per_page", per_page)
-        results: list[dict[str, Any]] = []
-        next_url: str | None = path
-        next_params: dict[str, Any] | None = q
-        while next_url is not None:
-            resp = await self._request("GET", next_url, params=next_params)
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend=self._BACKEND,
-                    message=f"unexpected status {resp.status_code} for {next_url}",
-                )
-            body = resp.json()
-            if not isinstance(body, list):
-                raise AdapterError(
-                    backend=self._BACKEND,
-                    message=f"expected list response from {next_url}",
-                )
-            results.extend(body)
-            next_url = _parse_next_link(resp.headers.get("Link"))
-            next_params = None  # follow-up URL already carries query
+        results: list[Any] = []
+        async for page in self.iter_pages(path, params=q):
+            results.extend(page)
         return results
 
     async def get_with_etag(
@@ -186,25 +175,17 @@ class _GitHubClient(HttpClientBase):
         etag: str | None = None,
         params: dict[str, Any] | None = None,
     ) -> tuple[int, str | None, Any]:
-        """Conditional GET. Returns (status, new_etag, body).
-
-        On 304, body is None. On 200, body is the decoded JSON.
-        """
+        """Conditional GET. Returns (status, new_etag, body); on 304 the body is None."""
         headers: dict[str, str] = {}
         if etag:
             headers["If-None-Match"] = etag
         resp = await self._request("GET", path, params=params, headers=headers)
         if resp.status_code == 304:
             return 304, etag, None
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"unexpected status {resp.status_code} for {path}",
-            )
-        return 200, resp.headers.get("ETag"), resp.json()
+        return 200, resp.headers.get("ETag"), self.parse_json(resp, what=path)
 
 
-def _parse_next_link(header: str | None) -> str | None:
+def parse_next_link(header: str | None) -> str | None:
     """Extract the rel="next" URL from a GitHub Link header, or None."""
     if not header:
         return None

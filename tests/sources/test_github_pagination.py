@@ -8,7 +8,7 @@ from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource, _parse_next_link
+from notesmcp.sources.github import GitHubSource
 
 
 def _issue(number: int, repo_full: str) -> dict[str, object]:
@@ -42,21 +42,6 @@ def _make_source(cache: UnifiedCache) -> GitHubSource:
     settings.github_token = "ghp_test"
     settings.github_owners = "owner"
     return GitHubSource(cache=cache, settings=settings)
-
-
-def test_parse_next_link_extracts_next_only() -> None:
-    header = (
-        '<https://api.github.com/x?page=2>; rel="next", '
-        '<https://api.github.com/x?page=5>; rel="last"'
-    )
-    assert _parse_next_link(header) == "https://api.github.com/x?page=2"
-
-
-def test_parse_next_link_returns_none_for_last_page() -> None:
-    header = '<https://api.github.com/x?page=1>; rel="prev"'
-    assert _parse_next_link(header) is None
-    assert _parse_next_link(None) is None
-    assert _parse_next_link("") is None
 
 
 @pytest.mark.asyncio
@@ -96,6 +81,5 @@ async def test_resolve_repos_follows_link_to_second_page(cache: UnifiedCache) ->
             return_value=Response(200, json=page1_repos, headers={"Link": link_header})
         )
         mock.get(page2_url).mock(return_value=Response(200, json=page2_repos))
-        async with src._http() as http:
-            repos = await src._resolve_repos(http, "owner")
+        repos = await src._resolve_repos("owner")
     assert repos == ["owner/foo", "owner/bar", "owner/baz"]

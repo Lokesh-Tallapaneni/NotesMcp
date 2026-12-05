@@ -183,8 +183,8 @@ async def test_a_partial_sync_purges_nothing(cache: UnifiedCache) -> None:
 async def test_sync_resumes_once_the_rate_limit_has_reset(cache: UnifiedCache) -> None:
     clock = _Clock()
     src = _source(cache, "acme/r", clock=clock)
-    src._ratelimit_remaining = 0
-    src._ratelimit_resets_at = _T0 + timedelta(minutes=10)
+    src._client._ratelimit_remaining = 0
+    src._client._ratelimit_reset_wallclock = _T0 + timedelta(minutes=10)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         route = mock.get("/repos/acme/r/issues").mock(return_value=Response(200, json=[]))
         clock.now = _T0 + timedelta(minutes=9)
@@ -198,7 +198,7 @@ async def test_sync_resumes_once_the_rate_limit_has_reset(cache: UnifiedCache) -
 
 async def test_unknown_reset_time_keeps_refusing(cache: UnifiedCache) -> None:
     src = _source(cache, "acme/r")
-    src._ratelimit_remaining = 0
+    src._client._ratelimit_remaining = 0
     result = await src.sync(since=None, identity="me")
     assert result.outcome == "failed" and "rate limit" in (result.error or "")
 

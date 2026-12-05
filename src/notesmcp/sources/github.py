@@ -1,27 +1,25 @@
 """GitHubSource — multi-repo SourceProvider that writes issues into UnifiedCache.
 
-Fetches paginated issues for each configured repository over its own `httpx` client and maps
+Fetches paginated issues for each configured repository through the shared GitHub client and maps
 each issue → `UnifiedCache.upsert_item`, writing straight to the unified `items` table rather
 than the per-backend `gh_items` row shape.
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
 from notesmcp.adapters._http_errors import extract_error_message
-from notesmcp.adapters.github.client import github_auth_headers, parse_github_rate_limit
+from notesmcp.adapters.github.client import _GitHubClient
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -57,8 +55,6 @@ _GONE_ACTIONS = frozenset({"deleted", "transferred"})
 logger = logging.getLogger(__name__)
 
 _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-
-_BASE_URL = "https://api.github.com"
 
 
 class GitHubSource(BaseSource):
@@ -115,11 +111,11 @@ class GitHubSource(BaseSource):
         self._token = settings.github_token or ""
         self._login = settings.github_login or ""
         self._owners_raw = settings.github_owners or ""
-        self._timeout = httpx.Timeout(10.0, read=settings.github_request_timeout)
+        self._client = _GitHubClient(
+            token=self._token, request_timeout=settings.github_request_timeout, clock=clock
+        )
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
-        self._ratelimit_remaining: int | None = None
-        self._ratelimit_resets_at: datetime | None = None
         self._projects = _ProjectIdCache(cache=cache, source="github")
         self._owner_kinds: dict[str, str] = {}
         self._synced_repos: list[str] = []
@@ -148,14 +144,15 @@ class GitHubSource(BaseSource):
         synced: list[str] = []
         failed: dict[str, str] = {}
         cut_by_budget = False
-        async with track_sync(self.name, logger) as state, self._http() as http:
+        async with track_sync(self.name, logger) as state:
+            await self._client.connect()
             for owner_or_repo in self._parse_owners():
                 if cut_by_budget:
                     break
                 try:
-                    repos = await self._resolve_repos(http, owner_or_repo)
-                except (AdapterError, httpx.HTTPError) as e:
-                    if self._rate_limit_exhausted():
+                    repos = await self._resolve_repos(owner_or_repo)
+                except AdapterError as e:
+                    if self._client.rate_limit_exhausted():
                         raise
                     failed[owner_or_repo] = _describe(e)
                     continue
@@ -165,11 +162,9 @@ class GitHubSource(BaseSource):
                         cut_by_budget = True  # untouched repos wait for the next run
                         break
                     try:
-                        count, more = await self._sync_repo(
-                            http, repo_full, identity, since, budget
-                        )
-                    except (AdapterError, httpx.HTTPError) as e:
-                        if self._rate_limit_exhausted():
+                        count, more = await self._sync_repo(repo_full, identity, since, budget)
+                    except AdapterError as e:
+                        if self._client.rate_limit_exhausted():
                             raise
                         failed[repo_full] = _describe(e)
                         continue
@@ -198,8 +193,8 @@ class GitHubSource(BaseSource):
             name=self.name,
             last_sync_at=self._last_sync_at,
             items_cached=items_cached,
-            ratelimit_remaining=self._ratelimit_remaining,
-            ratelimit_resets_at=self._ratelimit_resets_at,
+            ratelimit_remaining=self._client.ratelimit_remaining,
+            ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
             last_error=self._last_error,
             next_retry_after=None,
         )
@@ -221,30 +216,30 @@ class GitHubSource(BaseSource):
         """Check the token, then that every configured owner or repository is visible to it."""
         t0 = datetime.now(UTC)
         try:
-            async with self._http() as http:
-                resp = await http.get("/user")
+            await self._client.connect()
+            resp = await self._client.get("/user")
+            if resp.status_code >= 400:
+                return HealthCheck(
+                    healthy=False,
+                    latency_ms=ms_since(t0),
+                    exc_class=f"HTTP{resp.status_code}",
+                )
+            for entry in self._parse_owners():
+                path = f"/repos/{entry}" if "/" in entry else f"/users/{entry}"
+                resp = await self._client.get(path)
+                if resp.status_code == 404:
+                    return HealthCheck(
+                        healthy=False,
+                        latency_ms=ms_since(t0),
+                        exc_class=f"HTTP404: {entry} not found or not visible to this token",
+                    )
                 if resp.status_code >= 400:
                     return HealthCheck(
                         healthy=False,
                         latency_ms=ms_since(t0),
-                        exc_class=f"HTTP{resp.status_code}",
+                        exc_class=f"HTTP{resp.status_code}: {entry}",
                     )
-                for entry in self._parse_owners():
-                    path = f"/repos/{entry}" if "/" in entry else f"/users/{entry}"
-                    resp = await http.get(path)
-                    if resp.status_code == 404:
-                        return HealthCheck(
-                            healthy=False,
-                            latency_ms=ms_since(t0),
-                            exc_class=f"HTTP404: {entry} not found or not visible to this token",
-                        )
-                    if resp.status_code >= 400:
-                        return HealthCheck(
-                            healthy=False,
-                            latency_ms=ms_since(t0),
-                            exc_class=f"HTTP{resp.status_code}: {entry}",
-                        )
-        except httpx.HTTPError as e:
+        except AdapterError as e:
             return HealthCheck(
                 healthy=False,
                 latency_ms=ms_since(t0),
@@ -449,42 +444,25 @@ class GitHubSource(BaseSource):
         # Composite external_id looks like "owner/repo#42"; the API path needs
         # just the number. Fall back to the raw value for legacy bare-number ids.
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
-        async with self._http() as http:
-            try:
-                resp = await http.patch(f"/repos/{owner}/{repo}/issues/{number}", json=payload)
-            except httpx.HTTPError as e:
-                raise AdapterError(
-                    backend="github",
-                    message=f"cannot reach GitHub: {type(e).__name__}",
-                ) from e
-            self._record_rate_limit(resp)
-            _require_2xx(resp, "github issue patch")
+        await self._client.connect()
+        resp = await self._client.patch(f"/repos/{owner}/{repo}/issues/{number}", json=payload)
+        _require_2xx(resp, "github issue patch")
 
     async def _post(self, path: str, payload: dict[str, Any]) -> None:
-        async with self._http() as http:
-            try:
-                resp = await http.post(path, json=payload)
-            except httpx.HTTPError as e:
-                raise AdapterError(
-                    backend="github",
-                    message=f"cannot reach GitHub: {type(e).__name__}",
-                ) from e
-            self._record_rate_limit(resp)
-            _require_2xx(resp, f"github POST {path}")
+        await self._client.connect()
+        resp = await self._client.post(path, json=payload)
+        _require_2xx(resp, f"github POST {path}")
 
     async def _delete(self, path: str, *, allow_404: bool = False) -> None:
-        async with self._http() as http:
-            try:
-                resp = await http.delete(path)
-            except httpx.HTTPError as e:
-                raise AdapterError(
-                    backend="github",
-                    message=f"cannot reach GitHub: {type(e).__name__}",
-                ) from e
-            self._record_rate_limit(resp)
-            if resp.status_code == 404 and allow_404:
-                return
-            _require_2xx(resp, f"github DELETE {path}")
+        await self._client.connect()
+        resp = await self._client.delete(path)
+        if resp.status_code == 404 and allow_404:
+            return
+        _require_2xx(resp, f"github DELETE {path}")
+
+    async def close(self) -> None:
+        """Close the shared API client. Called by AggregatorService.rebuild_source on swap."""
+        await self._client.close()
 
     # Internal helpers ---------------------------------------------------
 
@@ -497,77 +475,7 @@ class GitHubSource(BaseSource):
     def _parse_owners(self) -> list[str]:
         return [o.strip() for o in self._owners_raw.split(",") if o.strip()]
 
-    @asynccontextmanager
-    async def _http(self) -> AsyncIterator[httpx.AsyncClient]:
-        # Not the per-backend _GitHubClient: it is single-(owner, repo) and probes auth on open(),
-        # neither of which fits multi-repo aggregation. Headers and rate-limit parsing are shared.
-        # Built in a thread: TLS setup is CPU-bound and would hold the event loop.
-        client = await asyncio.to_thread(
-            httpx.AsyncClient,
-            base_url=_BASE_URL,
-            headers=github_auth_headers(self._token),
-            timeout=self._timeout,
-        )
-        async with client as http:
-            yield http
-
-    async def _get(
-        self,
-        http: httpx.AsyncClient,
-        path: str,
-        *,
-        params: dict[str, Any] | None = None,
-    ) -> httpx.Response:
-        if self._rate_limit_exhausted():
-            raise AdapterError(
-                backend="github",
-                message=f"rate limit exhausted until {self._ratelimit_resets_at}",
-            )
-        resp = await http.get(path, params=params)
-        self._record_rate_limit(resp)
-        return resp
-
-    async def _iter_pages(
-        self,
-        http: httpx.AsyncClient,
-        path: str,
-        *,
-        params: dict[str, Any] | None = None,
-    ) -> AsyncIterator[list[Any]]:
-        """Yield one page at a time, following ``Link: rel="next"`` (nothing is accumulated)."""
-        next_url: str | None = path
-        next_params: dict[str, Any] | None = params
-        while next_url is not None:
-            resp = await self._get(http, next_url, params=next_params)
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend="github",
-                    message=f"unexpected status {resp.status_code} for {next_url}",
-                )
-            body = resp.json()
-            if not isinstance(body, list):
-                raise AdapterError(
-                    backend="github",
-                    message=f"expected list response from {next_url}",
-                )
-            yield body
-            next_url = _parse_next_link(resp.headers.get("Link"))
-            next_params = None  # follow-up URL already carries query
-
-    async def _get_all(
-        self,
-        http: httpx.AsyncClient,
-        path: str,
-        *,
-        params: dict[str, Any] | None = None,
-    ) -> list[Any]:
-        """Every page of a list endpoint (GitHub paginates at 30 by default, 100 at most)."""
-        results: list[Any] = []
-        async for page in self._iter_pages(http, path, params=params):
-            results.extend(page)
-        return results
-
-    async def _resolve_repos(self, http: httpx.AsyncClient, owner_or_repo: str) -> list[str]:
+    async def _resolve_repos(self, owner_or_repo: str) -> list[str]:
         """The repositories of a configured entry, private ones included when the token sees them.
 
         The token's own login lists through ``/user/repos`` (owned repos), an organisation through
@@ -579,29 +487,32 @@ class GitHubSource(BaseSource):
         if self._login and owner_or_repo.lower() == self._login.lower():
             path = "/user/repos"
             params["affiliation"] = "owner"
-        elif await self._owner_kind(http, owner_or_repo) == "org":
+        elif await self._owner_kind(owner_or_repo) == "org":
             path = f"/orgs/{owner_or_repo}/repos"
             params["type"] = "all"
         else:
             path = f"/users/{owner_or_repo}/repos"
-        body = await self._get_all(http, path, params=params)
+        body = await self._client.get_paginated(path, params=params)
         return [str(r["full_name"]) for r in body if isinstance(r, dict) and r.get("full_name")]
 
-    async def _owner_kind(self, http: httpx.AsyncClient, owner: str) -> str:
+    async def _owner_kind(self, owner: str) -> str:
         """``org`` or ``user`` for an owner name, looked up once per process."""
         kind = self._owner_kinds.get(owner)
         if kind is None:
-            resp = await self._get(http, f"/users/{owner}")
-            if resp.status_code == 404:
-                raise AdapterError(
-                    backend="github",
-                    message=f"owner {owner} not found or not visible to this token",
-                )
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend="github", message=f"owner lookup failed for {owner}: {resp.status_code}"
-                )
-            kind = "org" if resp.json().get("type") == "Organization" else "user"
+            await self._client.connect()
+            resp = await self._client.get(f"/users/{owner}")
+            body = self._client.parse_json(
+                resp,
+                what=f"owner lookup for {owner}",
+                status_map={
+                    404: AdapterError(
+                        backend="github",
+                        message=f"owner {owner} not found or not visible to this token",
+                    )
+                },
+            )
+            is_org = isinstance(body, dict) and body.get("type") == "Organization"
+            kind = "org" if is_org else "user"
             self._owner_kinds[owner] = kind
         return kind
 
@@ -621,7 +532,6 @@ class GitHubSource(BaseSource):
 
     async def _sync_repo(
         self,
-        http: httpx.AsyncClient,
         repo_full: str,
         identity: str | None,
         since: datetime | None,
@@ -644,12 +554,15 @@ class GitHubSource(BaseSource):
         if resume_from is not None:
             params["since"] = resume_from
         count = 0
-        async for page in self._iter_pages(http, f"/repos/{owner}/{repo}/issues", params=params):
+        await self._client.connect()
+        async for page in self._client.iter_pages(f"/repos/{owner}/{repo}/issues", params=params):
             for issue in page:
                 # /issues includes PRs; skip them so we don't pollute the cache.
                 if issue.get("pull_request") is not None:
                     continue
-                await self._upsert_issue(issue, identity, repo_full=repo_full, http=http)
+                await self._upsert_issue(
+                    issue, identity, repo_full=repo_full, with_dependencies=True
+                )
                 count += 1
             if page and since is None:
                 await checkpoint.advance(str(page[-1]["updated_at"]))
@@ -664,7 +577,7 @@ class GitHubSource(BaseSource):
         identity: str | None,
         *,
         repo_full: str | None = None,
-        http: httpx.AsyncClient | None = None,
+        with_dependencies: bool = False,
     ) -> None:
         # Composite key keeps multi-repo issue numbers from colliding on the
         # cache's UNIQUE(source, external_id) constraint.
@@ -702,7 +615,7 @@ class GitHubSource(BaseSource):
             self._cache,
             source="github",
             item_id=item_id,
-            refs=await self._issue_relations(issue, repo_full, http),
+            refs=await self._issue_relations(issue, repo_full, with_dependencies),
         )
 
     async def _done_at(self, issue: dict[str, Any], external_id: str) -> datetime | None:
@@ -719,23 +632,26 @@ class GitHubSource(BaseSource):
         """Issue comments, oldest first (``GET /repos/{o}/{r}/issues/{n}/comments``)."""
         owner, repo = _parse_owner_repo(external_url)
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
-        async with self._http() as http:
-            resp = await self._get(
-                http,
-                f"/repos/{owner}/{repo}/issues/{number}/comments",
-                params={"per_page": min(limit, 100)},
-            )
-        if resp.status_code == 404:
-            raise NotFoundError(f"github issue not found: {owner}/{repo}#{number}")
-        if resp.status_code != 200:
-            raise AdapterError(backend="github", message=f"comments failed: {resp.status_code}")
+        await self._client.connect()
+        resp = await self._client.get(
+            f"/repos/{owner}/{repo}/issues/{number}/comments",
+            params={"per_page": min(limit, 100)},
+        )
+        body = self._client.parse_json(
+            resp,
+            what="comments",
+            status_map={404: NotFoundError(f"github issue not found: {owner}/{repo}#{number}")},
+        )
+        if not isinstance(body, list):
+            raise AdapterError(backend="github", message="comments: expected a list")
         return [
             Comment(
                 author=str((c.get("user") or {}).get("login") or "unknown"),
                 body=str(c.get("body") or ""),
                 created_at=str(c.get("created_at") or ""),
             )
-            for c in resp.json()[:limit]
+            for c in body[:limit]
+            if isinstance(c, dict)
         ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
@@ -744,31 +660,29 @@ class GitHubSource(BaseSource):
         ``org:`` or ``user:`` qualifies a bare owner (looked up once), ``repo:`` a full name.
         """
         qualifiers = []
-        async with self._http() as http:
-            for owner in self._parse_owners():
-                if "/" in owner:
-                    qualifiers.append(f"repo:{owner}")
-                    continue
-                qualifiers.append(f"{await self._owner_kind(http, owner)}:{owner}")
-            query = f"{text} is:issue {' '.join(qualifiers)}".strip()
-            resp = await self._get(http, "/search/issues", params={"q": query, "per_page": limit})
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend="github", message=f"issue search failed: {resp.status_code}"
+        for owner in self._parse_owners():
+            if "/" in owner:
+                qualifiers.append(f"repo:{owner}")
+                continue
+            qualifiers.append(f"{await self._owner_kind(owner)}:{owner}")
+        query = f"{text} is:issue {' '.join(qualifiers)}".strip()
+        await self._client.connect()
+        resp = await self._client.get("/search/issues", params={"q": query, "per_page": limit})
+        body = self._client.parse_json(resp, what="issue search")
+        items = body.get("items") if isinstance(body, dict) else None
+        hits = []
+        for item in items if isinstance(items, list) else []:
+            repo_full = str(item.get("repository_url", "")).split("/repos/", 1)[-1]
+            hits.append(
+                RemoteHit(
+                    source="github",
+                    external_id=f"{repo_full}#{item['number']}",
+                    title=str(item.get("title") or ""),
+                    url=str(item["html_url"]) if item.get("html_url") else None,
+                    state=str(item["state"]) if item.get("state") else None,
                 )
-            hits = []
-            for item in resp.json().get("items", []):
-                repo_full = str(item.get("repository_url", "")).split("/repos/", 1)[-1]
-                hits.append(
-                    RemoteHit(
-                        source="github",
-                        external_id=f"{repo_full}#{item['number']}",
-                        title=str(item.get("title") or ""),
-                        url=str(item["html_url"]) if item.get("html_url") else None,
-                        state=str(item["state"]) if item.get("state") else None,
-                    )
-                )
-            return hits
+            )
+        return hits
 
     async def import_remote(self, external_id: str) -> str:
         """Fetch one issue (``owner/repo#N``) and store it like a synced item; returns its id."""
@@ -784,26 +698,29 @@ class GitHubSource(BaseSource):
                 reason=f"{repo_full} is not one of the GitHub owners or repositories "
                 "this server is set up to read.",
             )
-        async with self._http() as http:
-            resp = await self._get(http, f"/repos/{repo_full}/issues/{number}")
-            if resp.status_code == 404:
-                raise NotFoundError(f"github issue not found: {external_id}")
-            if resp.status_code != 200:
-                raise AdapterError(backend="github", message=f"fetch failed: {resp.status_code}")
-            await self._upsert_issue(
-                resp.json(), self._login or None, repo_full=repo_full, http=http
-            )
+        await self._client.connect()
+        resp = await self._client.get(f"/repos/{repo_full}/issues/{number}")
+        issue = self._client.parse_json(
+            resp,
+            what="issue fetch",
+            status_map={404: NotFoundError(f"github issue not found: {external_id}")},
+        )
+        if not isinstance(issue, dict):
+            raise AdapterError(backend="github", message="issue fetch: expected an object")
+        await self._upsert_issue(
+            issue, self._login or None, repo_full=repo_full, with_dependencies=True
+        )
         row = await self._cache.get_item_by_external(source="github", external_id=external_id)
         assert row is not None
         return str(row["id"])
 
     async def _issue_relations(
-        self, issue: dict[str, Any], repo_full: str, http: httpx.AsyncClient | None
+        self, issue: dict[str, Any], repo_full: str, with_dependencies: bool
     ) -> RelationRefs:
         """Sub-issue parent, issue dependencies and "closes #N" references for one issue.
 
         Dependency lists cost one request each, so they are only fetched when the issue's
-        ``issue_dependencies_summary`` reports a non-zero count. Without an HTTP client
+        ``issue_dependencies_summary`` reports a non-zero count. Without ``with_dependencies``
         (webhook path) dependencies are left as stored.
         """
         owner, repo = repo_full.split("/", 1)
@@ -813,14 +730,14 @@ class GitHubSource(BaseSource):
         summary = summary if isinstance(summary, dict) else {}
         blocked_by: frozenset[ItemRef] | None = None
         blocks: frozenset[ItemRef] | None = None
-        if http is not None:
+        if with_dependencies:
             blocked_by = (
-                await self._dependency_refs(http, f"{base}/blocked_by")
+                await self._dependency_refs(f"{base}/blocked_by")
                 if summary.get("blocked_by")
                 else frozenset()
             )
             blocks = (
-                await self._dependency_refs(http, f"{base}/blocking")
+                await self._dependency_refs(f"{base}/blocking")
                 if summary.get("blocking")
                 else frozenset()
             )
@@ -835,9 +752,9 @@ class GitHubSource(BaseSource):
             links=links,
         )
 
-    async def _dependency_refs(self, http: httpx.AsyncClient, path: str) -> frozenset[ItemRef]:
+    async def _dependency_refs(self, path: str) -> frozenset[ItemRef]:
         refs: set[ItemRef] = set()
-        for other in await self._get_all(http, path, params={"per_page": 100}):
+        for other in await self._client.get_paginated(path):
             repo_name = (other.get("repository") or {}).get("full_name")
             if not repo_name or "number" not in other:
                 continue
@@ -858,23 +775,6 @@ class GitHubSource(BaseSource):
             if isinstance(label, dict) and isinstance(label.get("name"), str)
         ]
         await sync_tags(self._cache, item_id, names)
-
-    def _rate_limit_exhausted(self) -> bool:
-        """True while no requests are left and the reset time is unknown or still ahead."""
-        if self._ratelimit_remaining != 0:
-            return False
-        reset = self._ratelimit_resets_at
-        if reset is not None and self._clock() >= reset:
-            self._ratelimit_remaining = None
-            return False
-        return True
-
-    def _record_rate_limit(self, resp: httpx.Response) -> None:
-        remaining, resets_at = parse_github_rate_limit(resp.headers)
-        if remaining is not None:
-            self._ratelimit_remaining = remaining
-        if resets_at is not None:
-            self._ratelimit_resets_at = resets_at
 
 
 def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
@@ -933,24 +833,6 @@ def _require_2xx(resp: httpx.Response, what: str) -> None:
         location = resp.headers.get("Location")
         moved = f" (moved to {location})" if location and 300 <= resp.status_code < 400 else ""
         raise AdapterError(backend="github", message=f"{what} failed: {resp.status_code}{moved}")
-
-
-def _parse_next_link(header: str | None) -> str | None:
-    """Extract the rel="next" URL from a GitHub Link header, or None."""
-    if not header:
-        return None
-    for part in header.split(","):
-        segs = part.strip().split(";")
-        if len(segs) < 2:
-            continue
-        url_seg = segs[0].strip()
-        if not (url_seg.startswith("<") and url_seg.endswith(">")):
-            continue
-        url = url_seg[1:-1]
-        for attr in segs[1:]:
-            if attr.strip() == 'rel="next"':
-                return url
-    return None
 
 
 _PARENT_URL = re.compile(r"/repos/([^/]+/[^/]+)/issues/(\d+)$")

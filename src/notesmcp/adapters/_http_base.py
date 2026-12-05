@@ -109,16 +109,24 @@ class HttpClientBase:
 
     # Lifecycle ----------------------------------------------------------
 
-    async def open(self) -> None:
+    async def _build_client(self) -> httpx.AsyncClient:
         # The client is built in a thread too: even with the certificates loaded it does real work.
         tls = await asyncio.to_thread(shared_tls_context)
-        self._http = await asyncio.to_thread(
+        return await asyncio.to_thread(
             httpx.AsyncClient,
             base_url=self._base_url,
             headers=self._build_auth_headers(),
             timeout=self._timeout,
             verify=tls,
         )
+
+    async def connect(self) -> None:
+        """Build the HTTP client without the auth probe; a no-op when it is already built."""
+        if self._http is None:
+            self._http = await self._build_client()
+
+    async def open(self) -> None:
+        self._http = await self._build_client()
         try:
             try:
                 resp = await self._http.request(
@@ -169,6 +177,10 @@ class HttpClientBase:
     def ratelimit_reset_wallclock(self) -> datetime | None:
         """When the current rate-limit window resets, or None when the backend never said."""
         return self._ratelimit_reset_wallclock
+
+    def rate_limit_exhausted(self) -> bool:
+        """True while no requests are left and the reset time is unknown or still ahead."""
+        return self._rate_limit_exhausted()
 
     def _rate_limit_exhausted(self) -> bool:
         """True while no requests are left and the reset time is unknown or still ahead."""

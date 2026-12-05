@@ -153,8 +153,8 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
         settings = Settings()
         settings.github_token = "ghp_test"
         source = GitHubSource(cache=cache, settings=settings)
-        async with source._http():
-            pass
+        await source._client.connect()
+        await source.close()
     finally:
         await cache.close()
     assert built_on and loop_thread not in built_on
