@@ -31,6 +31,10 @@ async def _retry_sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+class RateLimitedError(AdapterError):
+    """The backend's rate limit is spent (a 429, or no requests left until the reset)."""
+
+
 def _is_retryable_status(status: int) -> bool:
     return status == 429 or 500 <= status < 600
 
@@ -199,7 +203,7 @@ class HttpClientBase:
 
     def _refuse_when_rate_limited(self) -> None:
         if self._rate_limit_exhausted():
-            raise AdapterError(
+            raise RateLimitedError(
                 backend=self._BACKEND,
                 message=(
                     f"{self._BACKEND} rate limit exhausted; resets at {self._ratelimit_resets_at}"
@@ -287,7 +291,7 @@ class HttpClientBase:
                 message=f"{self._upstream_label()} upstream error: {resp.status_code}",
             )
         if resp.status_code == 429:
-            raise AdapterError(
+            raise RateLimitedError(
                 backend=self._BACKEND,
                 message=(
                     f"{self._BACKEND} rate limit (429); resets at {self._ratelimit_resets_at}"
@@ -419,4 +423,4 @@ class HttpClientBase:
         return self._DISPLAY_NAME or self._BACKEND
 
 
-__all__ = ["HttpClientBase"]
+__all__ = ["HttpClientBase", "RateLimitedError"]

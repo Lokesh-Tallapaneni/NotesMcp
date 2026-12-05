@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
+from notesmcp.adapters._http_base import RateLimitedError
 from notesmcp.adapters.todoist.client import SyncTokenRejected, _TodoistClient
 from notesmcp.aggregator.provider import (
     Comment,
@@ -162,11 +163,13 @@ class TodoistSource(BaseSource):
                 listed.add(str(task["id"]))
                 state.upserted += 1
             if delta.from_scratch:
-                upserted, deleted = await self._settle_unlisted(listed, identity)
+                upserted, deleted, settled = await self._settle_unlisted(listed, identity)
                 state.upserted += upserted
                 state.deleted += deleted
+                # Unsettled tasks keep the token unsaved, so the next run starts from scratch.
+                state.partial = not settled
             # Last, so a run that fails anywhere above (or here) re-reads the same delta.
-            if delta.next_token:
+            if delta.next_token and not state.partial:
                 await self._cache.set_sync_checkpoint(f"{self.name}:sync_token", delta.next_token)
         if state.last_error is None:
             self._last_sync_at = datetime.now(UTC)
@@ -204,11 +207,15 @@ class TodoistSource(BaseSource):
         completed = [t for t in items if not t.get("is_deleted") and _is_done(t)]
         return _Delta(deleted=removed, completed=completed, next_token=next_token)
 
-    async def _settle_unlisted(self, listed: set[str], identity: str | None) -> tuple[int, int]:
+    async def _settle_unlisted(
+        self, listed: set[str], identity: str | None
+    ) -> tuple[int, int, bool]:
         """Read each open cached task the full sync did not list: completed or deleted upstream.
 
-        Only needed without a usable sync token, when no delta says which. Returns
-        ``(upserted, deleted)``.
+        Only needed without a usable sync token, when no delta says which. One request per task,
+        one at a time (each retried once after a 429); once the rate limit is spent it stops and
+        keeps what it settled, and the next run reads only the tasks still open. Returns
+        ``(upserted, deleted, every task settled)``.
         """
         rows = await self._cache.find_item_rows(
             source=self.name,
@@ -220,8 +227,17 @@ class TodoistSource(BaseSource):
         unlisted = [str(r["external_id"]) for r in rows if str(r["external_id"]) not in listed]
         upserted = 0
         gone: list[str] = []
+        settled = True
         for external_id in unlisted:
-            resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
+            try:
+                resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
+            except RateLimitedError:
+                logger.warning(
+                    "todoist_settle_rate_limited",
+                    extra={"source": self.name, "settled": upserted + len(gone)},
+                )
+                settled = False
+                break
             if resp.status_code == 404:
                 gone.append(external_id)
                 continue
@@ -229,7 +245,7 @@ class TodoistSource(BaseSource):
             await self._upsert_task(task, identity)
             upserted += 1
         deleted = await remove_reported_deleted(self._cache, source=self.name, external_ids=gone)
-        return upserted, deleted
+        return upserted, deleted, settled
 
     async def sync_status(self) -> SourceStatus:
         items_cached = await self._cache.count_items(source=self.name)
