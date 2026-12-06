@@ -15,6 +15,7 @@ import pytest
 from notesmcp.aggregator.provider import (
     CommentReadableSource,
     RemoteSearchableSource,
+    RemoteWriter,
     WebhookAcceptingSource,
 )
 from notesmcp.aggregator.writes import REMOTE_OPS
@@ -38,6 +39,20 @@ def _protocol_verbs(protocol: type[Any]) -> set[str]:
     return {n for n, v in vars(protocol).items() if not n.startswith("_") and callable(v)}
 
 
+_PROTOCOLS = (RemoteWriter, CommentReadableSource, RemoteSearchableSource, WebhookAcceptingSource)
+
+
+def _parameters(function: Any) -> list[tuple[str, Any]]:
+    """Names and kinds the aggregator calls a verb with (``self`` left out)."""
+    params = list(inspect.signature(function).parameters.values())[1:]
+    return [(p.name, p.kind) for p in params]
+
+
+def _expected_parameters(verb: str) -> list[tuple[str, Any]] | None:
+    owner = next((p for p in _PROTOCOLS if verb in vars(p)), None)
+    return _parameters(vars(owner)[verb]) if owner is not None else None
+
+
 def _implements(cls: type[Any], verb: str) -> bool:
     owner = next((k for k in cls.__mro__ if verb in vars(k)), None)
     return owner is not None and owner is not BaseSource
@@ -59,6 +74,9 @@ def contract_violations(spec: ProviderSpec, cls: type[Any]) -> list[str]:
                     problems.append(f"{spec.name}: {verb} is a hook and must not be async")
             elif present and not inspect.iscoroutinefunction(getattr(cls, verb)):
                 problems.append(f"{spec.name}: {verb} is not async")
+            expected = _expected_parameters(verb)
+            if present and expected is not None and _parameters(getattr(cls, verb)) != expected:
+                problems.append(f"{spec.name}: {verb} takes other arguments than the protocol")
     return problems
 
 
@@ -145,6 +163,16 @@ def test_a_sync_verb_is_caught() -> None:
             return None
 
     assert contract_violations(FAKE_SPEC, Sync) == ["fake: mark_done is not async"]
+
+
+def test_a_verb_with_other_arguments_is_caught() -> None:
+    class Renamed(_FakeSource):
+        async def mark_done(self, *, item_id: str, external_url: str | None) -> None:  # type: ignore[override]
+            return None
+
+    assert contract_violations(FAKE_SPEC, Renamed) == [
+        "fake: mark_done takes other arguments than the protocol"
+    ]
 
 
 def test_the_base_class_webhook_refusal_is_not_a_capability() -> None:
