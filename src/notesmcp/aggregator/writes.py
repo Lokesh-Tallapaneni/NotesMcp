@@ -833,11 +833,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         """Set or clear the remote assignee. Local ``assigned_to_me`` is
         recomputed from the new value vs the source's known identity.
 
-        Identity match delegates to the source via ``identity_matches`` so
-        per-source canonicalisation (Azure UPN is case-insensitive, GitHub
-        login is case-sensitive, etc.) stays consistent with whatever the
-        sync path uses. Sources that don't define it fall back to plain
-        case-sensitive equality.
+        Identity match delegates to the source's ``identity_matches`` (case-insensitive unless
+        the source overrides it) so the flag agrees with the next sync.
         """
         row = await self._require_item(str(item_id))
         if is_local(str(row["source"])):
@@ -846,14 +843,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         self._require_provider_item(row, "set_assignee")
         now = self._clock()
         source = self._sources.get(str(row["source"]))
-        is_me = False
-        if assignee and source is not None:
-            matcher = getattr(source, "identity_matches", None)
-            if callable(matcher):
-                is_me = bool(matcher(assignee))
-            else:
-                my_identity = getattr(source, "identity", "")
-                is_me = bool(my_identity) and assignee == my_identity
+        is_me = bool(assignee) and source is not None and source.identity_matches(assignee or "")
         return await self._apply_mutation(
             item_id,
             op="set_assignee",

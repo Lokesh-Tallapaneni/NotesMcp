@@ -54,6 +54,18 @@ class UnconfiguredSource:
     def identity(self) -> str:
         return ""
 
+    def identity_matches(self, value: str) -> bool:
+        return False
+
+    def note_sync_failure(self, error: str) -> None:
+        return None
+
+    def restore_sync_state(self, *, last_sync_at: datetime | None, last_error: str | None) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         raise NotConfiguredError(self.name)
 

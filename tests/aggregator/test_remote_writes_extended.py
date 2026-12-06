@@ -18,9 +18,10 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 
 
-class _Source:
+class _Source(BaseSource):
     name: str
     is_remote: bool
     identity: str
@@ -163,6 +164,17 @@ async def test_set_assignee_records_assigned_to_me_when_match(cache: UnifiedCach
     row = await cache.get_item_row("R1")
     assert row is not None and row["assigned_to_me"] == 1
     assert gh.calls == [("set_assignee", {"external_id": "42", "assignee": "octocat"})]
+
+
+@pytest.mark.asyncio
+async def test_set_assignee_matches_identity_ignoring_case(cache: UnifiedCache) -> None:
+    """Every source matches identity case-insensitively unless it overrides identity_matches."""
+    gh = _Source("github", identity="octocat")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.set_assignee("R1", "OctoCat")  # type: ignore[arg-type]
+    row = await cache.get_item_row("R1")
+    assert row is not None and row["assigned_to_me"] == 1
 
 
 @pytest.mark.asyncio
