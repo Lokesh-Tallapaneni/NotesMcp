@@ -41,7 +41,9 @@
       if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
     });
   }
-  function treeQuery(extra, cursor) { return "limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""); }
+  function treeQuery(extra, cursor) {
+    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, cursor: cursor }, extra);
+  }
   function addPage(slot, d) {
     if (!slot) return { nodes: d.items, next: d.next_cursor, total: d.total, loose_total: d.loose_total };
     slot.nodes = slot.nodes.concat(d.items); slot.next = d.next_cursor; slot.total = d.total;
@@ -51,7 +53,7 @@
     if (tree.loading[id]) return Promise.resolve();
     tree.loading[id] = true;
     var have = tree.kids[id], cursor = more && have ? have.next : null;
-    return NM.server.graph.tree(treeQuery("&parent_id=" + encodeURIComponent(id), cursor)).then(function (d) {
+    return NM.server.graph.tree(treeQuery({ parent_id: id }, cursor)).then(function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.items);
     }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
@@ -61,13 +63,13 @@
     if (tree.loading.__loose) return Promise.resolve();
     tree.loading.__loose = true;
     var cursor = more && tree.loose ? tree.loose.next : null;
-    return NM.server.graph.tree(treeQuery("&loose=true", cursor)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
+    return NM.server.graph.tree(treeQuery({ loose: "true" }, cursor)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
       .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading.__loose = false; render(); });
   }
   function fetchTree(more) {
     var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
-    return NM.server.graph.tree(treeQuery("", cursor)).then(function (d) { return { d: d, more: more, first: first }; });
+    return NM.server.graph.tree(treeQuery({}, cursor)).then(function (d) { return { d: d, more: more, first: first }; });
   }
   function paintTree(r) {
     var d = r.d, more = r.more, first = r.first;

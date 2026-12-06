@@ -200,11 +200,7 @@
   }
   // The cursor is bound to the filters, so every page of one list sends the same include_done and q.
   function pageQuery(cursor) {
-    var q = state.q.trim(), parts = [];
-    if (cursor) parts.push("cursor=" + encodeURIComponent(cursor));
-    if (state.showDone) parts.push("include_done=true");
-    if (q) parts.push("q=" + encodeURIComponent(q));
-    return parts.join("&");
+    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim() };
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;

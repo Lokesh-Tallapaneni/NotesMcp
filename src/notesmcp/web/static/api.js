@@ -21,6 +21,7 @@
       }).join("&");
   }
   function withQuery(path, params) { var q = params ? query(params) : ""; return get(path + (q ? "?" + q : "")); }
+  function uiQuery(path, params) { var q = params ? query(params) : ""; return ui(path + (q ? "?" + q : "")); }
   // every row of a list, following next_cursor, so a picker never silently stops at the page size;
   // the answer is the first page's with all the rows in ``items``
   function allPages(path, params, size) {
@@ -67,7 +68,7 @@
       remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies/" + enc(blockerId) + "/" + enc(blockedId)); }
     },
     graph: {
-      tree: function (queryString) { return ui("/tree?" + queryString); },
+      tree: function (params) { return uiQuery("/tree", params); },
       map: function (projectId) { return get("/graph?view=map" + (projectId ? "&project_id=" + enc(projectId) : "")); },
       clusters: function () { return get("/graph?clusters=1"); }
     },
@@ -186,7 +187,7 @@
     tasks: {
       statuses: function (ids) { return get("/tasks/statuses?ids=" + enc(ids.join(","))); },
       byProject: function () { return get("/tasks/by-project"); },
-      view: function (queryString) { return ui("/tasks/view?" + queryString); }
+      view: function (params) { return uiQuery("/tasks/view", params); }
     },
     today: {
       view: function () { return ui("/today/view"); },

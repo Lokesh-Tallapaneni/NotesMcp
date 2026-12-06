@@ -21,9 +21,7 @@ def test_the_tree_draws_items_without_a_parent_a_page_at_a_time() -> None:
     assert page and 0 < int(page.group(1)) <= 500
     # One level at a time from /tree, never the whole graph; each list ends with "N more".
     assert (
-        '"limit=" + TREE_PAGE' in js
-        and "NM.server.graph.tree(" in js
-        and "NM.server.graph.map()" in js
+        "limit: TREE_PAGE" in js and "NM.server.graph.tree(" in js and "NM.server.graph.map()" in js
     )
     assert "data-more-loose" in js and "data-more-kids" in js and "data-more-top" in js
     assert "fetchKids(n.id, false)" in js
@@ -64,7 +62,7 @@ def test_past_the_row_cap_the_tabs_use_the_servers_counts() -> None:
 
 def test_past_the_first_page_tasks_load_more_and_say_what_filters_cover() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert '"cursor=" + encodeURIComponent(cursor)' in js and "NM.server.tasks.view(" in js
+    assert "{ cursor: cursor," in js and "NM.server.tasks.view(" in js
     assert "Load more (" in js and "Filters cover the " in js
     # A refresh re-reads as many pages as were already loaded.
     assert "readPages(want" in js
