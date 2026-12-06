@@ -16,6 +16,15 @@
     return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
   };
 
+  /* What a credential save still needs you to know: the provider's warnings, then each field an
+     environment variable overrides. Plain text, one sentence each. */
+  NM.saveNotes = function (r) {
+    var notes = ((r && r.warnings) || []).slice();
+    ((r && r.env_overrides) || []).forEach(function (o) {
+      notes.push(o.field + " comes from " + o.env_var + ", which wins over the value saved here.");
+    });
+    return notes;
+  };
   /* A link from a source's data: only an absolute http(s) address, else "" (no javascript: or data:). */
   NM.safeUrl = function (url) {
     var s = String(url == null ? "" : url).trim();
@@ -260,19 +269,6 @@
     var today = NM.todayKey(), out = [];
     for (var i = count - 1; i >= 0; i--) out.push(NM.addDays(today, -(i + (endAgo || 0))));
     return out;
-  };
-  /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
-  NM.atInZone = function (key, hour, minute) {
-    var zoneId = NM.zoneId(), wall = Date.parse(key + "T00:00:00Z") + (hour * 60 + (minute || 0)) * 60000;
-    var guess = wall;
-    for (var i = 0; i < 2; i++) {
-      var p = {};
-      new Intl.DateTimeFormat("en-US", { timeZone: zoneId, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-        .formatToParts(new Date(guess)).forEach(function (x) { p[x.type] = x.value; });
-      var shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-      guess += wall - shown;
-    }
-    return new Date(guess);
   };
   /* "HH:MM" of an instant on the server's clock. */
   NM.clockIn = function (date) {
@@ -1190,17 +1186,4 @@
   };
   /* "⌘K" on a Mac, "Ctrl K" everywhere else. */
   NM.keyLabel = function (key, nav) { return NM.isMac(nav) ? "⌘" + key : "Ctrl " + key; };
-  NM.labelShortcuts = function (root) {
-    Array.prototype.forEach.call((root || document).querySelectorAll("[data-mod]"), function (el) {
-      el.textContent = NM.keyLabel(el.getAttribute("data-mod"));
-    });
-  };
-  document.addEventListener("click", function (e) {
-    var open = e.target.closest("[data-open-palette]");
-    if (!open) return;
-    e.preventDefault();
-    var jump = document.getElementById("search-jump");
-    if (jump) jump.click();
-  });
-
 })();

@@ -4,6 +4,20 @@
   var NM = (window.NM = window.NM || {});
   var MONTHS = NM.MONTHS, DAYS = NM.DAYS;
 
+  /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
+  NM.atInZone = function (key, hour, minute) {
+    var zoneId = NM.zoneId(), wall = Date.parse(key + "T00:00:00Z") + (hour * 60 + (minute || 0)) * 60000;
+    var guess = wall;
+    for (var i = 0; i < 2; i++) {
+      var p = {};
+      new Intl.DateTimeFormat("en-US", { timeZone: zoneId, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        .formatToParts(new Date(guess)).forEach(function (x) { p[x.type] = x.value; });
+      var shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+      guess += wall - shown;
+    }
+    return new Date(guess);
+  };
+
 
   /* --- popover menus: one placement rule and one keyboard and focus rule ----------------------- */
   /* Keep the menu inside the window: 8 px from every edge, even in a window shorter than the menu. */

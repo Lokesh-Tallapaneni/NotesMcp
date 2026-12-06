@@ -81,26 +81,6 @@ async def start_session(
 router = APIRouter(tags=["settings", "security"])
 
 
-def settings_error(request: Request, msg: str, *, status_code: int = 400) -> Response:
-    """Render the shared settings/_error.html panel.
-
-    One helper for every settings sub-module — was duplicated as a closure in
-    every ``register()`` before the APIRouter split. Import as
-    ``from notesmcp.web.pages.settings.security import settings_error``.
-    """
-    resp: Response = app_state.templates(request).TemplateResponse(
-        "settings/_error.html",
-        {"request": request, "error": msg},
-        status_code=status_code,
-    )
-    return resp
-
-
-# Underscore alias kept for the in-module handlers below; new callers use
-# the public `settings_error` name.
-_error = settings_error
-
-
 @router.get("/settings/login", exclude_middleware=["ratelimit"])
 async def login_get(request: Request) -> Any:
     next_path = _safe_next_path(request.query_params.get("next"))
@@ -209,6 +189,5 @@ async def security_get(request: Request) -> Any:
 __all__ = [
     "_safe_next_path",
     "router",
-    "settings_error",
     "start_session",
 ]

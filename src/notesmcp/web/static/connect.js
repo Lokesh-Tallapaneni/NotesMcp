@@ -76,7 +76,7 @@
       return;
     }
     if (stage === "check") {
-      host.innerHTML = head + '<div class="panel s-b01a929"><div class="s-5a5e368">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta s-2da9f59">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p><div class="hstack"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
+      host.innerHTML = head + '<div class="panel s-b01a929"><div class="s-5a5e368">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta s-2da9f59">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p>' + NM.saveNotes(checked).map(function (n) { return '<p class="meta">' + NM.esc(n) + "</p>"; }).join("") + '<div class="hstack"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
       return;
     }
     var r = synced || {};

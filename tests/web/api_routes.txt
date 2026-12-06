@@ -150,7 +150,6 @@ POST /api/v1/sources/{name}/sync
 POST /api/v1/tags/manage
 POST /settings/login
 POST /settings/logout
-POST /settings/{source}
 POST /setup
 POST /webhooks/{source}
 PUT /api/v1/settings/me

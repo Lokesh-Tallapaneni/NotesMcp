@@ -276,7 +276,7 @@
       var values = {};
       Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
       var name = f.getAttribute("data-source");
-      NM.server.settings.connectSource(name, values).then(function (r) { say(name + " connected (" + r.latency_ms + " ms). Source rebuilt."); NM.refreshNav(); return sources(); }).catch(fail);
+      NM.server.settings.connectSource(name, values).then(function (r) { say([name + " connected (" + r.latency_ms + " ms). Source rebuilt."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
       NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { say("Saved."); }).catch(fail);

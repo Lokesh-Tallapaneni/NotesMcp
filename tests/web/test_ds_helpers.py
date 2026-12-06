@@ -1523,3 +1523,20 @@ def test_href_keeps_local_paths_and_web_links_and_escapes_them(
     url: str | None, markup: str
 ) -> None:
     assert run_ds(f"NM.href({json.dumps(url)})") == markup
+
+
+def test_a_credential_save_lists_its_warnings_then_its_env_overrides() -> None:
+    saved = {
+        "warnings": ["Accepted, but the Status column is missing."],
+        "env_overrides": [{"field": "token", "env_var": "NOTESMCP_GITHUB_TOKEN"}],
+    }
+    assert run_ds(f"NM.saveNotes({json.dumps(saved)})") == [
+        "Accepted, but the Status column is missing.",
+        "token comes from NOTESMCP_GITHUB_TOKEN, which wins over the value saved here.",
+    ]
+    assert run_ds("NM.saveNotes({ warnings: [], env_overrides: [] })") == []
+
+
+def test_both_credential_forms_show_what_the_save_reported() -> None:
+    for name in ("settings.js", "connect.js"):
+        assert "NM.saveNotes(" in (DS.parent / name).read_text(encoding="utf-8"), name

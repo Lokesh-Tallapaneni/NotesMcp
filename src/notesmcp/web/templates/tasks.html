@@ -56,7 +56,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 </div>
 
 <div class="cols no-peek" id="task-cols">
-  <section class="panel task-list no-proj u-clip{% if (source_names or [])|length < 2 %} no-src{% endif %}" aria-label="Task list">
+  <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %} u-clip" aria-label="Task list">
     <div class="task task-head s-010f5b3" aria-hidden="true">
       <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span class="t-due">Due</span><span class="t-src">Source</span>
     </div>

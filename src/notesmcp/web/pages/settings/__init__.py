@@ -16,7 +16,7 @@ from veloce import APIRouter
 
 from notesmcp.web.pages import setup
 from notesmcp.web.pages.settings import api_keys, master_key, security, sources
-from notesmcp.web.pages.settings.security import _safe_next_path, settings_error
+from notesmcp.web.pages.settings.security import _safe_next_path
 
 router = APIRouter(tags=["settings"])
 router.include_router(security.router)
@@ -26,4 +26,4 @@ router.include_router(master_key.router)
 router.include_router(api_keys.router)
 
 
-__all__ = ["_safe_next_path", "router", "settings_error"]
+__all__ = ["_safe_next_path", "router"]

@@ -3,6 +3,20 @@
   "use strict";
   var NM = (window.NM = window.NM || {});
 
+  /* Shortcut labels for this platform, and any "open the palette" link. */
+  NM.labelShortcuts = function (root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll("[data-mod]"), function (el) {
+      el.textContent = NM.keyLabel(el.getAttribute("data-mod"));
+    });
+  };
+  document.addEventListener("click", function (e) {
+    var open = e.target.closest("[data-open-palette]");
+    if (!open) return;
+    e.preventDefault();
+    var jump = document.getElementById("search-jump");
+    if (jump) jump.click();
+  });
+
 
   /* --- write controls while offline: disabled, with the reason, and restored exactly ------- */
   NM.WRITE_SELECTOR = "[data-act],[data-do],[data-bulk],[data-write],button[type=submit]";

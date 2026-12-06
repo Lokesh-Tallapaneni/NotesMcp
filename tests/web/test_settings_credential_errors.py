@@ -40,17 +40,3 @@ def test_the_api_route_does_not_echo_the_providers_exception(client: TestClient)
     assert r.status_code == 422
     assert "LEAKED" not in r.text and "abc123" not in r.text
     assert "RuntimeError" in r.text
-
-
-def test_the_form_route_does_not_echo_the_providers_exception(client: TestClient) -> None:
-    r = client.post("/settings/github", data=_GITHUB, follow_redirects=False)
-    assert r.status_code == 400
-    assert "LEAKED" not in r.text and "abc123" not in r.text
-    assert "RuntimeError" in r.text
-
-
-def test_both_routes_give_the_same_reason(client: TestClient) -> None:
-    api = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB}).json()
-    form = client.post("/settings/github", data=_GITHUB, follow_redirects=False)
-    reason = api["details"]["reason"]
-    assert reason in form.text.replace("&#39;", "'")

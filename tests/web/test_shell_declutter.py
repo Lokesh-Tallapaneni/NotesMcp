@@ -55,7 +55,7 @@ def test_two_sources_are_both_named_in_the_shell() -> None:
 
 def test_the_tasks_list_starts_without_the_source_column_for_one_source(client) -> None:  # noqa: F811
     html = client.get("/tasks").text
-    assert re.search(r'class="panel task-list no-proj no-src"', html)
+    assert re.search(r'class="panel task-list no-proj no-src[ "]', html)
 
 
 def test_the_phone_tab_bar_is_today_inbox_tasks_notes_and_menu(client) -> None:  # noqa: F811

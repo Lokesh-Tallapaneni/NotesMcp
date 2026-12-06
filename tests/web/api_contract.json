@@ -1738,13 +1738,6 @@
    "body": [],
    "response": []
   },
-  "POST /settings/{source}": {
-   "params": [
-    "path:source*"
-   ],
-   "body": [],
-   "response": []
-  },
   "POST /setup": {
    "params": [],
    "body": [],

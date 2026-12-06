@@ -108,6 +108,8 @@ def test_the_old_settings_forms_no_longer_exist(authed_client: TestClient) -> No
         "/settings/security",
         "/settings/security/api-keys",
         "/settings/security/master-key",
+        "/settings/github",
+        "/settings/local",
     ):
         assert authed_client.post(
             path, data={"label": "x"}, follow_redirects=False
