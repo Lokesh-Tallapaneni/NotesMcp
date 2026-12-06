@@ -110,21 +110,15 @@ def env_overrides(schema: CredentialSchema) -> list[str]:
 
 
 def credential_schema_for(name: str, source: object) -> CredentialSchema | None:
-    """The credential schema of a registered source (blob has one per backend)."""
+    """The credential schema of a registered source, from its class or else its registry spec.
+
+    A configured blob source is a plain ``BlobSource`` (one class serves every store), so its
+    schema comes from the provider's registry entry.
+    """
     instance_schema = getattr(source, "CREDENTIAL_SCHEMA", None)
     if isinstance(instance_schema, CredentialSchema):
         return instance_schema
-    from notesmcp.sources.blob import (
-        DROPBOX_CREDENTIAL_SCHEMA,
-        GDRIVE_CREDENTIAL_SCHEMA,
-        S3_CREDENTIAL_SCHEMA,
-    )
-
-    return {
-        "dropbox": DROPBOX_CREDENTIAL_SCHEMA,
-        "s3": S3_CREDENTIAL_SCHEMA,
-        "gdrive": GDRIVE_CREDENTIAL_SCHEMA,
-    }.get(name)
+    return lookup.get(name).credentials if lookup.is_registered(name) else None
 
 
 @dataclass(frozen=True, slots=True)

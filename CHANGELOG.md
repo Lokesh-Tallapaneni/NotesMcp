@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Synced HTML no longer carries script links to agents**: when Azure (or any source) HTML becomes markdown, a link or picture whose address is not http, https, mailto or relative keeps only its text, so a `javascript:` or `data:` link never reaches an MCP client as a link.
 - **An agent never misses a message written by another process**: message pages follow insertion order, so a message another stdio session or the web server wrote in the same millisecond is no longer skipped by a reader whose cursor had passed its id.
 - **`NOTESMCP_LOG_LEVEL=DEBUG` reaches the adapters and the HTTP library**: they were held at WARNING even under DEBUG; above DEBUG the parent `notesmcp.adapters` logger is quieted, which also covers modules the old list missed.
 - **Today and Close the day read only what they show**: Today's project and week totals are SQL counts and it reads the 100 overdue tasks it lists rather than all of them; Close the day reads tasks due by tomorrow and planned ones instead of every open task; editing a record type's key reads its records once instead of twice. The figures are unchanged (tests compare them with the old full reads).

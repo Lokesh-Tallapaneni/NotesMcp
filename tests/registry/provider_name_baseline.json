@@ -2,7 +2,7 @@
   "pattern": "\\b(?:github|notion|azure|todoist|dropbox|gdrive|s3)\\b",
   "totals": {
     "all": {
-      "hits": 70,
+      "hits": 67,
       "files": 15
     },
     "by_directory": {
@@ -11,11 +11,11 @@
       "config.py": 9,
       "core": 15,
       "security": 1,
-      "services": 6,
+      "services": 3,
       "web": 18
     },
     "by_language": {
-      "python": 70
+      "python": 67
     }
   },
   "files": {
@@ -29,7 +29,7 @@
     "core/search_query.py": 1,
     "security/api_key_middleware.py": 1,
     "services/attachments.py": 1,
-    "services/sources.py": 5,
+    "services/sources.py": 2,
     "web/api/queries.py": 1,
     "web/api/remote.py": 4,
     "web/api/sources.py": 10,

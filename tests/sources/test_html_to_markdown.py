@@ -49,9 +49,9 @@ def test_image_resolver_rewrites_url() -> None:
 def test_link_resolver_rewrites_href() -> None:
     out = html_to_markdown(
         '<a href="bad://x">click</a>',
-        link_resolver=lambda h: "safe://x",
+        link_resolver=lambda h: "https://x",
     )
-    assert "(safe://x)" in out
+    assert "(https://x)" in out
 
 
 def test_unordered_list() -> None:
@@ -160,3 +160,21 @@ def test_blockquote() -> None:
     out = html_to_markdown("<blockquote>Quote me.</blockquote>")
     assert out.startswith("> ")
     assert "Quote me." in out
+
+
+@pytest.mark.parametrize(
+    ("html", "markdown"),
+    [
+        ('<a href="javascript:alert(1)">x</a>', "x"),
+        ('<a href="JavaScript :1">y</a>', "y"),
+        ('<img src="data:image/png;base64,AA" alt="p">', ""),
+        ('<a href="/item/1">rel</a>', "[rel](/item/1)"),
+        ('<a href="mailto:a@b.c">m</a>', "[m](mailto:a@b.c)"),
+        ("<svg><br></svg>visible", "visible"),
+        ('<a href="http://a/b) [z](javascript:1">t</a>', "[t](http://a/b%29%20[z]%28javascript:1)"),
+    ],
+)
+def test_only_safe_links_survive_and_void_tags_do_not_swallow_text(
+    html: str, markdown: str
+) -> None:
+    assert html_to_markdown(html) == markdown

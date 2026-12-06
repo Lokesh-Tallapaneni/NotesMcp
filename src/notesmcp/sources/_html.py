@@ -132,7 +132,7 @@ class _HtmlToMarkdown(HTMLParser):
             href = _attr(attrs, "href") or ""
             if self._link_resolver and href:
                 href = self._link_resolver(href)
-            self._link_stack.append(href)
+            self._link_stack.append(href if _is_safe_url(href) else "")
             self._link_text_starts.append(len(self._out))
             return
 
@@ -141,7 +141,7 @@ class _HtmlToMarkdown(HTMLParser):
             alt = _attr(attrs, "alt") or ""
             if self._image_resolver and src:
                 src, alt = self._image_resolver(src, alt)
-            if src:
+            if src and _is_safe_url(src):
                 self._emit(f"![{_escape_text(' '.join(alt.split()))}]({_encode_url(src)})")
             return
 
@@ -276,6 +276,17 @@ class _HtmlToMarkdown(HTMLParser):
 def _escape_text(text: str) -> str:
     """Backslash-escape the characters that would end a link or image label."""
     return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
+_SAFE_SCHEMES = frozenset({"http", "https", "mailto"})
+
+
+def _is_safe_url(url: str) -> bool:
+    """A relative URL, or one with an http(s) or mailto scheme (no ``javascript:`` or ``data:``)."""
+    head = url.strip().split("/", 1)[0]
+    if ":" not in head:
+        return True
+    return head.split(":", 1)[0].strip().lower() in _SAFE_SCHEMES
 
 
 def _encode_url(url: str) -> str:
