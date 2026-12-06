@@ -5,7 +5,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 
 
 def test_todoist_schema_fields() -> None:

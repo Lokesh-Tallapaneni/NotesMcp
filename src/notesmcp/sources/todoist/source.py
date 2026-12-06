@@ -29,7 +29,6 @@ import httpx
 from pydantic import SecretStr
 
 from notesmcp.adapters._http_base import RateLimitedError
-from notesmcp.adapters.todoist.client import SyncTokenRejected, TodoistClient
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import load_zone
@@ -48,9 +47,10 @@ from notesmcp.providers.kit import (
 )
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.registry.builtins import TODOIST_SPEC
 from notesmcp.sources._budget import SyncBudget
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
+from notesmcp.sources.todoist.client import SyncTokenRejected, TodoistClient
+from notesmcp.sources.todoist.spec import TODOIST_SPEC
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

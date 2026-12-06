@@ -14,7 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.services.recurrence import remote_repeat
 from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_todoist_source import _TASK, _sync_response
 

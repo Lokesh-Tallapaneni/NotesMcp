@@ -288,7 +288,7 @@ def test_p31_import_route_creates_the_item() -> None:
 
 
 def _todoist_service() -> AggregatorService:
-    from notesmcp.sources.todoist import TodoistSource
+    from notesmcp.sources.todoist.source import TodoistSource
 
     async def build() -> AggregatorService:
         cache = UnifiedCache(path=":memory:")

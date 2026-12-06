@@ -10,7 +10,7 @@ from notesmcp.sources.blob import BlobSource, DropboxSource, GDriveSource, S3Sou
 from notesmcp.sources.github import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion import NotionSource
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 
 NO_WEBHOOK = [LocalSource, BlobSource, DropboxSource, S3Source, GDriveSource]
 NOT_YET = [AzureSource, NotionSource, TodoistSource]

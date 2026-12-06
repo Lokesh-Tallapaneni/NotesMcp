@@ -11,6 +11,7 @@ import re
 
 from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
 from notesmcp.registry.spec import (
+    REMOTE_EDITS,
     Capability,
     Display,
     ProviderClass,
@@ -19,6 +20,7 @@ from notesmcp.registry.spec import (
     WebhookSpec,
 )
 from notesmcp.sources.local.spec import LOCAL_SPEC
+from notesmcp.sources.todoist.spec import TODOIST_SPEC
 
 
 # Loaders import inside the body so reading a spec stays import-light.
@@ -40,12 +42,6 @@ def load_azure() -> type[ProviderClass]:
     return AzureSource
 
 
-def load_todoist() -> type[ProviderClass]:
-    from notesmcp.sources.todoist import TodoistSource
-
-    return TodoistSource
-
-
 def load_dropbox() -> type[ProviderClass]:
     from notesmcp.sources.blob import DropboxSource
 
@@ -63,19 +59,6 @@ def load_gdrive() -> type[ProviderClass]:
 
     return GDriveSource
 
-
-_REMOTE_EDITS = frozenset(
-    {
-        Capability.MARK_DONE,
-        Capability.SET_DUE,
-        Capability.SET_ASSIGNEE,
-        Capability.SET_STATUS,
-        Capability.LABELS,
-        Capability.COMMENT_WRITE,
-        Capability.COMMENT_READ,
-        Capability.REMOTE_SEARCH,
-    }
-)
 
 GITHUB_SPEC = ProviderSpec(
     order=10,
@@ -124,7 +107,7 @@ GITHUB_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_github,
-    capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK},
+    capabilities=REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
     webhook=WebhookSpec(delivery_header="x-github-delivery"),
 )
@@ -164,7 +147,7 @@ NOTION_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_notion,
-    capabilities=_REMOTE_EDITS
+    capabilities=REMOTE_EDITS
     | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS},
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
 )
@@ -210,38 +193,8 @@ AZURE_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_azure,
-    capabilities=_REMOTE_EDITS | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT},
+    capabilities=REMOTE_EDITS | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT},
     sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
-)
-
-TODOIST_SPEC = ProviderSpec(
-    order=40,
-    name="todoist",
-    title="Todoist",
-    display=Display(short_code="TD", hide_ref=True),
-    credentials=CredentialSchema(
-        source="todoist",
-        title="Todoist",
-        fields=(
-            CredentialField(
-                key="token",
-                env_var="NOTESMCP_TODOIST_TOKEN",
-                label="API token",
-                kind="secret",
-                required=True,
-            ),
-            CredentialField(
-                key="user_id",
-                env_var="NOTESMCP_TODOIST_USER_ID",
-                label="Your Todoist user ID",
-                kind="text",
-                required=True,
-            ),
-        ),
-    ),
-    load_source=load_todoist,
-    capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT},
-    sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
 )
 
 DROPBOX_SPEC = ProviderSpec(

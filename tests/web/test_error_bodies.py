@@ -30,16 +30,16 @@ BOOM = "/api/v1/__error-golden/{name}"
 def _instances() -> dict[str, Callable[[], BaseException]]:
     """One instance per error class, keyed by qualified name; a new class needs an entry."""
     from notesmcp.adapters._http_base import RateLimitedError
-    from notesmcp.adapters.todoist.client import SyncTokenRejected
     from notesmcp.core import errors as e
     from notesmcp.security.errors import Forbidden, SecurityError, SessionExpired
     from notesmcp.security.scope import ScopeError
+    from notesmcp.sources.todoist.client import SyncTokenRejected
 
     table: dict[str, Callable[[], BaseException]] = {
         "notesmcp.adapters._http_base.RateLimitedError": lambda: RateLimitedError(
             backend="github", message="rate limit spent"
         ),
-        "notesmcp.adapters.todoist.client.SyncTokenRejected": SyncTokenRejected,
+        "notesmcp.sources.todoist.client.SyncTokenRejected": SyncTokenRejected,
         "notesmcp.core.errors.AdapterError": lambda: e.AdapterError(backend="notion", message="x"),
         "notesmcp.core.errors.AlreadyReviewedError": lambda: e.AlreadyReviewedError("done"),
         "notesmcp.core.errors.BlockedByDependenciesError": lambda: e.BlockedByDependenciesError(

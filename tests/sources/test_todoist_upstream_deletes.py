@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 from tests.sources.test_todoist_source import _TASK, _sync_response
 
 # The first sync opens the client, which checks the token with a user request.

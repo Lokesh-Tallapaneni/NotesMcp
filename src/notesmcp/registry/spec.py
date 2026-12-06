@@ -116,6 +116,21 @@ class WebhookSpec:
             )
 
 
+# What most remote trackers can edit; a spec adds or removes from it.
+REMOTE_EDITS = frozenset(
+    {
+        Capability.MARK_DONE,
+        Capability.SET_DUE,
+        Capability.SET_ASSIGNEE,
+        Capability.SET_STATUS,
+        Capability.LABELS,
+        Capability.COMMENT_WRITE,
+        Capability.COMMENT_READ,
+        Capability.REMOTE_SEARCH,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderSpec:
     """One provider's manifest; ``name`` is permanent (stored in items and credentials)."""
@@ -195,6 +210,7 @@ __all__ = [
     "CAPABILITY_VERBS",
     "MAX_TITLE_CHARS",
     "NAME_PATTERN",
+    "REMOTE_EDITS",
     "RESERVED_NAMES",
     "SHORT_CODE_PATTERN",
     "SYNC_HOOKS",

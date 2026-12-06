@@ -11,7 +11,7 @@ import respx
 from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 from tests.sources.test_todoist_source import _TASK, _sync_response
 from tests.sources.test_todoist_sync_token_commit import _FakeTodoist, _source
 

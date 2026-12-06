@@ -17,7 +17,7 @@ from notesmcp.config import Settings
 from notesmcp.sources.azure import _extract_metadata
 from notesmcp.sources.github import _extract_issue_metadata
 from notesmcp.sources.notion import NotionSource
-from notesmcp.sources.todoist import _extract_task_metadata
+from notesmcp.sources.todoist.source import _extract_task_metadata
 
 RESERVED = ("assignee", "state", "work_item_type")
 

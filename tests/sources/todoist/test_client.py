@@ -6,8 +6,8 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters.todoist.client import TodoistClient
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.todoist.client import TodoistClient
 
 pytestmark = pytest.mark.asyncio
 

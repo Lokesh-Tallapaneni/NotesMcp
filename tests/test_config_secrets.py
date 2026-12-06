@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings, reveal
 from notesmcp.sources.github import GitHubSource
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 
 _TOKEN = "ghp_never_printed_123"
 

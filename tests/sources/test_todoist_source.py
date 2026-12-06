@@ -8,7 +8,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.contract import SyncResult
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 
 # Todoist Sync API v1 item shape — fields mirror the legacy adapter's
 # fixture (`tests/adapters/todoist/test_sync.py`). Assignment in Todoist
@@ -263,6 +263,6 @@ async def test_todoist_due_with_an_unknown_zone_fails_the_sync(cache: UnifiedCac
     ],
 )
 def test_search_words_are_escaped_in_the_filter(typed: str, sent: str) -> None:
-    from notesmcp.sources.todoist import _filter_literal
+    from notesmcp.sources.todoist.source import _filter_literal
 
     assert _filter_literal(typed) == sent

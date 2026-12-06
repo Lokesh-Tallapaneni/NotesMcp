@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from notesmcp.core.recurrence import parse_rule
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
 
 
 @pytest.mark.parametrize(
