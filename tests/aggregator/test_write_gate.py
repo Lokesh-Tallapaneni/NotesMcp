@@ -339,3 +339,20 @@ async def test_a_reader_key_is_refused_a_dependency(
         await agg.add_dependency(ItemId(blocker), ItemId(blocked))
     assert _rows(await cache.list_item_changes(blocked), "refused:add_dependency:write")
     assert await cache.list_blockers(item_id=blocked) == []
+
+
+async def test_a_tag_change_reverts_whatever_order_the_tags_come_back_in(
+    agg: AggregatorService, cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await _local(agg)
+    with acting_as(AGENT):
+        await agg.add_tags(ItemId(item), ["beta", "alpha"])
+    [change] = _rows(await cache.list_unreviewed_changes(), "add_tags")
+    real_names = cache.get_tag_names_for_items
+
+    async def reversed_names(ids: list[str]) -> dict[str, list[str]]:
+        return {k: list(reversed(v)) for k, v in (await real_names(ids)).items()}
+
+    monkeypatch.setattr(cache, "get_tag_names_for_items", reversed_names)
+    await agg.revert_change(int(change["id"]))
+    assert (await real_names([item])).get(item, []) == []

@@ -72,7 +72,10 @@ class ReviewWrites:
             if current is None:
                 raise NotFoundError(f"item not found: {item_id}")
             for field, (_, new) in diff.items():
-                if current.get(field) != new:
+                held = current.get(field)
+                if field == "tags":  # a tag set: the order names come back in means nothing
+                    held, new = set(held or ()), set(new or ())
+                if held != new:
                     raise ConflictError(f"{field} changed since this edit; revert it by hand")
             await self._apply_inverse(item_id, diff)
         await self._cache.mark_change_reviewed(change_id, "reverted")
