@@ -287,7 +287,8 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
     expose_as_mcp_tool=True,
     mcp_description=(
         "Message history with one agent, both directions, newest first: recover context "
-        "from past sessions. Page by passing next_cursor as before_message_id. Without "
+        "from past sessions (read messages are kept 90 days). Page by passing next_cursor "
+        "as before_message_id. Without "
         "with_prefix an admin key reads every agent's messages."
     ),
 )

@@ -85,3 +85,33 @@ async def test_nothing_is_pruned_before_the_200th_write(cache: UnifiedCache) -> 
     await _backdate(cache, "old", 400)
     await _log(cache, "next")
     assert "old" in await _items(cache)
+
+
+async def test_a_restart_prunes_even_after_few_writes(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    first = UnifiedCache(path=str(tmp_path / "u.db"))
+    await first.open()
+    await first.migrate()
+    await _log(first, "old")
+    await _backdate(first, "old", 91)
+    await first.close()
+    again = UnifiedCache(path=str(tmp_path / "u.db"))
+    await again.open()
+    await again.migrate()
+    try:
+        assert "old" not in await _items(again)
+    finally:
+        await again.close()
+
+
+async def test_who_created_an_item_outlives_the_prune(cache: UnifiedCache) -> None:
+    await cache.record_item_change(
+        item_id="made",
+        op="add_item",
+        actor_prefix="k",
+        actor_label="my phone",
+        request_id=None,
+        by_agent=False,
+    )
+    await _backdate(cache, "made", 400)
+    await cache.prune_change_log()
+    assert (await cache.creators(["made"]))["made"]["actor"] == "my phone"

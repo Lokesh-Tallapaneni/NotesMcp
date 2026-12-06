@@ -116,6 +116,7 @@ class UnifiedCache(
         await self._align_legacy_unified_columns()
         await super().migrate()
         await self._rename_legacy_tables()
+        await self.prune_change_log()
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:
         if version == 2:
@@ -307,6 +308,21 @@ class UnifiedCache(
               updated_at     = excluded.updated_at,
               raw_payload    = excluded.raw_payload,
               is_placeholder = 0
+            -- An unchanged re-sync writes nothing: a write re-indexes search and moves the graph.
+            WHERE items.is_placeholder <> 0
+               OR items.external_url IS NOT excluded.external_url
+               OR items.title IS NOT excluded.title
+               OR items.body IS NOT excluded.body
+               OR items.is_task IS NOT excluded.is_task
+               OR items.done IS NOT excluded.done
+               OR items.done_at IS NOT excluded.done_at
+               OR items.due_at IS NOT excluded.due_at
+               OR items.snoozed_until IS NOT excluded.snoozed_until
+               OR items.project_id IS NOT excluded.project_id
+               OR items.assigned_to_me IS NOT excluded.assigned_to_me
+               OR items.archived IS NOT excluded.archived
+               OR items.updated_at IS NOT excluded.updated_at
+               OR items.raw_payload IS NOT excluded.raw_payload
             """,
             (
                 id,

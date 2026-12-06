@@ -21,7 +21,7 @@ import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agents.ulid import new_ulid
@@ -52,6 +52,8 @@ MAX_WAIT_SECS: Final[int] = 60
 # default — bounds log growth when one consumer is stuck without breaking
 # normal traffic.
 MAX_UNACKED_PER_PAIR: Final[int] = 1000
+# Read messages stay this long so an agent can recover context; unread ones are never dropped.
+ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
 DEFAULT_LIST_LIMIT: Final[int] = 50
 MAX_LIST_LIMIT: Final[int] = 500
 LOOPBACK_PREFIX: Final[str] = "__local__"
@@ -267,6 +269,10 @@ async def send(
         )
         inserted = cur.rowcount
         await cur.close()
+        expired = (datetime.now(UTC) - ACKED_MESSAGE_RETENTION).isoformat()
+        await conn.execute(
+            "DELETE FROM agent_messages WHERE acked_at IS NOT NULL AND created_at < ?", (expired,)
+        )
     if inserted != 1:
         pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
         raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)

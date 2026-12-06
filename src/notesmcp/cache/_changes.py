@@ -142,12 +142,20 @@ class ChangesMixin(CacheHost):
         self._announce_change(item_id, op, actor_label, by_agent)
         self._change_writes += 1
         if self._change_writes % 200 == 0:
-            # A change still waiting in Review (same test as the review queue) stays until reviewed.
-            await conn.execute(
-                "DELETE FROM item_changes WHERE at < ? AND NOT (reviewed_at IS NULL "
-                f"AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG})",
-                ((now - timedelta(days=90)).isoformat(),),
-            )
+            await self.prune_change_log(now)
+
+    async def prune_change_log(self, now: datetime | None = None) -> None:
+        """Drop change entries older than 90 days; it also runs at startup (``migrate``).
+
+        Kept regardless of age: a change still waiting in Review (same test as the review queue)
+        and each item's ``add_item`` entry, which is where "created by" comes from.
+        """
+        cutoff = (now or datetime.now(UTC)) - timedelta(days=90)
+        await self._require_conn().execute(
+            "DELETE FROM item_changes WHERE at < ? AND op <> 'add_item' "
+            f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG})",
+            (cutoff.isoformat(),),
+        )
 
     async def record_refusal(
         self,
