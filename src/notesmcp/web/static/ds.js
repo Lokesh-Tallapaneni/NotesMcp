@@ -434,9 +434,7 @@
     if (code === "read_only") return said("read_only");
     if ((code === "conflict" || status === 409) && !(data && data.message)) return said("conflict");
     var details = (data && data.details) || {};
-    if (code === "source_not_configured") {
-      return "Connect " + (details.source ? NM.srcName(details.source) : "that source") + " to do this. Open Settings, then Connect.";
-    }
+    if (code === "source_not_configured") return "Connect " + (details.source ? NM.srcName(details.source) : "that source") + " to do this. Open Settings, then Connect.";
     if (code === "insufficient_scope") return said("forbidden_scope", { scope: details.needed || "the right" });
     if (code === "csrf_failed") return "This page is out of date. Reload it and try again.";
     if (code === "rate_limited" && details.retry_after) return said("rate_limited", { seconds: details.retry_after });

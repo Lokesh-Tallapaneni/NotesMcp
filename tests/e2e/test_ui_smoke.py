@@ -1980,14 +1980,19 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
             "**/api/v1/agents/rules",
             lambda route: (
                 route.fulfill(
-                    status=403, json={"code": "insufficient_scope", "message": "needs admin"}
+                    status=403,
+                    json={
+                        "code": "insufficient_scope",
+                        "message": "this key has scope 'write' but the operation needs 'admin'",
+                        "details": {"needed": "admin", "actual": "write"},
+                    },
                 )
                 if route.request.method == "POST"
                 else route.continue_()
             ),
         )
         page.get_by_label("Hold deletes and archives by agents").uncheck()
-        page.locator("#rules-err", has_text="needs admin").wait_for()
+        page.locator("#rules-err", has_text="It needs admin access").wait_for()
         out["rolled_back"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         browser.close()
     return out
