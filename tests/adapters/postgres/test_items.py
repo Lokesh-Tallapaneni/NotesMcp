@@ -29,6 +29,7 @@ def _item(**overrides: Any) -> Item:
         created_at=_now(),
         updated_at=_now(),
         archived=False,
+        source="local",
     )
     base.update(overrides)
     return Item(**base)
