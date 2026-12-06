@@ -27,7 +27,7 @@ pytestmark = pytest.mark.e2e
 
 def _view(page: Any, item_id: str) -> dict[str, Any]:
     return page.evaluate(
-        "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item", item_id
+        "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item", item_id
     )
 
 

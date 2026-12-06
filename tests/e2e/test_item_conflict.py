@@ -24,7 +24,7 @@ pytestmark = pytest.mark.e2e
 def _server_body(page: Any, item_id: str) -> str:
     return str(
         page.evaluate(
-            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.body",
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item.body",
             item_id,
         )
     )

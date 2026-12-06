@@ -99,7 +99,7 @@ def _failures(seeded: Seeded, item_id: str) -> dict[str, Any]:
         expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
         out["calls"] = state["calls"]
         out["done"] = page.evaluate(
-            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.done",
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item.done",
             item_id,
         )
         browser.close()
@@ -185,7 +185,7 @@ def _timeout_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         toast.get_by_role("button", name="Retry").click()
         expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
         out["done"] = page.evaluate(
-            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.done",
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item.done",
             item_id,
         )
         browser.close()
