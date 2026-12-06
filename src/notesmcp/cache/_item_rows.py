@@ -100,9 +100,6 @@ class ItemRowsMixin:
         if source is not None:
             wheres.append("source = ?")
             params.append(source)
-        if assigned_to_me is not None:
-            wheres.append("assigned_to_me = ?")
-            params.append(int(assigned_to_me))
         if pinned is not None:
             wheres.append(f"id {'' if pinned else 'NOT '}IN (SELECT item_id FROM pinned_items)")
         if archived_only:
@@ -119,8 +116,6 @@ class ItemRowsMixin:
         if project_id is not None:
             wheres.append("project_id = ?")
             params.append(project_id)
-        if no_project:
-            wheres.append("project_id IS NULL")
         if snoozed_between is not None:
             wheres.append(
                 f"{instant('snoozed_until')} >= julianday(?) "
@@ -133,15 +128,6 @@ class ItemRowsMixin:
         if done_after is not None:
             wheres.append("done_at >= ?")
             params.append(utc_iso(done_after))
-        if updated_before is not None:
-            wheres.append("updated_at < ?")
-            params.append(utc_iso(updated_before))
-        if is_task is not None:
-            wheres.append("is_task = ?")
-            params.append(int(is_task))
-        if done is not None:
-            wheres.append("done = ?")
-            params.append(int(done))
         if due_before is not None:
             wheres.append(f"{instant('due_at')} < julianday(?)")
             params.append(utc_iso(due_before))
@@ -158,12 +144,14 @@ class ItemRowsMixin:
             )
             params.extend(list(tag_ids))
             params.append(len(tag_ids))
-        if ready_only:
-            wheres.append(
-                "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-                "WHERE d.blocked_id = items.id AND b.done = 0 AND b.archived = 0)"
-            )
+        # Every filter search_filters_sql knows is written there once, not again here.
         named = ItemQuery(
+            is_task=is_task,
+            done=done,
+            no_project=no_project,
+            assigned_to_me=assigned_to_me,
+            ready_only=ready_only,
+            updated_before=updated_before,
             project_name=project_name,
             tags=tags,
             blocked=blocked,

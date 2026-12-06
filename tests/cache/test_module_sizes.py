@@ -60,3 +60,19 @@ def test_no_two_cache_mixins_define_the_same_name() -> None:
             ):
                 owners.setdefault(name, []).append(mixin.__name__)
     assert {name: who for name, who in owners.items() if len(who) > 1} == {}
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        '"is_task = ?"',
+        '"done = ?"',
+        '"project_id IS NULL"',
+        '"assigned_to_me = ?"',
+        '"updated_at < ?"',
+        "NOT EXISTS (SELECT 1 FROM dependencies",
+    ],
+)
+def test_find_item_rows_leaves_shared_filters_to_search_filters_sql(clause: str) -> None:
+    """Each filter has one implementation (CACHE-017); a second copy can drift from the first."""
+    assert clause not in (CACHE / "_item_rows.py").read_text(encoding="utf-8")
