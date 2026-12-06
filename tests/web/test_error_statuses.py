@@ -17,11 +17,6 @@ from notesmcp.core.errors import NotesMCPError
 # Today these answer a bare 500 or rely on their own handler in web/errors.py.
 WITHOUT_STATUS = frozenset(
     {
-        "notesmcp.core.errors.ConfigError",
-        "notesmcp.core.errors.RateLimitFloorReached",
-        "notesmcp.core.errors.CredentialsLockedError",
-        "notesmcp.core.errors.CredentialsUnreadableError",
-        "notesmcp.core.errors.CredentialValidationError",
         "notesmcp.security.errors.SecurityError",
         "notesmcp.security.errors.Forbidden",
         "notesmcp.security.errors.SessionExpired",

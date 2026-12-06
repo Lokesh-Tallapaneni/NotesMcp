@@ -145,7 +145,7 @@ def test_translate_http_error_401_to_ConfigError() -> None:
     )
     assert isinstance(err, ConfigError)
     assert "azure auth failed" in str(err)
-    assert "Bad creds" in str(err)
+    assert "Bad creds" not in str(err), "the upstream body is logged, never sent to callers"
 
 
 def test_translate_http_error_422_to_ValidationError() -> None:

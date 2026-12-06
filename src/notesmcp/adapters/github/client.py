@@ -91,10 +91,17 @@ class _GitHubClient(HttpClientBase):
     def _interpret_probe_status(self, resp: httpx.Response) -> None:
         if resp.status_code in (401, 403):
             body = safe_json_dict(resp)
-            raise ConfigError(f"github auth failed: {body.get('message', resp.status_code)}")
+            logger.warning(
+                "github_auth_failed",
+                extra={"status": resp.status_code, "upstream_message": body.get("message")},
+            )
+            raise ConfigError(f"github auth failed ({resp.status_code})")
         if resp.status_code == 404:
+            logger.warning(
+                "github_repo_not_found", extra={"owner": self._owner, "repo": self._repo}
+            )
             raise ConfigError(
-                f"repository {self._owner}/{self._repo} not found or no access — "
+                "repository not found or no access — "
                 "check NOTESMCP_GITHUB_OWNER and NOTESMCP_GITHUB_REPO"
             )
         if resp.status_code >= 400:

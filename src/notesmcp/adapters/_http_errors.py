@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -14,6 +15,8 @@ from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def safe_json_dict(resp: httpx.Response) -> dict[str, Any]:
@@ -66,7 +69,11 @@ def translate_http_error(
     if cls is ValidationError:
         return ValidationError(field="payload", reason=msg)
     if cls is ConfigError:
-        return ConfigError(f"{backend} auth failed: {msg}")
+        logger.warning(
+            "auth_refused",
+            extra={"backend": backend, "status": resp.status_code, "upstream_message": msg},
+        )
+        return ConfigError(f"{backend} auth failed ({resp.status_code})")
     if cls is NotFoundError:
         return NotFoundError(f"{backend}: {msg}")
     if cls is AdapterError or cls is None:

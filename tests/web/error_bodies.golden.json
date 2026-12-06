@@ -51,9 +51,11 @@
     }
   },
   "notesmcp.core.errors.ConfigError": {
-    "status": 500,
+    "status": 503,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "config_error",
+      "message": "notion auth failed",
+      "details": {}
     }
   },
   "notesmcp.core.errors.ConflictError": {
@@ -65,21 +67,30 @@
     }
   },
   "notesmcp.core.errors.CredentialValidationError": {
-    "status": 500,
+    "status": 422,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "credential_validation",
+      "message": "token is required",
+      "details": {
+        "source": "github",
+        "field": "token"
+      }
     }
   },
   "notesmcp.core.errors.CredentialsLockedError": {
-    "status": 500,
+    "status": 503,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "credentials_locked",
+      "message": "locked",
+      "details": {}
     }
   },
   "notesmcp.core.errors.CredentialsUnreadableError": {
-    "status": 500,
+    "status": 503,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "credentials_unreadable",
+      "message": "unreadable",
+      "details": {}
     }
   },
   "notesmcp.core.errors.CycleError": {
@@ -119,9 +130,15 @@
     }
   },
   "notesmcp.core.errors.RateLimitFloorReached": {
-    "status": 500,
+    "status": 503,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "ratelimit_floor",
+      "message": "source 'github' skipped: rate-limit remaining=3 <= floor=10",
+      "details": {
+        "source": "github",
+        "remaining": 3,
+        "floor": 10
+      }
     }
   },
   "notesmcp.core.errors.ReadOnlyError": {

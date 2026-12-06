@@ -159,6 +159,28 @@ def test_error_bodies_match_the_golden(client: TestClient) -> None:
     assert observed == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize(
+    ("name", "status", "code"),
+    [
+        ("notesmcp.core.errors.ConfigError", 503, "config_error"),
+        ("notesmcp.core.errors.CredentialsLockedError", 503, "credentials_locked"),
+        ("notesmcp.core.errors.CredentialsUnreadableError", 503, "credentials_unreadable"),
+        ("notesmcp.core.errors.RateLimitFloorReached", 503, "ratelimit_floor"),
+        ("notesmcp.core.errors.CredentialValidationError", 422, "credential_validation"),
+    ],
+)
+def test_the_errors_that_answered_a_bare_500_have_a_status(
+    client: TestClient, name: str, status: int, code: str
+) -> None:
+    observed = _observed(client, name)
+    assert (observed["status"], observed["body"]["code"]) == (status, code)
+
+
+def test_a_credential_validation_error_names_the_field(client: TestClient) -> None:
+    body = _observed(client, "notesmcp.core.errors.CredentialValidationError")["body"]
+    assert body["details"]["field"] == "token"
+
+
 def test_the_security_errors_keep_their_own_handlers(client: TestClient) -> None:
     """The handler on NotesMCPError must not shadow the more specific ones (nearest in the MRO)."""
     forbidden = _observed(client, "notesmcp.security.errors.Forbidden")

@@ -181,7 +181,13 @@ class ReviewNotAllowedError(NotesMCPError):
 
 
 class ConfigError(NotesMCPError):
-    """Required configuration is missing or invalid at startup."""
+    """Required configuration is missing or invalid (at startup, or a source refused it).
+
+    The message reaches API and MCP callers: never put upstream response bodies in it.
+    """
+
+    code: ClassVar[str] = "config_error"
+    status: ClassVar[int] = 503
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +226,7 @@ class RateLimitFloorReached(NotesMCPError):
     """
 
     code: ClassVar[str] = "ratelimit_floor"
+    status: ClassVar[int] = 503
 
     def __init__(self, *, source: str, remaining: int, floor: int) -> None:
         self.source = source
@@ -228,6 +235,9 @@ class RateLimitFloorReached(NotesMCPError):
         super().__init__(
             f"source {source!r} skipped: rate-limit remaining={remaining} <= floor={floor}"
         )
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "remaining": self.remaining, "floor": self.floor}
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +249,7 @@ class CredentialsLockedError(NotesMCPError):
     """Master key unavailable; credential store cannot be read or written."""
 
     code: ClassVar[str] = "credentials_locked"
+    status: ClassVar[int] = 503
 
 
 class CredentialsUnreadableError(CredentialsLockedError):
@@ -251,11 +262,15 @@ class CredentialValidationError(NotesMCPError):
     """A credential failed schema validation (missing required, wrong shape)."""
 
     code: ClassVar[str] = "credential_validation"
+    status: ClassVar[int] = 422
 
     def __init__(self, message: str, *, source: str, field: str) -> None:
         super().__init__(message)
         self.source = source
         self.field = field
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "field": self.field}
 
 
 class NotConfiguredError(NotesMCPError):
