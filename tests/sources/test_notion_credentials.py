@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.notion import NotionSource
 
@@ -21,6 +22,7 @@ async def test_notion_from_credentials_happy(tmp_path: Path) -> None:
     await cache.migrate()
     try:
         src = await NotionSource.from_credentials(
+            settings=Settings(),
             cache=cache,
             creds={"token": "secret_t", "database_id": "db123", "user_id": "u456"},
         )
@@ -36,6 +38,7 @@ async def test_notion_from_credentials_missing_required(tmp_path: Path) -> None:
     try:
         with pytest.raises(CredentialValidationError) as ei:
             await NotionSource.from_credentials(
+                settings=Settings(),
                 cache=cache,
                 creds={"token": "t", "database_id": None, "user_id": "u"},
             )

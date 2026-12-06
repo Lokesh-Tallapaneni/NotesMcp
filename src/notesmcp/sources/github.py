@@ -83,16 +83,17 @@ class GitHubSource(BaseSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> GitHubSource:
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.config import Settings
-
-        settings = Settings()
-        settings.github_token = creds["token"]
-        settings.github_login = creds["login"]
-        settings.github_owners = creds["owners"]
-        return cls(cache=cache, settings=settings)
+        own = settings.model_copy(
+            update={
+                "github_token": creds["token"],
+                "github_login": creds["login"],
+                "github_owners": creds["owners"],
+            }
+        )
+        return cls(cache=cache, settings=own)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         """Sync every configured repository; one failing owner or repo does not stop the rest.

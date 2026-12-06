@@ -68,7 +68,7 @@ async def test_backend_info_names_the_store_and_where_the_file_is(
     creds: dict[str, str | None],
     identity: dict[str, str],
 ) -> None:
-    source = await cls.from_credentials(cache=cache, creds=creds)
+    source = await cls.from_credentials(settings=Settings(), cache=cache, creds=creds)
     info = await source.backend_info()
     assert info["backend"] == name
     assert info["is_remote"] is True
@@ -84,7 +84,7 @@ async def test_backend_info_never_shows_a_secret(
     creds: dict[str, str | None],
     identity: dict[str, str],
 ) -> None:
-    source = await cls.from_credentials(cache=cache, creds=creds)
+    source = await cls.from_credentials(settings=Settings(), cache=cache, creds=creds)
     info = await source.backend_info()
     flat = " ".join(str(v) for v in info["identity"].values())
     for secret in ("sl.", "ya29", "AKIA", "wJalr", "Bearer"):

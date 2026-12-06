@@ -47,20 +47,15 @@ def _redact(d: dict[str, object]) -> dict[str, object]:
     return {k: ("***" if k in secrets else v) for k, v in d.items()}
 
 
-_LOCAL_STORAGE_BACKENDS = frozenset({"sqlite", "postgres"})
-
-
 async def _check_sources(settings: Settings) -> int:
-    """Probe each resolved source via the credentials/trial harness.
+    """Probe each resolved source through its ``health_check`` (the credentials trial harness).
 
     Returns the count of unhealthy sources. Locked credential store skips
     the per-source probes entirely (informational only, not a failure).
     """
     print("== Source health ==")
-    # sqlite/postgres backends own the items table at sqlite_path with a
-    # schema that conflicts with UnifiedCache. There is no credential store
-    # in those deployments anyway, so source probes do not apply.
-    if not settings.sources and settings.storage_backend in _LOCAL_STORAGE_BACKENDS:
+    # The server refuses the legacy Postgres store, so it runs no sources to probe.
+    if not settings.sources and settings.storage_backend == "postgres":
         print(f"  storage_backend={settings.storage_backend}, skipping source health")
         return 0
     names = _resolve_source_names(settings)
@@ -95,7 +90,7 @@ async def _check_sources(settings: Settings) -> int:
                     continue
                 creds = dict(stored.items())
             try:
-                result = await trial_health_check(name, creds, cache=cache)
+                result = await trial_health_check(name, creds, cache=cache, settings=settings)
             except Exception as exc:
                 failures += 1
                 print(f"  {name}: FAIL: {type(exc).__name__}")

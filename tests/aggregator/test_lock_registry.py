@@ -56,7 +56,7 @@ async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="k")
-    local = await LocalSource.from_credentials(cache=cache, creds={})
+    local = await LocalSource.from_credentials(settings=Settings(), cache=cache, creds={})
     service = AggregatorService(
         cache=cache,
         sources={"local": local},

@@ -17,7 +17,9 @@ def patch_trial(
     """Replace trial_health_check in the routes module so tests skip real providers."""
 
     def _patch(healthy: bool, exc_class: str | None = None) -> None:
-        async def fake(name: str, creds: dict[str, str | None], *, cache: object) -> HealthCheck:
+        async def fake(
+            name: str, creds: dict[str, str | None], *, cache: object, settings: object
+        ) -> HealthCheck:
             return HealthCheck(healthy=healthy, latency_ms=12, exc_class=exc_class)
 
         # Patch at the exact module where the handler bound the name — the
@@ -66,7 +68,9 @@ def test_post_trial_raises_returns_error(
     authed_client_unlocked: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def boom(name: str, creds: dict[str, str | None], *, cache: object) -> HealthCheck:
+    async def boom(
+        name: str, creds: dict[str, str | None], *, cache: object, settings: object
+    ) -> HealthCheck:
         raise RuntimeError("network down")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", boom, raising=True)

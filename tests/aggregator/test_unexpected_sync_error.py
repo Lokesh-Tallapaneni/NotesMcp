@@ -44,9 +44,9 @@ class _Source(BaseSource):
 
 
 async def test_an_unexpected_error_is_remembered_on_the_source(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    source = _Source("boom", explode=True)
-    svc, cache = await _make_service(tmp_path, {"boom": source})
-    result = await svc.sync_source("boom")
+    source = _Source("github", explode=True)
+    svc, cache = await _make_service(tmp_path, {"github": source})
+    result = await svc.sync_source("github")
     assert result.outcome == "failed"
     status = await source.sync_status()
     assert status.last_error is not None and "KeyError" in status.last_error
@@ -54,9 +54,9 @@ async def test_an_unexpected_error_is_remembered_on_the_source(tmp_path) -> None
 
 
 async def test_a_good_sync_leaves_no_error(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    source = _Source("fine", explode=False)
-    svc, cache = await _make_service(tmp_path, {"fine": source})
-    result = await svc.sync_source("fine")
+    source = _Source("notion", explode=False)
+    svc, cache = await _make_service(tmp_path, {"notion": source})
+    result = await svc.sync_source("notion")
     assert result.outcome == "ok"
     assert (await source.sync_status()).last_error is None
     await cache.close()
@@ -66,6 +66,6 @@ async def test_a_source_that_cannot_record_errors_still_reports_the_failure(tmp_
     class Plain(_Source):
         note_sync_failure = None  # type: ignore[assignment]
 
-    svc, cache = await _make_service(tmp_path, {"plain": Plain("plain", explode=True)})
-    assert (await svc.sync_source("plain")).outcome == "failed"
+    svc, cache = await _make_service(tmp_path, {"todoist": Plain("todoist", explode=True)})
+    assert (await svc.sync_source("todoist")).outcome == "failed"
     await cache.close()

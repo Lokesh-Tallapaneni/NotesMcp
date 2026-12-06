@@ -17,7 +17,9 @@ async def agg(monkeypatch: pytest.MonkeyPatch) -> AggregatorService:
     for var in _ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
-    async def healthy(name: str, creds: dict[str, str], *, cache: object) -> HealthCheck:
+    async def healthy(
+        name: str, creds: dict[str, str], *, cache: object, settings: object
+    ) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", healthy)

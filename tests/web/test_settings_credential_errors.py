@@ -22,7 +22,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", _TEST_PASSPHRASE)
 
-    async def provider_blows_up(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def provider_blows_up(
+        name: str, creds: dict, *, cache: object, settings: object
+    ) -> HealthCheck:
         raise RuntimeError(f"connection failed for {_LEAK}")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", provider_blows_up)

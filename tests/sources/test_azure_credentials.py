@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.azure import AzureSource
 
@@ -24,6 +25,7 @@ async def test_azure_from_credentials_happy(tmp_path: Path) -> None:
     await cache.migrate()
     try:
         src = await AzureSource.from_credentials(
+            settings=Settings(),
             cache=cache,
             creds={
                 "org": "contoso",
@@ -45,6 +47,7 @@ async def test_azure_from_credentials_missing_required(tmp_path: Path) -> None:
     try:
         with pytest.raises(CredentialValidationError) as ei:
             await AzureSource.from_credentials(
+                settings=Settings(),
                 cache=cache,
                 creds={"org": "o", "project": None, "token": "t", "upn": "u@o"},
             )

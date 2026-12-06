@@ -96,7 +96,7 @@ def test_syncing_an_unknown_source_is_refused(client: TestClient) -> None:
 
 
 def _client_with_stuck_source() -> TestClient:
-    stuck = _NoopSource("slow")
+    stuck = _NoopSource("github")
     stuck.gate = asyncio.Event()  # never set: the sync never finishes
 
     async def build() -> AggregatorService:
@@ -105,7 +105,7 @@ def _client_with_stuck_source() -> TestClient:
         await cache.migrate()
         return AggregatorService(
             cache=cache,
-            sources={"slow": stuck},
+            sources={"github": stuck},
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
@@ -115,9 +115,9 @@ def _client_with_stuck_source() -> TestClient:
 
 def test_wait_false_answers_at_once_with_the_sync_still_running() -> None:
     client = _client_with_stuck_source()
-    r = client.post("/api/v1/sources/sync", json={"source": "slow", "wait": False}, headers=H)
+    r = client.post("/api/v1/sources/sync", json={"source": "github", "wait": False}, headers=H)
     assert r.status_code == 200, r.text
-    assert r.json()["results"]["slow"]["outcome"] == "running"
+    assert r.json()["results"]["github"]["outcome"] == "running"
 
 
 def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
@@ -142,7 +142,7 @@ def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClien
 def test_a_remote_source_that_has_never_synced_says_so() -> None:
     client = _client_with_stuck_source()
     cards = client.get("/api/v1/sources", headers=H).json()["sources"]
-    assert [(c["name"], c["state"]) for c in cards] == [("slow", "never_synced")]
+    assert [(c["name"], c["state"]) for c in cards] == [("github", "never_synced")]
     counts = client.get("/api/v1/nav/counts", headers=H).json()
     assert counts["sources"][0]["state"] == "never_synced"
 

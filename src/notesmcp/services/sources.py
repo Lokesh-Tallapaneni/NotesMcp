@@ -10,7 +10,7 @@ from typing import ClassVar, Protocol, cast
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
-from notesmcp.core.errors import NotesMCPError, ValidationError
+from notesmcp.core.errors import CredentialValidationError, NotesMCPError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import Capability, lookup
 from notesmcp.services import api_keys as key_service
@@ -168,6 +168,10 @@ async def save_credentials(
         f.key: None if f.key in to_clear else submitted.get(f.key) or stored.get(f.key)
         for f in schema.fields
     }
+    try:
+        schema.validate_values(merged)
+    except CredentialValidationError as exc:
+        raise ValidationError(field=exc.field, reason=str(exc)) from None
     try:
         health = await key_service.trial_check(agg, name, merged)
     except Exception as exc:

@@ -112,16 +112,13 @@ class TodoistSource(BaseSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> TodoistSource:
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.config import Settings
-
-        settings = Settings(
-            todoist_token=creds["token"],
-            todoist_user_id=creds["user_id"],
+        own = settings.model_copy(
+            update={"todoist_token": creds["token"], "todoist_user_id": creds["user_id"]}
         )
-        return cls(cache=cache, settings=settings)
+        return cls(cache=cache, settings=own)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         async with track_sync(self.name, logger) as state:

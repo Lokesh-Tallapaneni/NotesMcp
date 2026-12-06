@@ -156,17 +156,18 @@ class AzureSource(BaseSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> AzureSource:
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.config import Settings
-
-        settings = Settings()
-        settings.azure_org = creds["org"]
-        settings.azure_project = creds["project"]
-        settings.azure_token = creds["token"]
-        settings.azure_upn = creds["upn"]
-        return cls(cache=cache, settings=settings)
+        own = settings.model_copy(
+            update={
+                "azure_org": creds["org"],
+                "azure_project": creds["project"],
+                "azure_token": creds["token"],
+                "azure_upn": creds["upn"],
+            }
+        )
+        return cls(cache=cache, settings=own)
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache

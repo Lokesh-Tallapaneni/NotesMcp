@@ -47,7 +47,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", _TEST_PASSPHRASE)
 
-    async def healthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def healthy(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", healthy)
@@ -211,7 +211,7 @@ def test_the_old_disconnect_route_is_gone(client: TestClient) -> None:
 def test_saving_returns_the_providers_connect_warnings(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def warns(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def warns(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None, warnings=("no Due column",))
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", warns)

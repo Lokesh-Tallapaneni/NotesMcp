@@ -168,17 +168,17 @@ class NotionSource(BaseSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> NotionSource:
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.config import Settings
-
-        settings = Settings(
-            notion_token=creds["token"],
-            notion_database_id=creds["database_id"],
-            notion_user_id=creds["user_id"],
+        own = settings.model_copy(
+            update={
+                "notion_token": creds["token"],
+                "notion_database_id": creds["database_id"],
+                "notion_user_id": creds["user_id"],
+            }
         )
-        return cls(cache=cache, settings=settings)
+        return cls(cache=cache, settings=own)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)

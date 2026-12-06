@@ -61,7 +61,9 @@ async def unlocked(
     svc = await _service("test-master-key")
     saved: list[tuple[str, dict[str, Any]]] = []
 
-    async def fake_trial(name: str, creds: dict[str, Any], *, cache: Any) -> HealthCheck:
+    async def fake_trial(
+        name: str, creds: dict[str, Any], *, cache: Any, settings: object
+    ) -> HealthCheck:
         saved.append((name, creds))
         if creds.get("token") == "bad":
             return HealthCheck(healthy=False, latency_ms=0, exc_class="AuthError")

@@ -9,6 +9,7 @@ import respx
 from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.blob import (
     DROPBOX_CREDENTIAL_SCHEMA,
@@ -51,6 +52,7 @@ async def test_dropbox_from_credentials(tmp_path: Path) -> None:
     await cache.migrate()
     try:
         src = await BlobSource.from_credentials_dropbox(
+            settings=Settings(),
             cache=cache,
             creds={
                 "app_key": "k",
@@ -71,6 +73,7 @@ async def test_s3_missing_required(tmp_path: Path) -> None:
     try:
         with pytest.raises(CredentialValidationError) as ei:
             await BlobSource.from_credentials_s3(
+                settings=Settings(),
                 cache=cache,
                 creds={
                     "bucket": "b",
@@ -91,6 +94,7 @@ async def test_gdrive_from_credentials(tmp_path: Path) -> None:
     await cache.migrate()
     try:
         src = await BlobSource.from_credentials_gdrive(
+            settings=Settings(),
             cache=cache,
             creds={
                 "client_id": "c",
@@ -111,6 +115,7 @@ async def test_dropbox_without_an_app_secret_is_rejected(tmp_path: Path) -> None
     try:
         with pytest.raises(CredentialValidationError) as ei:
             await BlobSource.from_credentials_dropbox(
+                settings=Settings(),
                 cache=cache,
                 creds={"app_key": "k", "app_secret": None, "refresh_token": "r", "path": None},
             )
@@ -131,6 +136,7 @@ async def test_dropbox_sync_with_a_revoked_refresh_token_records_the_cause(
     await cache.migrate()
     try:
         src = await BlobSource.from_credentials_dropbox(
+            settings=Settings(),
             cache=cache,
             creds={"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": None},
         )
@@ -161,6 +167,7 @@ async def test_dropbox_connect_check_exchanges_the_token_and_probes(tmp_path: Pa
     await cache.migrate()
     try:
         src = await BlobSource.from_credentials_dropbox(
+            settings=Settings(),
             cache=cache,
             creds={"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": None},
         )

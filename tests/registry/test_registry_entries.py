@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.provider import SourceProvider
+from notesmcp.config import Settings
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
@@ -105,7 +106,9 @@ def test_blob_class_has_no_class_name(entry: SourceProviderEntry) -> None:
     "entry", [e for e in ENTRIES if e.name in BLOB_FAMILY], ids=lambda e: e.name
 )
 async def test_blob_instance_is_named_after_its_entry(entry: SourceProviderEntry) -> None:
-    source: Any = await entry.cls.from_credentials(cache=None, creds=_fake_creds(entry))
+    source: Any = await entry.cls.from_credentials(
+        settings=Settings(), cache=None, creds=_fake_creds(entry)
+    )
     assert source.name == entry.name
 
 

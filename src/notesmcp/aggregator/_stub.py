@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
@@ -22,6 +22,9 @@ from notesmcp.registry.spec import CAPABILITY_VERBS
 # Verbs the aggregator finds by isinstance on a capability protocol (comment reads, remote
 # search): the stub leaves them out so an unconfigured source never looks capable.
 ABSENT_ON_STUB = frozenset({"list_comments", "search_remote", "import_remote"})
+
+if TYPE_CHECKING:
+    from notesmcp.config import Settings
 
 # Class-level placeholder so the Protocol's CREDENTIAL_SCHEMA: ClassVar slot is
 # satisfied for static analysis. Each instance overrides it with the real
@@ -44,7 +47,7 @@ class UnconfiguredSource:
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> UnconfiguredSource:
         # Stubs are constructed directly with their schema; never reached in
         # practice but satisfies the SourceProvider Protocol surface.

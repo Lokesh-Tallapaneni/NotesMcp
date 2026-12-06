@@ -20,7 +20,7 @@ HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 def _client_with_stuck_source() -> tuple[TestClient, _NoopSource]:
-    stuck = _NoopSource("slow")
+    stuck = _NoopSource("github")
     stuck.gate = asyncio.Event()  # never set: the sync never finishes
 
     async def build() -> AggregatorService:
@@ -29,7 +29,7 @@ def _client_with_stuck_source() -> tuple[TestClient, _NoopSource]:
         await cache.migrate()
         return AggregatorService(
             cache=cache,
-            sources={"slow": stuck},
+            sources={"github": stuck},
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
@@ -54,7 +54,7 @@ def _post_with_deadline(client: TestClient, path: str, json: dict, deadline: flo
 @pytest.mark.parametrize(
     ("path", "payload"),
     [
-        ("/api/v1/sources/sync", {"source": "slow"}),
+        ("/api/v1/sources/sync", {"source": "github"}),
     ],
 )
 def test_p19_single_source_sync_returns_while_the_sync_is_still_running(
@@ -67,7 +67,7 @@ def test_p19_single_source_sync_returns_while_the_sync_is_still_running(
     assert response.status_code == 200  # type: ignore[attr-defined]
     assert box["elapsed"] < 3.0  # type: ignore[operator]
     body = response.json()  # type: ignore[attr-defined]
-    outcome = body["results"]["slow"]["outcome"] if "results" in body else body["outcome"]
+    outcome = body["results"]["github"]["outcome"] if "results" in body else body["outcome"]
     assert outcome == "running"
 
 
@@ -81,8 +81,8 @@ def test_p19_sync_all_also_returns_promptly() -> None:
 def test_p19_fast_syncs_still_return_their_result_inline() -> None:
     client, stuck = _client_with_stuck_source()
     stuck.gate.set = stuck.gate.set  # keep the stuck source untouched
-    fast = _NoopSource("fast")
-    client.app.state.service._sources["fast"] = fast
-    client.app.state.service._locks["fast"] = asyncio.Lock()
-    body = client.post("/api/v1/sources/sync", json={"source": "fast"}, headers=HEADERS).json()
-    assert body["results"]["fast"]["outcome"] == "ok"
+    fast = _NoopSource("notion")
+    client.app.state.service._sources["notion"] = fast
+    client.app.state.service._locks["notion"] = asyncio.Lock()
+    body = client.post("/api/v1/sources/sync", json={"source": "notion"}, headers=HEADERS).json()
+    assert body["results"]["notion"]["outcome"] == "ok"

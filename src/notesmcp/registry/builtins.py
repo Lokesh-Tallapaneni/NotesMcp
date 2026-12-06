@@ -7,10 +7,9 @@ provider class only when called, so reading a spec loads no provider code or HTT
 
 from __future__ import annotations
 
-import importlib
-from collections.abc import Callable
+import re
 
-from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
 from notesmcp.registry.spec import (
     Capability,
     Display,
@@ -21,13 +20,53 @@ from notesmcp.registry.spec import (
 )
 
 
-def _loader(module: str, attr: str) -> Callable[[], type[ProviderClass]]:
-    def load() -> type[ProviderClass]:
-        loaded: type[ProviderClass] = getattr(importlib.import_module(module), attr)
-        return loaded
+# Loaders import inside the body so reading a spec stays import-light.
+def load_local() -> type[ProviderClass]:
+    from notesmcp.sources.local import LocalSource
 
-    load.__qualname__ = f"load_{attr}"
-    return load
+    return LocalSource
+
+
+def load_github() -> type[ProviderClass]:
+    from notesmcp.sources.github import GitHubSource
+
+    return GitHubSource
+
+
+def load_notion() -> type[ProviderClass]:
+    from notesmcp.sources.notion import NotionSource
+
+    return NotionSource
+
+
+def load_azure() -> type[ProviderClass]:
+    from notesmcp.sources.azure import AzureSource
+
+    return AzureSource
+
+
+def load_todoist() -> type[ProviderClass]:
+    from notesmcp.sources.todoist import TodoistSource
+
+    return TodoistSource
+
+
+def load_dropbox() -> type[ProviderClass]:
+    from notesmcp.sources.blob import DropboxSource
+
+    return DropboxSource
+
+
+def load_s3() -> type[ProviderClass]:
+    from notesmcp.sources.blob import S3Source
+
+    return S3Source
+
+
+def load_gdrive() -> type[ProviderClass]:
+    from notesmcp.sources.blob import GDriveSource
+
+    return GDriveSource
 
 
 _REMOTE_EDITS = frozenset(
@@ -48,7 +87,7 @@ LOCAL_SPEC = ProviderSpec(
     title="Local",
     display=Display(short_code="MD"),
     credentials=CredentialSchema(source="local", title="Local", fields=()),
-    load_source=_loader("notesmcp.sources.local", "LocalSource"),
+    load_source=load_local,
     sync=SyncPolicy(stale_secs=0, ratelimit_floor=0),
 )
 
@@ -97,7 +136,7 @@ GITHUB_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.github", "GitHubSource"),
+    load_source=load_github,
     capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
     webhook=WebhookSpec(delivery_header="x-github-delivery"),
@@ -136,7 +175,7 @@ NOTION_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.notion", "NotionSource"),
+    load_source=load_notion,
     capabilities=_REMOTE_EDITS
     | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS},
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
@@ -181,7 +220,7 @@ AZURE_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.azure", "AzureSource"),
+    load_source=load_azure,
     capabilities=_REMOTE_EDITS | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT},
     sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
 )
@@ -210,7 +249,7 @@ TODOIST_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.todoist", "TodoistSource"),
+    load_source=load_todoist,
     capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
 )
@@ -255,10 +294,27 @@ DROPBOX_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.blob", "DropboxSource"),
+    load_source=load_dropbox,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
 )
+
+# Both go into the S3 host name, so nothing that could end or redirect it is allowed.
+_S3_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{0,62}")
+_S3_REGION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def check_s3_bucket(value: str) -> None:
+    if not _S3_BUCKET.fullmatch(value):
+        raise ValueError("is not a valid bucket name")
+    check_public_host(f"{value}.s3.amazonaws.com")
+
+
+def check_s3_region(value: str) -> None:
+    if not _S3_REGION.fullmatch(value):
+        raise ValueError("is not a valid region (for example eu-west-1)")
+    check_public_host(f"s3.{value}.amazonaws.com")
+
 
 S3_SPEC = ProviderSpec(
     name="s3",
@@ -274,6 +330,7 @@ S3_SPEC = ProviderSpec(
                 label="Bucket name",
                 kind="text",
                 required=True,
+                validate=check_s3_bucket,
             ),
             CredentialField(
                 key="region",
@@ -281,6 +338,7 @@ S3_SPEC = ProviderSpec(
                 label="Region",
                 kind="text",
                 required=True,
+                validate=check_s3_region,
             ),
             CredentialField(
                 key="access_key_id",
@@ -305,7 +363,7 @@ S3_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.blob", "S3Source"),
+    load_source=load_s3,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
 )
@@ -348,7 +406,7 @@ GDRIVE_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.blob", "GDriveSource"),
+    load_source=load_gdrive,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
 )
@@ -375,4 +433,6 @@ __all__ = [
     "NOTION_SPEC",
     "S3_SPEC",
     "TODOIST_SPEC",
+    "check_s3_bucket",
+    "check_s3_region",
 ]
