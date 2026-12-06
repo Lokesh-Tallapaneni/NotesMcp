@@ -41,8 +41,8 @@ class Capability(StrEnum):
     FETCH_ATTACHMENT = "fetch_attachment"
 
 
-# The verbs a provider must implement when it declares a capability (aggregator/writes.py
-# REMOTE_OPS and the capability Protocols in aggregator/provider.py).
+# The verbs a provider must implement when it declares a capability (the capability Protocols
+# in providers/contract.py; the write verbs among them are REMOTE_WRITES below).
 CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
     {
         Capability.MARK_DONE: ("mark_done",),
@@ -59,6 +59,38 @@ CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
         Capability.WEBHOOK: ("handle_webhook",),
         Capability.ATTACHMENTS: ("extract_attachments",),
         Capability.FETCH_ATTACHMENT: ("fetch_attachment", "check_attachment_id"),
+    }
+)
+
+# Each verb's capability, for callers that start from the verb.
+VERB_CAPABILITY: Mapping[str, Capability] = MappingProxyType(
+    {verb: capability for capability, verbs in CAPABILITY_VERBS.items() for verb in verbs}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteWrite:
+    """A write the aggregator sends to a provider for one of its items."""
+
+    # What a refusal names: "Azure DevOps cannot change the body."
+    action: str
+    # The one value the verb takes beside the item (``external_id``, ``external_url``), if any.
+    argument: str | None = None
+
+
+# Every remote write verb (the contract's ``RemoteWriter``); each is a verb of a capability above.
+REMOTE_WRITES: Mapping[str, RemoteWrite] = MappingProxyType(
+    {
+        "mark_done": RemoteWrite("mark an item done"),
+        "mark_undone": RemoteWrite("reopen a done item"),
+        "set_body": RemoteWrite("change the body", "body"),
+        "set_due": RemoteWrite("change the due date", "due_at"),
+        "add_comment": RemoteWrite("add a comment", "body"),
+        "set_assignee": RemoteWrite("change the assignee", "assignee"),
+        "set_remote_status": RemoteWrite("change the status", "status"),
+        "set_repeat": RemoteWrite("set a repeat rule", "phrase"),
+        "add_remote_label": RemoteWrite("add a label", "label"),
+        "remove_remote_label": RemoteWrite("remove a label", "label"),
     }
 )
 
@@ -217,13 +249,16 @@ __all__ = [
     "MAX_TITLE_CHARS",
     "NAME_PATTERN",
     "REMOTE_EDITS",
+    "REMOTE_WRITES",
     "RESERVED_NAMES",
     "SHORT_CODE_PATTERN",
     "SYNC_HOOKS",
+    "VERB_CAPABILITY",
     "Capability",
     "Display",
     "ProviderClass",
     "ProviderSpec",
+    "RemoteWrite",
     "SyncPolicy",
     "WebhookSpec",
 ]

@@ -24,7 +24,9 @@ from notesmcp.providers.contract import (
 from notesmcp.registry import lookup
 from notesmcp.registry.spec import (
     CAPABILITY_VERBS,
+    REMOTE_WRITES,
     SYNC_HOOKS,
+    VERB_CAPABILITY,
     Capability,
     Display,
     ProviderSpec,
@@ -176,3 +178,14 @@ def test_a_verb_with_other_arguments_is_caught() -> None:
 
 def test_the_base_class_webhook_refusal_is_not_a_capability() -> None:
     assert not _implements(_FakeSource, "handle_webhook")
+
+
+@pytest.mark.parametrize("verb", sorted(REMOTE_WRITES))
+def test_each_remote_write_takes_the_item_and_its_declared_argument(verb: str) -> None:
+    params = set(inspect.signature(getattr(RemoteWriter, verb)).parameters) - {"self"}
+    argument = REMOTE_WRITES[verb].argument
+    assert params == {"external_id", "external_url"} | ({argument} if argument else set())
+
+
+def test_every_remote_write_belongs_to_a_capability() -> None:
+    assert set(REMOTE_WRITES) <= set(VERB_CAPABILITY)

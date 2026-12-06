@@ -8,7 +8,8 @@ from typing import Any
 
 from notesmcp.aggregator.source_card import SOURCE_STATES
 from notesmcp.core.models import is_local
-from notesmcp.registry import CAPABILITY_VERBS, Capability, lookup
+from notesmcp.registry import lookup
+from notesmcp.registry.spec import VERB_CAPABILITY
 
 # A control on a provider item and the write verb behind it; the write gate refuses the verb
 # unless the provider's spec declares its capability, so the control is offered on the same rule.
@@ -26,10 +27,6 @@ PROVIDER_FLAGS: Mapping[str, str] = {
 LOCAL_ONLY: tuple[str, ...] = ("title", "body", "move", "snooze", "archive")
 CAN_KEYS: tuple[str, ...] = (*LOCAL_ONLY, *PROVIDER_FLAGS)
 
-_VERB_CAPABILITY: Mapping[str, Capability] = {
-    verb: capability for capability, verbs in CAPABILITY_VERBS.items() for verb in verbs
-}
-
 
 def item_can(source: str) -> dict[str, bool]:
     """Which controls an item from ``source`` may show; local items: all but provider comments."""
@@ -37,7 +34,7 @@ def item_can(source: str) -> dict[str, bool]:
         return {key: key not in ("comments", "add_comment") for key in CAN_KEYS}
     declared = lookup.capabilities(source) if lookup.is_registered(source) else frozenset()
     can = dict.fromkeys(LOCAL_ONLY, False)
-    can.update({flag: _VERB_CAPABILITY[verb] in declared for flag, verb in PROVIDER_FLAGS.items()})
+    can.update({flag: VERB_CAPABILITY[verb] in declared for flag, verb in PROVIDER_FLAGS.items()})
     return can
 
 
