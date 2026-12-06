@@ -246,6 +246,20 @@ class RateLimitFloorReached(NotesMCPError):
         return {"source": self.source, "remaining": self.remaining, "floor": self.floor}
 
 
+class TooManySubscribersError(NotesMCPError):
+    """The live-event stream is at its subscriber cap; the client should try again later."""
+
+    code: ClassVar[str] = "too_many_subscribers"
+    status: ClassVar[int] = 503
+
+    def __init__(self, *, limit: int) -> None:
+        super().__init__(f"sse subscriber cap reached ({limit}); try again shortly")
+        self.limit = limit
+
+    def details(self) -> dict[str, Any]:
+        return {"max": self.limit}
+
+
 # ---------------------------------------------------------------------------
 # Credentials-layer errors (consolidated from credentials/errors.py per F2b)
 # ---------------------------------------------------------------------------
@@ -313,5 +327,6 @@ __all__ = [
     "RecordValidationError",
     "ReviewNotAllowedError",
     "StaleWriteError",
+    "TooManySubscribersError",
     "ValidationError",
 ]

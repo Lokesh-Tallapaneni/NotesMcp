@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import TooManySubscribersError
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,9 @@ SSE_QUEUE_MAXSIZE = 64
 # so a connection flood (or a ghost-subscriber accumulation) cannot exhaust
 # memory.
 MAX_SSE_SUBSCRIBERS = 200
+
+# Seconds an over-cap client is asked to wait before connecting again.
+SUBSCRIBER_RETRY_AFTER_SECS = 30
 
 # Sentinel pushed to every subscriber on shutdown; the SSE route ends the stream when it sees it.
 SHUTDOWN_EVENT = "__shutdown__"
@@ -47,8 +50,9 @@ class EventBus:
     def publish_nowait(self, event: dict[str, Any]) -> None:
         """Broadcast without awaiting.
 
-        Non-blocking: a full subscriber queue logs a warning and drops the
-        event for that subscriber so a slow client cannot stall the publisher.
+        Non-blocking: a slow client cannot stall the publisher. A subscriber whose queue is full
+        has its queue replaced by one ``resync`` change carrying the number of events it missed,
+        so it refetches instead of showing lists that silently lack those changes.
         """
         folded = self._folded.get()
         if folded is not None and event.get("type") == "item_changed":
@@ -58,9 +62,14 @@ class EventBus:
             try:
                 q.put_nowait(event)
             except asyncio.QueueFull:
+                held, closing = _drain(q)
+                missed = held + 1
+                q.put_nowait({"type": "item_changed", "op": "resync", "count": missed})
+                if closing:
+                    q.put_nowait({"type": SHUTDOWN_EVENT})
                 logger.warning(
                     "sse_subscriber_slow",
-                    extra={"queue_size": q.qsize(), "dropped_event_type": event.get("type")},
+                    extra={"missed_events": missed, "dropped_event_type": event.get("type")},
                 )
 
     @contextmanager
@@ -93,12 +102,7 @@ class EventBus:
     async def subscribe(self) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
         """Yield a per-connection event queue; the queue is unregistered on exit."""
         if len(self._subscribers) >= MAX_SSE_SUBSCRIBERS:
-            raise AdapterError(
-                backend="aggregator",
-                message=(
-                    f"sse subscriber cap reached ({MAX_SSE_SUBSCRIBERS}); refusing new subscriber"
-                ),
-            )
+            raise TooManySubscribersError(limit=MAX_SSE_SUBSCRIBERS)
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=SSE_QUEUE_MAXSIZE)
         self._subscribers.add(q)
         try:
@@ -107,4 +111,25 @@ class EventBus:
             self._subscribers.discard(q)
 
 
-__all__ = ["MAX_SSE_SUBSCRIBERS", "SHUTDOWN_EVENT", "SSE_QUEUE_MAXSIZE", "EventBus"]
+def _drain(q: asyncio.Queue[dict[str, Any]]) -> tuple[int, bool]:
+    """Empty ``q``: how many changes it held (a resync counts what it stood for), and whether
+    the shutdown sentinel was among them."""
+    held, closing = 0, False
+    while not q.empty():
+        event = q.get_nowait()
+        if event.get("type") == SHUTDOWN_EVENT:
+            closing = True
+        elif event.get("type") == "item_changed":
+            held += int(event.get("count") or 1)
+        else:
+            held += 1
+    return held, closing
+
+
+__all__ = [
+    "MAX_SSE_SUBSCRIBERS",
+    "SHUTDOWN_EVENT",
+    "SSE_QUEUE_MAXSIZE",
+    "SUBSCRIBER_RETRY_AFTER_SECS",
+    "EventBus",
+]

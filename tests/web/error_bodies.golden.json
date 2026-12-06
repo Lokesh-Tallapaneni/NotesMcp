@@ -199,6 +199,16 @@
       }
     }
   },
+  "notesmcp.core.errors.TooManySubscribersError": {
+    "status": 503,
+    "body": {
+      "code": "too_many_subscribers",
+      "message": "sse subscriber cap reached (4); try again shortly",
+      "details": {
+        "max": 4
+      }
+    }
+  },
   "notesmcp.core.errors.ValidationError": {
     "status": 422,
     "body": {

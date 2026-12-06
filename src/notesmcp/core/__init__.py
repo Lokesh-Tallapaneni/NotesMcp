@@ -31,6 +31,7 @@ from notesmcp.core.errors import (
     RecordValidationError,
     ReviewNotAllowedError,
     StaleWriteError,
+    TooManySubscribersError,
     ValidationError,
 )
 from notesmcp.core.ids import (
@@ -99,6 +100,7 @@ __all__ = [
     "StaleWriteError",
     "Tag",
     "TagId",
+    "TooManySubscribersError",
     "ValidationError",
     "as_item_id",
     "as_project_id",

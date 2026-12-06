@@ -24,7 +24,7 @@ from veloce import (
 )
 
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
-from notesmcp.aggregator.events import SHUTDOWN_EVENT
+from notesmcp.aggregator.events import SHUTDOWN_EVENT, SUBSCRIBER_RETRY_AFTER_SECS
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ErrorResponse
@@ -110,6 +110,7 @@ async def api_events(
                 "max": MAX_SSE_SUBSCRIBERS,
             },
             status_code=503,
+            headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},
         )
 
     async def _stream() -> Any:
