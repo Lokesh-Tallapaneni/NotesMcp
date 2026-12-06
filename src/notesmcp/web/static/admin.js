@@ -278,9 +278,7 @@
       var name = a.getAttribute("data-sync");
       a.disabled = true;
       NM.server.sources.sync(name).then(function (all) {
-        var r = all.results[name];
-        var msg = { ok: "Synced " + r.items_upserted + (r.items_upserted === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || r.outcome;
-        NM.toast(msg);
+        NM.toast(NM.syncSummary(all.results, name));
         return load();
       }).catch(fail).then(function () { a.disabled = false; NM.refreshNav(); });
       return;
@@ -288,10 +286,7 @@
     if (t.id === "sync-all") {
       t.disabled = true;
       NM.server.sources.sync().then(function (r) {
-        var res = r.results, names = Object.keys(res), ok = names.filter(function (n) { return res[n].outcome === "ok"; }).length;
-        if (names.some(function (n) { return res[n].outcome === "running"; })) { NM.toast("Sync running in the background"); return load(); }
-        var setup = names.filter(function (n) { return res[n].outcome === "not_configured"; }).length;
-        NM.toast(names.length ? ok + " synced" + (setup ? ", " + setup + " need setup" : "") : "Nothing to sync");
+        NM.toast(NM.syncSummary(r.results));
         return load();
       }).catch(fail).then(function () { t.disabled = false; NM.refreshNav(); });
       return;

@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- "Sync all" from the command palette reports failed, partly synced and unconfigured sources instead of calling them all synced, in the same words as the Sources page (UI-010).
 - Filtering by assignee treats `%` and `_` literally, so `ann_b` no longer also matches `annxb` (CACHE-023).
 - Resolving `[[links]]` by title and reading each agent's latest change use an index instead of scanning a whole table (migration 0042, CACHE-016).
 - The Activity log looks each tag event's tag up by its key instead of scanning the tags table for every row (CACHE-015).

@@ -4,6 +4,25 @@
   var NM = (window.NM = window.NM || {});
   var empty = NM.isEmpty;
 
+  /* One sentence for a sync's results, the same on the palette and the Sources page.
+     With ``name`` it describes that source; otherwise it counts every outcome. */
+  NM.syncSummary = function (results, name) {
+    var res = results || {};
+    if (name) {
+      var r = res[name] || {}, n = r.items_upserted || 0;
+      return { ok: "Synced " + n + (n === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || String(r.outcome);
+    }
+    var names = Object.keys(res);
+    if (!names.length) return "Nothing to sync";
+    var count = function (o) { return names.filter(function (k) { return res[k] && res[k].outcome === o; }).length; };
+    if (res.all || count("running")) return "Sync running in the background";
+    var parts = [count("ok") + " synced"];
+    if (count("partial")) parts.push(count("partial") + " partly synced");
+    if (count("failed")) parts.push(count("failed") + " failed");
+    if (count("not_configured")) parts.push(count("not_configured") + " need setup");
+    return parts.join(", ");
+  };
+
 
   /* --- command palette (⌘K / Ctrl+K and the sidebar button) ----------------------------- */
   function wirePalette() {
@@ -115,7 +134,7 @@
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
       else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
       else if (id === "create-key") location.href = "/settings?tab=keys";
-      else if (id === "sync-all") NM.server.sources.sync().then(function (r) { var n = Object.keys(r.results).length; NM.toast(r.results.all ? "Sync running in the background" : n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
+      else if (id === "sync-all") NM.server.sources.sync().then(function (r) { NM.toast(NM.syncSummary(r.results)); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
     }
     function go(i, newTab) {
       if (!items[i]) return;

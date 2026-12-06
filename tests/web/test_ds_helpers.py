@@ -1540,3 +1540,34 @@ def test_a_credential_save_lists_its_warnings_then_its_env_overrides() -> None:
 def test_both_credential_forms_show_what_the_save_reported() -> None:
     for name in ("settings.js", "connect.js"):
         assert "NM.saveNotes(" in (DS.parent / name).read_text(encoding="utf-8"), name
+
+
+@pytest.mark.parametrize(
+    ("results", "name", "text"),
+    [
+        (
+            {
+                "a": {"outcome": "ok"},
+                "b": {"outcome": "failed"},
+                "c": {"outcome": "not_configured"},
+            },
+            None,
+            "1 synced, 1 failed, 1 need setup",
+        ),
+        ({}, None, "Nothing to sync"),
+        ({"all": {"outcome": "running"}}, None, "Sync running in the background"),
+        ({"a": {"outcome": "ok", "items_upserted": 1}}, "a", "Synced 1 item"),
+        ({"a": {"outcome": "failed", "error": "boom"}}, "a", "Sync failed: boom"),
+    ],
+)
+def test_a_sync_is_summed_up_by_what_happened(results: dict, name: str | None, text: str) -> None:
+    """The palette once said "Synced 3 sources" when one had failed (UI-010)."""
+    expr = f"NM.syncSummary({json.dumps(results)}, {json.dumps(name)})"
+    assert run_ds(expr, extra=("palette.js",)) == text
+
+
+def test_every_sync_toast_goes_through_the_one_summary() -> None:
+    for name in ("palette.js", "admin.js"):
+        text = (DS.parent / name).read_text(encoding="utf-8")
+        assert "NM.toast(NM.syncSummary(" in text, name
+        assert 'Sync running in the background"); return' not in text, name
