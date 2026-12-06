@@ -47,7 +47,6 @@ from notesmcp.core.ids import (
     new_tag_id,
 )
 from notesmcp.core.models import (
-    ALL_SOURCE_NAMES,
     DEFAULT_LINK_TYPE,
     LOCAL_SOURCE,
     ORDER_BY_COLUMN,
@@ -58,7 +57,6 @@ from notesmcp.core.models import (
     Order,
     OrderBy,
     Project,
-    SourceName,
     Tag,
     is_local,
     normalize_tag_name,
@@ -67,7 +65,6 @@ from notesmcp.core.models import (
 )
 
 __all__ = [
-    "ALL_SOURCE_NAMES",
     "DEFAULT_LINK_TYPE",
     "LOCAL_SOURCE",
     "ORDER_BY_COLUMN",
@@ -100,7 +97,6 @@ __all__ = [
     "ReadOnlyError",
     "RecordValidationError",
     "ReviewNotAllowedError",
-    "SourceName",
     "StaleWriteError",
     "Tag",
     "TagId",

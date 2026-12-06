@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
 
-# A registered provider name; registry-only providers have no `core.models.SourceName` member.
+# A registered provider name (see notesmcp.registry).
 SourceName = str
 HealthLight = Literal["green", "amber", "red", "grey"]
 # The state word each non-green light reports; every other light is "ok".

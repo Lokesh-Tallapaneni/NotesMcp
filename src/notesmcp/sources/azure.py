@@ -38,7 +38,7 @@ from notesmcp.config import reveal
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
-from notesmcp.core.models import LinkType, SourceName
+from notesmcp.core.models import LinkType
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import AZURE_SPEC
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = SourceName.AZURE.value
+_BACKEND = AZURE_SPEC.name
 _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
 # Azure refuses a WIQL result above 20,000 work items; a listing that hits this cap is incomplete.
 _WIQL_LISTING_CAP = 20_000
@@ -126,7 +126,7 @@ def _optional_int(value: Any) -> int | None:
 
 
 class AzureSource(BaseSource):
-    name = SourceName.AZURE.value
+    name = AZURE_SPEC.name
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = AZURE_SPEC.credentials

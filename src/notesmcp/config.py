@@ -29,7 +29,7 @@ from pydantic_settings import (
 
 from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import ConfigError
-from notesmcp.core.models import SourceName
+from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.registry import lookup
 
@@ -41,7 +41,7 @@ LEGACY_LOCAL_BACKENDS: frozenset[str] = frozenset({"sqlite", "postgres"})
 
 def _is_remote_provider(name: str) -> bool:
     """A registered provider with its own credentials; read from the registry on each call."""
-    return name != SourceName.LOCAL.value and lookup.is_registered(name)
+    return name != LOCAL_SOURCE and lookup.is_registered(name)
 
 
 def _default_sqlite_path() -> Path:
@@ -406,7 +406,7 @@ class Settings(BaseSettings):
     def provider(self, name: str) -> ProviderSettings:
         """A read-only view of a remote provider's settings; the flat fields stay the storage."""
         spec = lookup.get(name)
-        if name == SourceName.LOCAL.value:
+        if name == LOCAL_SOURCE:
             raise ConfigError("local storage has no provider settings")
         family = lookup.family(name)
         fields = type(self).model_fields

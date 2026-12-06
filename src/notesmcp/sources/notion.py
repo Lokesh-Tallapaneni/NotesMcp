@@ -43,7 +43,6 @@ from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
-from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import NOTION_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
@@ -65,7 +64,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = SourceName.NOTION.value
+_BACKEND = NOTION_SPEC.name
 # How often an incremental run lists every page id to notice deleted ones.
 _LISTING_EVERY = timedelta(hours=6)
 _HEX32 = re.compile(r"[0-9a-f]{32}")
@@ -103,7 +102,7 @@ class _DoneProperty:
 
 
 class NotionSource(BaseSource):
-    name = SourceName.NOTION.value
+    name = NOTION_SPEC.name
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = NOTION_SPEC.credentials

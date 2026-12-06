@@ -42,7 +42,6 @@ from notesmcp.config import reveal
 from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
-from notesmcp.core.models import SourceName
 from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import TODOIST_SPEC
@@ -64,7 +63,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = SourceName.TODOIST.value
+_BACKEND = TODOIST_SPEC.name
 # Pull projects alongside items so the dashboard's projects panel populates and
 # each task gets a project_id matching its Todoist project.
 _RESOURCE_TYPES = ["items", "projects"]
@@ -86,7 +85,7 @@ class _Delta:
 
 
 class TodoistSource(BaseSource):
-    name = SourceName.TODOIST.value
+    name = TODOIST_SPEC.name
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = TODOIST_SPEC.credentials

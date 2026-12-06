@@ -225,36 +225,11 @@ class LinkType(StrEnum):
 DEFAULT_LINK_TYPE: Final[LinkType] = LinkType.RELATED_TO
 
 
-class SourceName(StrEnum):
-    """Canonical name for a source registered in the aggregator.
-
-    Every source listed in sources/_registry.py registers under one of
-    these names. `local` is the SQLite/Postgres backed aggregator adapter;
-    the rest are external providers. Values match what appears on the wire
-    (settings, API responses, MCP tool arguments), so StrEnum-vs-string
-    comparisons remain sound.
-    """
-
-    LOCAL = "local"
-    GITHUB = "github"
-    NOTION = "notion"
-    AZURE = "azure"
-    TODOIST = "todoist"
-    DROPBOX = "dropbox"
-    S3 = "s3"
-    GDRIVE = "gdrive"
-
-
-# Every registered source name in a stable, deterministic order (matches the
-# order operators see on the dashboard when no NOTESMCP_SOURCES override is
-# set). Consumers that want membership checks use `SourceName` directly.
-ALL_SOURCE_NAMES: Final[tuple[str, ...]] = tuple(member.value for member in SourceName)
-
 # Pseudo-source name for the local (SQLite/Postgres) backend. Used wherever
 # code distinguishes the local store from remote providers (read-only guards,
 # source registry). Lives in `core/` — not `aggregator/provider.py` — so
 # `core` can compare against it without importing outward (F2a).
-LOCAL_SOURCE: Final[str] = SourceName.LOCAL.value
+LOCAL_SOURCE: Final[str] = "local"
 
 
 def is_local(name: str) -> bool:

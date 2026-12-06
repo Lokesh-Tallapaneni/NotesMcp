@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
-from notesmcp.core.models import SourceName, is_local
+from notesmcp.core.models import LOCAL_SOURCE, is_local
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.provider import HealthCheck
@@ -37,7 +37,7 @@ async def _build_trial_source(
     from notesmcp.sources._registry import get_source
 
     # `is_local` accepts legacy aliases for the local source.
-    key = SourceName.LOCAL.value if is_local(name) else name
+    key = LOCAL_SOURCE if is_local(name) else name
     entry = get_source(key)
     if entry is None:
         raise ConfigError(f"unknown source: {name!r}")

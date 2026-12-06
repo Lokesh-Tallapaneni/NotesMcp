@@ -34,7 +34,7 @@ from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
-from notesmcp.core.models import LinkType, SourceName
+from notesmcp.core.models import LinkType
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import GITHUB_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
@@ -67,7 +67,7 @@ _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
 class GitHubSource(BaseSource):
-    name = SourceName.GITHUB.value
+    name = GITHUB_SPEC.name
     is_remote = True
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = GITHUB_SPEC.credentials
 

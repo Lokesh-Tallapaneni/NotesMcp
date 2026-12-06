@@ -19,7 +19,6 @@ import pytest
 
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
-from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
 from notesmcp.registry.builtins import BUILTINS, LOCAL_SPEC
@@ -58,7 +57,7 @@ def test_the_names_are_todays_registry_in_order() -> None:
         "s3",
         "gdrive",
     )
-    assert set(lookup.names()) == {member.value for member in SourceName}
+    assert all(lookup.load_source_class(n).name == n for n in lookup.names())
 
 
 def test_the_baseline_covers_every_remote_spec() -> None:

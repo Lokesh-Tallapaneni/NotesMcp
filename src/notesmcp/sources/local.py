@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import LOCAL_SPEC
 from notesmcp.sources.base import BaseSource
@@ -22,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class LocalSource(BaseSource):
-    name = SourceName.LOCAL.value
+    name = LOCAL_SPEC.name
     is_remote = False
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = LOCAL_SPEC.credentials
 

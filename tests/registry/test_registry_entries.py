@@ -15,7 +15,7 @@ import pytest
 
 from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.config import Settings
-from notesmcp.core.models import SourceName
+from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
 from notesmcp.sources._registry import SourceProviderEntry, all_sources, get_source
@@ -75,8 +75,8 @@ def test_importing_the_view_loads_no_provider_module() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_source_name_enum_matches_the_registry() -> None:
-    assert {member.value for member in SourceName} == set(IDS)
+def test_each_source_class_is_named_after_its_spec() -> None:
+    assert {entry.name: entry.cls.name for entry in ENTRIES} == {name: name for name in IDS}
 
 
 def test_the_blob_family_is_registered() -> None:
@@ -120,7 +120,7 @@ def test_credential_schema_source_equals_the_entry_name(entry: SourceProviderEnt
 
 
 def test_local_has_an_empty_credential_schema() -> None:
-    local = next(e for e in ENTRIES if e.name == SourceName.LOCAL.value)
+    local = next(e for e in ENTRIES if e.name == LOCAL_SOURCE)
     assert local.cls.CREDENTIAL_SCHEMA.fields == ()
 
 
