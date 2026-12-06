@@ -30,7 +30,7 @@ from notesmcp.aggregator.provider import (
     SourceStatus,
 )
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
-from notesmcp.aggregator.sync import SyncCollaborator, safe_close
+from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
@@ -156,9 +156,8 @@ class AggregatorService:
         return self._sources[name]
 
     async def close_adapter(self) -> None:
-        """Close every registered source provider."""
-        for src in self._sources.values():
-            await safe_close(src)
+        """Stop running syncs and on-access kicks, then close every source provider."""
+        await self._sync.aclose()
 
     def start_background_sync(self) -> None:
         """Start the periodic background sync ticker. Idempotent."""

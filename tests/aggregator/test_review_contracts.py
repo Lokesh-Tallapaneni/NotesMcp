@@ -141,9 +141,15 @@ def test_c3_parse_time_and_iso_to_dt_agree(value: str | None) -> None:
 
 
 def test_c3_there_is_one_function_that_closes_a_source() -> None:
-    from notesmcp.aggregator import service, sync
+    from pathlib import Path
 
-    assert service.safe_close is sync.safe_close
+    root = Path(writes.__file__).resolve().parents[1]
+    sites = [
+        p.relative_to(root).as_posix()
+        for p in sorted(root.rglob("*.py"))
+        if "def safe_close(" in p.read_text(encoding="utf-8")
+    ]
+    assert sites == ["aggregator/sync.py"], sites
 
 
 def test_k3_only_the_stub_module_tests_whether_a_source_is_unconfigured() -> None:

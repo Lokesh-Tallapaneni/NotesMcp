@@ -76,6 +76,19 @@ class SyncCollaborator:
         src = self._sources.get(name)
         return src is not None and not is_unconfigured(src)
 
+    async def aclose(self) -> None:
+        """Stop on-access kicks and running syncs, then close each source under its lock."""
+        pending: list[asyncio.Future[Any]] = [
+            *self._on_access_tasks,
+            *(future for _, future in self._syncs_in_flight.values()),
+        ]
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for name, source in list(self._sources.items()):
+            async with self._locks[name]:
+                await safe_close(source)
+
     async def sync_source(self, name: str, *, join_running: bool = False) -> SyncResult:
         """Sync ``name``. ``join_running`` shares a sync already under way instead of queueing one.
 
@@ -401,7 +414,7 @@ async def safe_close(source: SourceProvider) -> None:
     try:
         await source.close()
     except Exception:
-        logger.exception("error closing source during rebuild")
+        logger.exception("source_close_failed")
 
 
 __all__ = [

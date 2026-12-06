@@ -78,7 +78,7 @@ async def test_rebuild_closes_old_notion_source(svc: AggregatorService, tmp_path
     svc._locks["notion"] = asyncio.Lock()
     # Rebuilding via the public path tries credentials/registry — drive
     # safe_close directly to assert the close() method is wired.
-    from notesmcp.aggregator.service import safe_close
+    from notesmcp.aggregator.sync import safe_close
 
     await safe_close(notion)
     assert closed is True
@@ -109,3 +109,31 @@ async def test_a_sync_queued_behind_a_rebuild_runs_on_the_new_source(
         svc._sources["local"] = new
     await queued
     assert ran_on == [new]
+
+
+async def test_closing_stops_a_running_sync_before_closing_its_source(
+    svc: AggregatorService,
+) -> None:
+    source = svc._sources["local"]
+    events: list[str] = []
+    started = asyncio.Event()
+
+    async def slow_sync(**kwargs: object) -> object:
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        finally:
+            events.append("sync ended")
+        raise AssertionError("not reached")
+
+    async def close() -> None:
+        events.append("closed")
+
+    source.sync = slow_sync  # type: ignore[method-assign]
+    source.close = close  # type: ignore[method-assign]
+    running = asyncio.create_task(svc.sync_source("local"))
+    await started.wait()
+    await asyncio.wait_for(svc.close_adapter(), timeout=5)
+    assert events == ["sync ended", "closed"]
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
