@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -492,6 +492,43 @@ async def test_find_items_order_by_due_asc(tmp_path) -> None:
     finally:
         await cache.close()
     assert [r["title"] for r in rows] == ["early", "late"]
+
+
+@pytest.mark.asyncio
+async def test_order_by_due_sorts_by_the_instant_across_offsets(tmp_path) -> None:
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    plus_five = timezone(timedelta(hours=5))
+    # 10:00+05:00 is 05:00 UTC, earlier than 06:00 UTC although its text sorts later.
+    dues = {
+        "01A": ("utc-six", datetime(2026, 1, 1, 6, tzinfo=UTC)),
+        "01B": ("plus-five", datetime(2026, 1, 1, 10, tzinfo=plus_five)),
+        "01C": ("none", None),
+    }
+    try:
+        for item_id, (title, due) in dues.items():
+            await cache.upsert_item(
+                id=item_id,
+                source="local",
+                external_id=None,
+                title=title,
+                body="",
+                is_task=True,
+                done=False,
+                assigned_to_me=False,
+                due_at=due,
+            )
+        asc = await cache.find_item_rows(order_by="due", order="asc")
+        desc = await cache.find_item_rows(order_by="due", order="desc")
+        after_first = await cache.find_item_rows(
+            order_by="due", order="asc", after=(dues["01B"][1].isoformat(), "01B")
+        )
+    finally:
+        await cache.close()
+    assert [r["title"] for r in asc] == ["none", "plus-five", "utc-six"]
+    assert [r["title"] for r in desc] == ["utc-six", "plus-five", "none"]
+    assert [r["title"] for r in after_first] == ["utc-six"]
 
 
 # --- N-003 regression: FTS5 ranked search + safe fallback ------------------
