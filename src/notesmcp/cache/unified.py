@@ -12,30 +12,32 @@ import re
 import sqlite3
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
 import aiosqlite
 
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._agent_rules import AgentRulesMixin
 from notesmcp.cache._aggregates import (
     AggregatesMixin,
     register_text_functions,
     register_time_functions,
 )
+from notesmcp.cache._api_keys import ApiKeysMixin
+from notesmcp.cache._app_settings import AppSettingsMixin
 from notesmcp.cache._assignees import AssigneesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
+from notesmcp.cache._credentials import CredentialsMixin
 from notesmcp.cache._idempotency import IdempotencyMixin
 from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
-from notesmcp.cache._protocols import writes
 from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._record_history import RecordHistoryMixin
@@ -45,8 +47,7 @@ from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
-from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, utc_iso
-from notesmcp.core.errors import ValidationError
+from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,10 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
+    AgentMessagesMixin,
     AggregatesMixin,
+    ApiKeysMixin,
+    AppSettingsMixin,
     AssigneesMixin,
     AttachmentsMixin,
     AgentRulesMixin,
@@ -85,6 +89,7 @@ class UnifiedCache(
     PurgeMixin,
     SavedViewsMixin,
     CatalogMixin,
+    CredentialsMixin,
     ChangesMixin,
     IdempotencyMixin,
     RelationshipsMixin,
@@ -256,156 +261,6 @@ class UnifiedCache(
             except sqlite3.Error as exc:
                 return str(exc)
         return None
-
-    @writes
-    async def upsert_item(
-        self,
-        *,
-        id: str,
-        source: str,
-        external_id: str | None,
-        title: str,
-        body: str = "",
-        external_url: str | None = None,
-        is_task: bool = False,
-        done: bool = False,
-        done_at: datetime | None = None,
-        due_at: datetime | None = None,
-        snoozed_until: datetime | None = None,
-        project_id: str | None = None,
-        assigned_to_me: bool = False,
-        archived: bool = False,
-        created_at: datetime | None = None,
-        updated_at: datetime | None = None,
-        raw_payload: str | None = None,
-    ) -> str:
-        """Insert or update the row for ``(source, external_id)``; returns the id it is stored as.
-
-        A row already stored for that pair keeps its id, so the returned id can differ from ``id``.
-        """
-        item_id, _ = await self.upsert_item_reporting(
-            id=id,
-            source=source,
-            external_id=external_id,
-            title=title,
-            body=body,
-            external_url=external_url,
-            is_task=is_task,
-            done=done,
-            done_at=done_at,
-            due_at=due_at,
-            snoozed_until=snoozed_until,
-            project_id=project_id,
-            assigned_to_me=assigned_to_me,
-            archived=archived,
-            created_at=created_at,
-            updated_at=updated_at,
-            raw_payload=raw_payload,
-        )
-        return item_id
-
-    @writes
-    async def upsert_item_reporting(
-        self,
-        *,
-        id: str,
-        source: str,
-        external_id: str | None,
-        title: str,
-        body: str = "",
-        external_url: str | None = None,
-        is_task: bool = False,
-        done: bool = False,
-        done_at: datetime | None = None,
-        due_at: datetime | None = None,
-        snoozed_until: datetime | None = None,
-        project_id: str | None = None,
-        assigned_to_me: bool = False,
-        archived: bool = False,
-        created_at: datetime | None = None,
-        updated_at: datetime | None = None,
-        raw_payload: str | None = None,
-    ) -> tuple[str, bool]:
-        """``upsert_item``, also answering whether the row was written (False: it was unchanged)."""
-        if not source:
-            raise ValidationError(field="source", reason="must not be empty")
-        conn = self._require_conn()
-        now = datetime.now(UTC)
-        # Local-source rows use id as external_id so (source, external_id) is
-        # never NULL and ON CONFLICT fires correctly on re-upsert.
-        effective_external_id = external_id if external_id is not None else id
-        written = await conn.execute(
-            """
-            INSERT INTO items (
-              id, source, external_id, external_url, title, body,
-              is_task, done, done_at, due_at, snoozed_until,
-              project_id, assigned_to_me, archived,
-              created_at, updated_at, raw_payload
-            ) VALUES (
-              ?, ?, ?, ?, ?, ?,
-              ?, ?, ?, ?, ?,
-              ?, ?, ?,
-              ?, ?, ?
-            )
-            ON CONFLICT(source, external_id) DO UPDATE SET
-              external_url   = excluded.external_url,
-              title          = excluded.title,
-              body           = excluded.body,
-              is_task        = excluded.is_task,
-              done           = excluded.done,
-              done_at        = excluded.done_at,
-              due_at         = excluded.due_at,
-              snoozed_until  = excluded.snoozed_until,
-              project_id     = excluded.project_id,
-              assigned_to_me = excluded.assigned_to_me,
-              archived       = excluded.archived,
-              updated_at     = excluded.updated_at,
-              raw_payload    = excluded.raw_payload,
-              is_placeholder = 0
-            -- An unchanged re-sync writes nothing: a write re-indexes search and moves the graph.
-            WHERE items.is_placeholder <> 0
-               OR items.external_url IS NOT excluded.external_url
-               OR items.title IS NOT excluded.title
-               OR items.body IS NOT excluded.body
-               OR items.is_task IS NOT excluded.is_task
-               OR items.done IS NOT excluded.done
-               OR items.done_at IS NOT excluded.done_at
-               OR items.due_at IS NOT excluded.due_at
-               OR items.snoozed_until IS NOT excluded.snoozed_until
-               OR items.project_id IS NOT excluded.project_id
-               OR items.assigned_to_me IS NOT excluded.assigned_to_me
-               OR items.archived IS NOT excluded.archived
-               OR items.updated_at IS NOT excluded.updated_at
-               OR items.raw_payload IS NOT excluded.raw_payload
-            """,
-            (
-                id,
-                source,
-                effective_external_id,
-                external_url,
-                title,
-                body,
-                int(is_task),
-                int(done),
-                utc_iso(done_at) if done_at else None,
-                due_at.isoformat() if due_at else None,
-                snoozed_until.isoformat() if snoozed_until else None,
-                project_id,
-                int(assigned_to_me),
-                int(archived),
-                utc_iso(created_at or now),
-                utc_iso(updated_at or now),
-                raw_payload,
-            ),
-        )
-        async with conn.execute(
-            "SELECT id FROM items WHERE source = ? AND external_id = ?",
-            (source, effective_external_id),
-        ) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            raise RuntimeError(f"upsert stored no row for {source}:{effective_external_id}")
-        return str(row[0]), written.rowcount > 0
 
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """Item rows for ``ids`` (any order); unknown ids are skipped."""

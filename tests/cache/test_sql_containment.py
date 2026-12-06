@@ -14,12 +14,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "notesmcp"
 _SQL_CALLS = {"execute", "executemany", "executescript"}
 _OWNERS = ("cache/", "adapters/")
 
-ALLOWED = {
-    "agents/messaging.py": 16,
-    "credentials/store.py": 15,
-    "security/api_keys.py": 6,
-    "security/settings_store.py": 12,
-}
+ALLOWED = {}
 
 
 def _sql_sites() -> Counter[str]:

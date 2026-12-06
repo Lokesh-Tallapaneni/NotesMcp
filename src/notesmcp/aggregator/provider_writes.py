@@ -185,7 +185,7 @@ class ProviderWrites(WriteBase):
         self._sync.spawn_on_access_sync(source_name)
 
     async def set_remote_repeat(self, item_id: ItemId, phrase: str | None) -> None:
-        """Make a provider task repeat at its source (Todoist repeats the task itself)."""
+        """Make a provider task repeat at its source (the provider repeats the task itself)."""
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "set_remote_repeat")
         await self._guard_row(row, "set_remote_repeat")
