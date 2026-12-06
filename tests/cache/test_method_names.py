@@ -13,7 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 
 READS = {"get", "list", "count", "find", "search", "has", "is", "read"}
 WRITES = {
-    "accept", "add", "backup", "clear", "close", "connect", "create", "delete", "dismiss",
+    "accept", "add", "backup", "batch", "clear", "close", "connect", "create", "delete", "dismiss",
     "ensure", "insert", "link", "mark", "merge", "migrate", "open", "optimize", "pin", "prune",
     "purge", "rebuild", "reconcile", "record", "rekey", "remove", "rename", "replace", "save",
     "set", "stamp", "transaction", "unlink", "unpin", "update", "upsert", "verify",
