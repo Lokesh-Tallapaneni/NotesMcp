@@ -25,7 +25,7 @@ def client() -> Iterator[TestClient]:
     [
         ("order_by=colour", "order_by"),
         ("order=sideways", "order"),
-        ("text=x&remote=sometimes", "remote"),
+        ("q=x&remote=sometimes", "remote"),
         ("remote=sometimes", "remote"),
     ],
 )
@@ -40,7 +40,7 @@ def test_find_items_refuses_a_bad_value_naming_the_field(
 
 @pytest.mark.parametrize("remote", ["auto", "off", "always"])
 def test_find_items_takes_every_remote_mode(client: TestClient, remote: str) -> None:
-    assert client.get(f"{FIND}?text=x&remote={remote}", headers=H).status_code == 200
+    assert client.get(f"{FIND}?q=x&remote={remote}", headers=H).status_code == 200
 
 
 @pytest.mark.parametrize(("key", "value"), [("order_by", "colour"), ("order", "sideways")])

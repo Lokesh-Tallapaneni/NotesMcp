@@ -54,7 +54,7 @@ async def test_search(server_and_service) -> None:  # type: ignore[no-untyped-de
     server, svc = server_and_service
     await add_item_via_service(svc, title="apple")
     await add_item_via_service(svc, title="banana")
-    out = await mcp_call(server, "find_items", text="apple")
+    out = await mcp_call(server, "find_items", q="apple")
     assert len(out["items"]) == 1
 
 

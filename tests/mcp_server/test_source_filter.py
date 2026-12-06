@@ -86,13 +86,13 @@ async def test_find_items_default_source_returns_all() -> None:
 async def test_find_items_text_accepts_source_kwarg() -> None:
     server = await _build_server_with_mixed_sources()
     # Both 'local-task' and 'github-task' titles match the query 'task'.
-    gh_only = await mcp_call(server, "find_items", text="task", source="github")
+    gh_only = await mcp_call(server, "find_items", q="task", source="github")
     titles = {i["title"] for i in gh_only["items"]}
     assert titles == {"github-task"}
 
 
 async def test_find_items_text_default_returns_all() -> None:
     server = await _build_server_with_mixed_sources()
-    all_hits = await mcp_call(server, "find_items", text="task")
+    all_hits = await mcp_call(server, "find_items", q="task")
     titles = {i["title"] for i in all_hits["items"]}
     assert titles == {"local-task", "github-task"}

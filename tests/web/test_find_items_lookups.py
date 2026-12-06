@@ -1,8 +1,8 @@
-"""``find_items`` also reads by ids, by provider id and by text.
+"""``find_items`` also reads by ids, by provider id and by words (q).
 
 ``POST /queries/get-items``, ``POST /queries/find-by-external`` and ``GET /queries/search`` (and
 the tools ``get_items``, ``find_by_external``, ``search``) are gone; their jobs are the ``ids``,
-``source`` + ``external_id`` and ``text`` parameters of ``GET /queries/find-items``.
+``source`` + ``external_id`` and ``q`` parameters of ``GET /queries/find-items``.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def test_external_id_resolves_a_synced_item_and_matches_nothing_quietly(client: 
 def test_text_ranks_and_carries_snippets_and_the_searched_sources(client: TestClient) -> None:  # noqa: F811
     _add(client, "Buy needle thread")
     _add(client, "Unrelated")
-    body = _find(client, text="needle").json()
+    body = _find(client, q="needle").json()
     assert [i["title"] for i in body["items"]] == ["Buy needle thread"]
     assert "[needle]" in body["items"][0]["snippet"]
     assert body["next_cursor"] is None and body["searched_sources"][0]["name"] == "local"
@@ -126,7 +126,7 @@ def test_every_way_of_reading_returns_the_same_row(client: TestClient) -> None: 
         "ids": _find(client, ids=[item_id]).json()["items"],
         # A local item's provider id is its own id.
         "external": _find(client, source="local", external_id=item_id).json()["items"],
-        "text": _find(client, text="needle").json()["items"],
+        "text": _find(client, q="needle").json()["items"],
     }
     shapes = {
         mode: {k: v for k, v in found[0].items() if k != "snippet"} for mode, found in rows.items()
@@ -139,13 +139,13 @@ def test_every_way_of_reading_returns_the_same_row(client: TestClient) -> None: 
 def test_text_pages_with_limit_and_cursor_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
     for n in range(3):
         _add(client, f"needle {n}")
-    first = _find(client, text="needle", limit=2).json()
+    first = _find(client, q="needle", limit=2).json()
     assert len(first["items"]) == 2 and first["next_cursor"] is not None
-    rest = _find(client, text="needle", limit=2, cursor=first["next_cursor"]).json()
+    rest = _find(client, q="needle", limit=2, cursor=first["next_cursor"]).json()
     assert len(rest["items"]) == 1 and rest["next_cursor"] is None
-    other = _find(client, text="thread", limit=2, cursor=first["next_cursor"])
+    other = _find(client, q="thread", limit=2, cursor=first["next_cursor"])
     assert other.status_code == 422
-    assert _find(client, text="needle", source="github").json()["items"] == []
+    assert _find(client, q="needle", source="github").json()["items"] == []
 
 
 def test_ids_sent_as_one_comma_list_are_refused_not_matched_to_nothing(client: TestClient) -> None:  # noqa: F811
