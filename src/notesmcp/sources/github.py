@@ -15,6 +15,7 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -59,6 +60,7 @@ logger = logging.getLogger(__name__)
 _LISTING_EVERY = timedelta(hours=6)
 _LISTED_AT_KEY = "github:listed_at"
 
+_COMMENT_PAGE = 100  # GitHub's largest page
 _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -251,7 +253,8 @@ class GitHubSource(BaseSource):
             )
 
         event = lookup.get("x-github-event", "")
-        if event not in {"issues", "pull_request"}:
+        # Pull requests are not items (sync and import read issues only).
+        if event != "issues":
             return WebhookResult(
                 accepted=True,
                 triggered_sync=False,
@@ -269,7 +272,7 @@ class GitHubSource(BaseSource):
             )
         # Issue numbers are per-repo, so the composite (owner/repo#number)
         # is the cross-repo unique key that matches what `_upsert_issue` writes.
-        issue_obj = payload.get("issue") or payload.get("pull_request") or {}
+        issue_obj = payload.get("issue") or {}
         number = issue_obj.get("number") if isinstance(issue_obj, dict) else None
         repo_obj = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
         full_name = repo_obj.get("full_name") if isinstance(repo_obj, dict) else None
@@ -668,14 +671,41 @@ class GitHubSource(BaseSource):
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
     ) -> list[Comment]:
-        """Issue comments, oldest first (``GET /repos/{o}/{r}/issues/{n}/comments``)."""
+        """The newest ``limit`` issue comments, oldest first.
+
+        GitHub lists comments oldest first and has no reverse order, so a thread longer than one
+        page is read from its last page (``Link: rel="last"``) backwards.
+        """
         owner, repo = _parse_owner_repo(external_url)
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
+        limit = max(1, min(limit, _COMMENT_PAGE))
+        path = f"/repos/{owner}/{repo}/issues/{number}/comments"
         await self._client.connect()
-        resp = await self._client.get(
-            f"/repos/{owner}/{repo}/issues/{number}/comments",
-            params={"per_page": min(limit, 100)},
-        )
+        first, page = await self._comment_page(path, owner, repo, number, page=1)
+        tail: list[dict[str, Any]] = []
+        while page >= 1 and len(tail) < limit:
+            chunk = (
+                first
+                if page == 1
+                else (await self._comment_page(path, owner, repo, number, page=page))[0]
+            )
+            tail = chunk + tail
+            page -= 1
+        newest = tail[-limit:]
+        return [
+            Comment(
+                author=str((c.get("user") or {}).get("login") or "unknown"),
+                body=str(c.get("body") or ""),
+                created_at=str(c.get("created_at") or ""),
+            )
+            for c in newest
+        ]
+
+    async def _comment_page(
+        self, path: str, owner: str, repo: str, number: str, *, page: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """One page of comments and the number of the last page."""
+        resp = await self._client.get(path, params={"per_page": _COMMENT_PAGE, "page": page})
         body = self._client.parse_json(
             resp,
             what="comments",
@@ -683,30 +713,28 @@ class GitHubSource(BaseSource):
         )
         if not isinstance(body, list):
             raise AdapterError(backend="github", message="comments: expected a list")
-        return [
-            Comment(
-                author=str((c.get("user") or {}).get("login") or "unknown"),
-                body=str(c.get("body") or ""),
-                created_at=str(c.get("created_at") or ""),
-            )
-            for c in body[:limit]
-            if isinstance(c, dict)
-        ]
+        last = parse_qs(urlsplit(resp.links.get("last", {}).get("url", "")).query).get("page")
+        last_page = int(last[0]) if last and last[0].isdigit() else page
+        return [c for c in body if isinstance(c, dict)], last_page
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live issue search (``GET /search/issues``, 30 requests/min) for the configured owners.
 
         ``org:`` or ``user:`` qualifies a bare owner (looked up once), ``repo:`` a full name.
         """
+        owners = self._parse_owners()
+        if not owners:
+            return []  # nothing is configured to read, so nothing is searched
         qualifiers = []
-        for owner in self._parse_owners():
+        for owner in owners:
             if "/" in owner:
                 qualifiers.append(f"repo:{owner}")
                 continue
             qualifiers.append(f"{await self._owner_kind(owner)}:{owner}")
         query = f"{text} is:issue {' '.join(qualifiers)}".strip()
         await self._client.connect()
-        resp = await self._client.get("/search/issues", params={"q": query, "per_page": limit})
+        per_page = max(1, min(limit, 100))
+        resp = await self._client.get("/search/issues", params={"q": query, "per_page": per_page})
         body = self._client.parse_json(resp, what="issue search")
         items = body.get("items") if isinstance(body, dict) else None
         hits = []
@@ -746,6 +774,11 @@ class GitHubSource(BaseSource):
         )
         if not isinstance(issue, dict):
             raise AdapterError(backend="github", message="issue fetch: expected an object")
+        if issue.get("pull_request") is not None:
+            raise ValidationError(
+                field="external_id",
+                reason=f"{external_id} is a pull request; only issues are read from GitHub.",
+            )
         await self._upsert_issue(
             issue, self._login or None, repo_full=repo_full, with_dependencies=True
         )
@@ -837,7 +870,7 @@ def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
     meta = ItemMeta(
         state=state if isinstance(state, str) else None,
         assignee=Person(display_name=logins[0], unique_name=logins[0]) if logins else None,
-        item_type="Pull Request" if issue.get("pull_request") is not None else "Issue",
+        item_type="Issue",
     ).payload()
     state_reason = issue.get("state_reason")
     if isinstance(state_reason, str) and state_reason:

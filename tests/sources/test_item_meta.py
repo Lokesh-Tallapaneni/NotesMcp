@@ -33,13 +33,12 @@ def test_github_keeps_its_payload() -> None:
         "user": {"login": "cy"},
         "milestone": {"title": "v1"},
         "comments": 3,
-        "pull_request": {},
     }
     meta = _extract_issue_metadata(issue)
     assert _reserved_bytes(meta) == {
         "assignee": '{"displayName": "ana", "uniqueName": "ana"}',
         "state": '"open"',
-        "work_item_type": '"Pull Request"',
+        "work_item_type": '"Issue"',
     }
     assert meta == {
         "state": "open",
@@ -49,7 +48,7 @@ def test_github_keeps_its_payload() -> None:
         "created_by": {"displayName": "cy", "uniqueName": "cy"},
         "milestone": "v1",
         "comments": 3,
-        "work_item_type": "Pull Request",
+        "work_item_type": "Issue",
     }
 
 

@@ -63,3 +63,12 @@ async def test_a_malformed_reference_is_refused_with_an_example(
     with pytest.raises(ValidationError) as err:
         await _source(cache, "owner").import_remote(external_id)
     assert "owner/repo#number" in str(err.value.reason)
+
+
+async def test_a_pull_request_is_refused(cache: UnifiedCache) -> None:
+    pr = {**_ISSUE, "pull_request": {"url": "https://api.github.com/repos/owner/repo/pulls/42"}}
+    with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/repos/owner/repo/issues/42").mock(return_value=Response(200, json=pr))
+        with pytest.raises(ValidationError, match="pull request"):
+            await _source(cache, "owner").import_remote("owner/repo#42")
+    assert await cache.get_item_by_external(source="github", external_id="owner/repo#42") is None

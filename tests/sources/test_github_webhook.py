@@ -96,7 +96,7 @@ async def test_the_provider_refuses_a_delivery_when_no_secret_is_set(
 
 
 @pytest.mark.asyncio
-async def test_handle_webhook_pull_request_event(cache: UnifiedCache) -> None:
+async def test_a_pull_request_event_is_ignored(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     payload = {
         "action": "review_requested",
@@ -111,8 +111,9 @@ async def test_handle_webhook_pull_request_event(cache: UnifiedCache) -> None:
         secret="s3cret",
     )
     assert result["accepted"] is True
-    assert result["triggered_sync"] is True
-    assert result["changed_item_ids"] == ["owner/repo#7"]
+    assert result["triggered_sync"] is False, "pull requests are not items"
+    assert result["changed_item_ids"] == []
+    assert result["detail"] == "ignored event: pull_request"
 
 
 @pytest.mark.asyncio

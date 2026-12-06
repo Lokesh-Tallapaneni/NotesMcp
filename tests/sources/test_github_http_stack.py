@@ -87,3 +87,60 @@ async def test_reads_and_writes_use_the_shared_tls_context(
         await src.search_remote("x", 5)
     await src.close()
     assert verify and all(v is shared_tls_context() for v in verify)
+
+
+def _comments(first: int, count: int) -> list[dict[str, object]]:
+    return [
+        {"user": {"login": "ana"}, "body": f"c{n}", "created_at": f"2026-01-01T00:{n % 60:02d}:00Z"}
+        for n in range(first, first + count)
+    ]
+
+
+def _page_of(request: httpx.Request) -> Response:
+    """A thread of 230 comments, 100 a page: pages 1-2 full, page 3 holds c200-c229."""
+    page = int(request.url.params.get("page", "1"))
+    last = f'<{_API}/repos/acme/r/issues/1/comments?per_page=100&page=3>; rel="last"'
+    return Response(
+        200, json=_comments((page - 1) * 100, 100 if page < 3 else 30), headers={"Link": last}
+    )
+
+
+async def test_list_comments_returns_the_newest_oldest_first(cache: UnifiedCache) -> None:
+    with respx.mock(base_url=_API) as mock:
+        route = mock.get("/repos/acme/r/issues/1/comments").mock(side_effect=_page_of)
+        found = await _source(cache).list_comments(
+            external_id="acme/r#1", external_url=_URL, limit=50
+        )
+    assert [c.body for c in found] == [f"c{n}" for n in range(180, 230)]
+    assert [int(call.request.url.params["page"]) for call in route.calls] == [1, 3, 2]
+
+
+async def test_a_short_thread_is_read_in_one_request(cache: UnifiedCache) -> None:
+    with respx.mock(base_url=_API) as mock:
+        route = mock.get("/repos/acme/r/issues/1/comments").mock(
+            return_value=Response(200, json=_comments(0, 3))
+        )
+        found = await _source(cache).list_comments(
+            external_id="acme/r#1", external_url=_URL, limit=2
+        )
+    assert [c.body for c in found] == ["c1", "c2"]
+    assert route.call_count == 1
+
+
+@pytest.mark.parametrize(("limit", "sent"), [(0, "1"), (5, "5"), (1000, "100")])
+async def test_search_remote_clamps_the_page_size(
+    cache: UnifiedCache, limit: int, sent: str
+) -> None:
+    with respx.mock(base_url=_API) as mock:
+        route = mock.get("/search/issues").mock(return_value=Response(200, json={"items": []}))
+        await _source(cache).search_remote("x", limit)
+    assert route.calls.last.request.url.params["per_page"] == sent
+
+
+async def test_search_remote_without_owners_searches_nothing(cache: UnifiedCache) -> None:
+    src = _source(cache)
+    src._owners_raw = ""
+    with respx.mock(base_url=_API, assert_all_called=False) as mock:
+        route = mock.get("/search/issues").mock(return_value=Response(200, json={"items": []}))
+        assert await src.search_remote("x", 5) == []
+    assert not route.called

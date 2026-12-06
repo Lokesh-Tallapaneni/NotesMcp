@@ -21,10 +21,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -600,22 +602,35 @@ class NotionSource(BaseSource):
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
     ) -> list[Comment]:
-        """Page comments (``GET /v1/comments?block_id=``); needs the comment-read capability."""
+        """The newest ``limit`` page comments, oldest first; needs the comment-read capability.
+
+        Notion lists comments oldest first with no reverse order, so the thread is paged
+        (``GET /v1/comments?block_id=``, 100 a page) and only its tail kept.
+        """
         await self._ensure_open()
-        resp = await self._client.get(
-            f"/v1/comments?block_id={external_id}&page_size={min(limit, 100)}"
-        )
-        body = self._client.parse_json(
-            resp,
-            what="comments",
-            status_map={
-                404: NotFoundError(f"notion page not found: {external_id}"),
-                403: AdapterError(
-                    backend=self.name,
-                    message="the integration lacks the 'read comments' capability",
-                ),
-            },
-        )
+        limit = max(1, min(limit, 100))
+        tail: deque[dict[str, Any]] = deque(maxlen=limit)
+        cursor: str | None = None
+        while True:
+            params = {"block_id": external_id, "page_size": "100"}
+            if cursor:
+                params["start_cursor"] = cursor
+            resp = await self._client.get(f"/v1/comments?{urlencode(params)}")
+            body = self._client.parse_json(
+                resp,
+                what="comments",
+                status_map={
+                    404: NotFoundError(f"notion page not found: {external_id}"),
+                    403: AdapterError(
+                        backend=self.name,
+                        message="the integration lacks the 'read comments' capability",
+                    ),
+                },
+            )
+            tail.extend(c for c in body.get("results", []) if isinstance(c, dict))
+            cursor = body.get("next_cursor") if body.get("has_more") else None
+            if not cursor:
+                break
         return [
             Comment(
                 author=str(
@@ -626,7 +641,7 @@ class NotionSource(BaseSource):
                 body="".join(str(t.get("plain_text") or "") for t in c.get("rich_text", [])),
                 created_at=str(c.get("created_time") or ""),
             )
-            for c in body.get("results", [])[:limit]
+            for c in tail
         ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:

@@ -185,7 +185,9 @@ class CommentReadableSource(Protocol):
 
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
-    ) -> list[Comment]: ...
+    ) -> list[Comment]:
+        """The newest ``limit`` comments (at most 100), oldest first."""
+        ...
 
 
 class RemoteWriter(Protocol):
