@@ -100,7 +100,7 @@ async def _azure_sync(cache: UnifiedCache, due: str | None) -> str | None:
     if due is not None:
         fields["Microsoft.VSTS.Scheduling.DueDate"] = due
     item = {**_WORK_ITEM, "fields": fields}
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(

@@ -13,6 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.azure import source as azure_module
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 from tests.sources.test_azure_source import _TASK_STATES, _WORK_ITEM
 
 _BASE = "https://dev.azure.com"
@@ -37,7 +38,7 @@ def _azure(cache: UnifiedCache, upn: str = "") -> AzureSource:
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
     settings.azure_upn = upn
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 def _item(state: str, **fields: object) -> dict[str, object]:

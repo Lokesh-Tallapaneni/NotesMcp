@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 from tests.sources._conformance import SourceConformance
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 
@@ -30,7 +31,7 @@ class TestAzureConformance(SourceConformance):
         settings.azure_org = "orgX"
         settings.azure_project = "projectY"
         settings.azure_token = SecretStr("pat_test")
-        return AzureSource(cache=cache, settings=settings)
+        return AzureSource(source_context(cache, "azure", settings))
 
     def _router(self) -> respx.MockRouter:
         mock = respx.mock(base_url="https://dev.azure.com", assert_all_called=False)

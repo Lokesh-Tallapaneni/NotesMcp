@@ -14,6 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 _TASK_STATES = {
     "value": [
@@ -37,7 +38,7 @@ def _make_source(cache: UnifiedCache) -> AzureSource:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 def _install_probe_mocks(mock: respx.MockRouter) -> None:

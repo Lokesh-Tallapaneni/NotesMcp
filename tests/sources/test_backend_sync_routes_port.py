@@ -75,7 +75,7 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 @contextmanager

@@ -14,6 +14,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 
 class _Local(BaseSource):
@@ -57,7 +58,7 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings.azure_org = "orgX"
     settings.azure_project = "projY"
     settings.azure_token = SecretStr("pat")
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 async def _seed(cache: UnifiedCache, *, source: str = "azure", done: bool = False) -> None:

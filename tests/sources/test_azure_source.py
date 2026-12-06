@@ -9,6 +9,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 _WORK_ITEM: dict[str, object] = {
     "id": 42,
@@ -61,7 +62,7 @@ async def test_azure_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
@@ -105,7 +106,7 @@ async def test_azure_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
@@ -148,7 +149,7 @@ async def test_azure_sync_extracts_metadata_and_tags(cache: UnifiedCache) -> Non
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
@@ -196,7 +197,7 @@ async def test_azure_sync_skips_empty_tags(cache: UnifiedCache) -> None:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(

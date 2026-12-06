@@ -15,6 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.sources.azure import source as azure_module
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_notion_source import _PAGE
 
@@ -50,7 +51,7 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 async def _azure_sync(cache: UnifiedCache, listed: list[int]):  # type: ignore[no-untyped-def]

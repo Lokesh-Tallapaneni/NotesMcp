@@ -29,7 +29,7 @@ async def cache(tmp_path: Any) -> Any:
 def _azure(cache: UnifiedCache) -> Any:
     s = Settings()
     s.azure_org, s.azure_project, s.azure_token = "o", "p", SecretStr("t")
-    return AzureSource(cache=cache, settings=s)
+    return AzureSource(source_context(cache, "azure", s))
 
 
 def _todoist(cache: UnifiedCache) -> Any:

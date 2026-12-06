@@ -13,6 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 _TASK_STATES = {
     "value": [
@@ -36,7 +37,7 @@ def _make_source(cache: UnifiedCache) -> AzureSource:
     s.azure_org = "orgX"
     s.azure_project = "projectY"
     s.azure_token = SecretStr("pat_test")
-    return AzureSource(cache=cache, settings=s)
+    return AzureSource(source_context(cache, "azure", s))
 
 
 def _install_probes(mock: respx.MockRouter) -> None:
@@ -218,7 +219,7 @@ def test_identity_matches_case_insensitive_upn(
         await c.open()
         await c.migrate()
         try:
-            src = AzureSource(cache=c, settings=s)
+            src = AzureSource(source_context(c, "azure", s))
             assert src.identity_matches(assignee_call) is expected
         finally:
             await c.close()

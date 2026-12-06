@@ -5,7 +5,7 @@ fetch, and rate-limit accounting, then maps each work item → unified
 `items` row. Bypasses the legacy `_Cache` (modelled for `az_items`) and writes
 straight to the unified table.
 
-Identity matching uses `System.AssignedTo.uniqueName` against `settings.azure_upn`
+Identity matching uses `System.AssignedTo.uniqueName` against the ``upn`` credential
 case-insensitively — Azure's UPN comparison is canonically case-insensitive.
 Done state is detected dynamically from the Task work-item-type's "Completed"
 category, falling back to the legacy hardcoded set when the probe fails.
@@ -23,10 +23,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import unquote, urlsplit
 
 import httpx
-from pydantic import SecretStr
 
-from notesmcp.cache.unified import UnifiedCache
-from notesmcp.config import reveal
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
@@ -34,6 +31,7 @@ from notesmcp.core.models import LinkType
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
+from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
@@ -51,7 +49,7 @@ from notesmcp.sources.azure.client import AzureClient
 from notesmcp.sources.azure.spec import AZURE_SPEC
 
 if TYPE_CHECKING:
-    from notesmcp.config import Settings
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -152,31 +150,21 @@ class AzureSource(BaseSource):
         return None if _ATTACHMENT_ID.fullmatch(attachment_id) else "expected a UUID"
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> AzureSource:
-        cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        own = settings.model_copy(
-            update={
-                "azure_org": creds["org"],
-                "azure_project": creds["project"],
-                "azure_token": SecretStr(creds["token"] or ""),
-                "azure_upn": creds["upn"],
-            }
-        )
-        return cls(cache=cache, settings=own)
+    async def from_context(cls, ctx: ProviderContext) -> AzureSource:
+        cls.CREDENTIAL_SCHEMA.validate_required(ctx.creds)
+        return cls(ctx)
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
-        self._store = cache.get_source_store(self.name)
-        self._settings = settings
-        self._org = settings.azure_org or ""
-        self._project = settings.azure_project or ""
-        self._upn = settings.azure_upn or ""
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
+        self._settings = ctx.settings
+        self._org = ctx.cred("org")
+        self._project = ctx.cred("project")
+        self._upn = ctx.cred("upn")
         self._client = AzureClient(
             org=self._org,
             project=self._project,
-            token=reveal(settings.azure_token),
-            request_timeout=settings.azure_request_timeout,
+            token=ctx.cred("token"),
+            request_timeout=ctx.settings.request_timeout,
         )
         self._opened = False
         self._client_open = False

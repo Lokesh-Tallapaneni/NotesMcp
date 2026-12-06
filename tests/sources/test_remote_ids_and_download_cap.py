@@ -14,6 +14,7 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
 from notesmcp.sources.blob.s3_store import S3Store
+from tests.providers._context import source_context
 
 _GUID = "6da27946-97d6-4b7a-93bf-2dfb086425a5"
 _API = "https://dev.azure.com/o/p/_apis"
@@ -31,7 +32,7 @@ async def cache(tmp_path: Any) -> Any:
 
 async def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings(azure_org="o", azure_project="p", azure_token="t", azure_upn="me@x")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     await src._client.connect()
     src._opened = src._client_open = True
     return src

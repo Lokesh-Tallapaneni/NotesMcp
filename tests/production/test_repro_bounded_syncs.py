@@ -271,7 +271,7 @@ def _azure_source(cache: UnifiedCache, cap: int = CAP) -> AzureSource:
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
     settings.sync_max_items_per_run = cap
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 async def _sync_azure(src: AzureSource, server: _AzureServer):

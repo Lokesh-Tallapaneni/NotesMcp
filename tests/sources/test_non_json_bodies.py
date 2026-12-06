@@ -39,7 +39,7 @@ async def _notion(cache: UnifiedCache) -> NotionSource:
 
 async def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings(azure_org="o", azure_project="p", azure_token="t", azure_upn="me@x")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     await src._client.connect()
     src._client_open = True
     return src

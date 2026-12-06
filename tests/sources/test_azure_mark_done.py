@@ -13,6 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 
 class _RealRules(HttpClientBase):
@@ -63,7 +64,7 @@ def _make_source(cache: UnifiedCache) -> tuple[AzureSource, _FakeAzureClient]:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     fake = _FakeAzureClient()
     src._client = fake  # type: ignore[assignment]
     src._opened = True

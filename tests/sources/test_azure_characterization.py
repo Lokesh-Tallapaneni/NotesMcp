@@ -14,6 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 from tests.sources.test_azure_source import _WORK_ITEM
 
 _BASE = "https://dev.azure.com"
@@ -37,7 +38,7 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
     settings.azure_token = SecretStr("pat_test")
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 def _states(*pairs: tuple[str, str]) -> dict[str, object]:

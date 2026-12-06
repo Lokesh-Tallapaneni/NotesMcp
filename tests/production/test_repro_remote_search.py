@@ -47,7 +47,7 @@ async def _service(names: list[str]) -> AggregatorService:
     factories = {
         "local": lambda: LocalSource(source_context(cache, "local")),
         "github": lambda: GitHubSource(source_context(cache, "github", settings)),
-        "azure": lambda: AzureSource(cache=cache, settings=settings),
+        "azure": lambda: AzureSource(source_context(cache, "azure", settings)),
         "notion": lambda: NotionSource(cache=cache, settings=settings),
     }
     sources = {name: factories[name]() for name in names}

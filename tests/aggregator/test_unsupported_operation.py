@@ -22,6 +22,7 @@ from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.blob.source import BlobSource
+from tests.providers._context import source_context
 
 
 class _NoopLocal(BaseSource):
@@ -101,7 +102,7 @@ async def test_aggregator_set_body_on_azure_raises_read_only(cache: UnifiedCache
     settings.azure_org = "orgX"
     settings.azure_project = "projY"
     settings.azure_token = SecretStr("pat")
-    src = AzureSource(cache=cache, settings=settings)
+    src = AzureSource(source_context(cache, "azure", settings))
     svc = _make_svc(cache, {"local": _NoopLocal(), "azure": src})
     await cache.upsert_item(
         id="A1",
