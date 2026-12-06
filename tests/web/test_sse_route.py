@@ -61,11 +61,10 @@ async def test_sse_payload_is_json_for_each_event() -> None:
     """publish_event payloads must remain JSON-serializable end-to-end."""
     svc = await _build_service()
     payload = {"type": "assigned_delta", "source": "github", "added": ["1", "2"]}
-    serialised = json.dumps(payload)
     async with svc.subscribe_events() as q:
         await svc.publish_event(payload)
         event = await asyncio.wait_for(q.get(), timeout=0.5)
-    assert json.dumps(event) == serialised
+    assert json.loads(json.dumps(event)) == {**payload, "seq": 1}
 
 
 def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:

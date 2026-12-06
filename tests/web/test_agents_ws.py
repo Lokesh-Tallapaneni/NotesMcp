@@ -204,3 +204,23 @@ def test_ws_drain_race_no_lost_messages_under_concurrent_send() -> None:
         )
 
     asyncio.run(_drive())
+
+
+def test_ws_closes_once_its_key_is_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A key revoked after connecting is cut off while idle: the socket closes with 4001."""
+    from notesmcp.web.api import agents_ws
+
+    monkeypatch.setattr(agents_ws, "_KEY_RECHECK_SECS", 0.2)
+    svc, claude_token, claude_prefix, _codex_token, _codex_prefix = _mint_two_keys()
+    admin = asyncio.run(ak.mint(svc.cache, label="admin-ws", scope="admin"))
+    client = TestClient(create_app(service=svc))
+
+    with client.websocket_connect(f"/api/v1/agents/ws?token={claude_token}") as ws:
+        revoked = client.delete(
+            f"/api/v1/settings/api-keys/{claude_prefix}",
+            headers={"Authorization": f"Bearer {admin.token}"},
+        )
+        assert revoked.status_code == 200, revoked.text[:200]
+        with pytest.raises(Exception) as closed:
+            ws.receive_json()
+        assert "4001" in str(closed.value)

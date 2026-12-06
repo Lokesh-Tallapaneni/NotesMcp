@@ -113,13 +113,16 @@ async def api_events(
             headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},
         )
 
+    last_seq = _last_event_id(request)
+
     async def _stream() -> Any:
         # uvicorn drops writes to a closed connection silently, so a yield never fails for a client
         # that left: the stream must ask. Without this every page load left a subscriber behind
         # until the cap refused new ones.
         loop = asyncio.get_running_loop()
-        async with agg.subscribe_events() as queue:
-            yield b"event: connected\ndata: {}\n\n"
+        async with agg.subscribe_events(last_seq=last_seq) as queue:
+            # Replayed events are numbered up to here; a page that has just refetched skips them.
+            yield f"event: connected\ndata: {json.dumps({'seq': agg.event_seq()})}\n\n".encode()
             last_write = loop.time()
             while True:
                 if await request.is_disconnected():
@@ -136,13 +139,21 @@ async def api_events(
                         return
                     event_type = str(event.get("type") or "message")
                     payload = json.dumps(event)
-                    yield f"event: {event_type}\ndata: {payload}\n\n".encode()
+                    # The id lets a reconnecting EventSource ask for what it missed (Last-Event-ID).
+                    frame_id = f"id: {event['seq']}\n" if "seq" in event else ""
+                    yield f"{frame_id}event: {event_type}\ndata: {payload}\n\n".encode()
 
     return StreamingResponse(
         _stream(),
         content_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
+
+
+def _last_event_id(request: Request) -> int | None:
+    """The ``seq`` a reconnecting client last saw; a header that is not a count is ignored."""
+    raw = request.headers.get("last-event-id", "").strip()
+    return int(raw) if raw.isdigit() else None
 
 
 __all__ = ["BG_CONCURRENCY", "SSE_HEARTBEAT_SECS", "_spawn_bg", "router"]

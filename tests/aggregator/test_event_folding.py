@@ -28,8 +28,8 @@ async def test_another_requests_event_is_delivered_while_a_bulk_folds() -> None:
         await asyncio.gather(bulk(), other())
         received = [queue.get_nowait() for _ in range(queue.qsize())]
     assert received == [
-        {"type": "item_changed", "item_id": "X"},
-        {"type": "item_changed", "op": "bulk", "count": 2},
+        {"type": "item_changed", "item_id": "X", "seq": 1},
+        {"type": "item_changed", "op": "bulk", "count": 2, "seq": 2},
     ]
 
 
@@ -41,4 +41,4 @@ async def test_nested_folding_publishes_once_from_the_outer_block() -> None:
             with bus.coalesce_item_changes():
                 bus.publish_nowait({"type": "item_changed", "item_id": "B"})
         received = [queue.get_nowait() for _ in range(queue.qsize())]
-    assert received == [{"type": "item_changed", "op": "bulk", "count": 2}]
+    assert received == [{"type": "item_changed", "op": "bulk", "count": 2, "seq": 1}]

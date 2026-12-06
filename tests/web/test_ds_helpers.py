@@ -1480,3 +1480,26 @@ def test_no_page_decides_an_ability_by_a_source_name() -> None:
     for path in (DS.parent / name for name in pages):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"source\s*[!=]==?\s*\"(?!all\")\w+\"", text), path.name
+
+
+_STREAM_WITH_HANDLERS = _STREAM.replace(
+    "this.addEventListener = function () {};",
+    "this.h = {}; this.addEventListener = function (t, f) { this.h[t] = f; };",
+)
+
+
+@pytest.mark.parametrize(("reconnected", "expected"), [(True, 1), (False, 2)])
+def test_events_replayed_after_a_reconnect_are_not_counted_again(
+    reconnected: bool, expected: int
+) -> None:
+    drop = "__es.onerror(), __es.onopen(), " if reconnected else ""
+    script = (
+        _STREAM_WITH_HANDLERS
+        + "NM.live.refreshers.push(function () {}), __es.onopen(), "
+        + drop
+        + "__es.h.connected({data: '{\"seq\": 5}'}), "
+        + '__es.h.item_changed({data: \'{"type": "item_changed", "seq": 4}\'}), '
+        + '__es.h.item_changed({data: \'{"type": "item_changed", "seq": 6}\'}), '
+        + "NM.pendingChanges())"
+    )
+    assert run_ds(script) == expected

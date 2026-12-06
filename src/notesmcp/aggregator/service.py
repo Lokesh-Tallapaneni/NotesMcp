@@ -214,9 +214,15 @@ class AggregatorService:
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
+    def event_seq(self) -> int:
+        """The ``seq`` of the newest live event; a new stream has seen everything up to it."""
+        return self._events.seq
+
     @asynccontextmanager
-    async def subscribe_events(self) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
-        async with self._events.subscribe() as q:
+    async def subscribe_events(
+        self, *, last_seq: int | None = None
+    ) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
+        async with self._events.subscribe(last_seq=last_seq) as q:
             yield q
 
     # --- webhook dispatch ----------------------------------------------

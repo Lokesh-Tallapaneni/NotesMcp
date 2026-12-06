@@ -40,3 +40,31 @@ async def test_the_subscriber_cap_is_an_overload(monkeypatch: pytest.MonkeyPatch
             async with bus.subscribe():
                 pass
     assert refused.value.status == 503 and refused.value.details() == {"max": 1}
+
+
+async def test_a_reconnect_gets_the_events_it_missed() -> None:
+    bus = EventBus()
+    for n in range(3):
+        bus.publish_nowait({"type": "item_changed", "item_id": f"i{n}"})
+    async with bus.subscribe(last_seq=1) as queue:
+        replayed = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert [(e["item_id"], e["seq"]) for e in replayed] == [("i1", 2), ("i2", 3)]
+
+
+async def test_a_reconnect_past_the_kept_events_is_told_to_refetch() -> None:
+    from notesmcp.aggregator.events import REPLAY_BUFFER_SIZE
+
+    bus = EventBus()
+    for n in range(REPLAY_BUFFER_SIZE + 10):
+        bus.publish_nowait({"type": "item_changed", "item_id": f"i{n}"})
+    async with bus.subscribe(last_seq=2) as queue:
+        (only,) = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert only["op"] == "resync" and only["count"] == REPLAY_BUFFER_SIZE + 8
+
+
+@pytest.mark.parametrize("last_seq", [0, 5])
+async def test_a_reconnect_with_nothing_missed_or_after_a_restart(last_seq: int) -> None:
+    bus = EventBus()
+    async with bus.subscribe(last_seq=last_seq) as queue:
+        held = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert held == ([] if last_seq == 0 else [{**held[0], "op": "resync"}])

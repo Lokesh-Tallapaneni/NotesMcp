@@ -25,6 +25,7 @@ query strings routinely land in reverse-proxy access logs, headers do not.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Final
 
@@ -52,6 +53,8 @@ _CLOSE_BROWSER_REFUSED: Final[int] = 4403
 # when the aggregator's subscriber pool is full so the client backs off
 # rather than reconnect-storming.
 _CLOSE_TOO_MANY_SUBSCRIBERS: Final[int] = 1013
+# An idle socket re-checks its key this often, so a revoked key is cut off without a send.
+_KEY_RECHECK_SECS: Final[float] = 60.0
 
 
 def _token_from_ws(ws: WebSocket) -> str | None:
@@ -128,7 +131,16 @@ async def agents_ws(ws: WebSocket) -> None:
     try:
         async with svc.subscribe_events() as queue:
             while True:
-                event: dict[str, Any] = await queue.get()
+                try:
+                    event: dict[str, Any] = await asyncio.wait_for(
+                        queue.get(), timeout=_KEY_RECHECK_SECS
+                    )
+                except TimeoutError:
+                    event = {}
+                # A key revoked after connecting stops the socket: checked while idle and per send.
+                if token is not None and await verify(cache, token=token) is None:
+                    await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
+                    return
                 if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
                     continue
                 if event.get("recipient_prefix") != prefix:
