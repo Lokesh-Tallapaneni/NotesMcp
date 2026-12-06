@@ -35,10 +35,8 @@ from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCol
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError, NotFoundError, ValidationError
-from notesmcp.core.ids import ItemId, ProjectId
+from notesmcp.core.ids import ItemId
 from notesmcp.core.models import (
-    DEFAULT_LINK_TYPE,
-    LinkType,
     is_local,
 )
 from notesmcp.security.scope import (
@@ -142,9 +140,7 @@ class AggregatorService:
     def has_source(self, name: str) -> bool:
         return name in self._sources
 
-    def is_configured(self, name: str) -> bool:
-        """True if `name` is registered with real credentials, not a stub."""
-        return self._sync.is_configured(name)
+    is_configured = Delegate("_sync", SyncCollaborator.is_configured)
 
     def get_source(self, name: str) -> SourceProvider | None:
         """Lookup a registered provider by name; None if unknown."""
@@ -299,11 +295,8 @@ class AggregatorService:
         require_scope("admin")
         await self._sync.rebuild_source(name)
 
-    def stale_secs_for(self, name: str) -> int:
-        return self._sync.stale_secs_for(name)
-
-    def is_stale_at(self, name: str, status: SourceStatus, *, now: datetime) -> bool:
-        return self._sync.is_stale_at(name, status, now=now)
+    stale_secs_for = Delegate("_sync", SyncCollaborator.stale_secs_for)
+    is_stale_at = Delegate("_sync", SyncCollaborator.is_stale_at)
 
     kick_stale_syncs = Delegate("_sync", SyncCollaborator.kick_stale_syncs)
 
@@ -360,24 +353,16 @@ class AggregatorService:
     set_body = Delegate("_writes", WritesCollaborator.set_body)
     wikilink_warnings = Delegate("_writes", WritesCollaborator.wikilink_warnings)
 
-    async def archive_item(
-        self, item_id: ItemId, *, expected_updated_at: datetime | None = None
-    ) -> None:
-        await self._writes.archive_item(item_id, expected_updated_at=expected_updated_at)
+    archive_item = Delegate("_writes", WritesCollaborator.archive_item)
 
     manage_tag = Delegate("_writes", WritesCollaborator.manage_tag)
     create_tag = Delegate("_writes", WritesCollaborator.create_tag)
 
-    async def revert_change(self, change_id: int) -> None:
-        await self._writes.revert_change(change_id)
+    revert_change = Delegate("_writes", WritesCollaborator.revert_change)
 
-    async def accept_change(self, change_id: int) -> None:
-        await self._writes.accept_change(change_id)
+    accept_change = Delegate("_writes", WritesCollaborator.accept_change)
 
-    async def restore_item(
-        self, item_id: ItemId, *, expected_updated_at: datetime | None = None
-    ) -> None:
-        await self._writes.restore_item(item_id, expected_updated_at=expected_updated_at)
+    restore_item = Delegate("_writes", WritesCollaborator.restore_item)
 
     find_item_by_external = Delegate("_views", ViewsCollaborator.find_item_by_external)
 
@@ -417,31 +402,13 @@ class AggregatorService:
 
     set_due = Delegate("_writes", WritesCollaborator.set_due)
 
-    async def add_comment(
-        self,
-        item_id: ItemId,
-        body: str,
-        *,
-        idempotency_key: str | None = None,
-        expected_updated_at: datetime | None = None,
-    ) -> None:
-        await self._writes.add_comment(
-            item_id,
-            body,
-            idempotency_key=idempotency_key,
-            expected_updated_at=expected_updated_at,
-        )
+    add_comment = Delegate("_writes", WritesCollaborator.add_comment)
 
     set_assignee = Delegate("_writes", WritesCollaborator.set_assignee)
 
     check_provider_writes = Delegate("_writes", WritesCollaborator.check_provider_writes)
 
-    async def set_remote_status(
-        self, item_id: ItemId, status: str, *, expected_updated_at: datetime | None = None
-    ) -> None:
-        await self._writes.set_remote_status(
-            item_id, status, expected_updated_at=expected_updated_at
-        )
+    set_remote_status = Delegate("_writes", WritesCollaborator.set_remote_status)
 
     add_remote_label = Delegate("_writes", WritesCollaborator.add_remote_label)
 
@@ -465,16 +432,7 @@ class AggregatorService:
 
     set_repeat = Delegate("_writes", WritesCollaborator.set_repeat)
 
-    async def add_dependency(
-        self,
-        blocker_id: ItemId,
-        blocked_id: ItemId,
-        *,
-        expected_updated_at: datetime | None = None,
-    ) -> None:
-        await self._writes.add_dependency(
-            blocker_id, blocked_id, expected_updated_at=expected_updated_at
-        )
+    add_dependency = Delegate("_writes", WritesCollaborator.add_dependency)
 
     items_by_ids = Delegate("_views", ViewsCollaborator.items_by_ids)
 
@@ -531,8 +489,7 @@ class AggregatorService:
 
     resolve_titles = Delegate("_views", ViewsCollaborator.resolve_titles)
 
-    async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
-        await self._writes.set_parent(item_id, parent_id)
+    set_parent = Delegate("_writes", WritesCollaborator.set_parent)
 
     relationship_graph = Delegate("_views", ViewsCollaborator.relationship_graph)
     relationship_snapshot = Delegate("_views", ViewsCollaborator.relationship_snapshot)
@@ -541,27 +498,9 @@ class AggregatorService:
 
     item_relationships = Delegate("_views", ViewsCollaborator.item_relationships)
 
-    async def remove_dependency(
-        self,
-        blocker_id: ItemId,
-        blocked_id: ItemId,
-        *,
-        expected_updated_at: datetime | None = None,
-    ) -> None:
-        await self._writes.remove_dependency(
-            blocker_id, blocked_id, expected_updated_at=expected_updated_at
-        )
+    remove_dependency = Delegate("_writes", WritesCollaborator.remove_dependency)
 
-    async def link_items(
-        self,
-        *,
-        from_item_id: str,
-        to_item_id: str,
-        link_type: LinkType | str = DEFAULT_LINK_TYPE,
-    ) -> None:
-        await self._writes.link_items(
-            from_item_id=from_item_id, to_item_id=to_item_id, link_type=link_type
-        )
+    link_items = Delegate("_writes", WritesCollaborator.link_items)
 
     unlink_items = Delegate("_writes", WritesCollaborator.unlink_items)
 
@@ -573,8 +512,7 @@ class AggregatorService:
 
     move_project = Delegate("_writes", WritesCollaborator.move_project)
 
-    async def archive_project(self, project_id: ProjectId) -> None:
-        await self._writes.archive_project(project_id)
+    archive_project = Delegate("_writes", WritesCollaborator.archive_project)
 
     unarchive_project = Delegate("_writes", WritesCollaborator.unarchive_project)
 

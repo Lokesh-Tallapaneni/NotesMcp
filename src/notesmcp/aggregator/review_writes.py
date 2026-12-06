@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.core.models import Item
 
 
 class ReviewWrites:
@@ -34,7 +35,75 @@ class ReviewWrites:
 
     if TYPE_CHECKING:  # the item writes a revert replays, provided by the collaborator
 
-        def __getattr__(self, name: str) -> Any: ...
+        async def update_item(
+            self,
+            item_id: ItemId | str,
+            *,
+            title: str | None = None,
+            body: str | None = None,
+            is_task: bool | None = None,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def set_due(self, item_id: ItemId, due: datetime | None) -> Item: ...
+
+        async def mark_done(
+            self,
+            item_id: ItemId,
+            *,
+            force: bool = False,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def mark_undone(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> Item: ...
+
+        async def archive_item(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> None: ...
+
+        async def restore_item(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> None: ...
+
+        async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item: ...
+
+        async def snooze(
+            self, item_id: ItemId, until: datetime, *, expected_updated_at: datetime | None = None
+        ) -> Item: ...
+
+        async def unsnooze(
+            self, item_id: ItemId | str, *, expected_updated_at: datetime | None = None
+        ) -> Item: ...
+
+        async def add_tags(
+            self,
+            item_id: ItemId,
+            names: Iterable[str],
+            *,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def remove_tags(
+            self,
+            item_id: ItemId,
+            names: Iterable[str],
+            *,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def pin_item(self, item_id: ItemId | str) -> None: ...
+
+        async def unpin_item(self, item_id: ItemId | str) -> None: ...
+
+        async def set_priority(self, item_id: ItemId | str, level: str | None) -> None: ...
+
+        async def set_plan(
+            self, item_id: ItemId | str, day: str | None, *, evening: bool = False
+        ) -> None: ...
+
+        async def set_repeat(self, item_id: ItemId | str, rule: str | None) -> None: ...
 
     async def revert_change(self, change_id: int) -> None:
         """Undo one logged change; reviews run one at a time so a change is never applied twice."""
