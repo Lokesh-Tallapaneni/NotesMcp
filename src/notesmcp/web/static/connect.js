@@ -16,7 +16,7 @@
     var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
-      { done: remote > 0, title: "Connect a source", body: "Pull in GitHub issues, Azure DevOps work items, Notion pages or Todoist tasks.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
+      { done: remote > 0, title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
       { done: keys.length > 0, title: "Give an agent a key", body: "Agents connect over MCP with an API key and show up under Agents.", cta: '<a class="btn" href="/settings?tab=keys">Create a key</a>' },
       { done: false, title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
     ];
@@ -56,7 +56,9 @@
     // Nothing to connect: say so once and where to change it, without the four-step wizard.
     if (stage === "choose" && !cards.length && !d.locked) {
       $("sub").textContent = "";
-      host.innerHTML = '<p class="muted s-e2b01b0" id="nothing-to-connect">There is nothing to connect: every enabled source works without signing in. To add GitHub, Todoist, Notion or Azure DevOps, list them in <span class="mono">NOTESMCP_SOURCES</span> and restart NotesMCP.</p>';
+      // The names a person can add come from the catalog, so a new provider is named without a change here.
+      var others = Object.keys(NM.catalog().providers).filter(function (n) { return (NM.sourceNames || []).indexOf(n) === -1; });
+      host.innerHTML = '<p class="muted s-e2b01b0" id="nothing-to-connect">There is nothing to connect: every enabled source works without signing in. To add another, list its name' + (others.length ? " (" + others.map(function (n) { return '<span class="mono">' + NM.esc(n) + "</span>"; }).join(", ") + ")" : "") + ' in <span class="mono">NOTESMCP_SOURCES</span> and restart NotesMCP.</p>';
       return;
     }
     var head = stepper();
