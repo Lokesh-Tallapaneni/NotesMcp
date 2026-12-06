@@ -44,7 +44,7 @@ async def test_a_failed_source_is_still_failing_after_a_restart(service_for: Ser
     restarted = service_for(_Source("github", explode=True))
     await restarted.restore_sync_states()
 
-    status = await restarted.source_status("github")
+    status = (await restarted.source_status("github")).state
     assert status.last_error is not None and "KeyError" in status.last_error
     (card,) = await restarted.list_sources()
     assert card.health == "red"
@@ -60,7 +60,7 @@ async def test_a_good_sync_time_survives_a_restart_without_an_error(
     restarted = service_for(_Source("notion", explode=False))
     await restarted.restore_sync_states()
 
-    status = await restarted.source_status("notion")
+    status = (await restarted.source_status("notion")).state
     assert status.last_sync_at == synced_at
     assert status.last_error is None
 
@@ -75,11 +75,11 @@ async def test_a_later_good_sync_clears_the_stored_error(service_for: ServiceFor
 
     restarted = service_for(_Source("azure", explode=False))
     await restarted.restore_sync_states()
-    assert (await restarted.source_status("azure")).last_error is None
+    assert (await restarted.source_status("azure")).state.last_error is None
 
 
 async def test_a_never_synced_source_restores_nothing(service_for: ServiceFor) -> None:
     svc = service_for(_Source("new", explode=False))
     await svc.restore_sync_states()
-    status = await svc.source_status("new")
+    status = (await svc.source_status("new")).state
     assert status.last_sync_at is None and status.last_error is None

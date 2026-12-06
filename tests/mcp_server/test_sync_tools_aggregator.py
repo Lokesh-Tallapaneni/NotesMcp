@@ -122,9 +122,12 @@ async def test_sync_status_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
+    store = svc_all_sources.cache.get_source_store(name)
+    for n in range(2):
+        await store.upsert_item(external_id=f"e{n}", title=f"item {n}")
     status = (await get_source(svc_all_sources, name)).model_dump()
     assert status["name"] == name
-    assert status["items_total"] == 7
+    assert status["items_total"] == 2  # counted in the cache, not reported by the provider
     assert status["error"] is None
 
 

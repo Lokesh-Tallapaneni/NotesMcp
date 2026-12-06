@@ -19,7 +19,6 @@ ALLOWED = {
     "credentials/store.py": 15,
     "security/api_keys.py": 6,
     "security/settings_store.py": 12,
-    "services/sources.py": 1,
 }
 
 
