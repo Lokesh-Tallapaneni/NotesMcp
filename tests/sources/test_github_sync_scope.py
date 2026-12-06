@@ -271,7 +271,7 @@ async def test_an_issue_stored_meanwhile_keeps_its_id_and_gets_the_labels(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Sync and import can both mint an id for one issue; the edges follow the stored row."""
-    from notesmcp.sources import github as github_module
+    from notesmcp.sources.github import source as github_module
 
     src = _source(cache, "acme/r")
     await src._upsert_issue(_issue("acme/r", 7), "me", repo_full="acme/r")
@@ -291,7 +291,7 @@ async def test_an_issue_stored_meanwhile_keeps_its_id_and_gets_the_labels(
 async def test_an_issue_is_stored_whole_or_not_at_all(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from notesmcp.sources import github
+    from notesmcp.sources.github import source as github
 
     async def fail(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("crash while linking relations")

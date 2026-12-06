@@ -171,7 +171,13 @@ def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatc
     assert "secret123" not in sink.getvalue()
 
 
-ADAPTER_MODULES = ["notesmcp.sources.github", "notesmcp.sources.blob.s3_store", "httpx"]
+ADAPTER_MODULES = [
+    "notesmcp.adapters._http_base",
+    "notesmcp.sources.github.client",
+    "notesmcp.sources.blob.s3_store",
+    "notesmcp.sources.blob._oauth",
+    "httpx",
+]
 
 
 @pytest.mark.parametrize("name", ADAPTER_MODULES)
@@ -191,3 +197,20 @@ def test_logging_setup_does_not_name_sources() -> None:
 
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "SourceName" not in source
+
+
+def test_every_provider_http_module_is_found_and_no_source_module() -> None:
+    from notesmcp.logging_setup import provider_http_loggers
+
+    found = provider_http_loggers()
+    for provider in ("github", "notion", "azure", "todoist"):
+        assert f"notesmcp.sources.{provider}.client" in found
+    assert {"dropbox_store", "s3_store", "gdrive_store", "_oauth"} <= {
+        n.rsplit(".", 1)[1] for n in found if ".blob." in n
+    }
+    assert not any(n.endswith((".source", ".spec")) for n in found)
+
+
+def test_a_provider_source_keeps_its_info_lines() -> None:
+    configure_logging(level="INFO", fmt="text")
+    assert logging.getLogger("notesmcp.sources.github.source").getEffectiveLevel() == logging.INFO

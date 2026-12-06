@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources import azure as azure_module
+from notesmcp.sources.azure import source as azure_module
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.notion.source import NotionSource
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
@@ -210,7 +210,7 @@ async def test_placeholders_and_other_sources_survive_a_pruning_pass(cache: Unif
 async def test_a_notion_page_is_stored_whole_or_not_at_all(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from notesmcp.sources import notion
+    from notesmcp.sources.notion import source as notion
 
     async def fail(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("crash while linking relations")
