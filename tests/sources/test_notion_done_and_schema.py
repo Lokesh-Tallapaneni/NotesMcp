@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 from tests.sources.test_notion_source import _PAGE
 
 _API = "https://api.notion.com"

@@ -2,8 +2,8 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters.notion.client import NotionClient
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.notion.client import NotionClient
 
 _DB = "db123"
 _PROBE = f"/v1/databases/{_DB}"

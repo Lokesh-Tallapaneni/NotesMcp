@@ -11,7 +11,7 @@ from httpx import Response
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 
 _DB = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
 _PAGE_ID = "11112222-3333-4444-5555-666677778888"

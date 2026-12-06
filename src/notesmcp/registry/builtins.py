@@ -20,16 +20,11 @@ from notesmcp.registry.spec import (
 )
 from notesmcp.sources.github.spec import GITHUB_SPEC
 from notesmcp.sources.local.spec import LOCAL_SPEC
+from notesmcp.sources.notion.spec import NOTION_SPEC
 from notesmcp.sources.todoist.spec import TODOIST_SPEC
 
 
 # Loaders import inside the body so reading a spec stays import-light.
-def load_notion() -> type[ProviderClass]:
-    from notesmcp.sources.notion import NotionSource
-
-    return NotionSource
-
-
 def load_azure() -> type[ProviderClass]:
     from notesmcp.sources.azure import AzureSource
 
@@ -53,46 +48,6 @@ def load_gdrive() -> type[ProviderClass]:
 
     return GDriveSource
 
-
-NOTION_SPEC = ProviderSpec(
-    order=20,
-    name="notion",
-    title="Notion",
-    display=Display(short_code="NT", hide_ref=True),
-    credentials=CredentialSchema(
-        source="notion",
-        title="Notion",
-        fields=(
-            CredentialField(
-                key="token",
-                env_var="NOTESMCP_NOTION_TOKEN",
-                label="Integration token",
-                kind="secret",
-                required=True,
-                help_text="Internal integration token from notion.so/my-integrations.",
-            ),
-            CredentialField(
-                key="database_id",
-                env_var="NOTESMCP_NOTION_DATABASE_ID",
-                label="Database ID",
-                kind="text",
-                required=True,
-            ),
-            CredentialField(
-                key="user_id",
-                env_var="NOTESMCP_NOTION_USER_ID",
-                label="Your Notion user ID",
-                kind="text",
-                required=True,
-                help_text="Used to filter rows assigned to you.",
-            ),
-        ),
-    ),
-    load_source=load_notion,
-    capabilities=REMOTE_EDITS
-    | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS},
-    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
-)
 
 AZURE_SPEC = ProviderSpec(
     order=30,

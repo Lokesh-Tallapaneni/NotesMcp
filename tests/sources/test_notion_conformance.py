@@ -13,7 +13,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 from tests.sources._conformance import SourceConformance
 from tests.sources.test_notion_source import _PAGE
 

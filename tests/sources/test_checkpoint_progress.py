@@ -14,7 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources._budget import Checkpoint
 from notesmcp.sources.github.source import GitHubSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 
 _BASE = datetime(2026, 1, 1, tzinfo=UTC)
 _SAME_MINUTE = 250  # more pages than one run's budget share the first minute

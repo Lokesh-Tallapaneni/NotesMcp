@@ -14,7 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources import azure as azure_module
 from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_notion_source import _PAGE
 

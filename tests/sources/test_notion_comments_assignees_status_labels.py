@@ -12,7 +12,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 
 _PAGE_ID = "1a2b3c-page"
 

@@ -15,7 +15,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.github.source import GitHubSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 TOTAL = 300

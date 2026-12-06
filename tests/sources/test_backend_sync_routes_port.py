@@ -23,7 +23,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
 from notesmcp.web.api.sources import get_source
 from tests.sources.test_azure_source import _TASK_STATES, _WORK_ITEM

@@ -64,7 +64,7 @@ async def test_rebuild_blocks_behind_inflight_sync(svc: AggregatorService) -> No
 
 async def test_rebuild_closes_old_notion_source(svc: AggregatorService, tmp_path: Path) -> None:
     """Bug 6: NotionSource.close() must be invoked on rebuild to release the httpx client."""
-    from notesmcp.sources.notion import NotionSource
+    from notesmcp.sources.notion.source import NotionSource
 
     settings = Settings(
         notion_token="t",

@@ -5,7 +5,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 
 
 def test_notion_schema_fields() -> None:

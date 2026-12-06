@@ -12,8 +12,8 @@ import respx
 
 from notesmcp.adapters import _http_base
 from notesmcp.adapters._http_base import HttpClientBase
-from notesmcp.adapters.notion.client import NotionClient
 from notesmcp.core.errors import AdapterError
+from notesmcp.sources.notion.client import NotionClient
 
 _BASE = "https://example.test"
 _T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)

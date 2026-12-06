@@ -13,7 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
 
 _NOT_JSON = Response(200, text="<html>maintenance</html>")

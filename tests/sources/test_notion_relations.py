@@ -8,7 +8,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
-from notesmcp.sources.notion import NotionSource, _relation_prop, _relation_refs
+from notesmcp.sources.notion.source import NotionSource, _relation_prop, _relation_refs
 
 _SCHEMA = {
     "properties": {

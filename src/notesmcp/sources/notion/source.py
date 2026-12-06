@@ -30,7 +30,6 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import SecretStr
 
-from notesmcp.adapters.notion.client import NotionClient
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
@@ -48,10 +47,11 @@ from notesmcp.providers.kit import (
 )
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.registry.builtins import NOTION_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
+from notesmcp.sources.notion.client import NotionClient
+from notesmcp.sources.notion.spec import NOTION_SPEC
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
