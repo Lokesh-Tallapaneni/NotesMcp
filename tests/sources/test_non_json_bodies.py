@@ -33,7 +33,7 @@ async def _notion(cache: UnifiedCache) -> NotionSource:
     settings = Settings(notion_token="t", notion_database_id="db", notion_user_id="u")
     src = NotionSource(source_context(cache, "notion", settings))
     await src._client.connect()
-    src._opened = src._client_open = True
+    src._opened = True
     return src
 
 
@@ -41,7 +41,6 @@ async def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings(azure_org="o", azure_project="p", azure_token="t", azure_upn="me@x")
     src = AzureSource(source_context(cache, "azure", settings))
     await src._client.connect()
-    src._client_open = True
     return src
 
 
@@ -49,7 +48,6 @@ async def _todoist(cache: UnifiedCache) -> TodoistSource:
     settings = Settings(todoist_token="t", todoist_user_id="u")
     src = TodoistSource(source_context(cache, "todoist", settings))
     await src._client.connect()
-    src._opened = True
     return src
 
 

@@ -35,6 +35,8 @@ class GitHubClient(HttpClientBase):
 
     _BACKEND: ClassVar[str] = "github"
     _DISPLAY_NAME: ClassVar[str] = "GitHub"
+    # GitHubSource.health_check checks the token; requests open the client without a probe.
+    _PROBE_ON_OPEN: ClassVar[bool] = False
 
     def __init__(
         self,

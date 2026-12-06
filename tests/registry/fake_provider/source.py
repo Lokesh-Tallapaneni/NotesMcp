@@ -45,7 +45,6 @@ class AcmeSource(BaseSource):
         self._store = ctx.store
         self._user = ctx.cred("user")
         self._client = AcmeClient(token=ctx.cred("token"))
-        self._opened = False
 
     @classmethod
     async def from_context(cls, ctx: ProviderContext) -> AcmeSource:
@@ -137,6 +136,4 @@ class AcmeSource(BaseSource):
         await self._client.close()
 
     async def _ensure_open(self) -> None:
-        if not self._opened:
-            await self._client.open()
-            self._opened = True
+        await self._client.ensure_open()

@@ -141,7 +141,6 @@ class NotionSource(BaseSource):
             request_timeout=ctx.settings.request_timeout,
         )
         self._opened = False
-        self._client_open = False
         # Dates without a time are days in the server's zone, as every provider reads them.
         self._zone: tzinfo = ctx.zone
         self._title_prop: str = "Name"
@@ -436,9 +435,7 @@ class NotionSource(BaseSource):
     async def _ensure_open(self) -> None:
         if self._opened:
             return
-        if not self._client_open:
-            await self._client.open()
-            self._client_open = True
+        await self._client.ensure_open()
         # Discover property names from the database schema so writes target
         # the user's actual properties rather than the hardcoded defaults.
         # Prefer the conventional name before falling back to first-of-type:

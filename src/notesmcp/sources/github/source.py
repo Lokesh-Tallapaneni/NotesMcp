@@ -100,7 +100,6 @@ class GitHubSource(BaseSource):
         failed: dict[str, str] = {}
         cut_by_budget = False
         async with track_sync(self.name, logger) as state:
-            await self._client.connect()
             for owner_or_repo in self._parse_owners():
                 if cut_by_budget:
                     break
@@ -164,7 +163,6 @@ class GitHubSource(BaseSource):
         """Check the token, then that every configured owner or repository is visible to it."""
         t0 = datetime.now(UTC)
         try:
-            await self._client.connect()
             resp = await self._client.get("/user")
             if resp.status_code >= 400:
                 return HealthCheck(
@@ -387,17 +385,14 @@ class GitHubSource(BaseSource):
         # Composite external_id looks like "owner/repo#42"; the API path needs
         # just the number. Fall back to the raw value for legacy bare-number ids.
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
-        await self._client.connect()
         resp = await self._client.patch(f"/repos/{owner}/{repo}/issues/{number}", json=payload)
         _require_2xx(resp, "github issue patch")
 
     async def _post(self, path: str, payload: dict[str, Any]) -> None:
-        await self._client.connect()
         resp = await self._client.post(path, json=payload)
         _require_2xx(resp, f"github POST {path}")
 
     async def _delete(self, path: str, *, allow_404: bool = False) -> None:
-        await self._client.connect()
         resp = await self._client.delete(path)
         if resp.status_code == 404 and allow_404:
             return
@@ -442,7 +437,6 @@ class GitHubSource(BaseSource):
         """``org`` or ``user`` for an owner name, looked up once per process."""
         kind = self._owner_kinds.get(owner)
         if kind is None:
-            await self._client.connect()
             resp = await self._client.get(f"/users/{owner}")
             body = self._client.parse_json(
                 resp,
@@ -539,7 +533,6 @@ class GitHubSource(BaseSource):
         page_no = 1
         seen: set[tuple[Any, datetime | None]] = set()
         count = 0
-        await self._client.connect()
         while True:
             params: dict[str, Any] = {
                 "state": "all",
@@ -659,7 +652,6 @@ class GitHubSource(BaseSource):
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
         limit = max(1, min(limit, _COMMENT_PAGE))
         path = f"/repos/{owner}/{repo}/issues/{number}/comments"
-        await self._client.connect()
         first, page = await self._comment_page(path, owner, repo, number, page=1)
         tail: list[dict[str, Any]] = []
         while page >= 1 and len(tail) < limit:
@@ -711,7 +703,6 @@ class GitHubSource(BaseSource):
                 continue
             qualifiers.append(f"{await self._owner_kind(owner)}:{owner}")
         query = f"{text} is:issue {' '.join(qualifiers)}".strip()
-        await self._client.connect()
         per_page = max(1, min(limit, 100))
         resp = await self._client.get("/search/issues", params={"q": query, "per_page": per_page})
         body = self._client.parse_json(resp, what="issue search")
@@ -744,7 +735,6 @@ class GitHubSource(BaseSource):
                 reason=f"{repo_full} is not one of the GitHub owners or repositories "
                 "this server is set up to read.",
             )
-        await self._client.connect()
         resp = await self._client.get(f"/repos/{repo_full}/issues/{number}")
         issue = self._client.parse_json(
             resp,

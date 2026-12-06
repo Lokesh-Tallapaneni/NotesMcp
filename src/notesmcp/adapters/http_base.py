@@ -92,6 +92,9 @@ class HttpClientBase:
 
     _BACKEND: ClassVar[str] = ""
     _DISPLAY_NAME: ClassVar[str] = ""
+    # Whether opening runs the auth probe; a client whose source checks its token in
+    # health_check instead (GitHub) opens without it.
+    _PROBE_ON_OPEN: ClassVar[bool] = True
 
     def __init__(self, *, base_url: str, timeout: httpx.Timeout, clock: Clock = utc_now) -> None:
         self._base_url = base_url
@@ -174,6 +177,11 @@ class HttpClientBase:
         """Build the HTTP client without the auth probe; a no-op when it is already built."""
         if self._http is None:
             self._http = await self._build_client()
+
+    async def ensure_open(self) -> None:
+        """Open once (probing auth unless the client opts out); a failed open is retried."""
+        if self._http is None:
+            await (self.open() if self._PROBE_ON_OPEN else self.connect())
 
     async def open(self) -> None:
         self._http = await self._build_client()
@@ -290,6 +298,7 @@ class HttpClientBase:
         """
         if json is not None and data is not None:
             raise ValueError("HttpClientBase._request: pass either `json` or `data`, not both")
+        await self.ensure_open()
         http = self._require_http()
         send_headers = dict(headers) if headers else {}
         if content_type is not None:
@@ -395,6 +404,7 @@ class HttpClientBase:
         A larger file is refused before more than ``max_bytes`` of it is read, so a huge or
         endless answer cannot exhaust memory. Any status outside 2xx is ``"<what> failed"``.
         """
+        await self.ensure_open()
         http = self._require_http()
         self._refuse_when_rate_limited()
         too_large = AdapterError(

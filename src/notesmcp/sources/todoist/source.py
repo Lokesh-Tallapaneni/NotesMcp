@@ -93,7 +93,6 @@ class TodoistSource(BaseSource):
         self._client = TodoistClient(
             token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout
         )
-        self._opened = False
         self._people: dict[str, str] | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
@@ -433,10 +432,7 @@ class TodoistSource(BaseSource):
     # Internal helpers ---------------------------------------------------
 
     async def _ensure_open(self) -> None:
-        if self._opened:
-            return
-        await self._client.open()
-        self._opened = True
+        await self._client.ensure_open()
 
     async def _upsert_task(self, task: dict[str, Any], identity: str | None) -> None:
         # One transaction a task, so a crash never leaves it without its labels or relations.

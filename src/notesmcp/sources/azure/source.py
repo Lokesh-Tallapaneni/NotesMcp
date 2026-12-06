@@ -167,7 +167,6 @@ class AzureSource(BaseSource):
             request_timeout=ctx.settings.request_timeout,
         )
         self._opened = False
-        self._client_open = False
         self._done_states: frozenset[str] = _DEFAULT_DONE_STATES
         # Write-path state: only set once the probe in _load_done_states succeeds.
         # Left None on probe failure so mark_done raises loudly instead of falling
@@ -405,9 +404,7 @@ class AzureSource(BaseSource):
     async def _ensure_open(self) -> None:
         if self._opened:
             return
-        if not self._client_open:
-            await self._client.open()
-            self._client_open = True
+        await self._client.ensure_open()
         # Opened only once discovery answered, so a transient failure is retried next call.
         self._opened = await self._load_done_states()
 

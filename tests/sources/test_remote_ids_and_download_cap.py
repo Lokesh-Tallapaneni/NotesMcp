@@ -34,7 +34,7 @@ async def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings(azure_org="o", azure_project="p", azure_token="t", azure_upn="me@x")
     src = AzureSource(source_context(cache, "azure", settings))
     await src._client.connect()
-    src._opened = src._client_open = True
+    src._opened = True
     return src
 
 
