@@ -5,7 +5,7 @@ Every tool's schema and description is loaded into every agent session, so the f
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
 * ``full``   every tool (default, unchanged).
-* ``core``   the 20 tools an agent uses day to day, including every tool the server
+* ``core``   the 21 tools an agent uses day to day, including every tool the server
              instructions name (so the primer never points at an unpublished tool).
 * ``search`` three discovery tools (``search_tools`` / ``describe_tools`` / ``run_tools``) and
              nothing else; the agent looks up the rest on demand.
@@ -60,6 +60,7 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "agent_whoami",
         "agent_list_agents",
         "agent_send",
+        "agent_broadcast",
         "agent_recv",
         "agent_ack",
         "agent_drain_inbox",
