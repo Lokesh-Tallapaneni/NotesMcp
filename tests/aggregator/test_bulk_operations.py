@@ -255,3 +255,22 @@ async def test_a_provider_failure_skips_that_item_and_the_batch_goes_on(svc) -> 
     # The rest of a source past its rate-limit floor is not tried.
     assert len([t for t in tried if t.startswith("G")]) == 1
     assert result.applied + result.skipped == result.matched == 5
+
+
+async def test_a_bulk_run_past_its_time_budget_skips_the_rest(svc: AggregatorService) -> None:
+    from notesmcp.aggregator.bulk import BULK_TIME_BUDGET, TIME_BUDGET_REASON
+
+    ids = [str((await svc.add_item(title=f"Task {n}", is_task=True)).id) for n in range(4)]
+    start = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
+    ticks = iter(range(100))
+
+    def slow_clock() -> datetime:  # every reading is a third of the budget later
+        return start + next(ticks) * (BULK_TIME_BUDGET / 3)
+
+    svc._bulk._clock = slow_clock
+    result = await svc.bulk_complete(query=ItemQuery(is_task=True))
+    assert result.matched == 4 and result.applied + result.skipped == 4
+    assert 0 < result.applied < 4
+    assert {s.reason for s in result.skipped_items} == {TIME_BUDGET_REASON}
+    done = {i for i in ids if (await svc.cache.get_item_row(i) or {}).get("done")}
+    assert done == set(result.applied_ids)

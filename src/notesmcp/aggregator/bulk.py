@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from notesmcp.core import limits
@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 # Bulk-op response shapes — see bulk_snooze / bulk_archive / bulk_tag.
 BULK_SKIPPED_REPORT_CAP = 50
 MAX_BULK_LIMIT = limits.MAX_BULK_IDS
+# A batch stops starting items after this long and reports the rest skipped, so a long run of
+# provider calls answers before a client gives up on the request; the caller runs it again.
+BULK_TIME_BUDGET = timedelta(seconds=50)
+TIME_BUDGET_REASON = "time_budget"
 _SKIP_REASONS: dict[type[Exception], str] = {
     ReadOnlyError: "read_only",
     BlockedByDependenciesError: "blocked",
@@ -198,7 +202,8 @@ class BulkCollaborator:
         order. Without it every match is taken, and more than ``MAX_BULK_LIMIT`` is refused
         rather than silently cut. Any domain error on one item (a refusal, a provider failure, a
         concurrent change) skips that item and the batch goes on; a source past its rate-limit
-        floor or without credentials skips its remaining items untried.
+        floor or without credentials skips its remaining items untried, and once
+        ``BULK_TIME_BUDGET`` is spent every remaining item is skipped as ``time_budget``.
         """
         if limit is not None and not 1 <= limit <= MAX_BULK_LIMIT:
             raise ValidationError(field="limit", reason=f"must be between 1 and {MAX_BULK_LIMIT}")
@@ -226,8 +231,12 @@ class BulkCollaborator:
                     BulkSkip(item_id=str(item.id), source=source_name or item.source, reason=reason)
                 )
 
+        deadline = t0 + BULK_TIME_BUDGET
         with self._events.coalesce_item_changes():
             for item in matches:
+                if self._clock() >= deadline:
+                    skip(item, TIME_BUDGET_REASON)
+                    continue
                 reason = ineligible(item) if ineligible is not None else None
                 if reason is None:
                     reason = stopped.get(item.source)
@@ -259,7 +268,9 @@ class BulkCollaborator:
 
 __all__ = [
     "BULK_SKIPPED_REPORT_CAP",
+    "BULK_TIME_BUDGET",
     "MAX_BULK_LIMIT",
+    "TIME_BUDGET_REASON",
     "BulkCollaborator",
     "BulkResult",
     "BulkSkip",
