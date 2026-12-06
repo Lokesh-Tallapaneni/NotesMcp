@@ -1,7 +1,8 @@
-"""Guards for the provider registry package (registry-architecture-plan.md, phase 1).
+"""Guards for the provider registry package (registry-architecture-plan.md, phases 1 and 2A).
 
-``notesmcp.registry`` may import only the standard library, ``notesmcp.credentials.schema``,
-``notesmcp.core.errors`` and itself, so specs load without httpx or any provider module.
+At module level ``notesmcp.registry`` may import only the standard library,
+``notesmcp.credentials.schema``, ``notesmcp.core.errors`` and itself, so specs load without httpx
+or any provider module. Typed loaders import their provider class inside the function body.
 """
 
 from __future__ import annotations
@@ -17,7 +18,10 @@ ALLOWED_FIRST_PARTY = ("notesmcp.credentials.schema", "notesmcp.core.errors", "n
 
 _IMPORT_PROBE = """
 import sys
-import notesmcp.registry.spec
+import notesmcp.registry
+from notesmcp.registry import lookup
+lookup.specs()
+lookup.catalog()
 heavy = sorted(
     m for m in sys.modules
     if m == "httpx" or m.startswith(("httpx.", "notesmcp.sources", "notesmcp.adapters"))
@@ -27,14 +31,19 @@ sys.exit(1 if heavy else 0)
 """
 
 
-def _imported_modules(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def _module_level_imports(tree: ast.Module) -> set[str]:
+    """Imports outside any function body (module, class and conditional blocks count)."""
     modules: set[str] = set()
-    for node in ast.walk(tree):
+    stack: list[ast.AST] = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            continue
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             modules.add(node.module)
+        stack.extend(ast.iter_child_nodes(node))
     return modules
 
 
@@ -42,6 +51,12 @@ def _is_allowed(module: str) -> bool:
     if module.split(".", 1)[0] in sys.stdlib_module_names:
         return True
     return any(module == ok or module.startswith(ok + ".") for ok in ALLOWED_FIRST_PARTY)
+
+
+def _registry_trees() -> list[tuple[str, ast.Module]]:
+    files = sorted(REGISTRY_DIR.glob("*.py"))
+    assert files, "src/notesmcp/registry has no modules"
+    return [(p.name, ast.parse(p.read_text(encoding="utf-8"))) for p in files]
 
 
 def test_the_registry_package_exists() -> None:
@@ -55,13 +70,35 @@ def test_specs_import_light() -> None:
     assert probe.returncode == 0, probe.stdout + probe.stderr
 
 
-def test_registry_imports_only_stdlib_schema_and_errors() -> None:
-    files = sorted(REGISTRY_DIR.glob("*.py"))
-    assert files, "src/notesmcp/registry has no modules"
+def test_registry_imports_only_stdlib_schema_and_errors_at_module_level() -> None:
     offending = {
-        f"{path.name}: {module}"
-        for path in files
-        for module in _imported_modules(path)
+        f"{name}: {module}"
+        for name, tree in _registry_trees()
+        for module in _module_level_imports(tree)
         if not _is_allowed(module)
     }
     assert not offending
+
+
+def test_the_guard_ignores_function_body_imports_only() -> None:
+    tree = ast.parse(
+        "import json\n"
+        "if True:\n    import httpx\n"
+        "class C:\n    import yaml\n"
+        "def load():\n    from notesmcp.sources.local import LocalSource\n"
+    )
+    assert _module_level_imports(tree) == {"json", "httpx", "yaml"}
+
+
+def test_loaders_are_typed_imports_not_module_path_strings() -> None:
+    # importlib with a module string is invisible to mypy and rename tools.
+    uses = {
+        name
+        for name, tree in _registry_trees()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        and any(
+            "importlib" in (alias.name, getattr(node, "module", None) or "") for alias in node.names
+        )
+    }
+    assert not uses

@@ -7,9 +7,6 @@ provider class only when called, so reading a spec loads no provider code or HTT
 
 from __future__ import annotations
 
-import importlib
-from collections.abc import Callable
-
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry.spec import (
     Capability,
@@ -21,13 +18,53 @@ from notesmcp.registry.spec import (
 )
 
 
-def _loader(module: str, attr: str) -> Callable[[], type[ProviderClass]]:
-    def load() -> type[ProviderClass]:
-        loaded: type[ProviderClass] = getattr(importlib.import_module(module), attr)
-        return loaded
+# Loaders import inside the body so reading a spec stays import-light.
+def load_local() -> type[ProviderClass]:
+    from notesmcp.sources.local import LocalSource
 
-    load.__qualname__ = f"load_{attr}"
-    return load
+    return LocalSource
+
+
+def load_github() -> type[ProviderClass]:
+    from notesmcp.sources.github import GitHubSource
+
+    return GitHubSource
+
+
+def load_notion() -> type[ProviderClass]:
+    from notesmcp.sources.notion import NotionSource
+
+    return NotionSource
+
+
+def load_azure() -> type[ProviderClass]:
+    from notesmcp.sources.azure import AzureSource
+
+    return AzureSource
+
+
+def load_todoist() -> type[ProviderClass]:
+    from notesmcp.sources.todoist import TodoistSource
+
+    return TodoistSource
+
+
+def load_dropbox() -> type[ProviderClass]:
+    from notesmcp.sources.blob import DropboxSource
+
+    return DropboxSource
+
+
+def load_s3() -> type[ProviderClass]:
+    from notesmcp.sources.blob import S3Source
+
+    return S3Source
+
+
+def load_gdrive() -> type[ProviderClass]:
+    from notesmcp.sources.blob import GDriveSource
+
+    return GDriveSource
 
 
 _REMOTE_EDITS = frozenset(
@@ -48,7 +85,7 @@ LOCAL_SPEC = ProviderSpec(
     title="Local",
     display=Display(short_code="MD"),
     credentials=CredentialSchema(source="local", title="Local", fields=()),
-    load_source=_loader("notesmcp.sources.local", "LocalSource"),
+    load_source=load_local,
     sync=SyncPolicy(stale_secs=0, ratelimit_floor=0),
 )
 
@@ -97,7 +134,7 @@ GITHUB_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.github", "GitHubSource"),
+    load_source=load_github,
     capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
     webhook=WebhookSpec(delivery_header="x-github-delivery"),
@@ -136,7 +173,7 @@ NOTION_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.notion", "NotionSource"),
+    load_source=load_notion,
     capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY},
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
 )
@@ -180,7 +217,7 @@ AZURE_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.azure", "AzureSource"),
+    load_source=load_azure,
     capabilities=_REMOTE_EDITS,
     sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
 )
@@ -209,7 +246,7 @@ TODOIST_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.todoist", "TodoistSource"),
+    load_source=load_todoist,
     capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
 )
@@ -254,7 +291,7 @@ DROPBOX_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.blob", "DropboxSource"),
+    load_source=load_dropbox,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
 )
@@ -304,7 +341,7 @@ S3_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.blob", "S3Source"),
+    load_source=load_s3,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
 )
@@ -347,7 +384,7 @@ GDRIVE_SPEC = ProviderSpec(
             ),
         ),
     ),
-    load_source=_loader("notesmcp.sources.blob", "GDriveSource"),
+    load_source=load_gdrive,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
 )
