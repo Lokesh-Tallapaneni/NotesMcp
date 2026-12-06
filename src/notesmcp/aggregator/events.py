@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -31,7 +32,10 @@ class EventBus:
 
     def __init__(self) -> None:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
-        self._folded: int | None = None
+        # Per task context, so a bulk operation folds only its own events, not other requests'.
+        self._folded: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+            f"folded_item_changes_{id(self)}", default=None
+        )
 
     def subscriber_count(self) -> int:
         return len(self._subscribers)
@@ -46,8 +50,9 @@ class EventBus:
         Non-blocking: a full subscriber queue logs a warning and drops the
         event for that subscriber so a slow client cannot stall the publisher.
         """
-        if self._folded is not None and event.get("type") == "item_changed":
-            self._folded += 1
+        folded = self._folded.get()
+        if folded is not None and event.get("type") == "item_changed":
+            folded[0] += 1
             return
         for q in list(self._subscribers):
             try:
@@ -65,16 +70,17 @@ class EventBus:
         A bulk operation changes up to a thousand items; one event each would fill a subscriber's
         queue and drop the rest. Other event types pass through unchanged.
         """
-        if self._folded is not None:  # already folding: the outer block publishes
+        if self._folded.get() is not None:  # already folding: the outer block publishes
             yield
             return
-        self._folded = 0
+        counter = [0]
+        token = self._folded.set(counter)
         try:
             yield
         finally:
-            count, self._folded = self._folded, None
-            if count:
-                self.publish_nowait({"type": "item_changed", "op": "bulk", "count": count})
+            self._folded.reset(token)
+            if counter[0]:
+                self.publish_nowait({"type": "item_changed", "op": "bulk", "count": counter[0]})
 
     def close(self) -> None:
         """Tell every subscriber the server is shutting down so its stream can end cleanly."""
