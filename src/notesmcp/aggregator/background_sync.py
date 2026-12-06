@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.core.errors import RateLimitFloorReached
-from notesmcp.core.models import is_local
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.scope import with_request_id
 
@@ -73,19 +72,8 @@ class BackgroundSync:
             await purge_expired(self._service, now=now)
         except Exception:
             logger.exception("archive_purge_failed")
-        due: list[str] = []
-        for name, source in list(self._service.sources.items()):
-            if is_local(name):
-                continue
-            if not self._service.is_configured(name):
-                continue
-            if self._service.stale_secs_for(name) <= 0:
-                continue
-            if not self._service.is_stale_at(name, source.sync_state(), now=now):
-                continue
-            due.append(name)
         # Sources are independent, so their network syncs overlap, as sync_all does.
-        await asyncio.gather(*(self._sync_one(name) for name in due))
+        await asyncio.gather(*(self._sync_one(name) for name in self._service.due_sources(now)))
 
     async def _sync_one(self, name: str) -> None:
         try:

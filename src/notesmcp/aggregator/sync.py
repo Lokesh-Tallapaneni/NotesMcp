@@ -278,6 +278,19 @@ class SyncCollaborator:
             return "stale"
         return "ok"
 
+    def due_sources(self, now: datetime) -> list[str]:
+        """Configured remote sources older than their stale budget: the one staleness rule.
+
+        Read by the background timer and the on-access kick; a budget of 0 turns syncing off.
+        """
+        return [
+            name
+            for name, source in list(self._sources.items())
+            if not is_local(name)
+            and self.is_configured(name)
+            and self.is_stale_at(name, source.sync_state(), now=now)
+        ]
+
     async def kick_stale_syncs(self) -> list[str]:
         """Schedule fire-and-forget syncs for every stale remote source.
 
@@ -288,22 +301,14 @@ class SyncCollaborator:
         """
         now = self._clock()
         scheduled: list[str] = []
-        for name, source in list(self._sources.items()):
-            if is_local(name):
-                continue
-            if not self.is_configured(name):
-                continue
-            if self.stale_secs_for(name) <= 0:
-                continue
+        # A fresh source does not advance the throttle: it stays re-checkable at once. Nothing
+        # here awaits, so a concurrent caller sees the stamp set below.
+        for name in self.due_sources(now):
             last_kick = self._last_on_access_kick.get(name)
             if (
                 last_kick is not None
                 and (now - last_kick).total_seconds() < ON_ACCESS_KICK_THROTTLE_SECS
             ):
-                continue
-            # A fresh source does not advance the throttle: it stays re-checkable at once. The
-            # state read does not await, so a concurrent caller sees the stamp set here.
-            if not self.is_stale_at(name, source.sync_state(), now=now):
                 continue
             self._last_on_access_kick[name] = now
             task = asyncio.create_task(self._on_access_sync(name))

@@ -215,6 +215,7 @@ class AggregatorService:
 
     stale_secs_for = Delegate("_sync", SyncCollaborator.stale_secs_for)
     is_stale_at = Delegate("_sync", SyncCollaborator.is_stale_at)
+    due_sources = Delegate("_sync", SyncCollaborator.due_sources)
 
     kick_stale_syncs = Delegate("_sync", SyncCollaborator.kick_stale_syncs)
 

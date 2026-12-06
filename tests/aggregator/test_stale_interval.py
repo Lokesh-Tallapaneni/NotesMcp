@@ -107,3 +107,13 @@ async def test_a_stale_dropbox_syncs_in_the_background_tick(tmp_path: Path) -> N
         assert src.sync_calls == 1
     finally:
         await cache.close()
+
+
+async def test_due_sources_lists_a_remote_source_older_than_its_budget(tmp_path: Path) -> None:
+    svc, cache = await _service(tmp_path, _StaleSource("github"))
+    try:
+        now = datetime.now(UTC)
+        assert svc.due_sources(now) == ["github"]
+        assert svc.due_sources(now - timedelta(days=2)) == []  # synced "after" that moment
+    finally:
+        await cache.close()
