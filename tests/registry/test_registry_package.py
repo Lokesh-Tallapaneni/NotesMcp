@@ -1,8 +1,9 @@
 """Guards for the provider registry package (registry-architecture-plan.md, phases 1 and 2A).
 
 At module level ``notesmcp.registry`` may import only the standard library,
-``notesmcp.credentials.schema``, ``notesmcp.core.errors`` and itself, so specs load without httpx
-or any provider module. Typed loaders import their provider class inside the function body.
+``notesmcp.credentials.schema``, ``notesmcp.core.errors`` and itself, so specs load without httpx,
+dateparser (about 140 ms) or any provider module. Typed loaders import their provider class
+inside the function body.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ lookup.specs()
 lookup.catalog()
 heavy = sorted(
     m for m in sys.modules
-    if m == "httpx" or m.startswith(("httpx.", "notesmcp.sources", "notesmcp.adapters"))
+    if m in ("httpx", "dateparser", "notesmcp.core.dates")
+    or m.startswith(("httpx.", "dateparser.", "notesmcp.sources", "notesmcp.adapters"))
 )
 print(heavy)
 sys.exit(1 if heavy else 0)
