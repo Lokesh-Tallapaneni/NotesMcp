@@ -69,6 +69,7 @@ GET /api/v1/sources/github/sync-status
 GET /api/v1/sources/notion/sync-status
 GET /api/v1/sources/sync-rules
 GET /api/v1/sources/todoist/sync-status
+GET /api/v1/sources/{name}/attachment/{attachment_id}
 GET /api/v1/tags
 GET /api/v1/tasks/by-project
 GET /api/v1/tasks/statuses

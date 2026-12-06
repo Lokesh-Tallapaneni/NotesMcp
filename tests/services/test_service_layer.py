@@ -11,7 +11,7 @@ import pytest
 
 import notesmcp.services as services_pkg
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
+from notesmcp.core.errors import ConflictError, NotesMCPError, NotFoundError, ValidationError
 from notesmcp.services import (
     agent_rules,
     attachments,
@@ -408,8 +408,8 @@ async def test_health_report_is_ready_when_nothing_remote_is_configured(
 async def test_fetching_an_azure_attachment_needs_the_azure_source(
     agg: AggregatorService,
 ) -> None:
-    with pytest.raises(Exception, match="azure"):
-        await sources.fetch_azure_attachment(agg, "00000000-0000-0000-0000-000000000000")
+    with pytest.raises(NotesMCPError, match="azure"):
+        await sources.fetch_attachment(agg, "azure", "00000000-0000-0000-0000-000000000000")
 
 
 @pytest.mark.parametrize(
@@ -417,7 +417,9 @@ async def test_fetching_an_azure_attachment_needs_the_azure_source(
     [("00000000-0000-0000-0000-000000000000", True), ("nope", False), ("../x", False), ("", False)],
 )
 def test_azure_attachment_ids_must_be_uuids(value: str, is_uuid: bool) -> None:
-    assert bool(sources._AZURE_ATTACHMENT_ID.fullmatch(value)) is is_uuid
+    from notesmcp.sources.azure import AzureSource
+
+    assert (AzureSource.check_attachment_id(value) is None) is is_uuid
 
 
 async def test_did_you_mean_needs_exactly_one_misspelled_word(agg: AggregatorService) -> None:

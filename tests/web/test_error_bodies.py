@@ -104,6 +104,12 @@ def _service_instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.services.sources.AttachmentFetchFailed": lambda: sources.AttachmentFetchFailed(
             "upstream fetch failed"
         ),
+        "notesmcp.services.sources.AttachmentsUnsupported": lambda: sources.AttachmentsUnsupported(
+            "local has no attachments to fetch"
+        ),
+        "notesmcp.services.sources.AttachmentSourceUnconfigured": lambda: (
+            sources.AttachmentSourceUnconfigured("notion source not configured")
+        ),
         "notesmcp.services.webhooks.WebhookRefused": lambda: webhooks.WebhookRefused("bad sig"),
         "notesmcp.services.webhooks.WebhookTooLarge": lambda: webhooks.WebhookTooLarge(
             "body exceeds 5 bytes", {"limit": 5}

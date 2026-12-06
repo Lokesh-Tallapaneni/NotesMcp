@@ -137,7 +137,8 @@ NOTION_SPEC = ProviderSpec(
         ),
     ),
     load_source=_loader("notesmcp.sources.notion", "NotionSource"),
-    capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY},
+    capabilities=_REMOTE_EDITS
+    | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS},
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
 )
 
@@ -181,7 +182,7 @@ AZURE_SPEC = ProviderSpec(
         ),
     ),
     load_source=_loader("notesmcp.sources.azure", "AzureSource"),
-    capabilities=_REMOTE_EDITS,
+    capabilities=_REMOTE_EDITS | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT},
     sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
 )
 

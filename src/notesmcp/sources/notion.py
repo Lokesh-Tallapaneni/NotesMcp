@@ -99,6 +99,28 @@ class NotionSource(BaseSource):
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = NOTION_SPEC.credentials
 
+    @staticmethod
+    def extract_attachments(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Files in the page's file properties; each carries its own https URL."""
+        out: list[dict[str, Any]] = []
+        props = payload.get("properties") or {}
+        for prop in props.values() if isinstance(props, Mapping) else []:
+            if not isinstance(prop, Mapping) or prop.get("type") != "files":
+                continue
+            for entry in prop.get("files") or []:
+                kind = entry.get("type") if isinstance(entry, Mapping) else None
+                url = (entry.get(kind) or {}).get("url") if kind in {"file", "external"} else None
+                if url and str(url).startswith("https://"):
+                    out.append(
+                        {
+                            "name": str(entry.get("name") or "file"),
+                            "size": None,
+                            "href": str(url),
+                            "from": "notion",
+                        }
+                    )
+        return out
+
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache
         self._settings = settings

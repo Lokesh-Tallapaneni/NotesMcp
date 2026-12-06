@@ -34,6 +34,8 @@ class Capability(StrEnum):
     COMMENT_READ = "list_comments"
     REMOTE_SEARCH = "search_remote"
     WEBHOOK = "webhook"
+    ATTACHMENTS = "attachments"
+    FETCH_ATTACHMENT = "fetch_attachment"
 
 
 # The verbs a provider must implement when it declares a capability (aggregator/writes.py
@@ -52,12 +54,16 @@ CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
         Capability.COMMENT_READ: ("list_comments",),
         Capability.REMOTE_SEARCH: ("search_remote", "import_remote"),
         Capability.WEBHOOK: ("handle_webhook",),
+        Capability.ATTACHMENTS: ("extract_attachments",),
+        Capability.FETCH_ATTACHMENT: ("fetch_attachment", "check_attachment_id"),
     }
 )
 
 # Pure hooks read without I/O, on the class, so they work while the source is unconfigured;
 # every other verb is awaited.
-SYNC_HOOKS: frozenset[str] = frozenset({"format_repeat", "repeat_label"})
+SYNC_HOOKS: frozenset[str] = frozenset(
+    {"format_repeat", "repeat_label", "extract_attachments", "check_attachment_id"}
+)
 
 
 class ProviderClass(Protocol):
