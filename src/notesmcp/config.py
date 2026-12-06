@@ -387,6 +387,11 @@ class Settings(BaseSettings):
         # ConfigError is not a ValueError, so pydantic lets it through unwrapped.
         return load_zone(v).key
 
+    @field_validator("display_timezone")
+    @classmethod
+    def _known_display_timezone(cls, v: str) -> str:
+        return load_zone(v, "NOTESMCP_DISPLAY_TIMEZONE").key
+
     @field_validator("idempotency_ttl_days")
     @classmethod
     def _idempotency_ttl_in_range(cls, v: int) -> int:

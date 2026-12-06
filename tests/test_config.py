@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
 
 
 def _clear_notesmcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,6 +64,16 @@ def test_an_explicit_display_timezone_wins(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setenv("NOTESMCP_TIMEZONE", "Pacific/Kiritimati")
     monkeypatch.setenv("NOTESMCP_DISPLAY_TIMEZONE", "Asia/Kolkata")
     assert Settings().display_timezone == "Asia/Kolkata"
+
+
+def test_an_unknown_display_timezone_stops_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_DISPLAY_TIMEZONE", "Mars/Base")
+    with pytest.raises(ConfigError, match="NOTESMCP_DISPLAY_TIMEZONE='Mars/Base'"):
+        Settings()
 
 
 def test_display_timezone_without_any_zone_is_the_host_zone(

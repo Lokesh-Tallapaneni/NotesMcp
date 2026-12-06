@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -112,7 +112,7 @@ async def log_failure(
     except NotFoundError:
         return
     actor = current_actor()
-    cutoff = datetime.now(UTC) - timedelta(days=agg.settings.records_failure_retention_days)
+    cutoff = agg.local_day.now() - timedelta(days=agg.settings.records_failure_retention_days)
     async with agg.cache.transaction():
         await agg.cache.upsert_failure(
             project_id=project_id,

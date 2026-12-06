@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -328,11 +328,15 @@ async def set_mode(
     agg: AggregatorService, type_id: str, mode: str, *, author: str
 ) -> dict[str, Any]:
     """Switch a type between report and enforce; enforce is refused while records break it."""
-    if mode not in ("report", "enforce"):
+    if mode == "report":
+        chosen: Literal["report", "enforce"] = "report"
+    elif mode == "enforce":
+        chosen = "enforce"
+    else:
         raise RecordValidationError.single("mode", "invalid_mode", "report or enforce", mode)
     row = await _require_row(agg, type_id)
     current = RecordTypeDef.from_json(row["schema"])
-    return await edit_type(agg, type_id, replace(current, mode=mode), author=author)  # type: ignore[arg-type]
+    return await edit_type(agg, type_id, replace(current, mode=chosen), author=author)
 
 
 async def archive_type(agg: AggregatorService, type_id: str) -> None:

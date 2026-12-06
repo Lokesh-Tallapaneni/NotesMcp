@@ -69,6 +69,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **An unknown `NOTESMCP_DISPLAY_TIMEZONE` stops startup with a clear error** instead of every page date ("Today", "Tomorrow", "3 days overdue") silently switching to UTC. The connected-keys counts, the activity window and the record-failure retention read the same clock as the calendar day, so a frozen test clock gives matching figures.
 - **Projects with the same name under different parents are two palette entries.** The palette linked a project as a search for its name, so `Data › API` and `Web › API` collapsed into one; each entry now shows the project's path and opens its own page, as Android already did.
 - **`[[item:…]]` inside code stays as written.** The item and project reference links were made by a regex over the raw text, so a code span or code block showing the syntax got a link pasted into it; they are now made from the parsed text only, which also stops a reference inside link text from producing a link within a link.
 - **Services raise typed errors instead of `assert`** for three runtime checks (attachment folder, a saved attachment, a project target date), so `python -O` cannot turn them into a later `None` error; a test keeps `assert` out of the services.

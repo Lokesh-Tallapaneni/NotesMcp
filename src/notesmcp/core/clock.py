@@ -19,13 +19,13 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def load_zone(name: str) -> ZoneInfo:
-    """The IANA time zone ``name`` (``Asia/Kolkata``); ``ConfigError`` when it is not one."""
+def load_zone(name: str, setting: str = "NOTESMCP_TIMEZONE") -> ZoneInfo:
+    """The IANA time zone ``name`` (``Asia/Kolkata``); ``ConfigError`` naming ``setting`` if not."""
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError) as e:
         raise ConfigError(
-            f"NOTESMCP_TIMEZONE={name!r} is not a known IANA time zone "
+            f"{setting}={name!r} is not a known IANA time zone "
             "(examples: UTC, Asia/Kolkata, America/New_York; Windows needs the tzdata package)"
         ) from e
 

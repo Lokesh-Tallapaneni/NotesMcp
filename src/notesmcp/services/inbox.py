@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -119,7 +119,7 @@ async def activity_feed(
 ) -> dict[str, Any]:
     """Every logged change (who, what, when, diff, review state), newest first."""
     limit = clip_limit(limit, MAX_FEED_ROWS)
-    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
+    since = agg.local_day.now() - timedelta(days=max(1, min(days, 365)))
     rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
     names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows[:limit]])
     truncated = len(rows) > limit
