@@ -42,7 +42,7 @@ from notesmcp.providers.kit import (
     resolve_or_mint,
     sync_tags,
 )
-from notesmcp.providers.sync import track_sync
+from notesmcp.providers.sync import in_pages, track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
 from notesmcp.sources._budget import SyncBudget
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
@@ -124,19 +124,18 @@ class TodoistSource(BaseSource):
             # has to exist before any _upsert_task runs.
             await self._sync_projects(resp.get("projects", []) or [])
             listed: set[str] = set()
-            for task in resp.get("items", []) or []:
-                if task.get("is_deleted"):
-                    continue
-                await self._upsert_task(task, identity)
-                listed.add(str(task["id"]))
-                state.upserted += 1
+            tasks: list[dict[str, Any]] = []
             # A full sync lists active tasks only; completions come from the delta.
-            for task in delta.completed:
-                if str(task["id"]) in listed:
+            for task in [*(resp.get("items", []) or []), *delta.completed]:
+                if task.get("is_deleted") or str(task["id"]) in listed:
                     continue
-                await self._upsert_task(task, identity)
                 listed.add(str(task["id"]))
-                state.upserted += 1
+                tasks.append(task)
+            for page in in_pages(tasks):
+                async with self._store.transaction():
+                    for task in page:
+                        await self._store_task(task, identity)
+                state.upserted += len(page)
             if delta.from_scratch:
                 upserted, deleted, settled = await self._settle_unlisted(listed, identity, budget)
                 state.upserted += upserted

@@ -10,11 +10,12 @@ updating ``state.upserted`` / ``state.deleted``.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from logging import Logger
+from typing import TypeVar
 
 import httpx
 
@@ -102,4 +103,16 @@ async def track_sync(
     )
 
 
-__all__ = ["SYNC_RETRIABLE_ERRORS", "track_sync"]
+_T = TypeVar("_T")
+
+# Rows a provider stores in one cache transaction when its API answers with one long list.
+SYNC_PAGE = 100
+
+
+def in_pages(rows: Sequence[_T], size: int = SYNC_PAGE) -> Iterator[Sequence[_T]]:
+    """``rows`` in slices of ``size``, so a long listing is stored one transaction a slice."""
+    for start in range(0, len(rows), size):
+        yield rows[start : start + size]
+
+
+__all__ = ["SYNC_PAGE", "SYNC_RETRIABLE_ERRORS", "in_pages", "track_sync"]

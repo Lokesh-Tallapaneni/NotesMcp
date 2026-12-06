@@ -415,6 +415,23 @@ class UnifiedCache(
                 return dict(row)
         return None
 
+    async def get_items_by_external_ids(
+        self, *, source: str, external_ids: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Rows of ``source`` keyed by external id, one query per 500 ids; unknown ids skipped."""
+        conn = self._require_conn()
+        found: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(external_ids), 500):
+            chunk = external_ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                f"SELECT * FROM items WHERE source = ? AND external_id IN ({placeholders})",
+                (source, *chunk),
+            ) as cur:
+                async for row in cur:
+                    found[str(row["external_id"])] = dict(row)
+        return found
+
     async def verify_connection(self) -> None:
         """Raise when the database does not answer a trivial query (readiness)."""
         async with self._require_conn().execute("SELECT 1") as cur:

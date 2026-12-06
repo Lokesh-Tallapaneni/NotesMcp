@@ -196,10 +196,12 @@ class NotionSource(BaseSource):
             async for page_set in self._client.iter_database_pages(
                 self._database_id, filter=flt, sorts=sorts
             ):
-                for page in page_set:
-                    await self._upsert_page(page, identity)
-                    seen.add(str(page["id"]))
-                    state.upserted += 1
+                # One transaction a page of results; the checkpoint moves after it commits.
+                async with self._store.transaction():
+                    for page in page_set:
+                        await self._store_page(page, identity)
+                seen.update(str(page["id"]) for page in page_set)
+                state.upserted += len(page_set)
                 last_edited = str(page_set[-1]["last_edited_time"]) if page_set else None
                 if last_edited is not None and since is None:
                     await checkpoint.advance(last_edited)

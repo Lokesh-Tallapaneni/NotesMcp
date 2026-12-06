@@ -152,3 +152,22 @@ async def test_get_project_by_external_returns_archived(tmp_path) -> None:
     finally:
         await cache.close()
     assert row is not None and row["id"] == "01PARCH"
+
+
+async def test_items_by_external_ids_answers_one_source_in_chunks(tmp_path) -> None:
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        for n in range(501):
+            await cache.upsert_item(
+                id=f"01G{n:04d}", source="github", external_id=f"e{n}", title="t"
+            )
+        await cache.upsert_item(id="01T0001", source="todoist", external_id="e0", title="other")
+        wanted = [f"e{n}" for n in range(501)] + ["missing"]
+        found = await cache.get_items_by_external_ids(source="github", external_ids=wanted)
+    finally:
+        await cache.close()
+    assert sorted(found) == sorted(f"e{n}" for n in range(501))
+    assert found["e0"]["id"] == "01G0000"
+    assert found["e500"]["source"] == "github"

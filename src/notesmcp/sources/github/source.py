@@ -545,15 +545,20 @@ class GitHubSource(BaseSource):
             if page_no > 1:
                 params["page"] = page_no
             page, next_link = await self._client.list_page(path, params=params)
-            for issue in page:
-                key = (issue.get("number"), parse_iso(issue.get("updated_at")))
+            fresh = [
+                issue
+                for issue in page
                 # ``since`` is inclusive, so the last instant's issues come back on the next page.
-                if key in seen or issue.get("pull_request") is not None:
-                    continue
-                await self._upsert_issue(
-                    issue, identity, repo_full=repo_full, with_dependencies=True
-                )
-                count += 1
+                if (issue.get("number"), parse_iso(issue.get("updated_at"))) not in seen
+                and issue.get("pull_request") is None
+            ]
+            # Relations may need requests: read them all before the page's transaction opens.
+            refs = [await self._issue_relations(issue, repo_full, True) for issue in fresh]
+            async with self._store.transaction():
+                for issue, issue_refs in zip(fresh, refs, strict=True):
+                    external_id = f"{repo_full}#{issue['number']}"
+                    await self._store_issue(issue, identity, repo_full, external_id, issue_refs)
+            count += len(fresh)
             if not page:
                 return count, False
             last_updated = str(page[-1]["updated_at"])

@@ -76,8 +76,11 @@ async def remote_search(
         jobs.append(_search_one(name, source, text, limit, timeout_secs))
     for name, state, hits in await asyncio.gather(*jobs):
         result.sources[name] = state
+        known = await cache.get_items_by_external_ids(
+            source=name, external_ids=[hit.external_id for hit in hits]
+        )
         for hit in hits:
-            existing = await cache.get_item_by_external(source=name, external_id=hit.external_id)
+            existing = known.get(hit.external_id)
             if existing is None or existing.get("is_placeholder"):
                 result.hits.append(hit)
     return result

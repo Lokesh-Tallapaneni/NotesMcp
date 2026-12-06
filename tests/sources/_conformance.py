@@ -8,7 +8,7 @@ Subclass ``SourceConformance`` in a per-system module and implement the hooks.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, asynccontextmanager
 from typing import Any
 
 import pytest
@@ -76,6 +76,26 @@ class SourceConformance:
         assert status.name == self.source_name
         assert status.last_sync_at is not None
         assert status.last_error is None
+
+    async def test_one_upstream_page_is_stored_in_one_transaction(
+        self, cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = self.make_source(cache)
+        store_type = type(source._store)
+        real = store_type.transaction
+        opened: list[None] = []
+
+        @asynccontextmanager
+        async def counted(store: Any) -> AsyncIterator[None]:
+            opened.append(None)
+            async with real(store):
+                yield
+
+        monkeypatch.setattr(store_type, "transaction", counted)
+        with self.upstream():
+            await self._sync(source)
+        assert len(self.expected_external_ids) > 1
+        assert len(opened) <= 1, f"{len(opened)} transactions for one page"
 
     async def test_failed_sync_keeps_the_cache_and_reports_the_error(
         self, cache: UnifiedCache

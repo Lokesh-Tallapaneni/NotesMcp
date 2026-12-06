@@ -203,9 +203,12 @@ class AzureSource(BaseSource):
             fetched = 0
             safe_position, safe_changed = -1, None
             async for batch in self._client.iter_work_items(ids):
+                # One transaction a batch; the checkpoint moves after it commits.
+                async with self._store.transaction():
+                    for wi in batch:
+                        await self._store_workitem(wi, identity)
+                state.upserted += len(batch)
                 for wi in batch:
-                    await self._upsert_workitem(wi, identity)
-                    state.upserted += 1
                     # Unchanged since the query, its date is still its place in the query order;
                     # an item edited since then carries a later date than the ones not yet read.
                     changed = str(wi["fields"].get("System.ChangedDate") or "")
