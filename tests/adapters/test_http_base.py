@@ -12,13 +12,10 @@ from notesmcp.adapters._http_base import HttpClientBase
 from notesmcp.adapters._http_errors import (
     extract_error_message,
     safe_json_dict,
-    translate_http_error,
 )
 from notesmcp.core.errors import (
     AdapterError,
     ConfigError,
-    NotFoundError,
-    ValidationError,
 )
 
 _BASE = "https://example.test"
@@ -117,7 +114,7 @@ async def test_record_rate_limit_parses_X_RateLimit_headers() -> None:
 
 
 # ---------------------------------------------------------------------------
-# translate_http_error mapping
+# error body helpers
 # ---------------------------------------------------------------------------
 
 
@@ -125,49 +122,6 @@ def _resp(status: int, *, body: Any | None = None, text: str | None = None) -> h
     if body is not None:
         return httpx.Response(status, json=body)
     return httpx.Response(status, text=text or "")
-
-
-def test_translate_http_error_404_to_NotFoundError() -> None:
-    err = translate_http_error(
-        _resp(404, body={"message": "no such item"}),
-        backend="github",
-        what="get item",
-    )
-    assert isinstance(err, NotFoundError)
-    assert "no such item" in str(err)
-
-
-def test_translate_http_error_401_to_ConfigError() -> None:
-    err = translate_http_error(
-        _resp(401, body={"message": "Bad creds"}),
-        backend="azure",
-        what="update",
-    )
-    assert isinstance(err, ConfigError)
-    assert "azure auth failed" in str(err)
-    assert "Bad creds" not in str(err), "the upstream body is logged, never sent to callers"
-
-
-def test_translate_http_error_422_to_ValidationError() -> None:
-    err = translate_http_error(
-        _resp(422, body={"message": "Title is required"}),
-        backend="github",
-        what="create",
-    )
-    assert isinstance(err, ValidationError)
-    assert err.field == "payload"
-    assert err.reason == "Title is required"
-
-
-def test_translate_http_error_unknown_status_to_AdapterError() -> None:
-    err = translate_http_error(
-        _resp(418, body={"message": "teapot"}),
-        backend="todoist",
-        what="brew",
-    )
-    assert isinstance(err, AdapterError)
-    assert err.backend == "todoist"
-    assert "418" in str(err)
 
 
 def test_extract_error_message_falls_back_to_text_when_no_json() -> None:

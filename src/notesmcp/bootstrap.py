@@ -22,8 +22,8 @@ to serve, and the master key so the entry point can install it on
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
-from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
 from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.cache.unified import UnifiedCache
@@ -34,6 +34,9 @@ from notesmcp.credentials.master_key import MasterKey, load_or_generate
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
+
+if TYPE_CHECKING:
+    from notesmcp.adapters.postgres.adapter import PostgresAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +107,12 @@ async def build_adapter(settings: Settings) -> PostgresAdapter:
         raise ConfigError(f"build_adapter only opens storage_backend=postgres, not {backend!r}")
     if not reveal(settings.postgres_url):
         raise ConfigError(f"postgres_url is required for storage_backend={backend!r}")
+    try:
+        from notesmcp.adapters.postgres.adapter import PostgresAdapter
+    except ImportError as e:  # the driver ships in the optional "postgres" extra
+        raise ConfigError(
+            "the Postgres check needs the postgres extra: pip install 'notesmcp[postgres]'"
+        ) from e
     adapter = PostgresAdapter(
         url=reveal(settings.postgres_url),
         pool_min=settings.postgres_pool_min,

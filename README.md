@@ -499,7 +499,8 @@ Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-sec
 > Postgres-backed cache is a scale-path option (see `claudedocs/scale-path-decision.md`),
 > not something to configure today. The notes below describe the legacy adapter.
 
-To use the legacy Postgres adapter (doctor only), set:
+To use the legacy Postgres adapter (doctor only), install its driver with the `postgres` extra
+(`uv sync --extra postgres` or `pip install 'notesmcp[postgres]'`), then set:
 
 ```bash
 NOTESMCP_STORAGE_BACKEND=postgres
