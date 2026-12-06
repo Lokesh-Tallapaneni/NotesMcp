@@ -8,7 +8,7 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core import limits
-from notesmcp.sources.blob import BlobSource
+from notesmcp.sources.blob.source import BlobSource
 from tests.sources.test_blob_source import FakeBlobStore, _item_row, _payload
 
 

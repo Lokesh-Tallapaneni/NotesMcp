@@ -9,15 +9,13 @@ from datetime import datetime
 import httpx
 
 from notesmcp.adapters.blob._http_store import BACKEND, HttpBlobStoreBase
-from notesmcp.adapters.blob._oauth import RefreshTokenAuth
-from notesmcp.adapters.blob._registry import register_store
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.blob._oauth import RefreshTokenAuth
 
 _API = "https://api.dropboxapi.com"
 _CONTENT = "https://content.dropboxapi.com"
 
 
-@register_store("dropbox")
 class DropboxStore(HttpBlobStoreBase):
     """Stores the dataset blob as a single file in Dropbox."""
 

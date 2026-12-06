@@ -12,7 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.providers.contract import SyncResult
-from notesmcp.sources.blob import BlobSource
+from notesmcp.sources.blob.source import BlobSource
 
 
 class FakeBlobStore:

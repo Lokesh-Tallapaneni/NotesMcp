@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from notesmcp.adapters.blob._sigv4 import (
+from notesmcp.sources.blob._sigv4 import (
     _sha256_hex,
     _signing_key,
     amz_datestamp,

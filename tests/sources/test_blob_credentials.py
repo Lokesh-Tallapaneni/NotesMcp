@@ -11,7 +11,7 @@ from httpx import Response
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
-from notesmcp.sources.blob import (
+from notesmcp.sources.blob.source import (
     DROPBOX_CREDENTIAL_SCHEMA,
     GDRIVE_CREDENTIAL_SCHEMA,
     S3_CREDENTIAL_SCHEMA,

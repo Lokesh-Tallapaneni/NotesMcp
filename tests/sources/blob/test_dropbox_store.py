@@ -9,8 +9,8 @@ import respx
 from httpx import Response
 
 from notesmcp.adapters.blob._store import BlobStore
-from notesmcp.adapters.blob.dropbox_store import DropboxStore
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.blob.dropbox_store import DropboxStore
 
 _PROBE_URL = "https://api.dropboxapi.com/2/users/get_current_account"
 _DOWNLOAD_URL = "https://content.dropboxapi.com/2/files/download"

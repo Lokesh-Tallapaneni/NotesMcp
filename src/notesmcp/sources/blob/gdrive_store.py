@@ -9,16 +9,14 @@ from datetime import datetime
 import httpx
 
 from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
-from notesmcp.adapters.blob._oauth import RefreshTokenAuth
-from notesmcp.adapters.blob._registry import register_store
 from notesmcp.core.errors import ConfigError
+from notesmcp.sources.blob._oauth import RefreshTokenAuth
 
 _BASE = "https://www.googleapis.com"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 _FILE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
-@register_store("gdrive")
 class GoogleDriveStore(HttpBlobStoreBase):
     """Stores the dataset blob as a single Google Drive file."""
 

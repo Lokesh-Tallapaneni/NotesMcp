@@ -7,8 +7,8 @@ import respx
 from httpx import Response
 
 from notesmcp.adapters.blob._store import BlobStore
-from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
 
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 _FILE_ID = "file123"

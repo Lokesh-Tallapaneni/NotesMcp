@@ -14,7 +14,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.blob import BlobSource, DropboxSource, GDriveSource, S3Source
+from notesmcp.sources.blob.source import BlobSource, DropboxSource, GDriveSource, S3Source
 from tests.sources.test_blob_source import FakeBlobStore, _item_row, _payload
 
 _DROPBOX = {

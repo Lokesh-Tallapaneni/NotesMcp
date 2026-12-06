@@ -6,10 +6,10 @@ import httpx
 import pytest
 
 from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
-from notesmcp.adapters.blob.dropbox_store import DropboxStore
-from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
-from notesmcp.adapters.blob.s3_store import S3Store
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.blob.dropbox_store import DropboxStore
+from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
+from notesmcp.sources.blob.s3_store import S3Store
 
 
 def _patch_transport(monkeypatch: pytest.MonkeyPatch, handler) -> None:

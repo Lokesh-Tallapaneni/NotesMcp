@@ -31,7 +31,7 @@ from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.providers.kit import remove_deleted_upstream, resolve_or_mint, sync_tags
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.registry.builtins import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
+from notesmcp.sources.blob.spec import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
 
 if TYPE_CHECKING:
     from notesmcp.adapters.blob._store import BlobStore
@@ -73,7 +73,7 @@ class BlobSource(BaseSource):
         cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         DROPBOX_CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.adapters.blob.dropbox_store import DropboxStore
+        from notesmcp.sources.blob.dropbox_store import DropboxStore
 
         # validate_required raised CredentialValidationError above if any
         # required field was None — cast narrows for mypy without an assert
@@ -92,7 +92,7 @@ class BlobSource(BaseSource):
         cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         S3_CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.adapters.blob.s3_store import S3Store
+        from notesmcp.sources.blob.s3_store import S3Store
 
         # validate_required already rejected None for these — cast narrows
         # for mypy.
@@ -116,7 +116,7 @@ class BlobSource(BaseSource):
         cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         GDRIVE_CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
+        from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
 
         # validate_required already rejected None — cast narrows for mypy.
         store = GoogleDriveStore(

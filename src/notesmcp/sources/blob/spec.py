@@ -1,0 +1,199 @@
+"""The blob-store family's manifests (Dropbox, S3, Google Drive). Imports nothing heavier than
+the registry."""
+
+from __future__ import annotations
+
+import re
+
+from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
+from notesmcp.registry.spec import Display, ProviderClass, ProviderSpec, SyncPolicy
+
+
+def load_dropbox() -> type[ProviderClass]:
+    from notesmcp.sources.blob.source import DropboxSource
+
+    return DropboxSource
+
+
+def load_s3() -> type[ProviderClass]:
+    from notesmcp.sources.blob.source import S3Source
+
+    return S3Source
+
+
+def load_gdrive() -> type[ProviderClass]:
+    from notesmcp.sources.blob.source import GDriveSource
+
+    return GDriveSource
+
+
+DROPBOX_SPEC = ProviderSpec(
+    order=50,
+    name="dropbox",
+    title="Dropbox",
+    display=Display(short_code="DB"),
+    credentials=CredentialSchema(
+        source="dropbox",
+        title="Dropbox",
+        fields=(
+            CredentialField(
+                key="app_key",
+                env_var="NOTESMCP_DROPBOX_APP_KEY",
+                label="App key",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="app_secret",
+                env_var="NOTESMCP_DROPBOX_APP_SECRET",
+                label="App secret",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="refresh_token",
+                env_var="NOTESMCP_DROPBOX_REFRESH_TOKEN",
+                label="OAuth refresh token",
+                kind="secret",
+                required=True,
+                help_text="From the offline OAuth flow (token_access_type=offline) of your app",
+            ),
+            CredentialField(
+                key="path",
+                env_var="NOTESMCP_DROPBOX_PATH",
+                label="File path",
+                kind="text",
+                required=False,
+                help_text="Defaults to /notesmcp.json",
+            ),
+        ),
+    ),
+    load_source=load_dropbox,
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
+    family="blob",
+)
+
+# Both go into the S3 host name, so nothing that could end or redirect it is allowed.
+_S3_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{0,62}")
+_S3_REGION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def check_s3_bucket(value: str) -> None:
+    if not _S3_BUCKET.fullmatch(value):
+        raise ValueError("is not a valid bucket name")
+    check_public_host(f"{value}.s3.amazonaws.com")
+
+
+def check_s3_region(value: str) -> None:
+    if not _S3_REGION.fullmatch(value):
+        raise ValueError("is not a valid region (for example eu-west-1)")
+    check_public_host(f"s3.{value}.amazonaws.com")
+
+
+S3_SPEC = ProviderSpec(
+    order=60,
+    name="s3",
+    title="Amazon S3",
+    display=Display(short_code="S3"),
+    credentials=CredentialSchema(
+        source="s3",
+        title="Amazon S3",
+        fields=(
+            CredentialField(
+                key="bucket",
+                env_var="NOTESMCP_S3_BUCKET",
+                label="Bucket name",
+                kind="text",
+                required=True,
+                validate=check_s3_bucket,
+            ),
+            CredentialField(
+                key="region",
+                env_var="NOTESMCP_S3_REGION",
+                label="Region",
+                kind="text",
+                required=True,
+                validate=check_s3_region,
+            ),
+            CredentialField(
+                key="access_key_id",
+                env_var="NOTESMCP_S3_ACCESS_KEY_ID",
+                label="Access key ID",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="secret_access_key",
+                env_var="NOTESMCP_S3_SECRET_ACCESS_KEY",
+                label="Secret access key",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="key",
+                env_var="NOTESMCP_S3_KEY",
+                label="Object key (path)",
+                kind="text",
+                required=False,
+            ),
+            CredentialField(
+                key="session_token",
+                env_var="NOTESMCP_S3_SESSION_TOKEN",
+                label="Session token",
+                kind="secret",
+                required=False,
+                help_text="Only for temporary credentials (STS, SSO or an assumed role).",
+            ),
+        ),
+    ),
+    load_source=load_s3,
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
+    family="blob",
+)
+
+GDRIVE_SPEC = ProviderSpec(
+    order=70,
+    name="gdrive",
+    title="Google Drive",
+    display=Display(short_code="GD"),
+    credentials=CredentialSchema(
+        source="gdrive",
+        title="Google Drive",
+        fields=(
+            CredentialField(
+                key="client_id",
+                env_var="NOTESMCP_GDRIVE_CLIENT_ID",
+                label="OAuth client ID",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="client_secret",
+                env_var="NOTESMCP_GDRIVE_CLIENT_SECRET",
+                label="OAuth client secret",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="refresh_token",
+                env_var="NOTESMCP_GDRIVE_REFRESH_TOKEN",
+                label="OAuth refresh token",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="file_id",
+                env_var="NOTESMCP_GDRIVE_FILE_ID",
+                label="File ID",
+                kind="text",
+                required=True,
+            ),
+        ),
+    ),
+    load_source=load_gdrive,
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
+    family="blob",
+)
+SPECS = (DROPBOX_SPEC, S3_SPEC, GDRIVE_SPEC)
+
+__all__ = ["DROPBOX_SPEC", "GDRIVE_SPEC", "S3_SPEC", "SPECS", "check_s3_bucket", "check_s3_region"]

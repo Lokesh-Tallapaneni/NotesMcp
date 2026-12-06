@@ -6,7 +6,7 @@ import pytest
 
 from notesmcp.providers.base import BaseSource
 from notesmcp.sources.azure.source import AzureSource
-from notesmcp.sources.blob import BlobSource, DropboxSource, GDriveSource, S3Source
+from notesmcp.sources.blob.source import BlobSource, DropboxSource, GDriveSource, S3Source
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource

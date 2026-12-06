@@ -7,8 +7,8 @@ import respx
 from httpx import Response
 
 from notesmcp.adapters.blob._store import BlobStore
-from notesmcp.adapters.blob.s3_store import S3Store
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.blob.s3_store import S3Store
 
 _BUCKET = "mybucket"
 _KEY = "notesmcp.json"
@@ -177,7 +177,7 @@ async def test_size_reads_the_object_head_without_downloading(
 
 @respx.mock
 async def test_a_session_token_is_sent_and_signed() -> None:
-    from notesmcp.adapters.blob.s3_store import S3Store
+    from notesmcp.sources.blob.s3_store import S3Store
 
     route = respx.head(_URL).mock(return_value=Response(200))
     store = S3Store(
@@ -197,7 +197,7 @@ async def test_a_session_token_is_sent_and_signed() -> None:
 
 @respx.mock
 async def test_the_request_path_is_the_path_that_was_signed() -> None:
-    from notesmcp.adapters.blob.s3_store import S3Store
+    from notesmcp.sources.blob.s3_store import S3Store
 
     route = respx.head(url__regex=r".*").mock(return_value=Response(200))
     store = S3Store(

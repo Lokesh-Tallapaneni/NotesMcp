@@ -21,7 +21,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.sources.azure.source import AzureSource
-from notesmcp.sources.blob import BlobSource
+from notesmcp.sources.blob.source import BlobSource
 
 
 class _NoopLocal(BaseSource):
