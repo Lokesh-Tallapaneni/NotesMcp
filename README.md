@@ -358,6 +358,9 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
 | `invalid_api_key` | 401 | unknown, revoked or expired key |
+| `session_required` | 401 | a `/api/v1/settings` call with neither a Settings session nor an admin key |
+| `csrf_failed` | 403 | a Settings write from the signed-in page without its CSRF token |
+| `forbidden` | 403 | the caller's address or origin is not on the allowed list (`details` is empty; the old `error` key carries the reason too) |
 | `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
 | `config_error` | 503 | a setting is missing or invalid, or a provider refused the configured credentials or names |
 | `credentials_locked` | 503 | there is no master key, so saved source credentials cannot be read or written |

@@ -37,10 +37,11 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
-from veloce import JSONResponse, Request, Response
+from veloce import Request, Response
 
 from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
+from notesmcp.security.errors import error_response
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy, request_policy
 
@@ -194,15 +195,11 @@ async def _dashboard_session_actor(request: Request) -> Actor | None:
 
 
 def _csrf_blocked() -> Response:
-    return JSONResponse(
-        {
-            "code": "csrf_blocked",
-            "message": (
-                "State-changing requests need either 'X-Requested-With: NotesMCP' "
-                "or a JSON body (Content-Type: application/json)."
-            ),
-        },
-        status_code=403,
+    return error_response(
+        "csrf_blocked",
+        "State-changing requests need either 'X-Requested-With: NotesMCP' "
+        "or a JSON body (Content-Type: application/json).",
+        403,
     )
 
 
@@ -255,17 +252,12 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 if reason is None and request.method in _STATE_CHANGING_METHODS:
                     reason = cross_site_refusal(request.headers)
                 if reason is not None:
-                    return JSONResponse(
-                        {"code": "browser_request_refused", "message": reason}, status_code=403
-                    )
+                    return error_response("browser_request_refused", reason, 403)
             actor = Actor(prefix="local", label="local", scope="admin", kind="person")
             if token is not None:
                 key = await verify(cache, token=token)
                 if key is None:
-                    return JSONResponse(
-                        {"code": "invalid_api_key", "message": "Token is invalid or revoked."},
-                        status_code=401,
-                    )
+                    return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
                 request.state.api_key_prefix = key.prefix
                 actor = _key_actor(key)
             with acting_as(actor):
@@ -276,37 +268,25 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             if policy.allow_unauthenticated:
                 with acting_as(Actor(prefix="anonymous", label="anonymous", scope="admin")):
                     return await call_next(request)
-            return JSONResponse(
-                {
-                    "code": "no_api_keys",
-                    "message": (
-                        "No API keys minted. Visit /settings/security/api-keys "
-                        "to create one, or set "
-                        "NOTESMCP_ALLOW_UNAUTHENTICATED_API=1 for dev."
-                    ),
-                },
-                status_code=401,
+            return error_response(
+                "no_api_keys",
+                "No API keys minted. Visit /settings/security/api-keys to create one, or set "
+                "NOTESMCP_ALLOW_UNAUTHENTICATED_API=1 for dev.",
+                401,
             )
 
         token = _extract_token(request)
         if token is None:
-            return JSONResponse(
-                {
-                    "code": "missing_api_key",
-                    "message": (
-                        "Provide Authorization: Bearer nmcp_<prefix>.<secret> "
-                        "or X-NotesMCP-API-Key header."
-                    ),
-                },
-                status_code=401,
+            return error_response(
+                "missing_api_key",
+                "Provide Authorization: Bearer nmcp_<prefix>.<secret> "
+                "or X-NotesMCP-API-Key header.",
+                401,
             )
 
         key = await verify(cache, token=token)
         if key is None:
-            return JSONResponse(
-                {"code": "invalid_api_key", "message": "Token is invalid or revoked."},
-                status_code=401,
-            )
+            return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
 
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.

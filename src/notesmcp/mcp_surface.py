@@ -95,6 +95,10 @@ ERROR_CODES: Final[dict[str, int]] = {
     "no_api_keys": 401,
     "missing_api_key": 401,
     "invalid_api_key": 401,
+    "browser_request_refused": 403,
+    "session_required": 401,
+    "csrf_failed": 403,
+    "forbidden": 403,
 }
 
 

@@ -1,8 +1,26 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
+
+from veloce import JSONResponse
 
 from notesmcp.core.errors import NotesMCPError
+
+
+def error_response(
+    code: str,
+    message: str,
+    status: int,
+    *,
+    details: dict[str, Any] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> JSONResponse:
+    """The one error body the gates answer with: ``{code, message, details}``.
+
+    ``extra`` adds top-level keys an older client may still read.
+    """
+    body = {"code": code, "message": message, "details": details or {}, **(extra or {})}
+    return JSONResponse(body, status_code=status)
 
 
 class SecurityError(NotesMCPError):
@@ -11,7 +29,7 @@ class SecurityError(NotesMCPError):
 
 
 class Forbidden(SecurityError):
-    """Answered by its own handler with a bare ``{"error": reason}`` body."""
+    """Answered by its own handler with the ``forbidden`` error body."""
 
     code: ClassVar[str] = "forbidden"
 
@@ -31,4 +49,4 @@ class SessionExpired(SecurityError):
         self.next_path = next_path
 
 
-__all__ = ["Forbidden", "SecurityError", "SessionExpired"]
+__all__ = ["Forbidden", "SecurityError", "SessionExpired", "error_response"]

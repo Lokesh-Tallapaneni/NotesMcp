@@ -17,11 +17,11 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlparse
 
-from veloce import JSONResponse, RedirectResponse, Request, Response
+from veloce import RedirectResponse, Request, Response
 
 from notesmcp.security._flags import env_flag
 from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
-from notesmcp.security.errors import Forbidden, SessionExpired
+from notesmcp.security.errors import Forbidden, SessionExpired, error_response
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.security.trust import request_policy
@@ -187,7 +187,8 @@ def _origin_allowed(origin: str | None, allowed: tuple[str, ...]) -> bool:
 
 
 def forbidden_response(exc: Forbidden) -> Response:
-    return JSONResponse({"error": exc.reason}, status_code=403)
+    # "error" is the key this body used to have; kept for clients that read it.
+    return error_response("forbidden", exc.reason, 403, extra={"error": exc.reason})
 
 
 def session_expired_response(exc: SessionExpired) -> Response:

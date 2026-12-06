@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import ClassVar
 from urllib.parse import quote
 
-from veloce import JSONResponse, Middleware, RedirectResponse, Request, Response
+from veloce import Middleware, RedirectResponse, Request, Response
 
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.api_key_middleware import _FORWARDED_HEADERS
+from notesmcp.security.errors import error_response
 from notesmcp.security.middleware import (
     _settings_store,
     client_ip,
@@ -99,13 +100,11 @@ def _admin_key_refusal() -> Response | None:
     actual = actor.scope if actor is not None else "none"
     if actual == "admin":
         return None
-    return JSONResponse(
-        {
-            "code": "insufficient_scope",
-            "message": f"this key has scope '{actual}' but settings need 'admin'",
-            "details": {"needed": "admin", "actual": actual},
-        },
-        status_code=403,
+    return error_response(
+        "insufficient_scope",
+        f"this key has scope '{actual}' but settings need 'admin'",
+        403,
+        details={"needed": "admin", "actual": actual},
     )
 
 
@@ -138,14 +137,10 @@ class SettingsAuthMiddleware(Middleware):
         cookie = request.cookies.get(COOKIE_NAME)
         if not await has_valid_session(request):
             if path.startswith("/api/"):
-                return JSONResponse(
-                    {
-                        "code": "session_required",
-                        "message": (
-                            "Sign in to Settings with the master key, or send an admin API key."
-                        ),
-                    },
-                    status_code=401,
+                return error_response(
+                    "session_required",
+                    "Sign in to Settings with the master key, or send an admin API key.",
+                    401,
                 )
             return RedirectResponse(
                 url=f"/settings/login?next={quote(path)}",
@@ -154,10 +149,7 @@ class SettingsAuthMiddleware(Middleware):
         if request.method in self._STATE_CHANGING:
             presented = await _presented_csrf_token(request)
             if not verify_csrf(presented, cookie, master_key=mk):
-                return JSONResponse(
-                    {"code": "csrf_failed", "message": "missing or invalid CSRF token"},
-                    status_code=403,
-                )
+                return error_response("csrf_failed", "missing or invalid CSRF token", 403)
         return None
 
     async def _csrf_for_cookie(self, request: Request) -> Response | None:
@@ -172,9 +164,7 @@ class SettingsAuthMiddleware(Middleware):
         presented = await _presented_csrf_token(request)
         if verify_csrf(presented, cookie, master_key=resolve_master_key(request)):
             return None
-        return JSONResponse(
-            {"code": "csrf_failed", "message": "missing or invalid CSRF token"}, status_code=403
-        )
+        return error_response("csrf_failed", "missing or invalid CSRF token", 403)
 
 
 __all__ = [
