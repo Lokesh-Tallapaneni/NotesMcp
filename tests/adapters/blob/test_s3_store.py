@@ -212,3 +212,35 @@ async def test_the_request_path_is_the_path_that_was_signed() -> None:
     url = route.calls.last.request.url
     assert url.host == "s3.eu-west-1.amazonaws.com"
     assert url.raw_path == b"/my.dotted.bucket/a%20%28b%29%2Bc%3Dd.json"
+
+
+@respx.mock
+@pytest.mark.parametrize(("retry_after", "status", "tries"), [("2", 200, 2), ("3600", 503, 1)])
+async def test_a_blob_request_is_retried_once_after_a_short_wait(
+    monkeypatch: pytest.MonkeyPatch, retry_after: str, status: int, tries: int
+) -> None:
+    from notesmcp.adapters.blob import _http_store
+
+    waits: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(_http_store, "_retry_sleep", fake_sleep)
+    respx.head(_URL).mock(return_value=Response(200))
+    get = respx.get(_URL).mock(
+        side_effect=[
+            Response(503, headers={"Retry-After": retry_after}),
+            Response(200, content=b"ok"),
+        ]
+    )
+    store = _make_store()
+    await store.open()
+    if status == 200:
+        assert await store.download() == b"ok"
+    else:
+        with pytest.raises(AdapterError, match="503"):
+            await store.download()
+    await store.close()
+    assert get.call_count == tries
+    assert waits == ([2.0] if tries == 2 else [])

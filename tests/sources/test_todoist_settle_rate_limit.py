@@ -80,3 +80,31 @@ async def test_a_rate_limited_settle_is_partial_and_the_next_run_finishes_it(
     assert reads.reads.count(reads.reads[0]) == 1, "a settled task is not read again"
     assert await _open_ids(cache) == set()
     assert await cache.get_sync_checkpoint("todoist:sync_token") is not None
+
+
+async def test_a_settle_stops_at_the_run_budget_and_the_next_run_finishes_it(
+    cache: UnifiedCache,
+) -> None:
+    fake = _FakeTodoist(
+        full_syncs=[
+            Response(200, json=_sync_response([{**_TASK, "id": i} for i in _IDS])),
+            Response(200, json=_sync_response([])),
+            Response(200, json=_sync_response([])),
+        ],
+        completion_in_delta=False,
+    )
+    reads = _TaskReads()
+    reads.limit_on_read = 0
+    src: TodoistSource = _source(cache)
+    src._settings.sync_max_items_per_run = 2
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(side_effect=fake)
+        mock.get(url__regex=re.compile(r".*/api/v1/tasks/[^/]+$")).mock(side_effect=reads)
+        await src.sync(since=None, identity="user-uuid-1")
+        await cache.clear_sync_checkpoints("todoist")
+        stopped = await src.sync(since=None, identity="user-uuid-1")
+        assert stopped.outcome == "partial"
+        assert len(reads.reads) == 2
+        finished = await src.sync(since=None, identity="user-uuid-1")
+    assert finished.outcome == "ok"
+    assert await _open_ids(cache) == set()

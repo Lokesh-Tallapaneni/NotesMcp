@@ -130,3 +130,14 @@ async def test_a_notion_database_query_is_retried_after_its_429(waits: list[floa
         pages = await client.query_database("db")
         await client.close()
     assert pages == [{"id": "p"}] and route.call_count == 2 and waits == [2.0]
+
+
+async def test_next_retry_after_is_the_reset_only_while_the_limit_is_spent() -> None:
+    client = _Client()
+    assert client.next_retry_after is None
+    reset = _T0 + timedelta(minutes=5)
+    client._ratelimit_remaining = 0
+    client._ratelimit_reset_wallclock = reset
+    assert client.next_retry_after == reset
+    client._ratelimit_remaining = 10
+    assert client.next_retry_after is None

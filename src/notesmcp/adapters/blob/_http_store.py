@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import ClassVar
 
 import httpx
 
+from notesmcp.adapters._http_base import retry_wait
 from notesmcp.core.errors import AdapterError
 
 BACKEND = "blob"
+logger = logging.getLogger(__name__)
+
+
+async def _retry_sleep(seconds: float) -> None:
+    await asyncio.sleep(seconds)
 
 
 class HttpBlobStoreBase:
@@ -59,8 +67,21 @@ class HttpBlobStoreBase:
     async def call(
         self, send: Callable[[httpx.AsyncClient], Awaitable[httpx.Response]]
     ) -> httpx.Response:
-        """Run one request; a transport failure becomes an ``AdapterError`` naming the service."""
+        """Run one request; a transport failure becomes an ``AdapterError`` naming the service.
+
+        Every blob request is idempotent (read, metadata, whole-object overwrite), so a 429 or
+        5xx is sent again once, after its ``Retry-After``.
+        """
         try:
+            resp = await send(self._require_http())
+            wait = retry_wait(resp, datetime.now(UTC))
+            if wait is None:
+                return resp
+            logger.info(
+                "blob_retry",
+                extra={"store": self.name, "status": resp.status_code, "wait_s": wait},
+            )
+            await _retry_sleep(wait)
             return await send(self._require_http())
         except httpx.HTTPError as exc:
             raise AdapterError(

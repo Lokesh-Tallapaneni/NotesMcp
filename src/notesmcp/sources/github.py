@@ -162,7 +162,7 @@ class GitHubSource(BaseSource):
             ratelimit_remaining=self._client.ratelimit_remaining,
             ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
             last_error=self._last_error,
-            next_retry_after=None,
+            next_retry_after=self._client.next_retry_after,
         )
 
     @property

@@ -39,6 +39,37 @@ def _is_retryable_status(status: int) -> bool:
     return status == 429 or 500 <= status < 600
 
 
+def retry_wait(resp: httpx.Response, now: datetime) -> float | None:
+    """Seconds to wait before retrying ``resp`` (429 or 5xx), or None when not worth a retry.
+
+    Honours ``Retry-After`` (delta-seconds or HTTP-date); one past the cap is not waited for.
+    """
+    if not _is_retryable_status(resp.status_code):
+        return None
+    raw = resp.headers.get("Retry-After")
+    if raw is None:
+        return _DEFAULT_RETRY_WAIT_SECONDS
+    wait = _retry_after_seconds(raw.strip(), now)
+    if wait is None or wait > MAX_RETRY_WAIT_SECONDS:
+        return None
+    return wait
+
+
+def _retry_after_seconds(raw: str, now: datetime) -> float | None:
+    """A Retry-After value (delta-seconds or HTTP-date) in seconds; None when unreadable."""
+    try:
+        seconds = float(raw)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = (when - now).total_seconds()
+    return max(0.0, seconds) if math.isfinite(seconds) else None
+
+
 @functools.cache
 def shared_tls_context() -> ssl.SSLContext:
     """The TLS context every adapter client shares; loading its certificates takes 150-450 ms."""
@@ -201,6 +232,11 @@ class HttpClientBase:
         """True while no requests are left and the reset time is unknown or still ahead."""
         return self._rate_limit_exhausted()
 
+    @property
+    def next_retry_after(self) -> datetime | None:
+        """When requests may start again, while the rate limit is spent; otherwise None."""
+        return self._ratelimit_reset_wallclock if self._rate_limit_exhausted() else None
+
     def _refuse_when_rate_limited(self) -> None:
         if self._rate_limit_exhausted():
             raise RateLimitedError(
@@ -301,29 +337,7 @@ class HttpClientBase:
 
     def _retry_wait(self, resp: httpx.Response) -> float | None:
         """Seconds to wait before retrying ``resp``, or None when it is not worth a retry."""
-        if not _is_retryable_status(resp.status_code):
-            return None
-        raw = resp.headers.get("Retry-After")
-        if raw is None:
-            return _DEFAULT_RETRY_WAIT_SECONDS
-        wait = self._retry_after_seconds(raw.strip())
-        if wait is None or wait > MAX_RETRY_WAIT_SECONDS:
-            return None
-        return wait
-
-    def _retry_after_seconds(self, raw: str) -> float | None:
-        """A Retry-After value (delta-seconds or HTTP-date) in seconds; None when unreadable."""
-        try:
-            seconds = float(raw)
-        except ValueError:
-            try:
-                when = parsedate_to_datetime(raw)
-            except (TypeError, ValueError, IndexError):
-                return None
-            if when.tzinfo is None:
-                when = when.replace(tzinfo=UTC)
-            seconds = (when - self._clock()).total_seconds()
-        return max(0.0, seconds) if math.isfinite(seconds) else None
+        return retry_wait(resp, self._clock())
 
     async def _json(
         self,
