@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
-from notesmcp.aggregator.provider import SyncResult
+from notesmcp.aggregator.provider import SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
@@ -42,9 +43,6 @@ async def test_no_more_than_the_cap_of_syncs_run_at_once() -> None:
     for source in sources.values():
         source.gate.clear()
 
-    async def _resolve(_s: str, _k: str) -> str | None:
-        return None
-
     collab = SyncCollaborator(
         cache=_Cache(),  # type: ignore[arg-type]
         sources=sources,  # type: ignore[arg-type]
@@ -53,8 +51,6 @@ async def test_no_more_than_the_cap_of_syncs_run_at_once() -> None:
         clock=lambda: _T,
         locks=LockRegistry(),
         events=EventBus(),
-        identity_for=lambda _n: "",
-        resolve_credential=_resolve,
     )
     running = asyncio.gather(*(collab.sync_source(name) for name in sources))
     for _ in range(20):
@@ -67,6 +63,12 @@ async def test_no_more_than_the_cap_of_syncs_run_at_once() -> None:
     assert _Counting.peak == MAX_PARALLEL_SYNCS
 
 
+class _SyncedAMinuteAgo(_NoopSource):
+    async def sync_status(self) -> SourceStatus:
+        status = await super().sync_status()
+        return replace(status, last_sync_at=_T - timedelta(seconds=90))
+
+
 async def test_ages_and_the_agent_context_time_come_from_the_clock(tmp_path: Any) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
@@ -74,13 +76,13 @@ async def test_ages_and_the_agent_context_time_come_from_the_clock(tmp_path: Any
     try:
         svc = AggregatorService(
             cache=cache,
-            sources={"local": _NoopSource("local", is_remote=False)},
+            sources={"local": _SyncedAMinuteAgo("local", is_remote=False)},
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
             clock=lambda: _T,
         )
         assert svc.clock() == _T
-        assert svc._age_secs(_T - timedelta(seconds=90)) == 90
+        assert [c.last_sync_age_secs for c in await svc.list_sources()] == [90]
         assert (await agent_context(svc)).generated_at == _T.isoformat()
     finally:
         await cache.close()

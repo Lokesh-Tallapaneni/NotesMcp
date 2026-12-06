@@ -60,7 +60,7 @@ async def test_the_source_receives_the_secret_stored_under_its_spec_field(
 
         source = _SignedSource()
         svc._sync._sources["signed"] = source  # type: ignore[assignment]
-        svc._sync._resolve_credential = resolve
+        monkeypatch.setattr(svc._sync, "resolve_credential", resolve)
         await svc.handle_webhook_for("signed", headers={}, body=b"{}")
         assert source.secret == "hush"
     finally:

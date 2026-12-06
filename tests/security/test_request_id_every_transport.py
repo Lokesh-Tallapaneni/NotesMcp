@@ -1,7 +1,8 @@
 """Every change carries the id of the call that made it, on every transport (audit P2-26).
 
-The id came from Veloce's HTTP logging middleware, which an MCP tool call (over HTTP or stdio)
-does not pass through: those changes logged a null ``request_id``. REST keeps the access log's id.
+REST keeps the access log's id and each MCP tool call (HTTP or stdio) has its own. A background
+sync tick runs outside any request, so before its own id the archive purge and sync it drives
+logged none.
 """
 
 from __future__ import annotations
@@ -76,3 +77,24 @@ async def test_a_stdio_change_logs_an_id_of_its_own_per_call() -> None:
     finally:
         await svc.cache.close()
     assert all(ids) and ids[0] != ids[1]
+
+
+async def test_a_background_sync_tick_runs_under_an_id_of_its_own() -> None:
+    import asyncio
+
+    from notesmcp.aggregator.background_sync import BackgroundSync
+    from notesmcp.security.scope import current_request_id
+
+    svc = await make_service()
+    ticker = BackgroundSync(service=svc)
+    seen: list[str | None] = []
+
+    async def tick() -> None:
+        seen.append(current_request_id())
+        ticker._stopping.set()
+
+    ticker._tick = tick  # type: ignore[method-assign]
+    ticker.start()
+    assert ticker._task is not None
+    await asyncio.wait_for(ticker._task, 5)
+    assert len(seen) == 1 and (seen[0] or "").startswith("sync-")
