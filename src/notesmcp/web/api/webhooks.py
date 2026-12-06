@@ -13,6 +13,8 @@ from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ErrorResponse, OkDetailResponse
 
 router = APIRouter(tags=["webhooks"])
+# Providers hold these URLs, so they stay outside the API prefix.
+root_routers = (router,)
 
 
 @router.post(
