@@ -17,6 +17,7 @@ from veloce.testclient import AsyncTestClient
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import RecordValidationError
+from notesmcp.core.paths import UI_PREFIX
 from notesmcp.services import record_history, record_pages, record_reads, record_types, records
 from notesmcp.services.tasks import statuses_for
 from notesmcp.sources._remote_attachments import remote_attachments
@@ -152,7 +153,7 @@ async def test_record_types_keep_their_wire_format(world: World) -> None:
     detail = await record_types.describe_types(world.agg, world.project, "Job")
     _same_wire(RecordTypeDetailResponse, detail)
     overview = await record_pages.overview(world.agg)
-    assert (await world.http.get(f"{API}/record-types/overview")).json() == _json(overview)
+    assert (await world.http.get(f"{UI_PREFIX}/record-types/overview")).json() == _json(overview)
     _same_wire(RecordOverviewResponse, overview)
 
 

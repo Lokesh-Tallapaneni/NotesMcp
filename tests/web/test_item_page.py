@@ -53,10 +53,10 @@ def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> Non
         "/api/v1/dependencies",
         json={"blocker_id": blocker["id"], "blocked_id": blocked["id"]},
     )
-    view = client.get(f"/api/v1/items/{blocked['id']}/view").json()
+    view = client.get(f"/api/ui/items/{blocked['id']}/view").json()
     assert view["status"] == "waiting"
     assert [n["title"] for n in view["relationships"]["waits_on"]] == ["Write the spec"]
-    assert client.get(f"/api/v1/items/{blocker['id']}/view").json()["status"] == "open"
+    assert client.get(f"/api/ui/items/{blocker['id']}/view").json()["status"] == "open"
 
 
 def test_toggle_body_task_route_persists_checkbox() -> None:
@@ -185,7 +185,7 @@ def test_ticking_a_checkbox_after_someone_else_edited_the_note_is_refused(
     client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] new first\n- [ ] one"})
     r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
     assert r.status_code == 409
-    body = client.get(f"/api/v1/items/{item['id']}/view").json()["item"]["body"]
+    body = client.get(f"/api/ui/items/{item['id']}/view").json()["item"]["body"]
     assert body == "- [ ] new first\n- [ ] one"
 
 

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import UI_PREFIX
 from notesmcp.web.app import create_app
 from tests.web._openapi import fields, list_item, response_schema
 from tests.web.conftest import _build_aggregator
@@ -28,12 +29,12 @@ def spec(client: TestClient) -> dict[str, Any]:
     return out
 
 
-def names(spec: dict[str, Any], path: str, method: str = "get") -> set[str]:
-    return set(fields(spec, response_schema(spec, f"{API}{path}", method)))
+def names(spec: dict[str, Any], path: str, method: str = "get", prefix: str = API) -> set[str]:
+    return set(fields(spec, response_schema(spec, f"{prefix}{path}", method)))
 
 
 def test_project_routes_name_their_fields(spec: dict[str, Any]) -> None:
-    assert names(spec, "/projects/{project_id}/view") == {
+    assert names(spec, "/projects/{project_id}/view", prefix=UI_PREFIX) == {
         "project",
         "counts",
         "target_at",
@@ -103,7 +104,7 @@ def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, A
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
     project = client.post(f"{API}/projects", json={"name": "P"}, headers=H).json()["id"]
-    view = client.get(f"{API}/projects/{project}/view", headers=H).json()
+    view = client.get(f"{UI_PREFIX}/projects/{project}/view", headers=H).json()
     assert view["project"]["name"] == "P" and set(view["counts"]) == {
         "done",
         "total",

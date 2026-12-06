@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import UI_PREFIX
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -16,7 +17,7 @@ def _create(client: TestClient, **body: object):  # noqa: F811
 
 
 def _priority_of(client: TestClient, item_id: str) -> str | None:  # noqa: F811
-    return client.get(f"{P}/items/{item_id}/view", headers=H).json().get("priority")
+    return client.get(f"{UI_PREFIX}/items/{item_id}/view", headers=H).json().get("priority")
 
 
 def _ops_for(client: TestClient, item_id: str) -> list[str]:  # noqa: F811

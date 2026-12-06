@@ -5,6 +5,7 @@ arrive with their statuses, and nothing waits on nav/counts."""
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -40,8 +41,8 @@ def _requests(seeded: Seeded) -> dict[str, Any]:
         page.on(
             "request",
             lambda r: (
-                calls.append(r.url.split("/api/v1")[-1].split("?")[0])
-                if "/api/v1/" in r.url
+                calls.append(re.split(r"/api/(?:v1|ui)", r.url)[-1].split("?")[0])
+                if re.search(r"/api/(?:v1|ui)/", r.url)
                 else None
             ),
         )

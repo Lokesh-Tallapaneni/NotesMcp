@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from veloce import TestClient
 
+from notesmcp.core.paths import UI_PREFIX
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -24,7 +25,7 @@ def _snooze(client: TestClient, item: str, until: datetime) -> None:  # noqa: F8
 
 
 def _act_now(client: TestClient) -> set[str]:  # noqa: F811
-    return {r["id"] for r in client.get(f"{P}/today/view", headers=H).json()["act_now"]}
+    return {r["id"] for r in client.get(f"{UI_PREFIX}/today/view", headers=H).json()["act_now"]}
 
 
 def _mcp_today(client: TestClient) -> set[str]:  # noqa: F811
@@ -45,7 +46,7 @@ def test_the_today_badge_does_not_count_a_snoozed_task(client: TestClient) -> No
     _make(client, "late", now - timedelta(days=3))
     snoozed = _make(client, "snoozed late", now - timedelta(days=3))
     _snooze(client, snoozed, now + timedelta(days=2))
-    badge = client.get(f"{P}/nav/counts", headers=H).json()["today"]
+    badge = client.get(f"{UI_PREFIX}/nav/counts", headers=H).json()["today"]
     assert badge == len(_act_now(client)) == 1
 
 
@@ -67,7 +68,7 @@ def test_a_task_in_act_now_is_not_listed_again_as_a_snooze_return(client: TestCl
     item = _make(client, "late and woken", now - timedelta(days=2))
     _snooze(client, item, now + timedelta(minutes=1))
     client.patch(f"{P}/items/{item}", json={"snoozed_until": None}, headers=H)
-    view = client.get(f"{P}/today/view", headers=H).json()
+    view = client.get(f"{UI_PREFIX}/today/view", headers=H).json()
     back = {r["id"] for r in view["back_from_snooze"]}
     assert item in {r["id"] for r in view["act_now"]}
     assert item not in back

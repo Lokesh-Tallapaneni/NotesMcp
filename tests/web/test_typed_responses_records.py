@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import UI_PREFIX
 from notesmcp.web.app import create_app
 from tests.records_shapes import job_types
 from tests.web._openapi import fields, list_item, response_schema
@@ -40,12 +41,12 @@ def spec(client: TestClient) -> dict[str, Any]:
     return out
 
 
-def names(spec: dict[str, Any], path: str, method: str = "get") -> set[str]:
-    return set(fields(spec, response_schema(spec, f"{API}{path}", method)))
+def names(spec: dict[str, Any], path: str, method: str = "get", prefix: str = API) -> set[str]:
+    return set(fields(spec, response_schema(spec, f"{prefix}{path}", method)))
 
 
 def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
-    assert names(spec, "/record-types/overview") == {"projects"}
+    assert names(spec, "/record-types/overview", prefix=UI_PREFIX) == {"projects"}
     assert names(spec, "/record-search") == {"items", "next_cursor", "limit", "total"}
     assert names(spec, "/records/find", "post") == {"items", "next_cursor", "limit", "total"}
     assert names(spec, "/records/{record_id}") == {
@@ -126,7 +127,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert types["types"][0]["name"] == "Company"
     detail = client.get(f"{API}/projects/{project}/record-types/Company", headers=H).json()
     assert detail["name"] == "Company" and detail["fields"]
-    overview = client.get(f"{API}/record-types/overview", headers=H).json()
+    overview = client.get(f"{UI_PREFIX}/record-types/overview", headers=H).json()
     assert overview["projects"][0]["types"][0]["mode"]
     assert (
         client.get(f"{API}/record-history/failures?project_id={project}", headers=H).json()["items"]

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import UI_PREFIX
 from notesmcp.web.app import create_app
 from tests.web._openapi import fields, list_item, resolve, response_schema
 from tests.web.conftest import _build_aggregator
@@ -37,7 +38,7 @@ def spec(client: TestClient) -> dict[str, Any]:
 
 
 def test_the_tree_level_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, f"{API}/tree", "get")
+    schema = response_schema(spec, f"{UI_PREFIX}/tree", "get")
     assert set(fields(spec, schema)) == {
         "parent_id",
         "loose",
@@ -77,7 +78,7 @@ def test_the_graph_publishes_its_three_shapes(spec: dict[str, Any]) -> None:
 
 
 def test_the_palette_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, f"{API}/palette", "get")
+    schema = response_schema(spec, f"{UI_PREFIX}/palette", "get")
     assert set(fields(spec, schema)) == {"items"}
     entry = fields(spec, list_item(spec, fields(spec, schema)["items"]))
     assert set(entry) == {"kind", "label", "sub", "href", "id", "action", "group"}
@@ -91,8 +92,8 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(mapped) == {"view", "nodes", "blocks", "total"} and mapped["total"] == 2
     clusters = client.get(f"{API}/graph?clusters=1", headers=H).json()
     assert set(clusters) == {"view", "total", "threshold", "clusters"}
-    tree = client.get(f"{API}/tree?loose=true", headers=H).json()
+    tree = client.get(f"{UI_PREFIX}/tree?loose=true", headers=H).json()
     assert [n["title"] for n in tree["items"]] == ["Blocked", "Blocker"]
-    items = client.get(f"{API}/palette?q=Block", headers=H).json()["items"]
+    items = client.get(f"{UI_PREFIX}/palette?q=Block", headers=H).json()["items"]
     assert any(i["kind"] == "item" and "id" in i for i in items)
     assert all(set(i) <= {"kind", "label", "sub", "href", "id", "action", "group"} for i in items)

@@ -32,8 +32,10 @@ def routes() -> Iterator[dict[str, set[str]]]:
     spec: dict[str, Any] = client.get("/openapi.json").json()
     out: dict[str, set[str]] = {}
     for path, ops in spec["paths"].items():
-        if path.startswith("/api/v1/"):
-            names = out.setdefault(path.removeprefix("/api/v1"), set())
+        # api.js names both prefixes' paths without the prefix; the paths do not overlap.
+        prefix = next((p for p in ("/api/v1", "/api/ui") if path.startswith(p + "/")), None)
+        if prefix is not None:
+            names = out.setdefault(path.removeprefix(prefix), set())
             for op in ops.values():
                 names |= {p["name"] for p in op.get("parameters", []) if p["in"] == "query"}
     yield out
@@ -49,7 +51,7 @@ def _literals() -> Iterator[tuple[str, str]]:
 
 
 def _route_for(text: str, routes: dict[str, set[str]]) -> str | None:
-    path = text.split("?")[0].removeprefix("/api/v1")
+    path = text.split("?")[0].removeprefix("/api/v1").removeprefix("/api/ui")
     return path if path in routes else None
 
 
