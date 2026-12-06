@@ -22,6 +22,13 @@ _API = "https://api.notion.com"
 _DB = "/v1/databases/db-123"
 _QUERY = "/v1/databases/db-123/query"
 _PAGE_ID = "1a2b3c-page"
+# import_remote takes a real page id and keeps only pages of the configured database.
+_IMPORT_ID = "11112222-3333-4444-5555-666677778888"
+
+
+def _importable(page: dict[str, Any]) -> dict[str, Any]:
+    return {**page, "id": _IMPORT_ID, "parent": {"type": "database_id", "database_id": "db-123"}}
+
 
 _STATUS_SCHEMA: dict[str, Any] = {
     "type": "status",
@@ -294,8 +301,10 @@ async def test_import_remote_flags_assigned_to_me(
     src = _source(cache, user_id=user_id)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         mock.get(_DB).mock(return_value=Response(200, json={"properties": _FULL_SCHEMA}))
-        mock.get(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json=_PAGE))
-        item_id = await src.import_remote(_PAGE_ID)
+        mock.get(f"/v1/pages/{_IMPORT_ID}").mock(
+            return_value=Response(200, json=_importable(_PAGE))
+        )
+        item_id = await src.import_remote(_IMPORT_ID)
     row = await cache.get_item_row(item_id)
     assert row is not None
     assert row["assigned_to_me"] == assigned
@@ -372,6 +381,6 @@ async def test_import_remote_maps_multi_select_tags(cache: UnifiedCache) -> None
     src = _source(cache)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         mock.get(_DB).mock(return_value=Response(200, json={"properties": schema}))
-        mock.get(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json=page))
-        item_id = await src.import_remote(_PAGE_ID)
+        mock.get(f"/v1/pages/{_IMPORT_ID}").mock(return_value=Response(200, json=_importable(page)))
+        item_id = await src.import_remote(_IMPORT_ID)
     assert await _tag_names(cache, item_id) == {"later"}

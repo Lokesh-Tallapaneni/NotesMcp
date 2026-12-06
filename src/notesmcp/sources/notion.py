@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BACKEND = SourceName.NOTION.value
+_HEX32 = re.compile(r"[0-9a-f]{32}")
 _DONE_CHECKBOX_NAMES = ("done", "complete", "completed")
 _DONE_HINT = (
     "add a 'Done' checkbox, or a Status property with a 'Done' option, to the Notion database"
@@ -633,11 +635,9 @@ class NotionSource(BaseSource):
             },
         )
         body = self._client.parse_json(resp, what="search")
-        wanted = self._database_id.replace("-", "")
         hits: list[RemoteHit] = []
         for page in body.get("results", []):
-            parent = page.get("parent") or {}
-            if str(parent.get("database_id") or "").replace("-", "") != wanted:
+            if not self._in_database(page):
                 continue
             props = page.get("properties") or {}
             hits.append(
@@ -653,18 +653,34 @@ class NotionSource(BaseSource):
         return hits
 
     async def import_remote(self, external_id: str) -> str:
-        """Fetch one page and store it like a synced item; returns its id."""
+        """Fetch one page of the configured database and store it like a synced item."""
+        page_id = _page_uuid(external_id)
         await self._ensure_open()
-        resp = await self._client.get(f"/v1/pages/{external_id}")
+        resp = await self._client.get(f"/v1/pages/{page_id}")
         page = self._client.parse_json(
             resp,
             what="page fetch",
             status_map={404: NotFoundError(f"notion page not found: {external_id}")},
         )
+        if not isinstance(page, dict):
+            raise AdapterError(backend=self.name, message="page fetch: expected an object")
+        # A page outside the database would be deleted, with what was added to it, by the next sync.
+        if not self._in_database(page):
+            raise ValidationError(
+                field="external_id",
+                reason="That page is not in the Notion database this server is set up to read.",
+            )
         await self._upsert_page(page, self.identity or None)
-        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        assert row is not None
+        stored = str(page.get("id") or page_id)
+        row = await self._cache.get_item_by_external(source=self.name, external_id=stored)
+        if row is None:
+            raise AdapterError(backend=self.name, message=f"page {stored} was not stored")
         return str(row["id"])
+
+    def _in_database(self, page: Mapping[str, Any]) -> bool:
+        parent = page.get("parent") or {}
+        wanted = self._database_id.replace("-", "")
+        return str(parent.get("database_id") or "").replace("-", "") == wanted
 
     async def _project_row_id(self) -> str | None:
         """Resolve the internal id of the database-as-project row.
@@ -679,6 +695,17 @@ class NotionSource(BaseSource):
             external_id=self._database_id,
             display_name=self._database_title or self._database_id,
         )
+
+
+def _page_uuid(text: str) -> str:
+    """A Notion page id in its dashed form; Notion URLs carry it without dashes."""
+    bare = text.strip().replace("-", "").lower()
+    if not _HEX32.fullmatch(bare):
+        raise ValidationError(
+            field="external_id",
+            reason="Use a Notion page id: 32 hexadecimal characters, with or without dashes.",
+        )
+    return f"{bare[:8]}-{bare[8:12]}-{bare[12:16]}-{bare[16:20]}-{bare[20:]}"
 
 
 def _discover_prop(props: dict[str, Any], prop_type: str, preferred_name: str) -> str:
