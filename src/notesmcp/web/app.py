@@ -50,7 +50,6 @@ from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX
 from notesmcp.web.api import agents_ws as routes_agents_ws
-from notesmcp.web.api import backends as routes_backends
 from notesmcp.web.api import settings as routes_settings_api
 from notesmcp.web.api.events import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
@@ -112,21 +111,11 @@ class _ApiRateLimit(RateLimitMiddleware):
         return await super().process_request(request)
 
 
-def _backend_sync_limits() -> dict[str, Any]:
-    """A limit for each backend's sync and sync-status route, taken from the routes' own list.
-
-    A sync kicks a background task that can hit external APIs: 30/min per client is generous for
-    a human clicking "sync now" and stops a scripted loop. Status is a cache read.
-    """
-    limits: dict[str, Any] = {}
-    for name in routes_backends.BACKENDS:
-        limits[f"{API_PREFIX}/sources/{name}/sync"] = FixedWindow(limit=30, window=60)
-        limits[f"{API_PREFIX}/sources/{name}/sync-status"] = SlidingWindow(limit=120, window=60)
-    return limits
-
-
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
-    **_backend_sync_limits(),
+    # One source's sync kicks a task that calls its provider: 30/min per client is generous for a
+    # human clicking "sync now" and stops a scripted loop. Status is a cache read.
+    f"{API_PREFIX}/sources/{{name}}/sync": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/sources/{{name}}/sync-status": SlidingWindow(limit=120, window=60),
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
     # steady-state rate is what pins the ceiling.
@@ -148,7 +137,6 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.
     "/webhooks/{source}": SlidingWindow(limit=120, window=60),
-    # Per-backend sync routes come from _backend_sync_limits().
     "/api/v1/sources/sync": FixedWindow(limit=10, window=60),
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
