@@ -22,7 +22,8 @@ def _pinned_tagged_task(client: TestClient) -> str:  # noqa: F811
     item_id = str(client.post("/api/v1/items", json=body, headers=H).json()["id"])
     other = {"title": "Unrelated", "tags": ["elsewhere"]}
     client.post("/api/v1/items", json=other, headers=H)
-    assert client.patch(f"/api/v1/items/{item_id}", json={"pinned": True}, headers=H).is_success
+    r = client.patch(f"/api/v1/items/{item_id}", json={"pinned": True}, headers=H)
+    assert r.status_code == 200, r.text
     return item_id
 
 

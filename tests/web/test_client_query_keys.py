@@ -56,7 +56,33 @@ def _route_for(text: str, routes: dict[str, set[str]]) -> str | None:
 
 
 def test_the_scan_finds_the_client_queries() -> None:
-    assert sum(1 for _ in _literals()) >= 25
+    assert sum(1 for _ in _literals()) >= 20
+    assert {route for route, _ in _object_queries()} >= {"/tree", "/tasks/view", "/map"}
+
+
+# Query objects: ``uiQuery("/path", { key: ... })`` in api.js, and the page helpers that build the
+# object a route's client function sends (their own literal plus what each call site adds).
+UI_QUERY = re.compile(r'uiQuery\("(/[^"]+)",\s*\{([^}]*)\}')
+BUILDERS = {"graph.js": ("treeQuery", "/tree"), "tasks.js": ("pageQuery", "/tasks/view")}
+OBJECT_KEY = re.compile(r"(?:\{|,)\s*([a-z_]+)\s*:")
+
+
+def _object_queries() -> Iterator[tuple[str, str]]:
+    api = (STATIC / "api.js").read_text(encoding="utf-8")
+    for route, body in UI_QUERY.findall(api):
+        yield from ((route, key) for key in OBJECT_KEY.findall("{" + body))
+    for name, (builder, route) in BUILDERS.items():
+        js = (STATIC / name).read_text(encoding="utf-8")
+        body = js.split(f"function {builder}(", 1)[1].split("\n  }", 1)[0]
+        calls = re.findall(builder + r"\((\{[^}]*\})", js)
+        for text in (body, *calls):
+            yield from ((route, key) for key in OBJECT_KEY.findall(text))
+
+
+def test_keys_in_query_objects_are_accepted_by_their_route(routes: dict[str, set[str]]) -> None:
+    wrong = sorted({f"{route} ({key})" for route, key in _object_queries()
+                    if key not in routes[route]})  # fmt: skip
+    assert wrong == []
 
 
 def test_keys_next_to_their_route_are_accepted_by_it(routes: dict[str, set[str]]) -> None:

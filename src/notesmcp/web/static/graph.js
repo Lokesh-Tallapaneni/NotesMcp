@@ -258,19 +258,23 @@
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
   /* Map: a small graph comes whole (only items with dependencies); a large one as project
      clusters, and a project's own map when one is picked. */
+  // Resolves to what to draw; NM.page draws only the newest answer.
   function loadMap() {
     var one = project ? NM.server.graph.map(project) : null;
-    if (one) return one.then(function (d) { d.project = project; data = d; render(); });
+    if (one) return one.then(function (d) { d.project = project; return { map: { data: d, clusters: null } }; });
     return NM.server.graph.clusters().then(function (c) {
-      if (c.total > c.threshold) { clusters = c; data = null; render(); return; }
-      clusters = null;
-      return NM.server.graph.map().then(function (d) { data = d; render(); });
+      if (c.total > c.threshold) return { map: { data: null, clusters: c } };
+      return NM.server.graph.map().then(function (d) { return { map: { data: d, clusters: null } }; });
     });
   }
   var refresh = NM.page({
     host: function () { return document.getElementById("err"); },
     load: function (more) { return kind === "tree" ? fetchTree(!!more) : loadMap(); },
-    render: function (r) { if (r) paintTree(r); document.getElementById("err").textContent = ""; },
+    render: function (r) {
+      if (r && r.map) { data = r.map.data; clusters = r.map.clusters; render(); }
+      else if (r) paintTree(r);
+      document.getElementById("err").textContent = "";
+    },
     failed: function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; },
   });
   var load = refresh.load;

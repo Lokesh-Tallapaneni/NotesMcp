@@ -208,7 +208,7 @@ async def test_counts_are_full_bucket_sizes(svc) -> None:
 
 @pytest.mark.asyncio
 async def test_source_health_summary(tmp_path) -> None:
-    """1 configured + 7 unconfigured stubs → 1 healthy (grey/green) + 7 amber."""
+    """1 configured + 7 unconfigured stubs → 1 healthy + 7 amber."""
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
@@ -224,10 +224,10 @@ async def test_source_health_summary(tmp_path) -> None:
         )
         ctx = await svc.agent_context()
         assert ctx.counts.sources_amber == 7
-        # local is configured but unsynced → grey, not amber/green/red.
+        # Local storage never syncs, so it is healthy, not "never synced" (grey).
         assert ctx.counts.sources_red == 0
-        assert ctx.counts.sources_healthy == 0
-        assert ctx.counts.sources_grey == 1
+        assert ctx.counts.sources_healthy == 1
+        assert ctx.counts.sources_grey == 0
         # Invariant: every source falls into exactly one bucket.
         assert (
             ctx.counts.sources_healthy
