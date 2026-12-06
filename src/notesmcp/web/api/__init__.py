@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from veloce import APIRouter
 
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.web.api import (
     agent_rules,
     agents,
@@ -39,8 +40,6 @@ from notesmcp.web.api import (
     tasks,
     today,
 )
-
-API_PREFIX = "/api/v1"
 
 DOMAINS = (
     agent_rules,

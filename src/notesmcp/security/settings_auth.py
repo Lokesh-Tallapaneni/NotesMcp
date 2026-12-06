@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 from veloce import JSONResponse, Middleware, RedirectResponse, Request, Response
 
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.api_key_middleware import _FORWARDED_HEADERS
 from notesmcp.security.middleware import (
     _client_ip,
@@ -118,13 +119,13 @@ class SettingsAuthMiddleware(Middleware):
     # "/api/v1/settings/me" is the owner's own name (a preference, not an admin setting): any key
     # with the right scope may read or change it, like every other API route. A browser session
     # still needs the CSRF token there (``_csrf_for_cookie``), as on every other settings route.
-    _OWNER_NAME_PATH = "/api/v1/settings/me"
+    _OWNER_NAME_PATH = f"{API_PREFIX}/settings/me"
     _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     async def process_request(self, request: Request) -> Response | None:
         path = request.url.path
-        if not path.startswith(("/settings", "/api/v1/settings")):
+        if not path.startswith(("/settings", f"{API_PREFIX}/settings")):
             return None
         if path == self._OWNER_NAME_PATH:
             return await self._csrf_for_cookie(request)

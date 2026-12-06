@@ -128,24 +128,24 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/setup": FixedWindow(limit=10, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
-    "/api/v1/settings/api-keys": FixedWindow(limit=30, window=60),
-    "/api/v1/settings/api-keys/{prefix}": FixedWindow(limit=30, window=60),
-    "/api/v1/settings/master-key": FixedWindow(limit=10, window=60),
-    "/api/v1/settings/sign-in-password": FixedWindow(limit=10, window=60),
-    "/api/v1/settings/connect-ai": FixedWindow(limit=20, window=60),
-    "/api/v1/settings/connect-phone": FixedWindow(limit=20, window=60),
-    "/api/v1/settings/security": FixedWindow(limit=60, window=60),
+    f"{API_PREFIX}/settings/api-keys": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/settings/api-keys/{{prefix}}": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/settings/master-key": FixedWindow(limit=10, window=60),
+    f"{API_PREFIX}/settings/sign-in-password": FixedWindow(limit=10, window=60),
+    f"{API_PREFIX}/settings/connect-ai": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/settings/connect-phone": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/settings/security": FixedWindow(limit=60, window=60),
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.
     "/webhooks/{source}": SlidingWindow(limit=120, window=60),
-    "/api/v1/sources/sync": FixedWindow(limit=10, window=60),
+    f"{API_PREFIX}/sources/sync": FixedWindow(limit=10, window=60),
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.
-    "/api/v1/agents/send": SlidingWindow(limit=120, window=60),
-    "/api/v1/agents/register": FixedWindow(limit=20, window=60),
-    "/api/v1/agents/drain": SlidingWindow(limit=300, window=60),
-    "/api/v1/agents/recv": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/agents/send": SlidingWindow(limit=120, window=60),
+    f"{API_PREFIX}/agents/register": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/agents/drain": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/agents/recv": SlidingWindow(limit=300, window=60),
 }
 
 

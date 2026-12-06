@@ -19,6 +19,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
+from notesmcp.core.paths import attachment_file_url
 from notesmcp.services._shared import require_item
 
 MAX_ATTACHMENT_BYTES: Final[int] = limits.MAX_ATTACHMENT_BYTES
@@ -84,7 +85,7 @@ def public_view(row: dict[str, Any]) -> dict[str, Any]:
         "added_by": row["added_by"],
         "created_at": row["created_at"],
         "inline": row["mime_type"] in INLINE_TYPES,
-        "url": f"/api/v1/attachments/{row['id']}/file",
+        "url": attachment_file_url(str(row["id"])),
     }
 
 

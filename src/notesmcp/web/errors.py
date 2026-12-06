@@ -8,6 +8,7 @@ from veloce import JSONResponse, Request, Response, Veloce
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
 from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
@@ -24,7 +25,7 @@ def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> 
 _REFUSED_VERBS = {
     "attachments": "add_attachment",
 }
-_ITEM_PATH = re.compile(r"^/api/v1/items/([^/]+)(?:/([^/]+))?/?$")
+_ITEM_PATH = re.compile("^" + re.escape(API_PREFIX) + r"/items/([^/]+)(?:/([^/]+))?/?$")
 
 
 async def _log_refusal(request: Request, exc: ScopeError) -> None:

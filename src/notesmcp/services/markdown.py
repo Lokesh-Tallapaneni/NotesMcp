@@ -19,6 +19,7 @@ from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.paths import attachment_file_url, media_proxy_url
 from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
@@ -100,7 +101,7 @@ _PROXIED = ("http://", "https://")
 def _attachment_url(ref: str) -> str | None:
     """``attachment:<id>`` as the URL the attachment's bytes are served from."""
     match = _ATTACHMENT_REF.match(ref.strip())
-    return f"/api/v1/attachments/{match.group(1)}/file" if match else None
+    return attachment_file_url(match.group(1)) if match else None
 
 
 def _render_image(
@@ -118,7 +119,7 @@ def _render_image(
     token.attrSet("loading", "lazy")
     if src.lower().startswith(_PROXIED):
         alt = renderer.renderInlineAsText(token.children or [], options, env)
-        proxied = "/api/v1/media?url=" + quote(src, safe="")
+        proxied = media_proxy_url(src)
         return (
             f'<a class="remote-image" href="{escape(src)}" target="_blank" '
             f'rel="noopener noreferrer"><img src="{escape(proxied)}" alt="{escape(alt)}" '

@@ -35,6 +35,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
 from notesmcp.core.models import LinkType, SourceName
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import AZURE_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
@@ -104,7 +105,7 @@ def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
         (k, v) for k, v in parse_qsl(raw_qs, keep_blank_values=False) if k in _ATTACHMENT_QS_ALLOWED
     ]
     qs = f"?{urlencode(allowed)}" if allowed else ""
-    return f"/api/v1/sources/azure/attachment/{guid}{qs}", alt
+    return f"{API_PREFIX}/sources/azure/attachment/{guid}{qs}", alt
 
 
 def _file_name(url: str) -> str:
@@ -143,7 +144,7 @@ class AzureSource(BaseSource):
                 {
                     "name": str(attrs.get("name") or _file_name(url) or "attachment"),
                     "size": _optional_int(attrs.get("resourceSize")),
-                    "href": f"/api/v1/sources/azure/attachment/{match.group(0).lower()}",
+                    "href": f"{API_PREFIX}/sources/azure/attachment/{match.group(0).lower()}",
                     "from": "azure",
                 }
             )
