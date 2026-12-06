@@ -156,7 +156,7 @@ def test_source_save_refuses_unknown_and_locked(
 def test_source_save_runs_the_provider_check(
     authed_client_unlocked: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def unhealthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def unhealthy(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         return HealthCheck(healthy=False, latency_ms=3, exc_class="AuthError")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", unhealthy)
@@ -207,7 +207,7 @@ def test_mcp_settings_need_a_session(client: TestClient) -> None:
 def _healthy_and_counted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
 
-    async def healthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def healthy(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         calls.append(name)
         return HealthCheck(healthy=True, latency_ms=3, exc_class=None)
 

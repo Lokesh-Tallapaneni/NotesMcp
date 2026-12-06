@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 from notesmcp.sources.local import LocalSource
 
 
@@ -19,7 +20,7 @@ async def test_local_from_credentials(tmp_path: Path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        src = await LocalSource.from_credentials(cache=cache, creds={})
+        src = await LocalSource.from_credentials(settings=Settings(), cache=cache, creds={})
         assert src.name == "local"
     finally:
         await cache.close()

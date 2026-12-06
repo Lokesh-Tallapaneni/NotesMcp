@@ -39,7 +39,6 @@ logger = logging.getLogger(__name__)
 
 _BACKEND = "blob"
 _DOC_VERSION = 1
-_DEFAULT_REQUEST_TIMEOUT = 30.0
 
 DROPBOX_CREDENTIAL_SCHEMA = DROPBOX_SPEC.credentials
 
@@ -69,7 +68,7 @@ class BlobSource(BaseSource):
 
     @classmethod
     async def from_credentials_dropbox(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         DROPBOX_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.dropbox_store import _DropboxStore
@@ -82,13 +81,13 @@ class BlobSource(BaseSource):
             app_secret=cast(str, creds["app_secret"]),
             refresh_token=cast(str, creds["refresh_token"]),
             path=creds.get("path") or "/notesmcp.json",
-            request_timeout=_DEFAULT_REQUEST_TIMEOUT,
+            request_timeout=settings.blob_request_timeout,
         )
-        return cls(cache=cache, store=store, name="dropbox")
+        return cls(cache=cache, settings=settings, store=store, name="dropbox")
 
     @classmethod
     async def from_credentials_s3(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         S3_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.s3_store import _S3Store
@@ -105,13 +104,13 @@ class BlobSource(BaseSource):
             region=region,
             access_key_id=access_key_id,
             secret_access_key=secret_access_key,
-            request_timeout=_DEFAULT_REQUEST_TIMEOUT,
+            request_timeout=settings.blob_request_timeout,
         )
-        return cls(cache=cache, store=store, name="s3")
+        return cls(cache=cache, settings=settings, store=store, name="s3")
 
     @classmethod
     async def from_credentials_gdrive(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         GDRIVE_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
@@ -122,9 +121,9 @@ class BlobSource(BaseSource):
             client_secret=cast(str, creds["client_secret"]),
             refresh_token=cast(str, creds["refresh_token"]),
             file_id=cast(str, creds["file_id"]),
-            request_timeout=_DEFAULT_REQUEST_TIMEOUT,
+            request_timeout=settings.blob_request_timeout,
         )
-        return cls(cache=cache, store=store, name="gdrive")
+        return cls(cache=cache, settings=settings, store=store, name="gdrive")
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         async with track_sync(
@@ -437,9 +436,11 @@ class DropboxSource(BlobSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
-        return await BlobSource.from_credentials_dropbox(cache=cache, creds=creds)
+        return await BlobSource.from_credentials_dropbox(
+            cache=cache, creds=creds, settings=settings
+        )
 
 
 class S3Source(BlobSource):
@@ -447,9 +448,9 @@ class S3Source(BlobSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
-        return await BlobSource.from_credentials_s3(cache=cache, creds=creds)
+        return await BlobSource.from_credentials_s3(cache=cache, creds=creds, settings=settings)
 
 
 class GDriveSource(BlobSource):
@@ -457,9 +458,9 @@ class GDriveSource(BlobSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
-        return await BlobSource.from_credentials_gdrive(cache=cache, creds=creds)
+        return await BlobSource.from_credentials_gdrive(cache=cache, creds=creds, settings=settings)
 
 
 __all__ = [

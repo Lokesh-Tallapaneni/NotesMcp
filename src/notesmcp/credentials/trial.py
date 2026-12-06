@@ -16,6 +16,7 @@ from notesmcp.core.models import SourceName, is_local
 if TYPE_CHECKING:
     from notesmcp.aggregator.provider import HealthCheck
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
 
 
 async def trial_health_check(
@@ -23,13 +24,14 @@ async def trial_health_check(
     creds: dict[str, str | None],
     *,
     cache: UnifiedCache,
+    settings: Settings,
 ) -> HealthCheck:
-    src = await _build_trial_source(name, creds, cache=cache)
+    src = await _build_trial_source(name, creds, cache=cache, settings=settings)
     return await src.health_check()
 
 
 async def _build_trial_source(
-    name: str, creds: dict[str, str | None], *, cache: UnifiedCache
+    name: str, creds: dict[str, str | None], *, cache: UnifiedCache, settings: Settings
 ) -> SourceProvider:
     # Imported here: the source modules import the aggregator, so a top-level import cycles.
     from notesmcp.sources._registry import get_source
@@ -39,7 +41,9 @@ async def _build_trial_source(
     entry = get_source(key)
     if entry is None:
         raise ConfigError(f"unknown source: {name!r}")
-    source: SourceProvider = await entry.cls.from_credentials(cache=cache, creds=creds)
+    source: SourceProvider = await entry.cls.from_credentials(
+        cache=cache, creds=creds, settings=settings
+    )
     return source
 
 

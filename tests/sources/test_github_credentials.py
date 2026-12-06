@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.github import GitHubSource
 
@@ -25,6 +26,7 @@ async def test_github_from_credentials_happy(tmp_path: Path) -> None:
     await cache.migrate()
     try:
         src = await GitHubSource.from_credentials(
+            settings=Settings(),
             cache=cache,
             creds={"token": "ghp_x", "login": "octocat", "owners": "a, b , c"},
         )
@@ -43,7 +45,7 @@ async def test_github_from_credentials_missing_required(tmp_path: Path) -> None:
     try:
         with pytest.raises(CredentialValidationError) as ei:
             await GitHubSource.from_credentials(
-                cache=cache, creds={"token": "x", "login": None, "owners": "a"}
+                settings=Settings(), cache=cache, creds={"token": "x", "login": None, "owners": "a"}
             )
         assert ei.value.field == "login"
     finally:

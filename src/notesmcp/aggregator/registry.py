@@ -53,7 +53,7 @@ async def build_sources(
         creds = await resolve_all(schema.fields, source=name, store=credential_store)
         if name != "local":
             await warm_tls_context()
-        out[name] = await entry.cls.from_credentials(cache=cache, creds=creds)
+        out[name] = await entry.cls.from_credentials(cache=cache, creds=creds, settings=settings)
     return out
 
 

@@ -8,7 +8,7 @@ strip, one entry in list_sources MCP tool, etc.).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
@@ -16,6 +16,9 @@ from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import LOCAL_SPEC
 from notesmcp.sources.base import BaseSource
+
+if TYPE_CHECKING:
+    from notesmcp.config import Settings
 
 
 class LocalSource(BaseSource):
@@ -28,7 +31,7 @@ class LocalSource(BaseSource):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> LocalSource:
         return cls(cache=cache)
 

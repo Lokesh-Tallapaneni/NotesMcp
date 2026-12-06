@@ -36,4 +36,4 @@ async def trial_check(
     agg: AggregatorService, source: str, values: dict[str, str | None]
 ) -> HealthCheck:
     """Run a source's health check with unsaved credentials."""
-    return await trial_health_check(source, values, cache=agg.cache)
+    return await trial_health_check(source, values, cache=agg.cache, settings=agg.settings)

@@ -18,6 +18,7 @@ from notesmcp.credentials.schema import CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
 
 SourceName = str  # narrow later if needed; kept as a str alias here for
 # back-compat — the enum `core.models.SourceName` is the domain type.
@@ -106,7 +107,7 @@ class SourceProvider(Protocol):
 
     @classmethod
     async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> SourceProvider: ...
 
     @property

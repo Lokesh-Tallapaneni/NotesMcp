@@ -26,6 +26,7 @@ def _make_fake_trial(
         creds: dict[str, str | None],
         *,
         cache: UnifiedCache,
+        settings: object,
     ) -> HealthCheck:
         return outcomes[name]
 
@@ -109,6 +110,7 @@ async def test_check_sources_skips_when_credentials_locked(
         creds: dict[str, str | None],
         *,
         cache: UnifiedCache,
+        settings: object,
     ) -> HealthCheck:
         raise AssertionError("trial_health_check must not run when store is locked")
 
@@ -206,7 +208,7 @@ async def test_the_default_setup_probes_every_registered_source(
     seen: list[str] = []
 
     async def _trial(
-        name: str, creds: dict[str, str | None], *, cache: UnifiedCache
+        name: str, creds: dict[str, str | None], *, cache: UnifiedCache, settings: object
     ) -> HealthCheck:
         seen.append(name)
         return HealthCheck(healthy=name != "github", latency_ms=1, exc_class="HTTPError")

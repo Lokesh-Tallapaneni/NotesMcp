@@ -90,7 +90,7 @@ async def _check_sources(settings: Settings) -> int:
                     continue
                 creds = dict(stored.items())
             try:
-                result = await trial_health_check(name, creds, cache=cache)
+                result = await trial_health_check(name, creds, cache=cache, settings=settings)
             except Exception as exc:
                 failures += 1
                 print(f"  {name}: FAIL: {type(exc).__name__}")
