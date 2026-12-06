@@ -34,6 +34,7 @@ from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 
 from notesmcp.config import Settings
+from notesmcp.core.ulid import new_ulid
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.api_key_middleware import (
@@ -42,6 +43,7 @@ from notesmcp.security.api_key_middleware import (
     rate_limit_key,
 )
 from notesmcp.security.middleware import build_gate, is_https_request
+from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services.catalog import source_catalog_json
@@ -503,6 +505,17 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     return metrics_registry
 
 
+async def _bind_call_id(request: Request) -> None:
+    """Give the call its id: the access log's over HTTP, a fresh one per MCP tool call.
+
+    Veloce replays ``before_request`` for every MCP tool call on both transports, without the
+    HTTP logging middleware that names REST requests.
+    """
+    rid = request._state.get("request_id")
+    kind = "mcp" if request._state.get("_mcp") else "req"
+    bind_request_id(str(rid) if rid else f"{kind}-{new_ulid()[-12:].lower()}")
+
+
 def _mount_routers(app: Veloce, service: WriteService) -> None:
     """Register error handlers + include the router tree.
 
@@ -514,6 +527,7 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
 
     """
     register_error_handlers(app)
+    app.before_request(_bind_call_id)
     install_argument_check(app, api_prefixes=(API_PREFIX, UI_PREFIX))
     app.include_router(routes_main.router)
     app.include_router(routes_settings.router)

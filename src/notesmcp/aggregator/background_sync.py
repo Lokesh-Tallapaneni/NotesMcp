@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.core.models import is_local
+from notesmcp.core.ulid import new_ulid
+from notesmcp.security.scope import with_request_id
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.service import AggregatorService
@@ -51,7 +53,8 @@ class BackgroundSync:
         try:
             while not self._stopping.is_set():
                 try:
-                    await self._tick()
+                    with with_request_id(f"sync-{new_ulid()[-12:].lower()}"):
+                        await self._tick()
                 except Exception:
                     logger.exception("background_sync_tick_failed")
                 try:

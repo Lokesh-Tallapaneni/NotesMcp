@@ -24,12 +24,14 @@ __all__ = [
     "Actor",
     "ScopeError",
     "acting_as",
+    "bind_request_id",
     "current_actor",
     "current_request_id",
     "guard_methods",
     "is_agent",
     "require_scope",
     "requires_scope",
+    "with_request_id",
 ]
 
 Scope = Literal["read", "write", "admin"]
@@ -68,6 +70,8 @@ class Actor:
 
 
 _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
+# The call a change belongs to: set by each transport's entry point and by the background loop.
+_REQUEST_ID: ContextVar[str | None] = ContextVar("notesmcp_request_id", default=None)
 
 
 def current_actor() -> Actor | None:
@@ -93,14 +97,23 @@ def acting_as(actor: Actor | None) -> Iterator[None]:
 
 
 def current_request_id() -> str | None:
-    """The id the access log uses for the in-flight request, if there is one."""
-    try:
-        from veloce import request as current_request
+    """The id of the call in flight (REST, MCP over HTTP or stdio, background sync), if any."""
+    return _REQUEST_ID.get()
 
-        value = current_request.state.get("request_id")
-    except Exception:
-        return None
-    return str(value) if value else None
+
+def bind_request_id(request_id: str | None) -> None:
+    """Make ``request_id`` the current call's id until the next call sets its own."""
+    _REQUEST_ID.set(request_id)
+
+
+@contextmanager
+def with_request_id(request_id: str | None) -> Iterator[None]:
+    """Run a block as one call with ``request_id`` (the background loop, tests)."""
+    token = _REQUEST_ID.set(request_id)
+    try:
+        yield
+    finally:
+        _REQUEST_ID.reset(token)
 
 
 def require_scope(needed: str) -> None:
