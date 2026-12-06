@@ -53,7 +53,7 @@ def test_the_synced_assignee_falls_back_to_the_unique_name(
 ) -> None:
     _seed(client, payload)
     item = client.get(f"/api/v1/items/{SYNCED}").json()
-    assert item["assignee"] == expected
+    assert item.get("assignee") == expected
 
 
 def test_grouping_by_assignee_counts_a_local_assignee(client: TestClient) -> None:  # noqa: F811
