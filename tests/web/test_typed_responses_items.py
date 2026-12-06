@@ -37,6 +37,7 @@ VIEW = {
     "created_by",
     "rendered_body",
     "status",
+    "can",
 }
 ATTACHMENT = {
     "id",

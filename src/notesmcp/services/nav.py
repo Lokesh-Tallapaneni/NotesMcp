@@ -8,6 +8,7 @@ from typing import Any
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
+from notesmcp.services.catalog import source_display
 
 
 async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
@@ -30,6 +31,7 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
             "state": c.state,
             "last_sync_age_secs": c.last_sync_age_secs,
             "is_remote": c.is_remote,
+            **source_display(c.name),
         }
         for c in await agg.list_sources(with_counts=False)
     ]

@@ -17,24 +17,27 @@
     return { ids: [], page: "" };
   };
 
-  /* The actions that make sense for the context; `view` is the item's /view when exactly one item is in scope. */
+  /* The actions that make sense for the context; `view` is the item's /view when exactly one item is in scope.
+     With one item, an action its source cannot take is left out (the item page reads the same `can`); with
+     several, every action is offered and each item the server refuses is named. */
   pa.available = function (ctx, view) {
     if (!ctx.ids.length) return [];
     var one = ctx.ids.length === 1 && view ? view : null;
     var isNote = one && !one.item.is_task, done = one && one.item.done;
+    var can = function (key) { return !one || NM.can(one, key); };
     var out = [];
-    if (!isNote) out.push(done ? ["undone", "Reopen", ""] : ["done", "Complete", ""]);
-    if (!isNote) out.push(["snooze", "Snooze…", ""]);
-    out.push(["move", "Move to project…", ""]);
+    if (!isNote && (done ? can("undone") : can("done"))) out.push(done ? ["undone", "Reopen", ""] : ["done", "Complete", ""]);
+    if (!isNote && can("snooze")) out.push(["snooze", "Snooze…", ""]);
+    if (can("move")) out.push(["move", "Move to project…", ""]);
     if (ctx.ids.length === 1) {
       out.push(["parent", "Put under another item…", ""]);
       if (!isNote) out.push(["blocker", "Waits on another item…", ""]);
     }
-    if (!isNote) out.push(["due", "Set due date…", ""]);
-    if (!isNote) out.push(["assign", "Assign to…", ""]);
-    out.push(["tag", "Add tag…", ""]);
+    if (!isNote && can("due")) out.push(["due", "Set due date…", ""]);
+    if (!isNote && can("assignee")) out.push(["assign", "Assign to…", ""]);
+    if (can("tags")) out.push(["tag", "Add tag…", ""]);
     out.push(["pin", one && one.item.pinned ? "Unpin" : "Pin", ""]);
-    out.push(["archive", "Archive", ""]);
+    if (can("archive")) out.push(["archive", "Archive", ""]);
     if (ctx.ids.length === 1) out.push(["link", "Copy link", ""]);
     return out;
   };
@@ -219,10 +222,19 @@
         },
         apply: function (tag) {
           ui.close();
-          return each(ids, function (itemId) { return NM.server.items.edit(itemId, { add_tags: [tag] }); }).then(function (res) {
+          // A local item keeps its tags here; a provider item's tags are its labels at the provider.
+          var labels = {};
+          var change = function (itemId, add) {
+            var body = {};
+            body[labels[itemId] ? (add ? "add_labels" : "remove_labels") : add ? "add_tags" : "remove_tags"] = [tag];
+            return NM.server.items.edit(itemId, body);
+          };
+          return each(ids, function (itemId) {
+            return NM.server.items.get(itemId).then(function (d) { labels[itemId] = !NM.can(d.item, "title"); return change(itemId, true); });
+          }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast("Tagged " + plural(res.ok.length) + " #" + tag, function () {
-              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, { remove_tags: [tag] }); }).then(reload);
+            NM.toast(res.ok.length === 1 && ctx.title ? "Tagged #" + tag + ": " + NM.plainTitle(ctx.title) : "Tagged " + plural(res.ok.length) + " #" + tag, function () {
+              return each(res.ok, function (itemId) { return change(itemId, false); }).then(reload);
             });
             reload();
           });

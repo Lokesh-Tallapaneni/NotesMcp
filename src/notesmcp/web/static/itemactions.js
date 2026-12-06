@@ -72,21 +72,23 @@
 
   /* Complete, Reopen, Archive and Restore: one call per id (at most four at once) and the call that reverses it. */
   var KINDS = {
-    done: { fields: { done: true }, back: "undone", past: "Completed" },
-    undone: { fields: { done: false }, back: "done", past: "Reopened" },
-    archive: { fields: { archived: true }, back: "restore", past: "Archived" },
-    restore: { fields: { archived: false }, back: "archive", past: "Restored" },
+    done: { fields: { done: true }, back: "undone", past: "Completed", verb: "complete", can: "done" },
+    undone: { fields: { done: false }, back: "done", past: "Reopened", verb: "reopen", can: "undone" },
+    archive: { fields: { archived: true }, back: "restore", past: "Archived", verb: "archive", can: "archive" },
+    restore: { fields: { archived: false }, back: "archive", past: "Restored", verb: "restore", can: "archive" },
   };
   actions.KINDS = KINDS;
 
-  /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed. */
+  /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed,
+     and only on items whose source can take the reverse (a provider that cannot reopen gets no Undo). */
   actions.run = function (kind, ids, button) {
-    var spec = KINDS[kind];
+    var spec = KINDS[kind], written = {};
     return NM.withBusy(button, NM.eachLimited(ids, function (id) {
-      return edit(id, spec.fields);
+      return edit(id, spec.fields).then(function (r) { written[id] = r && r.item ? r.item : r; });
     })).then(function (res) {
-      var undo = res.ok.length ? function () {
-        return NM.eachLimited(res.ok, function (id) { return edit(id, KINDS[spec.back].fields); });
+      var back = KINDS[spec.back], undoable = res.ok.filter(function (id) { return !written[id] || NM.can(written[id], back.can); });
+      var undo = undoable.length ? function () {
+        return NM.eachLimited(undoable, function (id) { return edit(id, back.fields); });
       } : null;
       return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
     });
@@ -98,15 +100,20 @@
   actions.report = function (res, reload, opts) {
     opts = opts || {};
     var past = KINDS[res.kind].past, n = res.ok.length, bad = res.failed.length;
+    if (!n && bad === 1 && opts.title) {
+      var err = res.failed[0].error;
+      NM.toast("Could not " + KINDS[res.kind].verb + ": " + NM.plainTitle(opts.title) + ". " + (err && err.message ? err.message : "Something went wrong."), opts.retry && NM.isRetryable(err) ? opts.retry : null, "Retry");
+      return;
+    }
     if (!n) { if (bad) NM.reportError(res.failed[0].error, opts.retry); return; }
     var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) : past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
       (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")." + (opts.keepSelectedNote ? " They are still selected." : "") : "");
-    NM.toast(text, function () {
+    NM.toast(text, res.undo ? function () {
       res.undo().then(function (u) {
         if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + n + ": " + u.failed[0].error.message);
         return reload();
       });
-    });
+    } : null);
   };
 
   /* Copy text and say so; one place for the clipboard rules and the message when it is unavailable. */

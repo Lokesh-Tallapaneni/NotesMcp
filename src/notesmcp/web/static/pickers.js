@@ -91,7 +91,7 @@
   var LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var ymd = NM.ymd = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   var fromYmd = NM.fromYmd = function (s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); };
-  /* opts: {value: "YYYY-MM-DD" | "", writesTo: "Azure DevOps" | ""}; resolves {date} | {clear: true} | null. */
+  /* opts: {value: "YYYY-MM-DD" | "", writesTo: a provider title | ""}; resolves {date} | {clear: true} | null. */
   NM.pickDate = function (anchor, opts) {
     opts = opts || {};
     return new Promise(function (resolve) {

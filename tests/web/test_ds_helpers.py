@@ -25,7 +25,10 @@ HARNESS = Path(__file__).with_name("ds_harness.js")
 
 
 def run_ds(
-    expression: str, body: dict[str, str] | None = None, meta: dict[str, str] | None = None
+    expression: str,
+    body: dict[str, str] | None = None,
+    meta: dict[str, str] | None = None,
+    extra: tuple[str, ...] = (),
 ) -> Any:
     """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON.
 
@@ -39,6 +42,7 @@ def run_ds(
             "DS_PATH": str(DS),
             "DS_EXPR": expression,
             "DS_BODY_ATTRS": json.dumps(body or {}),
+            "DS_EXTRA": "|".join(str(DS.parent / name) for name in extra),
             "DS_META": json.dumps(
                 {"source-catalog": source_catalog_json()} if meta is None else meta
             ),
@@ -397,7 +401,7 @@ def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
 
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
     actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
-    assert "NM.eachLimited(res.ok," in actions and "Promise.all(ids.map" not in actions
+    assert "NM.eachLimited(undoable," in actions and "Promise.all(ids.map" not in actions
 
 
 # --- row declutter: source chips, tags, titles, change sentences --------------------------------
@@ -1106,7 +1110,7 @@ def test_the_clipboard_is_written_in_one_place() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:114"], sites
+    assert sites == ["itemactions.js:121"], sites
 
 
 @pytest.mark.parametrize(
@@ -1419,3 +1423,60 @@ def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:
         + f" return NM.readPages({want}, {first}, urlFor).then(function () {{ return urls; }}); }})()"
     )
     assert out == []
+
+
+# --- per-item abilities (`can`) ------------------------------------------------------------------
+
+
+def test_an_items_own_flags_win_over_its_providers() -> None:
+    out = run_ds(
+        "[NM.can({ source: 'github', can: { due: false } }, 'due'), NM.can({ source: 'github' }, 'due'), NM.can({ source: 'github' }, 'body'), NM.can({ source: 'local' }, 'body')]"
+    )
+    assert out == [False, True, False, True]
+
+
+def test_without_the_catalog_a_control_is_offered_and_the_server_decides() -> None:
+    assert run_ds("NM.can({ source: 'github' }, 'due')", meta={}) is True
+
+
+def _palette(can: dict[str, bool], is_task: bool = True) -> list[str]:
+    view = {"item": {"is_task": is_task, "done": False, "pinned": False}, "source": "x", "can": can}
+    return run_ds(
+        f"NM.paletteActions.available({{ ids: ['a'], page: 'item' }}, {json.dumps(view)}).map(function (a) {{ return a[0]; }})",
+        extra=("paletteactions.js",),
+    )
+
+
+def test_the_palette_offers_only_what_the_item_can_do() -> None:
+    nothing = dict.fromkeys(json.loads(source_catalog_json())["providers"][0]["can"], False)
+    assert _palette(nothing) == ["parent", "blocker", "pin", "link"]
+    everything = dict.fromkeys(nothing, True)
+    assert _palette(everything) == [
+        "done",
+        "snooze",
+        "move",
+        "parent",
+        "blocker",
+        "due",
+        "assign",
+        "tag",
+        "pin",
+        "archive",
+        "link",
+    ]
+
+
+def test_the_palette_and_the_item_page_read_the_same_flags() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    palette = (DS.parent / "paletteactions.js").read_text(encoding="utf-8")
+    for text in (item, palette):
+        assert 'source === "local"' not in text and 'source !== "local"' not in text
+    for flag in ("due", "assignee", "tags", "move", "snooze", "archive", "done", "undone"):
+        assert f"can.{flag}" in item or f'"{flag}")' in item, flag
+
+
+def test_no_page_decides_an_ability_by_a_source_name() -> None:
+    pages = ("item.js", "upcoming.js", "notes.js", "lists.js", "pickers.js", "paletteactions.js")
+    for path in (DS.parent / name for name in pages):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"source\s*[!=]==?\s*\"(?!all\")\w+\"", text), path.name

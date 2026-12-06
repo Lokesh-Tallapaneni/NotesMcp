@@ -385,19 +385,22 @@
     return { promise: promise, cancel: function () { cancelled = true; xhr.abort(); }, wasCancelled: function () { return cancelled; } };
   };
 
-  /* The providers and source states the server knows, from the shell's source-catalog meta (the registry).
-     Without it (or with a broken one) a source is shown by its raw name. */
+  /* Providers and source states from the shell's source-catalog meta; without it a source is its raw name. */
   var catalogRead = null;
   NM.catalog = function () {
     if (catalogRead) return catalogRead;
-    var meta = document.querySelector('meta[name="source-catalog"]'), parsed = null;
+    var meta = document.querySelector('meta[name="source-catalog"]'), parsed = null, providers = {};
     try { parsed = meta && meta.content ? JSON.parse(meta.content) : null; } catch (e) { parsed = null; }
-    var providers = {};
     ((parsed && parsed.providers) || []).forEach(function (p) { if (p && p.name) providers[p.name] = p; });
-    catalogRead = { providers: providers, states: parsed && Array.isArray(parsed.states) ? parsed.states : null };
-    return catalogRead;
+    return (catalogRead = { providers: providers, states: parsed && Array.isArray(parsed.states) ? parsed.states : null });
   };
   NM.provider = function (name) { return NM.catalog().providers[name] || null; };
+  /* May ``item`` offer the control ``key``: its own server-computed ``can``, else its provider's in the catalog;
+     when neither says, the control is offered and the server decides. */
+  NM.can = function (item, key) {
+    var p = item ? NM.provider(item.source) : null, can = item && item.can && key in item.can ? item.can : p && p.can;
+    return can && key in can ? !!can[key] : true;
+  };
 
   /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
@@ -518,10 +521,8 @@
   };
 
   NM.srcName = function (name) { var p = NM.provider(name); return p && p.title ? p.title : name; };
-
-  /* The words for each source state, in one table. label: the Sources page; note: the sidebar; why: after the
-     source's name on an item; attention: after its name in the "needs you" banner. A state the server lists
-     (catalog "states") that this table lacks reads as itself, never as healthy. */
+  /* The one table of source-state words (label: Sources page, note: sidebar, why: item page, attention: banner).
+     A state this table or the catalog's "states" lacks reads as itself, never as healthy. */
   var STATE_WORDS = {
     ok: { label: "Healthy", note: "", why: "", attention: "", shape: "done" },
     stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", shape: "waiting" },

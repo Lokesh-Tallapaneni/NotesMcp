@@ -184,6 +184,24 @@ class RemoteAttachmentResponse(WireModel):
     source: str = Field(alias="from")
 
 
+class ItemCanResponse(WireModel):
+    """Which controls the item page may offer (``services.catalog.item_can``)."""
+
+    title: bool
+    body: bool
+    move: bool
+    snooze: bool
+    archive: bool
+    due: bool
+    assignee: bool
+    tags: bool
+    repeat: bool
+    comments: bool
+    add_comment: bool
+    done: bool
+    undone: bool
+
+
 class ItemViewResponse(WireModel):
     """Everything the item page shows: item, rendered body, relationships, links, history."""
 
@@ -208,6 +226,7 @@ class ItemViewResponse(WireModel):
     created_by: CreatedByResponse | None
     rendered_body: str
     status: str
+    can: ItemCanResponse
 
 
 class ItemAuthorsResponse(WireModel):

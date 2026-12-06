@@ -13,6 +13,7 @@ from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.security.scope import require_scope
+from notesmcp.services.catalog import item_can
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields
@@ -342,7 +343,9 @@ async def api_item_view(
     view = await item_view(svc, item_id)
     [shown] = await serialize_rows(svc, [view["item"]])
     relationships = serialize_relationships(view["relationships"], now=svc.local_day.now())
-    return ItemViewResponse(**{**view, "item": shown, "relationships": relationships})
+    return ItemViewResponse(
+        **{**view, "item": shown, "relationships": relationships, "can": item_can(view["source"])}
+    )
 
 
 @router.post("/authors")
