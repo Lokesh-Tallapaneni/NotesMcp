@@ -15,6 +15,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_background_sync import _FakeSource, _make_service
 from tests.web.conftest import _build_aggregator
 
@@ -147,7 +148,7 @@ async def test_p3_the_briefing_does_not_load_whole_buckets_to_keep_a_few() -> No
         return rows
 
     svc.cache.find_item_rows = counting  # type: ignore[method-assign]
-    briefing = await svc.agent_context(limit=5)
+    briefing = await agent_context(svc, limit=5)
     assert len(briefing.overdue) == 5
     assert briefing.counts.overdue == 80, "the full size is still reported"
     assert loaded <= 60, f"{loaded} rows loaded to build a briefing of at most 25 items"

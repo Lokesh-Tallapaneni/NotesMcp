@@ -13,14 +13,10 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.aggregator.provider import SourceCard, SyncResult
-from notesmcp.aggregator.service import (
-    AgentContext,
-    AgentContextCounts,
-    BulkItemResult,
-    BulkResult,
-)
+from notesmcp.aggregator.service import BulkItemResult, BulkResult
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
+from notesmcp.services.agent_context import AgentContext, AgentContextCounts
 from notesmcp.web.schemas import ItemQueryRequest
 from notesmcp.web.serialization import (
     serialize_agent_context,

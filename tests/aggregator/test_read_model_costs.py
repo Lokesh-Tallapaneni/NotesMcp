@@ -10,6 +10,7 @@ import pytest
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services import recurrence
+from notesmcp.services.agent_context import agent_context
 from tests.web.conftest import _build_aggregator
 
 
@@ -51,7 +52,7 @@ async def test_the_briefing_reads_only_the_recently_done_it_shows(
         await agg.mark_done(task.id)
     buckets = await agg._views.today(done_limit=2)
     assert [i.title for i in buckets.recently_done] == ["Done 3", "Done 2"]
-    assert len((await agg.agent_context(limit=1)).recently_done) == 1
+    assert len((await agent_context(agg, limit=1)).recently_done) == 1
 
 
 @pytest.mark.parametrize("read", ["get_item", "duplicate_item", "spawn"])

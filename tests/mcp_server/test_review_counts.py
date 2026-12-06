@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator import views
+from notesmcp.services import agent_context as briefing
 from tests.mcp_server._helpers import McpToolError, make_server, make_service, mcp_call
 
 
@@ -43,7 +44,7 @@ async def test_review_refuses_a_limit_below_one() -> None:
 async def test_agent_context_counts_are_full_bucket_sizes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(views, "AGENT_CONTEXT_INBOX_CAP", 2)
+    monkeypatch.setattr(briefing, "AGENT_CONTEXT_INBOX_CAP", 2)
     server = await _server_with_tasks(5)
     out = await mcp_call(server, "get_agent_context")
     assert len(out["inbox"]) == 2 and out["counts"]["inbox"] == 5

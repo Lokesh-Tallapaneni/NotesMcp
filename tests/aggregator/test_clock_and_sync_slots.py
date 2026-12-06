@@ -14,6 +14,7 @@ from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
 from tests.aggregator.test_sync_rate_limit_floor import _Cache, _Settings
 
@@ -80,6 +81,6 @@ async def test_ages_and_the_agent_context_time_come_from_the_clock(tmp_path: Any
         )
         assert svc.clock() == _T
         assert svc._age_secs(_T - timedelta(seconds=90)) == 90
-        assert (await svc.agent_context()).generated_at == _T.isoformat()
+        assert (await agent_context(svc)).generated_at == _T.isoformat()
     finally:
         await cache.close()

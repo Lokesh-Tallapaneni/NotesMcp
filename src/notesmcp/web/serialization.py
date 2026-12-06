@@ -15,10 +15,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 
-from notesmcp.aggregator import AgentContext, BulkResult
+from notesmcp.aggregator import BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
 from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
+from notesmcp.services.agent_context import AgentContext
 from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
 from notesmcp.services.types import WriteService

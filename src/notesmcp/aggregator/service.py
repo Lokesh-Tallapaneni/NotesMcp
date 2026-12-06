@@ -23,7 +23,7 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.sync import SyncCollaborator
-from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
+from notesmcp.aggregator.views import ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
@@ -233,7 +233,7 @@ class AggregatorService:
 
     recent_activity = Delegate("_views", ViewsCollaborator.recent_activity)
 
-    agent_context = Delegate("_views", ViewsCollaborator.agent_context)
+    briefing_totals = Delegate("_views", ViewsCollaborator.briefing_totals)
 
     get_item = Delegate("_views", ViewsCollaborator.get_item)
 
@@ -386,8 +386,6 @@ class AggregatorService:
 
 __all__ = [
     "MAX_SSE_SUBSCRIBERS",
-    "AgentContext",
-    "AgentContextCounts",
     "AggregatorService",
     "BulkItemResult",
     "BulkResult",

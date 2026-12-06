@@ -12,6 +12,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.security.scope import require_scope
 from notesmcp.services import items as item_service
+from notesmcp.services.agent_context import agent_context
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import read_items
@@ -316,7 +317,7 @@ async def get_agent_context(
     compact: bool = False,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    ctx = await svc.agent_context(limit=None if limit is None else clip_limit(limit))
+    ctx = await agent_context(svc, limit=None if limit is None else clip_limit(limit))
     return await serialize_agent_context(svc, ctx, compact=compact)
 
 

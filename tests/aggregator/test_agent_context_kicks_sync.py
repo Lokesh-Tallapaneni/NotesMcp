@@ -8,6 +8,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
 
 
@@ -32,11 +33,8 @@ async def test_agent_context_kicks_stale_sources(tmp_path, monkeypatch) -> None:
             calls.append(None)
             return []
 
-        # agent_context() lives on the views collaborator and calls
-        # self._sync.kick_stale_syncs — patching svc.kick_stale_syncs
-        # (a thin proxy) does not intercept the internal call after F9.
         monkeypatch.setattr(svc._sync, "kick_stale_syncs", fake_kick)
-        await svc.agent_context()
+        await agent_context(svc)
         assert len(calls) == 1
     finally:
         await cache.close()

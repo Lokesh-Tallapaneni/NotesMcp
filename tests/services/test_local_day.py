@@ -21,6 +21,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import nav, tasks, today
+from notesmcp.services.agent_context import agent_context
 
 AFTER_IST_MIDNIGHT = datetime(2026, 11, 13, 20, 0, tzinfo=UTC)
 BEFORE_IST_MIDNIGHT = datetime(2026, 11, 13, 17, 0, tzinfo=UTC)
@@ -167,7 +168,7 @@ async def test_days_overdue_counts_local_days(make: Any) -> None:
 async def test_agent_briefing_buckets_follow_the_zone(make: Any) -> None:
     agg = await make("Asia/Kolkata", AFTER_IST_MIDNIGHT)
     await _three_plain_dates(agg)
-    briefing = await agg.agent_context()
+    briefing = await agent_context(agg)
     assert [i.title for i in briefing.overdue] == ["due13"]
     assert [i.title for i in briefing.due_today] == ["due14"]
 
