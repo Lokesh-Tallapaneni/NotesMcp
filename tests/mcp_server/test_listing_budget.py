@@ -15,7 +15,8 @@ RECORD_TOOLS = {"record_types", "find_records", "write_record", "link_record"}
 RECORD_TOOL_MAX_CHARS = 3_500
 NEW_TOOL_MAX_CHARS = 3_000
 
-# Ceiling per tool: its measured size rounded up a little; unlisted tools get NEW_TOOL_MAX_CHARS.
+# Ceiling per tool: its measured size plus about 5%; unlisted tools get NEW_TOOL_MAX_CHARS.
+# find_items, find_records, write_record and list_links grew when their response models were typed.
 TOOL_MAX_CHARS = {
     "add_comment": 1_100,
     "add_item": 3_300,
@@ -31,8 +32,8 @@ TOOL_MAX_CHARS = {
     "agent_whoami": 1_000,
     "bulk_apply": 4_200,
     "duplicate": 2_600,
-    "find_items": 7_600,
-    "find_records": 2_200,
+    "find_items": 8_100,
+    "find_records": 2_600,
     "get_comments": 1_200,
     "get_item": 6_400,
     "get_item_relationships": 3_200,
@@ -41,7 +42,7 @@ TOOL_MAX_CHARS = {
     "import_remote": 2_600,
     "item_history": 1_800,
     "link_record": 1_000,
-    "list_links": 1_900,
+    "list_links": 2_050,
     "list_projects": 1_700,
     "list_tags": 1_300,
     "manage_dependency": 1_000,
@@ -57,7 +58,7 @@ TOOL_MAX_CHARS = {
     "sync": 1_500,
     "today": 3_600,
     "update_item": 5_000,
-    "write_record": 1_300,
+    "write_record": 1_800,
 }
 
 
