@@ -341,3 +341,35 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
 
 def _sign(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def test_a_webhook_sync_joins_one_already_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "secret-value")
+    svc, _ = asyncio.run(_build_service_with_fake())
+    asked: list[dict[str, Any]] = []
+
+    async def record(name: str, **kwargs: Any) -> None:
+        asked.append({"name": name, **kwargs})
+
+    monkeypatch.setattr(svc, "sync_source", record)
+    c = TestClient(create_app(service=svc))
+    r = c.post("/webhooks/github", content=b'{"n":1}', headers={"X-GitHub-Event": "issues"})
+    assert r.status_code == 200
+    assert asked == [{"name": "github", "join_running": True}]
+
+
+async def test_joined_syncs_run_once_while_one_is_under_way() -> None:
+    svc, fake = await _build_service_with_fake()
+    release = asyncio.Event()
+    plain_sync = fake.sync
+
+    async def slow_sync(*, since: Any, identity: str | None) -> SyncResult:
+        await release.wait()
+        return await plain_sync(since=since, identity=identity)
+
+    fake.sync = slow_sync  # type: ignore[method-assign]
+    runs = [asyncio.create_task(svc.sync_source("github", join_running=True)) for _ in range(3)]
+    await asyncio.sleep(0.05)
+    release.set()
+    await asyncio.gather(*runs)
+    assert fake.sync_calls == 1

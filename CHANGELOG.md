@@ -74,6 +74,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Todoist keeps all-day and floating due dates**: picking a day sends a date, not a 00:00 time; a recurring task with no time zone ("every day at 9") keeps its wall time instead of being pinned to UTC; stopping a repeat keeps the time of day.
+- **Notion writes**: a day is written as a date, not midnight; bodies and comments longer than 2,000 characters are split into Notion's pieces instead of failing; the "database may be missing a property" hint appears only when Notion says the property does not exist, otherwise Notion's own message is shown; a status is written in the shape the property has (status or select) instead of retrying on any 400.
+- **A captured GitHub webhook body cannot be replayed under a new delivery id**: accepted bodies are remembered by hash with the delivery id, and the GitHub provider itself refuses unsigned deliveries. A burst of webhook deliveries now shares one sync instead of queueing one each.
 - **Synced HTML no longer carries script links to agents**: when Azure (or any source) HTML becomes markdown, a link or picture whose address is not http, https, mailto or relative keeps only its text, so a `javascript:` or `data:` link never reaches an MCP client as a link.
 - **An agent never misses a message written by another process**: message pages follow insertion order, so a message another stdio session or the web server wrote in the same millisecond is no longer skipped by a reader whose cursor had passed its id.
 - **`NOTESMCP_LOG_LEVEL=DEBUG` reaches the adapters and the HTTP library**: they were held at WARNING even under DEBUG; above DEBUG the parent `notesmcp.adapters` logger is quieted, which also covers modules the old list missed.

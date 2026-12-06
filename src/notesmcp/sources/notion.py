@@ -23,7 +23,7 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, time, tzinfo
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from zoneinfo import ZoneInfo
 
@@ -149,6 +149,7 @@ class NotionSource(BaseSource):
         # database when matching property types are found.
         self._assignee_prop: str = "Assignee"
         self._status_prop: str = "Status"
+        self._status_is_select = False
         self._tags_prop: str = "Tags"
         # Relation properties for hierarchy / dependencies; None = not in this database.
         self._parent_prop: str | None = None
@@ -281,7 +282,7 @@ class NotionSource(BaseSource):
         payload = {
             "properties": {
                 self._body_prop: {
-                    "rich_text": [{"type": "text", "text": {"content": body}}],
+                    "rich_text": _rich_text(body),
                 }
             }
         }
@@ -290,10 +291,13 @@ class NotionSource(BaseSource):
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None:
-        """Update the page's first date property (discovered; None to clear)."""
+        """Update the page's date property (None clears); local midnight is written as a day."""
         await self._ensure_open()
-        date_value: dict[str, Any] | None
-        date_value = {"start": due_at.isoformat()} if due_at is not None else None
+        date_value: dict[str, Any] | None = None
+        if due_at is not None:
+            local = due_at.astimezone(self._zone)
+            day = local.time() == time()
+            date_value = {"start": local.date().isoformat() if day else due_at.isoformat()}
         payload = {"properties": {self._due_prop: {"date": date_value}}}
         await self._patch_page(external_id, payload)
 
@@ -304,7 +308,7 @@ class NotionSource(BaseSource):
         await self._ensure_open()
         payload = {
             "parent": {"page_id": external_id},
-            "rich_text": [{"type": "text", "text": {"content": body}}],
+            "rich_text": _rich_text(body),
         }
         resp = await self._client.post("/v1/comments", json=payload)
         self._client.require_ok(resp, "notion comment")
@@ -341,36 +345,16 @@ class NotionSource(BaseSource):
     async def set_remote_status(
         self, *, external_id: str, external_url: str | None, status: str
     ) -> None:
-        """Set the discovered status-shaped property to a named option.
-
-        Notion has both ``status`` and ``select`` property types. Try
-        ``status`` first; only on a 400 (property-shape mismatch) fall back
-        to ``select``. Other status codes propagate immediately so genuine
-        auth / not-found / server errors aren't masked.
-        """
+        """Set the discovered status-shaped property (a ``status`` or a ``select``) to an option."""
         value = (status or "").strip()
         if not value:
             raise ValidationError(field="status", reason="status must not be empty")
         await self._ensure_open()
-        prop = self._status_prop
-        first_code = await self._raw_patch_page(
-            external_id, {"properties": {prop: {"status": {"name": value}}}}
-        )
-        if first_code < 400:
-            return
-        if first_code != 400:
-            # Real error (401/403/404/5xx). Re-issue through the canonical
-            # path so the operator sees the standard error message shape.
-            await self._patch_page(
-                external_id,
-                {"properties": {prop: {"status": {"name": value}}}},
-                hint_property=prop,
-            )
-            return
+        kind = "select" if self._status_is_select else "status"
         await self._patch_page(
             external_id,
-            {"properties": {prop: {"select": {"name": value}}}},
-            hint_property=prop,
+            {"properties": {self._status_prop: {kind: {"name": value}}}},
+            hint_property=self._status_prop,
         )
 
     async def add_remote_label(
@@ -419,17 +403,6 @@ class NotionSource(BaseSource):
         payload = {"properties": {self._done.name: self._done.value(done)}}
         await self._patch_page(external_id, payload, hint_property=self._done.name)
 
-    async def _raw_patch_page(self, external_id: str, payload: dict[str, Any]) -> int:
-        """Send a PATCH to a page and return the raw status code without raising.
-
-        Used by ``set_remote_status`` to distinguish a 400 (property-shape
-        mismatch — fallback acceptable) from any other non-2xx status (real
-        failure — must surface). Callers handle the result themselves.
-        """
-        await self._ensure_open()
-        resp = await self._client.patch(f"/v1/pages/{external_id}", json=payload)
-        return int(resp.status_code)
-
     async def _patch_page(
         self,
         external_id: str,
@@ -441,8 +414,7 @@ class NotionSource(BaseSource):
         resp = await self._client.patch(f"/v1/pages/{external_id}", json=payload)
         if resp.status_code >= 400:
             message = f"notion page update failed: {resp.status_code}"
-            # Notion returns a validation_error when a property is missing from
-            # the database schema. Surface a hint so the user knows what to fix.
+            # A missing property is a validation_error that names it; only then hint at it.
             if resp.status_code == 400 and hint_property is not None:
                 body_json: dict[str, Any] = {}
                 try:
@@ -451,9 +423,9 @@ class NotionSource(BaseSource):
                     parsed = None
                 if isinstance(parsed, dict):
                     body_json = parsed
-                code = str(body_json.get("code") or "")
                 detail = str(body_json.get("message") or "")
-                if code == "validation_error" or hint_property in detail:
+                message = f"notion page update failed: {detail or resp.status_code}"
+                if hint_property in detail and "not a property" in detail:
                     message = (
                         f"notion page update failed: database may be missing a "
                         f"{hint_property!r} property — add it to the database "
@@ -503,6 +475,10 @@ class NotionSource(BaseSource):
             if status_match == self._status_prop:
                 status_match = _discover_prop(props, "select", self._status_prop)
             self._status_prop = status_match
+            status_spec = props.get(status_match)
+            self._status_is_select = (
+                isinstance(status_spec, dict) and status_spec.get("type") == "select"
+            )
             self._tags_prop = _discover_prop(props, "multi_select", self._tags_prop)
             self._parent_prop = _relation_prop(
                 props, self._settings.notion_parent_property, "Parent item"
@@ -836,6 +812,15 @@ def _run_text(run: dict[str, Any]) -> str:
     if txt is not None:
         return str(txt)
     return str(run.get("text", {}).get("content", ""))
+
+
+_TEXT_CHUNK = 2000  # Notion refuses a text object whose content is longer
+
+
+def _rich_text(text: str) -> list[dict[str, Any]]:
+    """``text`` as rich-text objects of at most 2,000 characters each."""
+    chunks = [text[i : i + _TEXT_CHUNK] for i in range(0, len(text), _TEXT_CHUNK)] or [""]
+    return [{"type": "text", "text": {"content": chunk}} for chunk in chunks]
 
 
 def _parse_due(prop: dict[str, Any], zone: tzinfo) -> datetime | None:

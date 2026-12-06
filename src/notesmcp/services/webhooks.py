@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -122,15 +123,17 @@ async def process_webhook(
     if not agg.is_configured(source):
         raise WebhookSourceUnconfigured(f"source {source!r} unconfigured")
     await _require_secret_when_declared(agg, source)
-    delivery_id = _delivery_id(source, headers)
-    if not delivery_id:
-        return await _handle(agg, source, headers, body, None)
-    # The source verifies and applies in one call, so the same id is serialised around it.
-    lock = _delivery_locks.setdefault((source, delivery_id), asyncio.Lock())
+    # The signature covers only the body and the delivery id is the sender's, so the body's own
+    # hash is remembered too: a captured body sent again under a new or missing id is a replay.
+    keys = [f"sha256:{hashlib.sha256(body).hexdigest()}"]
+    if delivery_id := _delivery_id(source, headers):
+        keys.append(delivery_id)
+    lock = _delivery_locks.setdefault((source, keys[0]), asyncio.Lock())
     async with lock:
-        if await delivery_seen(agg, source, delivery_id):
-            return WebhookOutcome(detail="delivery id already seen", replay=True)
-        return await _handle(agg, source, headers, body, delivery_id)
+        for key in keys:
+            if await delivery_seen(agg, source, key):
+                return WebhookOutcome(detail="delivery already seen", replay=True)
+        return await _handle(agg, source, headers, body, keys)
 
 
 async def _handle(
@@ -138,15 +141,15 @@ async def _handle(
     source: str,
     headers: Mapping[str, str],
     body: bytes,
-    delivery_id: str | None,
+    keys: list[str],
 ) -> WebhookOutcome:
     result = await agg.handle_webhook_for(source, headers=dict(headers), body=body)
     if not result["accepted"]:
         raise WebhookRefused(result["detail"])
     # Only a delivery the source accepted (signature checked) is remembered, so a forged request
     # carrying a guessed id cannot make the real delivery look like a replay.
-    if delivery_id:
-        await remember_delivery(agg, source, delivery_id)
+    for key in keys:
+        await remember_delivery(agg, source, key)
     return WebhookOutcome(
         detail=result["detail"],
         triggered_sync=bool(result["triggered_sync"]),

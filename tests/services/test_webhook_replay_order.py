@@ -102,9 +102,18 @@ async def test_a_refused_delivery_lets_a_concurrent_real_one_through() -> None:
     assert isinstance(real, webhooks.WebhookOutcome) and real.replay is False
 
 
-async def test_a_delivery_with_no_id_is_always_processed() -> None:
-    for _ in range(2):
-        outcome = await webhooks.process_webhook(_agg(True), "github", headers={}, body=b"{}")
+@pytest.mark.parametrize("headers", [{}, {"x-github-delivery": "guid-2"}])
+async def test_a_captured_body_sent_again_under_a_new_or_no_id_is_a_replay(
+    headers: dict[str, str],
+) -> None:
+    await webhooks.process_webhook(_agg(True), "github", headers=HEADERS, body=b'{"n":1}')
+    again = await webhooks.process_webhook(_agg(True), "github", headers=headers, body=b'{"n":1}')
+    assert again.replay is True
+
+
+async def test_a_different_body_without_an_id_is_processed() -> None:
+    for body in (b'{"n":1}', b'{"n":2}'):
+        outcome = await webhooks.process_webhook(_agg(True), "github", headers={}, body=body)
         assert outcome.replay is False
 
 

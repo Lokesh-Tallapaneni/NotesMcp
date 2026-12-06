@@ -30,6 +30,7 @@ def _make_source(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
     settings.notion_token = "secret_test"
     settings.notion_database_id = "db-123"
+    settings.display_timezone = "Europe/Berlin"
     return NotionSource(cache=cache, settings=settings)
 
 
@@ -222,3 +223,49 @@ async def test_set_due_uses_discovered_date_property_name(cache: UnifiedCache) -
         await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=when)
     body = json.loads(route.calls.last.request.content.decode())
     assert "Deadline" in body["properties"]
+
+
+@pytest.mark.parametrize(
+    ("when", "start"),
+    [
+        (datetime(2026, 7, 5, 22, 0, tzinfo=UTC), "2026-07-06"),
+        (datetime(2026, 7, 6, 7, 30, tzinfo=UTC), "2026-07-06T07:30:00+00:00"),
+    ],
+)
+async def test_a_day_due_is_written_as_a_date(
+    cache: UnifiedCache, when: datetime, start: str
+) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=when)
+    assert json.loads(route.calls.last.request.content)["properties"]["Due"]["date"] == {
+        "start": start
+    }
+
+
+async def test_a_validation_error_that_does_not_name_the_property_keeps_notions_words(
+    cache: UnifiedCache,
+) -> None:
+    src = _make_source(cache)
+    too_long = {
+        "code": "validation_error",
+        "message": "body.properties.Body.rich_text[0] is too long.",
+    }
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json=too_long))
+        with pytest.raises(AdapterError, match="is too long") as ei:
+            await src.set_body(external_id=_PAGE_ID, external_url=None, body="hi")
+    assert "missing" not in str(ei.value)
+
+
+async def test_a_long_body_is_split_into_2000_character_pieces(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_body(external_id=_PAGE_ID, external_url=None, body="x" * 4500)
+    sent = json.loads(route.calls.last.request.content)["properties"]["Body"]["rich_text"]
+    assert [len(r["text"]["content"]) for r in sent] == [2000, 2000, 500]

@@ -232,27 +232,22 @@ class GitHubSource(BaseSource):
         # Header lookups are case-insensitive in webhook payloads but the
         # Mapping handed in may be a plain dict from a TestClient; normalise.
         lookup = {k.lower(): v for k, v in headers.items()}
-        if secret:
-            signature = lookup.get("x-hub-signature-256", "")
-            digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-            expected = f"sha256={digest}"
-            # Bytes, not str: compare_digest raises TypeError on a non-ASCII str.
-            if not hmac.compare_digest(signature.encode("utf-8"), expected.encode("ascii")):
-                return WebhookResult(
-                    accepted=False,
-                    triggered_sync=False,
-                    changed_item_ids=[],
-                    detail="signature verification failed",
-                )
-        else:
-            logger.warning(
-                "github_webhook_unsigned",
-                extra={
-                    "tool": "github_webhook",
-                    "hint": (
-                        "configure NOTESMCP_GITHUB_WEBHOOK_SECRET to verify webhook signatures"
-                    ),
-                },
+        if not secret:
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail="webhook secret not configured; unsigned deliveries are refused",
+            )
+        signature = lookup.get("x-hub-signature-256", "")
+        digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+        # Bytes, not str: compare_digest raises TypeError on a non-ASCII str.
+        if not hmac.compare_digest(signature.encode("utf-8"), f"sha256={digest}".encode("ascii")):
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail="signature verification failed",
             )
 
         event = lookup.get("x-github-event", "")
@@ -287,8 +282,7 @@ class GitHubSource(BaseSource):
             )
         external_id = f"{full_name}#{number}"
         action = payload.get("action") if isinstance(payload.get("action"), str) else "<unknown>"
-        # Only a signed delivery may delete: an unsigned one could be anyone's.
-        if secret and event == "issues" and action in _GONE_ACTIONS:
+        if event == "issues" and action in _GONE_ACTIONS:
             await remove_reported_deleted(self._cache, source="github", external_ids=[external_id])
             return WebhookResult(
                 accepted=True,

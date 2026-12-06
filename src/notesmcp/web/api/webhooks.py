@@ -48,7 +48,7 @@ async def webhook_receiver(
         # Acknowledge so the provider stops retrying.
         return JSONResponse({"code": "webhook_replay", "message": outcome.detail}, status_code=200)
     if outcome.triggered_sync:
-        _spawn_bg(request.app, agg.sync_source(source))
+        _spawn_bg(request.app, agg.sync_source(source, join_running=True))
         await agg.publish_event(
             {"type": "source_webhook", "source": source, "changed": outcome.changed_item_ids}
         )

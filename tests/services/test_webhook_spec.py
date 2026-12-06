@@ -81,8 +81,8 @@ async def test_a_fake_providers_delivery_header_is_used_for_replays(cache: Unifi
 async def test_another_providers_header_is_not_a_delivery_id(cache: UnifiedCache) -> None:
     agg = _agg(cache, "s3cret")
     headers = {"x-github-delivery": "d-2"}
-    await webhooks.process_webhook(agg, "fakehook", headers=headers, body=b"{}")
-    again = await webhooks.process_webhook(agg, "fakehook", headers=headers, body=b"{}")
+    await webhooks.process_webhook(agg, "fakehook", headers=headers, body=b'{"n":1}')
+    again = await webhooks.process_webhook(agg, "fakehook", headers=headers, body=b'{"n":2}')
     assert again.replay is False
 
 

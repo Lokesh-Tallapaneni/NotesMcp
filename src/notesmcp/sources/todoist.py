@@ -280,7 +280,7 @@ class TodoistSource(BaseSource):
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None:
-        """Update the Todoist task's due_datetime (None to clear).
+        """Update the Todoist task's due (None clears it); local midnight is sent as a day.
 
         A recurring task keeps its recurrence: the new date goes with the task's own
         recurrence string through the sync API's ``item_update``. Clearing uses the documented
@@ -292,14 +292,21 @@ class TodoistSource(BaseSource):
             due = (await self._fetch_task(external_id)).get("due")
             if isinstance(due, dict) and due.get("is_recurring") and due.get("string"):
                 new_due: dict[str, Any] = {
-                    "date": due_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "date": _recurring_due_date(
+                        due_at, self._zone, floating=not due.get("timezone")
+                    ),
                     "string": due["string"],
                 }
                 if due.get("lang"):
                     new_due["lang"] = due["lang"]
                 await self._run_command("item_update", {"id": external_id, "due": new_due})
                 return
-            payload = {"due_datetime": due_at.isoformat()}
+            local = due_at.astimezone(self._zone)
+            payload = (
+                {"due_date": local.date().isoformat()}
+                if local.time() == time()
+                else {"due_datetime": due_at.isoformat()}
+            )
         else:
             payload = {"due_date": None, "due_datetime": None, "due_string": None}
         resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}", json=payload)
@@ -337,7 +344,7 @@ class TodoistSource(BaseSource):
         if not (isinstance(due, dict) and due.get("is_recurring") and due.get("date")):
             return
         await self._run_command(
-            "item_update", {"id": external_id, "due": {"date": str(due["date"])[:10]}}
+            "item_update", {"id": external_id, "due": {"date": str(due["date"])}}
         )
 
     async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
@@ -589,6 +596,16 @@ def _due_at(task: dict[str, Any], zone: ZoneInfo) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=_due_zone(due, zone))
     return parsed.astimezone(UTC)
+
+
+def _recurring_due_date(due_at: datetime, zone: ZoneInfo, *, floating: bool) -> str:
+    """The inverse of ``_due_at``: local midnight is a day, a floating due stays wall time."""
+    local = due_at.astimezone(zone)
+    if local.time() == time():
+        return local.date().isoformat()
+    if floating:
+        return local.strftime("%Y-%m-%dT%H:%M:%S")
+    return due_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _due_zone(due: dict[str, Any], default: ZoneInfo) -> ZoneInfo:

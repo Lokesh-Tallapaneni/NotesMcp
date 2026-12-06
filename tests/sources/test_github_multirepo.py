@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 
 import pytest
@@ -9,6 +11,10 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github import GitHubSource
+
+
+def _sign(secret: str, body: bytes) -> str:
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
 def _issue(number: int, html_url: str, title: str) -> dict[str, object]:
@@ -70,7 +76,11 @@ async def test_handle_webhook_emits_composite_external_id(cache: UnifiedCache) -
     }
     body = json.dumps(payload).encode()
     headers = {"X-GitHub-Event": "issues"}
-    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    result = await src.handle_webhook(
+        headers={**headers, "X-Hub-Signature-256": _sign("s3cret", body)},
+        body=body,
+        secret="s3cret",
+    )
     assert result["accepted"] is True
     assert result["triggered_sync"] is True
     assert result["changed_item_ids"] == ["acme/foo#42"]
@@ -82,7 +92,11 @@ async def test_handle_webhook_missing_repository_is_rejected(cache: UnifiedCache
     payload = {"action": "opened", "issue": {"number": 42}}
     body = json.dumps(payload).encode()
     headers = {"X-GitHub-Event": "issues"}
-    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    result = await src.handle_webhook(
+        headers={**headers, "X-Hub-Signature-256": _sign("s3cret", body)},
+        body=body,
+        secret="s3cret",
+    )
     assert result["accepted"] is True
     assert result["triggered_sync"] is False
     assert result["changed_item_ids"] == []
