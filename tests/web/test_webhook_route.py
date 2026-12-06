@@ -139,7 +139,7 @@ def test_webhook_unconfigured_source_503() -> None:
 
 def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) -> None:
     # Real GitHub source path: drive end-to-end with a wrong signature.
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     async def _build_real() -> tuple[AggregatorService, GitHubSource]:
         cache = UnifiedCache(path=":memory:")
@@ -260,7 +260,7 @@ def test_webhook_underreported_content_length_still_rejected() -> None:
 
 def test_webhook_missing_secret_returns_503() -> None:
     """A source whose schema declares webhook_secret must refuse webhooks until it's set."""
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     async def _build_real() -> AggregatorService:
         cache = UnifiedCache(path=":memory:")
@@ -299,7 +299,7 @@ def test_webhook_missing_secret_returns_503() -> None:
 
 def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
     """An empty webhook_secret env var is treated the same as missing."""
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "")
 

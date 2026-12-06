@@ -136,7 +136,7 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
 
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     loop_thread = threading.get_ident()
     built_on: list[int] = []

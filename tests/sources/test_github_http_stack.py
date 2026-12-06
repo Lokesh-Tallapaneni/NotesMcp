@@ -14,7 +14,7 @@ from notesmcp.adapters._http_base import shared_tls_context
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
 
 _API = "https://api.github.com"
 _URL = "https://github.com/acme/r/issues/1"

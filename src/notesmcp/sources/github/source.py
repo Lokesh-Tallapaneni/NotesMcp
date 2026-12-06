@@ -21,7 +21,6 @@ import httpx
 from pydantic import SecretStr
 
 from notesmcp.adapters._http_errors import extract_error_message
-from notesmcp.adapters.github.client import GitHubClient
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
@@ -46,10 +45,11 @@ from notesmcp.providers.kit import (
 )
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.registry.builtins import GITHUB_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
+from notesmcp.sources.github.client import GitHubClient
+from notesmcp.sources.github.spec import GITHUB_SPEC
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

@@ -7,7 +7,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
 
 
 def test_github_schema_fields() -> None:

@@ -10,8 +10,8 @@ import pytest
 import respx
 
 from notesmcp.adapters._http_base import HttpClientBase
-from notesmcp.adapters.github.client import GitHubClient
 from notesmcp.core.errors import AdapterError
+from notesmcp.sources.github.client import GitHubClient
 
 _BASE = "https://example.test"
 _T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)

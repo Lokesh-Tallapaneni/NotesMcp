@@ -2,8 +2,8 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters.github.client import GitHubClient
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.github.client import GitHubClient
 
 
 async def test_open_does_auth_probe_against_repo() -> None:

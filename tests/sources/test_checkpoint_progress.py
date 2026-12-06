@@ -13,7 +13,7 @@ from httpx import Request, Response
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources._budget import Checkpoint
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.notion import NotionSource
 
 _BASE = datetime(2026, 1, 1, tzinfo=UTC)

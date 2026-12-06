@@ -7,7 +7,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource, _closing_refs, _parent_ref
+from notesmcp.sources.github.source import GitHubSource, _closing_refs, _parent_ref
 
 
 def _issue(number: int, **extra: object) -> dict[str, object]:

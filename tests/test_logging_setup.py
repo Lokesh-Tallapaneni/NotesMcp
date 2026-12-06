@@ -171,7 +171,7 @@ def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatc
     assert "secret123" not in sink.getvalue()
 
 
-ADAPTER_MODULES = ["notesmcp.adapters.github", "notesmcp.adapters.blob.s3_store", "httpx"]
+ADAPTER_MODULES = ["notesmcp.sources.github", "notesmcp.adapters.blob.s3_store", "httpx"]
 
 
 @pytest.mark.parametrize("name", ADAPTER_MODULES)

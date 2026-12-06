@@ -12,7 +12,7 @@ from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
 
 
 def _issue(number: int) -> dict[str, object]:

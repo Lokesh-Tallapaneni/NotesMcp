@@ -89,7 +89,7 @@ async def test_manual_sync_proceeds_when_at_or_above_floor(tmp_path) -> None:  #
 @pytest.mark.asyncio
 async def test_github_source_sync_refused_by_floor_makes_no_http(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """When AggregatorService refuses the sync, the GitHub source does no HTTP."""
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()

@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
 
 _API = "https://api.github.com"
 

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from notesmcp.adapters.github.client import GitHubClient, github_auth_headers, parse_next_link
+from notesmcp.sources.github.client import GitHubClient, github_auth_headers, parse_next_link
 
 
 def _recorded(headers: dict[str, str]) -> tuple[int | None, datetime | None]:
