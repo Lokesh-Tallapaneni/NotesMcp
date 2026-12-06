@@ -133,6 +133,20 @@ def stop_background_logging() -> None:
         _listener = None
 
 
+def adapter_logger_names() -> tuple[str, ...]:
+    """Adapter loggers kept at WARNING or above: every remote provider and family, and Postgres."""
+    from notesmcp.core.models import LOCAL_SOURCE
+    from notesmcp.registry import lookup
+
+    groups = dict.fromkeys(
+        group
+        for name in lookup.names()
+        if name != LOCAL_SOURCE
+        for group in (name, lookup.family(name))
+    )
+    return (*(f"notesmcp.adapters.{g}" for g in groups), "notesmcp.adapters.postgres")
+
+
 def configure_logging(
     *, level: str = "INFO", fmt: Literal["text", "json"] = "text", background: bool = False
 ) -> None:
@@ -164,18 +178,8 @@ def configure_logging(
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler
-    # Derive adapter loggers from the SourceName enum + local-storage
-    # backends. Adding a new source means adding one enum member, not
-    # remembering to update this tuple.
-    from notesmcp.core.models import SourceName
-
-    _adapter_loggers = (
-        *(f"notesmcp.adapters.{m.value}" for m in SourceName if m is not SourceName.LOCAL),
-        "notesmcp.adapters.postgres",
-        "notesmcp.adapters.blob",
-    )
     quiet_loggers = (
-        *_adapter_loggers,
+        *adapter_logger_names(),
         "psycopg",
         "psycopg.pool",
         "httpx",

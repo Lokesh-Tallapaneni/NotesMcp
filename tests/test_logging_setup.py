@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -168,3 +169,30 @@ def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatc
     logging.getLogger("notesmcp.test").info("GET /ws?token=nmcp_abc.secret123 done")
     stop_background_logging()
     assert "secret123" not in sink.getvalue()
+
+
+_OLD_ADAPTER_LOGGERS = {
+    *(f"notesmcp.adapters.{n}" for n in ("github", "notion", "azure", "todoist")),
+    *(f"notesmcp.adapters.{n}" for n in ("dropbox", "s3", "gdrive")),
+    "notesmcp.adapters.postgres",
+    "notesmcp.adapters.blob",
+}
+
+
+def test_adapter_loggers_come_from_the_registry() -> None:
+    from notesmcp.logging_setup import adapter_logger_names
+
+    assert set(adapter_logger_names()) == _OLD_ADAPTER_LOGGERS
+
+
+@pytest.mark.parametrize("name", sorted(_OLD_ADAPTER_LOGGERS))
+def test_adapter_loggers_are_quieted_to_warning(name: str) -> None:
+    configure_logging(level="DEBUG", fmt="text")
+    assert logging.getLogger(name).level == logging.WARNING
+
+
+def test_logging_setup_does_not_name_sources() -> None:
+    import notesmcp.logging_setup as module
+
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    assert "SourceName" not in source
