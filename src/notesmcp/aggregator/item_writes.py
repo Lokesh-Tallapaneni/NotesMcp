@@ -199,7 +199,7 @@ class ItemWrites(WriteBase):
         for tid in tag_ids:
             await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
         row = await self._read_back(str(new_id), "immediately after create")
-        await self.refresh_wikilinks(str(new_id), body)
+        await self._body_changed(str(new_id), body, op="add_item", source=LOCAL_SOURCE)
         item = row_to_item(row)
         return replace_tag_ids(item, tag_ids)
 
@@ -254,7 +254,7 @@ class ItemWrites(WriteBase):
 
         updated = await self._edit_local(iid, expected_updated_at, build, op="update_item")
         if body is not None:
-            await self.refresh_wikilinks(iid, body)
+            await self._body_changed(iid, body, op="update_item", source=LOCAL_SOURCE)
         return await self._enrich(row_to_item(updated))
 
     async def archive_item(

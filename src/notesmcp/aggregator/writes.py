@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import timedelta, tzinfo
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,7 @@ from notesmcp.aggregator.overlay_writes import OverlayWrites
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.core.clock import Clock
+from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import guard_methods
 
@@ -59,6 +61,7 @@ class WritesCollaborator(
         locks: LockRegistry,
         sync: SyncCollaborator,
         idempotency_ttl: timedelta,
+        body_hooks: Callable[[BodyChanged], Awaitable[None]],
     ) -> None:
         self._cache = cache
         self._sources = sources
@@ -67,6 +70,7 @@ class WritesCollaborator(
         self._locks = locks
         self._sync = sync
         self._idempotency_ttl = idempotency_ttl
+        self._body_hooks = body_hooks
         # Checking a project name and writing it must not interleave with another such pair.
         self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()

@@ -101,6 +101,7 @@ class AggregatorService:
             locks=self._locks,
             sync=self._sync,
             idempotency_ttl=timedelta(days=settings.idempotency_ttl_days),
+            body_hooks=self._hooks.run_inline,
         )
         self._views = ViewsCollaborator(
             cache=cache,

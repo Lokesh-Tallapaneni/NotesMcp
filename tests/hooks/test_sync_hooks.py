@@ -1,4 +1,4 @@
-"""Sync hooks: what a sync changed reaches History, live updates and wikilinks, after it."""
+"""Hooks: a sync reaches History, live updates and wikilinks; source and body events."""
 
 from __future__ import annotations
 
@@ -160,7 +160,14 @@ async def test_an_edit_undone_in_the_same_window_leaves_no_diff(cache: UnifiedCa
 
 def test_the_built_in_hooks_are_found_by_scanning_and_are_on() -> None:
     specs = {spec.name: spec for spec in discover_hooks()}
-    assert set(specs) >= {"assigned_delta", "ui_refresh", "upstream_history", "wikilinks"}
+    assert set(specs) >= {
+        "assigned_delta",
+        "ui_refresh",
+        "upstream_history",
+        "wikilinks",
+        "wikilinks_on_write",
+        "sync_on_connect",
+    }
     assert all(spec.default_enabled for spec in specs.values())
 
 
@@ -422,3 +429,39 @@ async def test_a_requested_source_syncs_on_the_next_tick_even_when_fresh(
     assert source.syncs == 1
     await loop._tick()
     assert source.syncs == 1
+
+
+# --- a body written through this server ----------------------------------------------------------
+
+
+async def test_a_written_body_has_its_wikilinks_when_the_write_returns(
+    cache: UnifiedCache,
+) -> None:
+    svc = _service(cache, _Upstream(cache, []))
+    await svc.add_item(title="Budget")
+    note = await svc.add_item(title="Trip", body="See [[Budget]].")
+    links = await svc.list_links(str(note.id))
+    assert [link["item_title"] for link in links["outgoing"]] == ["Budget"]
+    await svc.update_item(note.id, body="Nothing linked now.")
+    assert (await svc.list_links(str(note.id)))["outgoing"] == []
+
+
+async def test_a_failing_body_hook_is_logged_and_the_write_still_returns(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _service(cache, _Upstream(cache, []))
+
+    async def broken(item_id: str, body: str) -> None:
+        raise RuntimeError("index unavailable")
+
+    monkeypatch.setattr(svc._writes, "refresh_wikilinks", broken)
+    note = await svc.add_item(title="Trip", body="See [[Budget]].")
+    assert (await cache.get_item_row(str(note.id))) is not None
+    assert dict(svc._hooks.failures) == {"wikilinks_on_write": 1}
+
+
+async def test_switching_off_the_write_hook_stops_links_from_edits(cache: UnifiedCache) -> None:
+    svc = _service(cache, _Upstream(cache, []), hooks_disabled="wikilinks_on_write")
+    await svc.add_item(title="Budget")
+    note = await svc.add_item(title="Trip", body="See [[Budget]].")
+    assert (await svc.list_links(str(note.id)))["outgoing"] == []

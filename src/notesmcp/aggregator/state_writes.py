@@ -53,7 +53,7 @@ class StateWrites(WriteBase):
             remote_kwargs={"body": body},
             expected_updated_at=expected_updated_at,
         )
-        await self.refresh_wikilinks(str(item_id), body)
+        await self._body_changed(str(item_id), body, op="set_body", source=item.source)
         return item
 
     async def mark_done(

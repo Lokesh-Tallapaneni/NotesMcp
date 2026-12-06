@@ -2,6 +2,7 @@
 
 from notesmcp.core.sync_changes import SyncChanges
 from notesmcp.hooks.contract import (
+    BodyChanged,
     HookContext,
     HookSpec,
     JobContext,
@@ -10,11 +11,13 @@ from notesmcp.hooks.contract import (
     SourceChanged,
     SyncFinished,
     every,
+    on_body_changed,
     on_source,
     on_sync,
 )
 
 __all__ = [
+    "BodyChanged",
     "HookContext",
     "HookSpec",
     "JobContext",
@@ -24,6 +27,7 @@ __all__ = [
     "SyncChanges",
     "SyncFinished",
     "every",
+    "on_body_changed",
     "on_source",
     "on_sync",
 ]

@@ -11,7 +11,7 @@ from typing import Any, Literal
 from notesmcp.core.sync_changes import SyncChanges
 from notesmcp.providers.contract import SyncOutcome
 
-EventName = Literal["sync.finished", "source.connected", "source.disconnected"]
+EventName = Literal["sync.finished", "source.connected", "source.disconnected", "item.body_changed"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +41,22 @@ class SourceChanged:
         return "source.connected" if self.connected else "source.disconnected"
 
 
-HookEvent = SyncFinished | SourceChanged
+@dataclass(frozen=True, slots=True)
+class BodyChanged:
+    """A write through this server set an item's body; its hooks finish before the write returns."""
+
+    item_id: str
+    source: str
+    op: str
+    body: str
+    at: datetime
+
+    @property
+    def name(self) -> EventName:
+        return "item.body_changed"
+
+
+HookEvent = SyncFinished | SourceChanged | BodyChanged
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +82,7 @@ class HookContext:
 
 HookRun = Callable[[SyncFinished, HookContext], Awaitable[None]]
 SourceHookRun = Callable[[SourceChanged, HookContext], Awaitable[None]]
+BodyHookRun = Callable[[BodyChanged, HookContext], Awaitable[None]]
 
 
 def _finished_ok(event: SyncFinished) -> bool:
@@ -214,7 +230,38 @@ def on_source(
     return declare
 
 
+def on_body_changed(
+    *,
+    name: str,
+    sources: frozenset[str] | Literal["*"] = "*",
+    timeout_secs: float = 10.0,
+    order: int = 100,
+    default_enabled: bool = False,
+) -> Callable[[BodyHookRun], HookSpec]:
+    """Declare a hook run inside a write that set an item's body, before the write returns.
+
+    It delays the write by its own run, so it must be quick; a failure or a timeout is logged
+    and never fails the write, which is already stored.
+    """
+
+    def declare(run: BodyHookRun) -> HookSpec:
+        return HookSpec(
+            name=name,
+            event="item.body_changed",
+            run=run,
+            sources=sources,
+            when=_always,
+            timeout_secs=timeout_secs,
+            order=order,
+            default_enabled=default_enabled,
+        )
+
+    return declare
+
+
 __all__ = [
+    "BodyChanged",
+    "BodyHookRun",
     "EventName",
     "HookContext",
     "HookEvent",
@@ -228,6 +275,7 @@ __all__ = [
     "SourceHookRun",
     "SyncFinished",
     "every",
+    "on_body_changed",
     "on_source",
     "on_sync",
 ]

@@ -39,6 +39,7 @@ from notesmcp.core.models import (
     Tag,
     is_local,
 )
+from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.registry import lookup as registry
 from notesmcp.registry.spec import REMOTE_WRITES, VERB_CAPABILITY
@@ -104,10 +105,11 @@ class WriteBase(WriteGate):
     _project_names: asyncio.Lock
     _review_lock: asyncio.Lock
     _spawn_locks: KeyedLocks
+    # The body-changed hooks (wikilinks among them), run before the write returns.
+    _body_hooks: Callable[[BodyChanged], Awaitable[None]]
 
-    if TYPE_CHECKING:  # from LinkWrites: a body edit records its [[wikilinks]]
-
-        async def refresh_wikilinks(self, item_id: str, body: str) -> None: ...
+    async def _body_changed(self, item_id: str, body: str, *, op: str, source: str) -> None:
+        await self._body_hooks(BodyChanged(item_id, source, op, body, self._clock()))
 
     async def _write_local_row(self, merged: dict[str, Any]) -> None:
         """Persist an existing local row using the merged dict."""
