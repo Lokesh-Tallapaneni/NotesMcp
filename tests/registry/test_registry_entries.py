@@ -76,7 +76,8 @@ def test_importing_the_view_loads_no_provider_module() -> None:
 
 
 def test_each_source_class_is_named_after_its_spec() -> None:
-    assert {entry.name: entry.cls.name for entry in ENTRIES} == {name: name for name in IDS}
+    # Blob sources name themselves per instance, so only a class-level name is compared.
+    assert {e.name: getattr(e.cls, "name", e.name) for e in ENTRIES} == {name: name for name in IDS}
 
 
 def test_the_blob_family_is_registered() -> None:

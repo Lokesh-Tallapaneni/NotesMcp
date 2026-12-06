@@ -57,7 +57,8 @@ def test_the_names_are_todays_registry_in_order() -> None:
         "s3",
         "gdrive",
     )
-    assert all(lookup.load_source_class(n).name == n for n in lookup.names())
+    # Blob sources name themselves per instance; every class-level name is its spec's.
+    assert all(getattr(lookup.load_source_class(n), "name", n) == n for n in lookup.names())
 
 
 def test_the_baseline_covers_every_remote_spec() -> None:
