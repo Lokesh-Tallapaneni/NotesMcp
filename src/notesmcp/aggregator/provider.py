@@ -25,6 +25,8 @@ SourceName = str  # narrow later if needed; kept as a str alias here for
 HealthLight = Literal["green", "amber", "red", "grey"]
 # The state word each non-green light reports; every other light is "ok".
 HEALTH_STATE: dict[str, str] = {"red": "failing", "amber": "stale"}
+# Every state word ``SourceCard.state`` can report; pages are told the list so none is shown as ok.
+SOURCE_STATES: tuple[str, ...] = ("ok", "stale", "failing", "never_synced", "not_configured")
 # "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
 SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "not_configured"]
 
@@ -231,6 +233,7 @@ class WebhookAcceptingSource(Protocol):
 __all__ = [
     "HEALTH_STATE",
     "LOCAL_SOURCE",
+    "SOURCE_STATES",
     "Comment",
     "CommentReadableSource",
     "HealthCheck",

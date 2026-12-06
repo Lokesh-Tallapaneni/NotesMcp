@@ -67,7 +67,7 @@
     });
   }
 
-  function movable(i) { return i.source === "local"; }
+  function movable(i) { return NM.can(i, "due"); }
   function chip(i) {
     var drag = movable(i) ? ' draggable="true"' : "";
     var tip = movable(i) ? NM.plainTitle(i.title) : NM.plainTitle(i.title) + " (synced: change its date at the source)";

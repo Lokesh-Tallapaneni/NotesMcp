@@ -84,9 +84,9 @@ _REMOTE_EDITS = frozenset(
 
 LOCAL_SPEC = ProviderSpec(
     name="local",
-    title="Local",
+    title="Local notes",
     display=Display(short_code="MD"),
-    credentials=CredentialSchema(source="local", title="Local", fields=()),
+    credentials=CredentialSchema(source="local", title="Local notes", fields=()),
     load_source=load_local,
     sync=SyncPolicy(stale_secs=0, ratelimit_floor=0),
 )

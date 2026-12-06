@@ -86,7 +86,15 @@ def test_nav_routes_name_their_fields(spec: dict[str, Any]) -> None:
     counts = response_schema(spec, "/api/v1/nav/counts", "get")
     assert set(fields(spec, counts)) == NAV_FIELDS
     source = fields(spec, list_item(spec, fields(spec, counts)["sources"]))
-    assert set(source) == {"name", "state", "last_sync_age_secs", "is_remote"}
+    assert set(source) == {
+        "name",
+        "state",
+        "last_sync_age_secs",
+        "is_remote",
+        "title",
+        "short_code",
+        "hide_ref",
+    }
     about = response_schema(spec, "/api/v1/nav/about", "get")
     assert set(fields(spec, about)) == {"release", "notes"}
 

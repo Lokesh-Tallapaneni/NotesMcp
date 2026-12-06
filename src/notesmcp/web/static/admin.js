@@ -199,10 +199,9 @@
     var d = r[0], rules = r[1], rows = d.sources;
     var need = rows.filter(function (s) { return s.is_remote && s.state !== "ok"; });
     $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
-    var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NM.srcName(s.name)) + (s.state === "not_configured" ? " was added but never set up." : s.state === "failing" ? " stopped syncing." : s.state === "never_synced" ? " has not synced yet." : " data is old."); }).join(" ") + "</div></div>" : "";
+    var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NM.srcName(s.name) + NM.sourceState(s).attention); }).join(" ") + "</div></div>" : "";
     var table = '<table class="grid"><thead><tr><th>Source</th><th>State</th><th>Last good sync</th><th>Last attempt</th><th></th></tr></thead><tbody>' + rows.map(function (s) {
-      var shape = s.state === "not_configured" ? "placeholder" : s.state === "failing" ? "overdue" : s.state === "stale" || s.state === "never_synced" ? "waiting" : s.is_remote ? "done" : "open";
-      var state = s.state === "not_configured" ? "Needs setup" : s.state === "failing" ? "Sync failing" : s.state === "stale" ? "Stale" : s.state === "never_synced" ? "Not synced yet" : s.is_remote ? "Healthy" : "Local";
+      var words = NM.sourceState(s), shape = words.shape, state = NM.esc(words.label);
       var color = shape === "overdue" ? "due-over" : shape === "waiting" || shape === "placeholder" ? "due-wait" : "";
       var good = s.state === "not_configured" ? "Never" : s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min ago" : s.is_remote ? "Never" : "Live";
       var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";

@@ -44,6 +44,7 @@ from notesmcp.security.api_key_middleware import (
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services.catalog import source_catalog_json
 from notesmcp.services.sources import health_report
 from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
@@ -242,6 +243,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
+        context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
         if request is not None and "csrf_token" not in context:
             from notesmcp.security.settings_auth import current_csrf_token

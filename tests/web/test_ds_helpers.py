@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from notesmcp.registry import lookup
+from notesmcp.services.catalog import source_catalog_json
 from tests.web import shared_client
 
 DS = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "ds.js"
@@ -22,10 +24,16 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 HARNESS = Path(__file__).with_name("ds_harness.js")
 
 
-def run_ds(expression: str, body: dict[str, str] | None = None) -> Any:
+def run_ds(
+    expression: str,
+    body: dict[str, str] | None = None,
+    meta: dict[str, str] | None = None,
+    extra: tuple[str, ...] = (),
+) -> Any:
     """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON.
 
-    ``body`` sets attributes on <body> before ds.js loads (as the server renders them).
+    ``body`` sets attributes on <body> before ds.js loads (as the server renders them); ``meta``
+    is the shell's meta elements by name, by default the source catalog the server renders.
     """
     done = subprocess.run(
         ["node", str(HARNESS)],
@@ -34,6 +42,10 @@ def run_ds(expression: str, body: dict[str, str] | None = None) -> Any:
             "DS_PATH": str(DS),
             "DS_EXPR": expression,
             "DS_BODY_ATTRS": json.dumps(body or {}),
+            "DS_EXTRA": "|".join(str(DS.parent / name) for name in extra),
+            "DS_META": json.dumps(
+                {"source-catalog": source_catalog_json()} if meta is None else meta
+            ),
         },
         capture_output=True,
         text=True,
@@ -389,7 +401,7 @@ def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
 
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
     actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
-    assert "NM.eachLimited(res.ok," in actions and "Promise.all(ids.map" not in actions
+    assert "NM.eachLimited(undoable," in actions and "Promise.all(ids.map" not in actions
 
 
 # --- row declutter: source chips, tags, titles, change sentences --------------------------------
@@ -824,22 +836,90 @@ def test_no_page_hand_writes_its_own_typing_check() -> None:
     assert offenders == ["ds.js:" + offenders[0].split(":")[1]], offenders
 
 
-@pytest.mark.parametrize(
-    ("source", "label", "code"),
-    [
-        ("gdrive", "Google Drive", "GD"),
-        ("dropbox", "Dropbox", "DB"),
-        ("s3", "Amazon S3", "S3"),
-        ("github", "GitHub", "GH"),
-        ("local", "Local notes", "MD"),
-    ],
-)
-def test_every_source_has_one_name_and_one_short_code(source: str, label: str, code: str) -> None:
-    assert run_ds(f"[NM.srcName('{source}'), NM.SOURCE_NAMES['{source}'] || 'Local notes']") == [
-        label,
-        label,
-    ]
-    assert run_ds(f"NM.srcCode('{source}')") == code
+def test_every_source_takes_its_name_and_short_code_from_the_catalog() -> None:
+    names = [entry.name for entry in lookup.catalog()]
+    shown = run_ds(
+        f"{json.dumps(names)}.map(function (n) {{ return [NM.srcName(n), NM.srcCode(n)]; }})"
+    )
+    assert shown == [[entry.title, entry.short_code] for entry in lookup.catalog()]
+
+
+def test_the_local_source_reads_as_local_notes() -> None:
+    assert run_ds("NM.srcName('local')") == "Local notes"
+
+
+def test_a_ref_is_hidden_exactly_for_the_providers_the_catalog_says() -> None:
+    names = [entry.name for entry in lookup.catalog()]
+    tags = run_ds(
+        f"{json.dumps(names)}.map(function (n) {{ return NM.srcTag(n, 'R-12'); }})",
+        {"data-sources": "local,github"},
+    )
+    assert [("R-12" not in tag) for tag in tags] == [entry.hide_ref for entry in lookup.catalog()]
+
+
+def test_without_the_catalog_a_source_is_its_raw_name_and_nothing_throws() -> None:
+    out = run_ds(
+        "[NM.srcName('github'), NM.srcCode('github'), NM.srcTag('github', '#1'), NM.sourceState({ name: 'github', state: 'ok', is_remote: true }).label]",
+        {"data-sources": "local,github"},
+        meta={},
+    )
+    assert out[0] == "github" and out[1] == "GI"
+    assert 'aria-label="github"' in out[2]
+    assert out[3] == "Healthy"
+
+
+def test_a_broken_catalog_is_the_same_as_none() -> None:
+    assert run_ds("NM.srcName('github')", meta={"source-catalog": "{not json"}) == "github"
+
+
+def test_an_unknown_provider_from_a_registered_plugin_shows_its_catalog_title() -> None:
+    catalog = json.loads(source_catalog_json())
+    catalog["providers"].append(
+        {
+            "name": "fakeone",
+            "title": "Fake One",
+            "short_code": "FK",
+            "hide_ref": False,
+            "capabilities": [],
+            "family": None,
+        }
+    )
+    out = run_ds(
+        "[NM.srcName('fakeone'), NM.srcCode('fakeone')]",
+        meta={"source-catalog": json.dumps(catalog)},
+    )
+    assert out == ["Fake One", "FK"]
+
+
+@pytest.mark.parametrize("state", json.loads(source_catalog_json())["states"])
+def test_every_state_the_server_reports_has_its_own_words(state: str) -> None:
+    words = run_ds(f"NM.sourceState({{ name: 'github', state: '{state}', is_remote: true }})")
+    assert words["known"] is True
+    assert (words["label"] == "Healthy") is (state == "ok")
+
+
+def test_a_state_the_page_does_not_know_is_never_shown_as_healthy() -> None:
+    catalog = json.loads(source_catalog_json())
+    catalog["states"].append("paused")
+    words = run_ds(
+        "NM.sourceState({ name: 'github', state: 'paused', is_remote: true })",
+        meta={"source-catalog": json.dumps(catalog)},
+    )
+    assert words["known"] is False
+    assert words["label"] == "Paused" and words["shape"] == "waiting"
+
+
+def test_the_local_source_in_good_order_reads_as_local() -> None:
+    assert (
+        run_ds("NM.sourceState({ name: 'local', state: 'ok', is_remote: false }).label") == "Local"
+    )
+
+
+def test_state_words_live_in_one_table() -> None:
+    for name in ("item.js", "admin.js", "search.js", "ds.js"):
+        text = (DS.parent / name).read_text(encoding="utf-8")
+        assert '"Healthy"' not in text or name == "ds.js", name
+        assert "SRC_WHY" not in text and "SRC_NOTE" not in text, name
 
 
 def test_item_page_uses_the_shared_source_names() -> None:
@@ -848,7 +928,8 @@ def test_item_page_uses_the_shared_source_names() -> None:
 
 def test_no_script_reads_a_source_name_table_that_no_longer_exists() -> None:
     text = "".join(path.read_text(encoding="utf-8") for path in DS.parent.glob("*.js"))
-    assert "SRC_NAMES" not in text and "SRC_TITLE" not in text
+    assert "SRC_NAMES" not in text and "SRC_TITLE" not in text and "SOURCE_NAMES" not in text
+    assert "var HIDE_REF" not in text and "var SOURCES" not in text
 
 
 SERVER_ZONE = (
@@ -1029,7 +1110,7 @@ def test_the_clipboard_is_written_in_one_place() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:114"], sites
+    assert sites == ["itemactions.js:121"], sites
 
 
 @pytest.mark.parametrize(
@@ -1342,3 +1423,60 @@ def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:
         + f" return NM.readPages({want}, {first}, urlFor).then(function () {{ return urls; }}); }})()"
     )
     assert out == []
+
+
+# --- per-item abilities (`can`) ------------------------------------------------------------------
+
+
+def test_an_items_own_flags_win_over_its_providers() -> None:
+    out = run_ds(
+        "[NM.can({ source: 'github', can: { due: false } }, 'due'), NM.can({ source: 'github' }, 'due'), NM.can({ source: 'github' }, 'body'), NM.can({ source: 'local' }, 'body')]"
+    )
+    assert out == [False, True, False, True]
+
+
+def test_without_the_catalog_a_control_is_offered_and_the_server_decides() -> None:
+    assert run_ds("NM.can({ source: 'github' }, 'due')", meta={}) is True
+
+
+def _palette(can: dict[str, bool], is_task: bool = True) -> list[str]:
+    view = {"item": {"is_task": is_task, "done": False, "pinned": False}, "source": "x", "can": can}
+    return run_ds(
+        f"NM.paletteActions.available({{ ids: ['a'], page: 'item' }}, {json.dumps(view)}).map(function (a) {{ return a[0]; }})",
+        extra=("paletteactions.js",),
+    )
+
+
+def test_the_palette_offers_only_what_the_item_can_do() -> None:
+    nothing = dict.fromkeys(json.loads(source_catalog_json())["providers"][0]["can"], False)
+    assert _palette(nothing) == ["parent", "blocker", "pin", "link"]
+    everything = dict.fromkeys(nothing, True)
+    assert _palette(everything) == [
+        "done",
+        "snooze",
+        "move",
+        "parent",
+        "blocker",
+        "due",
+        "assign",
+        "tag",
+        "pin",
+        "archive",
+        "link",
+    ]
+
+
+def test_the_palette_and_the_item_page_read_the_same_flags() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    palette = (DS.parent / "paletteactions.js").read_text(encoding="utf-8")
+    for text in (item, palette):
+        assert 'source === "local"' not in text and 'source !== "local"' not in text
+    for flag in ("due", "assignee", "tags", "move", "snooze", "archive", "done", "undone"):
+        assert f"can.{flag}" in item or f'"{flag}")' in item, flag
+
+
+def test_no_page_decides_an_ability_by_a_source_name() -> None:
+    pages = ("item.js", "upcoming.js", "notes.js", "lists.js", "pickers.js", "paletteactions.js")
+    for path in (DS.parent / name for name in pages):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"source\s*[!=]==?\s*\"(?!all\")\w+\"", text), path.name

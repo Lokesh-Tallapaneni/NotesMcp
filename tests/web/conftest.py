@@ -7,6 +7,7 @@ that holds a valid /settings session cookie.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterator
 
 import pytest
@@ -20,6 +21,14 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
 
 _TEST_PASSPHRASE = "test-master-key"
+
+
+@pytest.fixture(autouse=True)
+def _shell_meta_for_the_node_harness(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ds_harness.js gets the meta elements the shell renders (the source catalog) by default."""
+    from notesmcp.services.catalog import source_catalog_json
+
+    monkeypatch.setenv("DS_META", json.dumps({"source-catalog": source_catalog_json()}))
 
 
 async def _build_aggregator(*, master_key: str | None = None) -> AggregatorService:

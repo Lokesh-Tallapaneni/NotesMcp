@@ -10,6 +10,10 @@ class NavSourceResponse(WireModel):
     state: str
     last_sync_age_secs: int | None
     is_remote: bool
+    # From the provider catalog, so a client names the source without its own table.
+    title: str
+    short_code: str
+    hide_ref: bool
 
 
 class NavCountsResponse(WireModel):

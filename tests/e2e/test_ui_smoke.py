@@ -1594,7 +1594,7 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         )
         page.goto(f"{base}/projects")
         page.locator("tbody tr").first.wait_for()
-        out["intro"] = page.get_by_text("A project is an Azure DevOps epic").count()
+        out["intro"] = page.get_by_text("A project is a folder of local notes").count()
         out["tag"] = page.locator("tbody tr", has_text="Grouped").locator(".src-tag").count()
         out["group_rows_before"] = page.locator("tr.group-row").count()
         page.get_by_role("button", name="By source").click()

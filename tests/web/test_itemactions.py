@@ -252,3 +252,80 @@ return toasts;
     assert out[0]["text"].startswith("Snoozed until ") and out[0]["text"].endswith(
         " 08:30: Water plants"
     )
+
+
+CATALOG_NO_REOPEN = json.dumps(
+    {
+        "providers": [
+            {
+                "name": "local",
+                "title": "Local notes",
+                "short_code": "MD",
+                "hide_ref": False,
+                "capabilities": [],
+                "family": None,
+                "can": {"done": True, "undone": True, "archive": True},
+            },
+            {
+                "name": "oneway",
+                "title": "One Way",
+                "short_code": "OW",
+                "hide_ref": False,
+                "capabilities": ["mark_done"],
+                "family": None,
+                "can": {"done": True, "undone": False, "archive": False},
+            },
+        ],
+        "states": ["ok"],
+    }
+)
+
+
+def run_with_catalog(body: str) -> Any:
+    expression = "(async function () {" + FAKE + body + "})()"
+    done = subprocess.run(
+        ["node", str(HARNESS)],
+        env={
+            **os.environ,
+            "DS_PATH": str(STATIC / "ds.js"),
+            "DS_EXTRA": str(STATIC / "itemactions.js"),
+            "DS_EXPR": expression,
+            "DS_META": json.dumps({"source-catalog": CATALOG_NO_REOPEN}),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        encoding="utf-8",
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_undo_is_not_offered_where_the_provider_cannot_reopen() -> None:
+    out = run_with_catalog("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+NM.api = function (path) { return Promise.resolve({ id: "a", source: /\/a$/.test(path) ? "oneway" : "local" }); };
+var r = await NM.itemActions.run("done", ["a"]);
+NM.itemActions.report(r, function () {}, { title: "Ship it" });
+var l = await NM.itemActions.run("done", ["b"]);
+NM.itemActions.report(l, function () {}, { title: "Local one" });
+return { toasts: toasts, undo: r.undo === null };
+""")
+    assert out["toasts"] == [
+        {"text": "Completed: Ship it", "undo": False},
+        {"text": "Completed: Local one", "undo": True},
+    ]
+    assert out["undo"] is True
+
+
+def test_a_refusal_names_the_action_and_the_item() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push(text); };
+NM.api = function () { return Promise.reject(Object.assign(new Error("One Way cannot reopen a done item."), { status: 403, code: "read_only" })); };
+var bad = await NM.itemActions.run("undone", ["x"]);
+NM.itemActions.report(bad, function () {}, { title: "Ship [it](http://x)" });
+return toasts;
+""")
+    assert out == ["Could not reopen: Ship it. One Way cannot reopen a done item."]
