@@ -10,7 +10,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.todoist.source import TodoistSource
 
 _RESET = datetime(2026, 1, 1, 12, 1, tzinfo=UTC)

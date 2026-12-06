@@ -419,7 +419,7 @@ async def test_fetching_an_azure_attachment_needs_the_azure_source(
     [("00000000-0000-0000-0000-000000000000", True), ("nope", False), ("../x", False), ("", False)],
 )
 def test_azure_attachment_ids_must_be_uuids(value: str, is_uuid: bool) -> None:
-    from notesmcp.sources.azure import AzureSource
+    from notesmcp.sources.azure.source import AzureSource
 
     assert (AzureSource.check_attachment_id(value) is None) is is_uuid
 

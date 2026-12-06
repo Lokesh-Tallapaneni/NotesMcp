@@ -12,7 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource

@@ -16,7 +16,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, ScopeError, acting_as
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource

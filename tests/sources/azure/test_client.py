@@ -6,8 +6,8 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.sources.azure.client import AzureClient
 
 pytestmark = pytest.mark.asyncio
 

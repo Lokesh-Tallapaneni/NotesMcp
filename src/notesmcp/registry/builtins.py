@@ -11,13 +11,12 @@ import re
 
 from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
 from notesmcp.registry.spec import (
-    REMOTE_EDITS,
-    Capability,
     Display,
     ProviderClass,
     ProviderSpec,
     SyncPolicy,
 )
+from notesmcp.sources.azure.spec import AZURE_SPEC
 from notesmcp.sources.github.spec import GITHUB_SPEC
 from notesmcp.sources.local.spec import LOCAL_SPEC
 from notesmcp.sources.notion.spec import NOTION_SPEC
@@ -25,12 +24,6 @@ from notesmcp.sources.todoist.spec import TODOIST_SPEC
 
 
 # Loaders import inside the body so reading a spec stays import-light.
-def load_azure() -> type[ProviderClass]:
-    from notesmcp.sources.azure import AzureSource
-
-    return AzureSource
-
-
 def load_dropbox() -> type[ProviderClass]:
     from notesmcp.sources.blob import DropboxSource
 
@@ -48,51 +41,6 @@ def load_gdrive() -> type[ProviderClass]:
 
     return GDriveSource
 
-
-AZURE_SPEC = ProviderSpec(
-    order=30,
-    name="azure",
-    title="Azure DevOps",
-    display=Display(short_code="AZ"),
-    credentials=CredentialSchema(
-        source="azure",
-        title="Azure DevOps",
-        fields=(
-            CredentialField(
-                key="org",
-                env_var="NOTESMCP_AZURE_ORG",
-                label="Azure DevOps org",
-                kind="text",
-                required=True,
-            ),
-            CredentialField(
-                key="project",
-                env_var="NOTESMCP_AZURE_PROJECT",
-                label="Project name",
-                kind="text",
-                required=True,
-            ),
-            CredentialField(
-                key="token",
-                env_var="NOTESMCP_AZURE_TOKEN",
-                label="Personal Access Token",
-                kind="secret",
-                required=True,
-            ),
-            CredentialField(
-                key="upn",
-                env_var="NOTESMCP_AZURE_UPN",
-                label="Your UPN (user@org)",
-                kind="text",
-                required=True,
-                help_text="Used to filter work items assigned to you.",
-            ),
-        ),
-    ),
-    load_source=load_azure,
-    capabilities=REMOTE_EDITS | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT},
-    sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
-)
 
 DROPBOX_SPEC = ProviderSpec(
     order=50,

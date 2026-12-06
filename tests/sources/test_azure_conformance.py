@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 from tests.sources._conformance import SourceConformance
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 

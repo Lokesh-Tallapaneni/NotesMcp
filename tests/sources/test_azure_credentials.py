@@ -7,7 +7,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 
 
 def test_azure_schema_fields() -> None:

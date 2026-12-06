@@ -13,7 +13,7 @@ from notesmcp.adapters.blob.s3_store import S3Store
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 
 _GUID = "6da27946-97d6-4b7a-93bf-2dfb086425a5"
 _API = "https://dev.azure.com/o/p/_apis"

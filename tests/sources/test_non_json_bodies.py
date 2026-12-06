@@ -8,11 +8,11 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.client import AzureClient
+from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
 

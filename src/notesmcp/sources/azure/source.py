@@ -25,7 +25,6 @@ from urllib.parse import unquote, urlsplit
 import httpx
 from pydantic import SecretStr
 
-from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
@@ -45,11 +44,12 @@ from notesmcp.providers.kit import (
 )
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.registry.builtins import AZURE_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
+from notesmcp.sources.azure.client import AzureClient
+from notesmcp.sources.azure.spec import AZURE_SPEC
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

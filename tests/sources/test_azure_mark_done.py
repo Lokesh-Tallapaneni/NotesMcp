@@ -12,7 +12,7 @@ from notesmcp.adapters._http_base import HttpClientBase
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 
 
 class _RealRules(HttpClientBase):

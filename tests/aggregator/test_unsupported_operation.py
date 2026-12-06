@@ -20,7 +20,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.blob import BlobSource
 
 

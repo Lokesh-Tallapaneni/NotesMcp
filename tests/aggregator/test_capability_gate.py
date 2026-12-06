@@ -13,7 +13,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
 
 
 class _Local(BaseSource):

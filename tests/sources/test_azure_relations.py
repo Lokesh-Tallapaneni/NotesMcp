@@ -9,7 +9,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.azure import AzureSource, _extract_relations
+from notesmcp.sources.azure.source import AzureSource, _extract_relations
 
 _API = "https://dev.azure.com/orgX/projectY/_apis/wit/workItems"
 
