@@ -54,10 +54,6 @@ SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/settings/security"): _SETTINGS_GATE,
     ("DELETE", "/api/v1/settings/sessions"): _SETTINGS_GATE,
     ("PUT", "/api/v1/settings/sign-in-password"): _SETTINGS_GATE,
-    **{
-        ("POST", f"/api/v1/sources/{name}/sync"): "web.api.backends._sync needs admin"
-        for name in ("azure", "blob", "github", "notion", "todoist")
-    },
 }
 
 
