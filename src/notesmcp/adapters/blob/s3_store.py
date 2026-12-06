@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime
 
 import httpx
@@ -11,10 +10,7 @@ from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
 from notesmcp.adapters.blob._registry import register_store
 from notesmcp.adapters.blob._sigv4 import amz_datestamp, sign_request
 from notesmcp.core.errors import ConfigError
-
-# Both go into the host name, so nothing that could end or redirect it is allowed.
-_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{0,62}")
-_REGION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+from notesmcp.registry.builtins import check_s3_bucket, check_s3_region
 
 
 @register_store("s3")
@@ -34,10 +30,17 @@ class _S3Store(HttpBlobStoreBase):
         secret_access_key: str,
         request_timeout: float = 30.0,
     ) -> None:
-        if not _BUCKET.fullmatch(bucket):
-            raise ConfigError(f"s3 bucket name is not valid: {bucket!r}")
-        if not _REGION.fullmatch(region):
-            raise ConfigError(f"s3 region is not valid: {region!r} (for example eu-west-1)")
+        # The same checks the settings form runs, for values that arrive from the environment.
+        try:
+            check_s3_bucket(bucket)
+        except ValueError:
+            raise ConfigError(f"s3 bucket name is not valid: {bucket!r}") from None
+        try:
+            check_s3_region(region)
+        except ValueError:
+            raise ConfigError(
+                f"s3 region is not valid: {region!r} (for example eu-west-1)"
+            ) from None
         super().__init__(request_timeout=request_timeout)
         self._bucket = bucket
         self._key = key.lstrip("/")

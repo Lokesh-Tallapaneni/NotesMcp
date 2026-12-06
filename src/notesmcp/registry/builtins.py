@@ -7,7 +7,9 @@ provider class only when called, so reading a spec loads no provider code or HTT
 
 from __future__ import annotations
 
-from notesmcp.credentials.schema import CredentialField, CredentialSchema
+import re
+
+from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
 from notesmcp.registry.spec import (
     Capability,
     Display,
@@ -296,6 +298,23 @@ DROPBOX_SPEC = ProviderSpec(
     family="blob",
 )
 
+# Both go into the S3 host name, so nothing that could end or redirect it is allowed.
+_S3_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{0,62}")
+_S3_REGION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def check_s3_bucket(value: str) -> None:
+    if not _S3_BUCKET.fullmatch(value):
+        raise ValueError("is not a valid bucket name")
+    check_public_host(f"{value}.s3.amazonaws.com")
+
+
+def check_s3_region(value: str) -> None:
+    if not _S3_REGION.fullmatch(value):
+        raise ValueError("is not a valid region (for example eu-west-1)")
+    check_public_host(f"s3.{value}.amazonaws.com")
+
+
 S3_SPEC = ProviderSpec(
     name="s3",
     title="Amazon S3",
@@ -310,6 +329,7 @@ S3_SPEC = ProviderSpec(
                 label="Bucket name",
                 kind="text",
                 required=True,
+                validate=check_s3_bucket,
             ),
             CredentialField(
                 key="region",
@@ -317,6 +337,7 @@ S3_SPEC = ProviderSpec(
                 label="Region",
                 kind="text",
                 required=True,
+                validate=check_s3_region,
             ),
             CredentialField(
                 key="access_key_id",
@@ -411,4 +432,6 @@ __all__ = [
     "NOTION_SPEC",
     "S3_SPEC",
     "TODOIST_SPEC",
+    "check_s3_bucket",
+    "check_s3_region",
 ]

@@ -86,7 +86,11 @@ def test_credentials_equal_the_captured_baseline(name: str) -> None:
     old = BASELINE[name]
     assert schema.source == old["source"]
     assert schema.title == old["title"]
-    assert [dataclasses.asdict(f) for f in schema.fields] == old["fields"]
+    # Validators are behaviour, not part of what is stored under the key and env var.
+    fields = [
+        {k: v for k, v in dataclasses.asdict(f).items() if k != "validate"} for f in schema.fields
+    ]
+    assert fields == old["fields"]
 
 
 @pytest.mark.parametrize("name", IDS)

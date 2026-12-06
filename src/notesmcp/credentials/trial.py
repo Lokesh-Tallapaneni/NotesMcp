@@ -41,6 +41,7 @@ async def _build_trial_source(
     entry = get_source(key)
     if entry is None:
         raise ConfigError(f"unknown source: {name!r}")
+    entry.cls.CREDENTIAL_SCHEMA.validate_values(creds)
     source: SourceProvider = await entry.cls.from_credentials(
         cache=cache, creds=creds, settings=settings
     )
