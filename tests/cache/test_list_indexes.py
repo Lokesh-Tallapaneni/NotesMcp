@@ -168,3 +168,14 @@ async def test_the_tasks_text_search_reads_titles_from_the_index(cache: UnifiedC
         "USING INDEX idx_items_task_title" in plans[0]
     ), plans
     assert "SCAN items" not in plans[0], plans
+
+
+async def test_link_titles_are_found_through_an_index(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, lambda: cache.find_item_ids_by_title(["T0", "t1"]))
+    assert "SEARCH items USING INDEX idx_items_title_nocase" in plans[0], plans
+
+
+async def test_each_actors_latest_change_reads_an_index(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, cache.last_change_by_actor)
+    assert "COVERING INDEX idx_item_changes_actor" in plans[0], plans
+    assert "TEMP B-TREE" not in plans[0], plans
