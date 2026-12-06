@@ -18,6 +18,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 from tests.sources.test_todoist_source import _sync_response
 
 
@@ -43,7 +44,7 @@ async def test_the_todoist_source_builds_its_http_client_off_the_loop(
             mock.post("/api/v1/sync").mock(
                 return_value=httpx.Response(200, json=_sync_response([]))
             )
-            result = await TodoistSource(cache=cache, settings=settings).sync(
+            result = await TodoistSource(source_context(cache, "todoist", settings)).sync(
                 since=None, identity=None
             )
     finally:

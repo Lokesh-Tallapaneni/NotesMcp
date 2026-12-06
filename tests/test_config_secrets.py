@@ -15,6 +15,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings, reveal
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 _TOKEN = "ghp_never_printed_123"
 
@@ -59,8 +60,8 @@ async def test_saved_credentials_reach_the_clients(settings: Settings) -> None:
             creds={"token": "ghp_saved", "login": "me", "owners": "me"},
             settings=settings,
         )
-        todoist = await TodoistSource.from_credentials(
-            cache=cache, creds={"token": "td_saved", "user_id": "1"}, settings=settings
+        todoist = await TodoistSource.from_context(
+            source_context(cache, "todoist", settings, creds={"token": "td_saved", "user_id": "1"})
         )
         assert github._token == "ghp_saved"
         assert todoist._client._token == "td_saved"

@@ -13,6 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 
 @pytest.fixture
@@ -28,7 +29,7 @@ def _make_source(cache: UnifiedCache) -> TodoistSource:
     s = Settings()
     s.todoist_token = SecretStr("secret_test")
     s.todoist_user_id = "user-1"
-    return TodoistSource(cache=cache, settings=s)
+    return TodoistSource(source_context(cache, "todoist", s))
 
 
 def _ok_probe(mock: respx.MockRouter) -> None:

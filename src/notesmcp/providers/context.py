@@ -11,9 +11,10 @@ import logging
 from collections.abc import Iterable, Mapping, MutableMapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from datetime import datetime, tzinfo
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
+from zoneinfo import ZoneInfo
 
 from notesmcp.core.clock import Clock
 
@@ -97,7 +98,7 @@ class ProviderContext:
     creds: Mapping[str, str | None] = field(repr=False)
     clock: Clock
     # The zone calendar days are decided in (``NOTESMCP_TIMEZONE``).
-    zone: tzinfo
+    zone: ZoneInfo
     logger: logging.LoggerAdapter[logging.Logger]
 
     def cred(self, key: str) -> str:

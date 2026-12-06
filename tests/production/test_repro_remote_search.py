@@ -299,7 +299,7 @@ def _todoist_service() -> AggregatorService:
         settings.todoist_token = SecretStr("td-token")
         return AggregatorService(
             cache=cache,
-            sources={"todoist": TodoistSource(cache=cache, settings=settings)},
+            sources={"todoist": TodoistSource(source_context(cache, "todoist", settings))},
             settings=settings,
             credential_store=CredentialStore(cache=cache, master_key=None),
         )

@@ -15,6 +15,7 @@ from notesmcp.sources.azure.client import AzureClient
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 _NOT_JSON = Response(200, text="<html>maintenance</html>")
 
@@ -46,7 +47,7 @@ async def _azure(cache: UnifiedCache) -> AzureSource:
 
 async def _todoist(cache: UnifiedCache) -> TodoistSource:
     settings = Settings(todoist_token="t", todoist_user_id="u")
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     await src._client.connect()
     src._opened = True
     return src

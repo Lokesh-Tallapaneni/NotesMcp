@@ -9,6 +9,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 # Todoist Sync API v1 item shape — fields mirror the legacy adapter's
 # fixture (`tests/adapters/todoist/test_sync.py`). Assignment in Todoist
@@ -63,7 +64,7 @@ async def test_todoist_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([_TASK])))
         result = await src.sync(since=None, identity="user-uuid-1")
@@ -89,7 +90,7 @@ async def test_todoist_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
         result = await src.sync(since=None, identity="user-uuid-1")
@@ -112,7 +113,7 @@ async def test_todoist_sync_emits_projects_and_maps_task_project_id(cache: Unifi
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(
             return_value=Response(200, json=_sync_response([task], [project]))
@@ -136,7 +137,7 @@ async def test_todoist_sync_extracts_priority_and_labels(cache: UnifiedCache) ->
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
         await src.sync(since=None, identity="user-uuid-1")
@@ -155,7 +156,7 @@ async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(
             return_value=Response(200, json=_sync_response([_TASK], [project]))
@@ -167,7 +168,7 @@ async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
 async def _sync_items(cache: UnifiedCache, items: list[dict[str, object]]) -> None:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response(items)))
         result = await src.sync(since=None, identity=None)
@@ -209,7 +210,7 @@ def _zoned_source(cache: UnifiedCache, zone: str) -> TodoistSource:
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
     settings.timezone = zone
-    return TodoistSource(cache=cache, settings=settings)
+    return TodoistSource(source_context(cache, "todoist", settings))
 
 
 @pytest.mark.parametrize(

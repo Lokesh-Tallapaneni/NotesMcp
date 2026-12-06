@@ -46,7 +46,7 @@ async def svc():
             "github": GitHubSource(cache=cache, settings=settings),
             "azure": AzureSource(cache=cache, settings=settings),
             "notion": NotionSource(cache=cache, settings=settings),
-            "todoist": TodoistSource(cache=cache, settings=settings),
+            "todoist": TodoistSource(source_context(cache, "todoist", settings)),
         },
         settings=settings,
         credential_store=CredentialStore(cache=cache, master_key=None),

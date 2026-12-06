@@ -6,6 +6,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 
 def test_todoist_schema_fields() -> None:
@@ -21,8 +22,8 @@ async def test_todoist_from_credentials_happy(tmp_path: Path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        src = await TodoistSource.from_credentials(
-            settings=Settings(), cache=cache, creds={"token": "tdt", "user_id": "123"}
+        src = await TodoistSource.from_context(
+            source_context(cache, "todoist", Settings(), creds={"token": "tdt", "user_id": "123"})
         )
         assert src.name == "todoist"
     finally:
@@ -35,8 +36,10 @@ async def test_todoist_from_credentials_missing_required(tmp_path: Path) -> None
     await cache.migrate()
     try:
         with pytest.raises(CredentialValidationError) as ei:
-            await TodoistSource.from_credentials(
-                settings=Settings(), cache=cache, creds={"token": None, "user_id": "123"}
+            await TodoistSource.from_context(
+                source_context(
+                    cache, "todoist", Settings(), creds={"token": None, "user_id": "123"}
+                )
             )
         assert ei.value.field == "token"
     finally:

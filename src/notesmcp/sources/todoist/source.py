@@ -6,7 +6,7 @@ Bypasses the legacy `_Cache` (which targets the now-deprecated `td_items`
 schema) and writes straight to the unified `items` table.
 
 Identity matching uses the Todoist `responsible_uid` against
-`settings.todoist_user_id`. On personal / non-shared projects Todoist returns
+the ``user_id`` credential. On personal / non-shared projects Todoist returns
 `responsible_uid: null`, which is treated as "not assigned" rather than an
 error. Each run lists active tasks with a full sync (`sync_token="*"`); deletions
 and completions come from an incremental sync from the token stored per source.
@@ -26,17 +26,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from pydantic import SecretStr
 
 from notesmcp.adapters.http_base import RateLimitedError
-from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
-from notesmcp.config import reveal
-from notesmcp.core.clock import load_zone
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
+from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
@@ -52,7 +50,7 @@ from notesmcp.sources.todoist.client import SyncTokenRejected, TodoistClient
 from notesmcp.sources.todoist.spec import TODOIST_SPEC
 
 if TYPE_CHECKING:
-    from notesmcp.config import Settings
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -87,14 +85,13 @@ class TodoistSource(BaseSource):
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = TODOIST_SPEC.credentials
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
-        self._store = cache.get_source_store(self.name)
-        self._settings = settings
-        self._user_id = settings.todoist_user_id or ""
-        self._zone = load_zone(settings.timezone)
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
+        self._settings = ctx.settings
+        self._user_id = ctx.cred("user_id")
+        self._zone = ctx.zone
         self._client = TodoistClient(
-            token=reveal(settings.todoist_token),
-            request_timeout=settings.todoist_request_timeout,
+            token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout
         )
         self._opened = False
         self._people: dict[str, str] | None = None
@@ -113,17 +110,9 @@ class TodoistSource(BaseSource):
         )
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> TodoistSource:
-        cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        own = settings.model_copy(
-            update={
-                "todoist_token": SecretStr(creds["token"] or ""),
-                "todoist_user_id": creds["user_id"],
-            }
-        )
-        return cls(cache=cache, settings=own)
+    async def from_context(cls, ctx: ProviderContext) -> TodoistSource:
+        cls.CREDENTIAL_SCHEMA.validate_required(ctx.creds)
+        return cls(ctx)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)

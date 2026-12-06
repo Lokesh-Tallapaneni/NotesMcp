@@ -15,6 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.services.recurrence import remote_repeat
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_todoist_source import _TASK, _sync_response
 
@@ -32,7 +33,7 @@ async def _todoist_sync(cache: UnifiedCache, due: object) -> str | None:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     task = {**_TASK, "due": due}
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))

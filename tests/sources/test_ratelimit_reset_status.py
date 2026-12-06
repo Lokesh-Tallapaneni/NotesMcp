@@ -12,6 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 _RESET = datetime(2026, 1, 1, 12, 1, tzinfo=UTC)
 
@@ -34,7 +35,7 @@ def _azure(cache: UnifiedCache) -> Any:
 def _todoist(cache: UnifiedCache) -> Any:
     s = Settings()
     s.todoist_token = SecretStr("t")
-    return TodoistSource(cache=cache, settings=s)
+    return TodoistSource(source_context(cache, "todoist", s))
 
 
 @pytest.mark.parametrize("make", [_azure, _todoist])

@@ -99,7 +99,7 @@ def _todoist(cache: UnifiedCache) -> TodoistSource:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    return TodoistSource(cache=cache, settings=settings)
+    return TodoistSource(source_context(cache, "todoist", settings))
 
 
 @contextmanager
