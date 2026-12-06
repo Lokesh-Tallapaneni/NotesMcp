@@ -80,6 +80,13 @@ class StaleWriteError(ConflictError):
         return {"item_id": self.item_id, "current_updated_at": self.current_updated_at}
 
 
+class PreconditionFailedError(StaleWriteError):
+    """The ``If-Match`` ETag the caller sent no longer matches the item."""
+
+    code: ClassVar[str] = "precondition_failed"
+    status: ClassVar[int] = 412
+
+
 class ValidationError(NotesMCPError):
     """Boundary validation failed for a specific field."""
 

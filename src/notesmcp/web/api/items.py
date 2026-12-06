@@ -6,10 +6,11 @@ import json
 import logging
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body, Depends, Request, Response, after_this_request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import PreconditionFailedError, StaleWriteError, ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.security.scope import require_scope
@@ -48,6 +49,28 @@ async def _written(
     return row.model_copy(update={"warnings": warnings})
 
 
+def _send_etag(row: ItemResponse) -> None:
+    """Answer with ``ETag: "<updated_at>"``, the value If-Match (or expected_updated_at) takes."""
+    tag = f'"{row.model_dump(mode="json")["updated_at"]}"'
+
+    def _set(response: Response) -> Response:
+        response.headers["ETag"] = tag
+        return response
+
+    after_this_request(_set)
+
+
+def _if_match(request: Request) -> str | None:
+    """The updated_at an ``If-Match`` header names; None when absent or ``*``."""
+    header = request.headers.get("if-match")
+    if header is None or header.strip() == "*":
+        return None
+    value = header.strip().removeprefix("W/")
+    if len(value) < 2 or value[0] != '"' or value[-1] != '"' or "," in value:
+        raise ValidationError(field="If-Match", reason="one quoted ETag read from this item")
+    return value[1:-1]
+
+
 _EXPECTED_HELP = (
     "Pass expected_updated_at (the updated_at you last read) to refuse the change with a 409 "
     "conflict if the item changed since; details.current_updated_at carries the new value."
@@ -81,6 +104,7 @@ async def get_item(
             at=str(latest["at"]),
         )
     [row] = await serialize_rows(svc, [view.item])
+    _send_etag(row)
     return ItemDetailResponse(
         last_changed=last_changed,
         item=row,
@@ -262,13 +286,15 @@ async def toggle_body_task(
         "refused unless force=true. Applied first\n"
         "- archived: true archives (hidden from default reads), false restores. Applied "
         "before the other fields\n"
-        "- expected_updated_at: the updated_at you read; refused with 409 if it changed since\n"
+        "- expected_updated_at: the updated_at you read; refused with 409 if it changed since "
+        "(over HTTP, If-Match with the item's ETag does the same and answers 412)\n"
         "An invalid pin, priority, plan or repeat changes nothing. `warnings` lists [[Title]] "
         "links in a new body that matched no item or several."
     ),
 )
 async def update_item(
     svc: Annotated[WriteService, Depends(get_service)],
+    request: Request,
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
@@ -302,37 +328,53 @@ async def update_item(
     delegates to the existing service method, so there is no duplicated business logic.
     """
     require_scope("write")  # an edit that names no field would otherwise reach no guarded call
+    if_match = _if_match(request)
+    if if_match is not None:
+        if expected_updated_at and expected_updated_at != if_match:
+            raise ValidationError(
+                field="expected_updated_at", reason="differs from the If-Match header"
+            )
+        expected_updated_at = if_match
     notes: list[str] = []
-    item = await update_item_fields(
-        svc,
-        item_id,
-        title=title,
-        body=body,
-        is_task=is_task,
-        due=due,
-        project_id=project_id,
-        parent_id=parent_id,
-        add_tags=add_tags,
-        remove_tags=remove_tags,
-        clear_due=clear_due,
-        clear_project=clear_project,
-        expected_updated_at=expected_updated_at,
-        archived=archived,
-        done=done,
-        force=force,
-        snoozed_until=snoozed_until,
-        pinned=pinned,
-        priority=priority,
-        plan=plan,
-        plan_evening=plan_evening,
-        repeat=repeat,
-        assignee=assignee,
-        status=status,
-        add_labels=add_labels,
-        remove_labels=remove_labels,
-        warnings=notes,
-    )
-    return await _written(svc, item, body, notes)
+    try:
+        item = await update_item_fields(
+            svc,
+            item_id,
+            title=title,
+            body=body,
+            is_task=is_task,
+            due=due,
+            project_id=project_id,
+            parent_id=parent_id,
+            add_tags=add_tags,
+            remove_tags=remove_tags,
+            clear_due=clear_due,
+            clear_project=clear_project,
+            expected_updated_at=expected_updated_at,
+            archived=archived,
+            done=done,
+            force=force,
+            snoozed_until=snoozed_until,
+            pinned=pinned,
+            priority=priority,
+            plan=plan,
+            plan_evening=plan_evening,
+            repeat=repeat,
+            assignee=assignee,
+            status=status,
+            add_labels=add_labels,
+            remove_labels=remove_labels,
+            warnings=notes,
+        )
+    except StaleWriteError as stale:
+        if if_match is None:
+            raise
+        raise PreconditionFailedError(
+            item_id=stale.item_id, current_updated_at=stale.current_updated_at
+        ) from stale
+    written = await _written(svc, item, body, notes)
+    _send_etag(written)
+    return written
 
 
 @router.get("/{item_id}/view")

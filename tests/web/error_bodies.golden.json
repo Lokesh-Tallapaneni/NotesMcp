@@ -139,6 +139,17 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.PreconditionFailedError": {
+    "status": 412,
+    "body": {
+      "code": "precondition_failed",
+      "message": "item i1 changed since you read it (updated_at is 2026-01-01T00:00:00+00:00); re-read and retry",
+      "details": {
+        "item_id": "i1",
+        "current_updated_at": "2026-01-01T00:00:00+00:00"
+      }
+    }
+  },
   "notesmcp.core.errors.RateLimitFloorReached": {
     "status": 503,
     "body": {

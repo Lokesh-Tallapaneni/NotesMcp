@@ -71,6 +71,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.core.errors.RecordValidationError": lambda: e.RecordValidationError(
             [{"path": "a", "rule": "type", "expected": "int", "received": "x", "options": []}]
         ),
+        "notesmcp.core.errors.PreconditionFailedError": lambda: e.PreconditionFailedError(
+            item_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
+        ),
         "notesmcp.core.errors.ReviewNotAllowedError": lambda: e.ReviewNotAllowedError("own change"),
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
             item_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"

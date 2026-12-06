@@ -340,6 +340,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `validation` | 422 | bad input, including an unknown or missing argument; `details` names the field |
 | `record_invalid` | 422 | a record or record type broke its rules; `details.errors` lists every problem as `{path, rule, expected, received, options}` |
 | `stale_write` | 409 | the item changed since you read it (`expected_updated_at`); `details.current_updated_at` is the value to re-read against, then retry |
+| `precondition_failed` | 412 | `PATCH /api/v1/items/{id}` sent `If-Match` with an ETag the item no longer has; `details.current_updated_at` is the new value (item reads and edits answer with `ETag: "<updated_at>"`) |
 | `conflict` | 409 | a uniqueness rule (for example a duplicate name) or a revert the item has moved past: pick another value or act by hand rather than retrying |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
