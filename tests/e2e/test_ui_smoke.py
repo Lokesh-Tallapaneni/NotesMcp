@@ -23,6 +23,7 @@ expect = sync_api.expect
 
 from veloce import LiveServer  # noqa: E402
 
+from notesmcp.services.catalog import item_can  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
@@ -1353,6 +1354,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
                 source="azure",
                 external_id="900",
                 external_url="https://dev.azure.com/acme/_workitems/edit/900",
+                can=item_can("azure"),
             )
             route.fulfill(json=body)
 
@@ -2038,7 +2040,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
 
         def as_github(route: Any) -> None:
             body = route.fetch().json()
-            body.update(source="github", external_id="501")
+            body.update(source="github", external_id="501", can=item_can("github"))
             route.fulfill(json=body)
 
         def comments(route: Any) -> None:
