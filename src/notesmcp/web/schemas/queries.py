@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from notesmcp.core.clock import LocalDay
-from notesmcp.core.dates import parse_when
-from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import TagId, as_project_id
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+from notesmcp.core.ids import TagId
+from notesmcp.core.models import ItemQuery
+from notesmcp.services.item_queries import build_item_query
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.items import ItemResponse
 from notesmcp.web.schemas.tasks import TaskStatusResponse
@@ -142,19 +139,11 @@ class ItemsListResponse(WireModel):
 
 
 class ItemQueryRequest(BaseModel):
-    """Wire shape mirroring the ``ItemQuery`` domain dataclass.
+    """The find_items list filters. Unknown fields are refused."""
 
-    ``source`` isn't an ItemQuery field — it rides here so bulk handlers can
-    pull it out separately (same shape the retired ``item_query_from_request``
-    dict parser carried). Order + order_by are validated inside ``to_domain``
-    against the domain's allowed literals so a bad value raises a
-    ``ValidationError`` with the same message the ``find_items`` GET route
-    produces.
-
-    Unknown fields are refused: a misspelt filter (``tag`` for ``tag_ids``) would otherwise be
-    dropped and the bulk action would run on every item.
-    """
-
+    # Same fields as find_items' list filters, read by the same build_item_query (guarded by
+    # tests/web/test_bulk_filter_matches_find_items.py); a misspelt filter would otherwise be
+    # dropped and the bulk action would run on every item.
     model_config = ConfigDict(extra="forbid")
 
     project_id: str | None = None
@@ -171,39 +160,26 @@ class ItemQueryRequest(BaseModel):
     order_by: str = "updated"
     order: str = "desc"
     source: str | None = None
+    no_project: bool = False
+    assigned_to_me: bool | None = None
+    updated_before: str | None = None
+    created_after: str | None = None
+    done_after: str | None = None
+    has_due: bool | None = None
+    tags: list[str] | None = None
+    archived_only: bool | None = None
+    pinned: bool | None = None
 
-    def to_domain(self, day: LocalDay) -> tuple[ItemQuery, str | None]:
-        """Build an ``ItemQuery`` + optional source name; dates are read in ``day``'s zone."""
-        if self.order_by not in ORDER_BY_COLUMN:
-            raise ValidationError(
-                field="order_by",
-                reason=f"must be one of {sorted(ORDER_BY_COLUMN)}; got {self.order_by!r}",
-            )
-        if self.order not in ORDER_DIRECTION:
-            raise ValidationError(
-                field="order",
-                reason=f"must be one of {sorted(ORDER_DIRECTION)}; got {self.order!r}",
-            )
-        query = ItemQuery(
-            project_id=as_project_id(self.project_id),
-            tag_ids=frozenset(TagId(t) for t in self.tag_ids),
-            is_task=self.is_task,
-            done=self.done,
-            due_before=parse_when(self.due_before, day=day, field="due_before")
-            if self.due_before
-            else None,
-            due_after=parse_when(self.due_after, day=day, field="due_after")
-            if self.due_after
-            else None,
-            include_snoozed=self.include_snoozed,
-            include_archived=self.include_archived,
-            ready_only=self.ready_only,
-            limit=self.limit,
-            offset=self.offset,
-            order_by=cast(OrderBy, self.order_by),
-            order=cast(Order, self.order),
-        )
-        return query, self.source
+    def to_domain(
+        self, day: LocalDay, tag_ids: frozenset[TagId] | None = None
+    ) -> tuple[ItemQuery, str | None]:
+        """Build an ``ItemQuery`` + optional source name; dates are read in ``day``'s zone.
+
+        ``tag_ids`` replaces ``self.tag_ids`` once the caller has resolved ``tags`` names.
+        """
+        filters = self.model_dump(exclude={"tag_ids", "tags", "source"})
+        resolved = frozenset(TagId(t) for t in self.tag_ids) if tag_ids is None else tag_ids
+        return build_item_query(day, tag_ids=resolved, **filters), self.source
 
 
 # The MCP-visible action-dispatched handlers (bulk_apply, manage_project,

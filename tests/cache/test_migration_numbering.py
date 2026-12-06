@@ -13,9 +13,6 @@ from notesmcp.core.errors import ConfigError
 
 MIGRATIONS = Path(unified.__file__).with_name("migrations")
 _NAME = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
-PHASE_3B = pytest.mark.xfail(
-    strict=True, reason="flips in phase 3b: the runner refuses bad numbering (CACHE-009)"
-)
 
 
 def _sql_files() -> list[str]:
@@ -45,17 +42,28 @@ def test_migration_numbers_have_no_gaps_from_0001() -> None:
     assert numbers == list(range(1, len(numbers) + 1))
 
 
-@PHASE_3B
 def test_the_runner_refuses_a_duplicate_number(tmp_path: Path) -> None:
     for name in ("0001_initial.sql", "0002_a.sql", "0002_b.sql"):
         (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
-    with pytest.raises(ConfigError):
+    with pytest.raises(ConfigError, match=r"0002_a\.sql, 0002_b\.sql"):
         pending_migrations(tmp_path, applied=[1, 2])
 
 
-@PHASE_3B
 def test_the_runner_refuses_a_migration_older_than_one_applied(tmp_path: Path) -> None:
     for name in ("0001_initial.sql", "0002_late.sql", "0003_newer.sql"):
         (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
-    with pytest.raises(ConfigError):
+    with pytest.raises(ConfigError, match=r"0002_late\.sql.*version 3"):
         pending_migrations(tmp_path, applied=[1, 3])
+
+
+def test_a_duplicate_number_is_refused_on_a_fresh_database_too(tmp_path: Path) -> None:
+    for name in ("0001_a.sql", "0001_b.sql"):
+        (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        pending_migrations(tmp_path, applied=[])
+
+
+def test_newer_migrations_after_the_highest_applied_still_run(tmp_path: Path) -> None:
+    for name in ("0001_initial.sql", "0002_a.sql", "0003_b.sql"):
+        (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
+    assert [v for v, _ in pending_migrations(tmp_path, applied=[1])] == [2, 3]

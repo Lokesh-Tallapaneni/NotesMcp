@@ -16,7 +16,8 @@ RECORD_TOOL_MAX_CHARS = 3_500
 NEW_TOOL_MAX_CHARS = 3_000
 
 # Ceiling per tool: its measured size plus about 5%; unlisted tools get NEW_TOOL_MAX_CHARS.
-# find_items, find_records, write_record and list_links grew when their response models were typed.
+# find_items, find_records, write_record and list_links grew when their response models were typed;
+# bulk_apply grew by 334 when its query took the find_items filters it lacked.
 TOOL_MAX_CHARS = {
     "add_comment": 1_100,
     "add_item": 3_300,
@@ -30,7 +31,7 @@ TOOL_MAX_CHARS = {
     "agent_register": 1_600,
     "agent_send": 1_300,
     "agent_whoami": 1_000,
-    "bulk_apply": 4_200,
+    "bulk_apply": 4_534,
     "duplicate": 2_600,
     "find_items": 8_100,
     "find_records": 2_600,

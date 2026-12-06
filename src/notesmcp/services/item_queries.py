@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any, Literal, cast
 
 from notesmcp.aggregator.provider import RemoteHit
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import TagId, as_item_id, as_project_id
@@ -44,9 +46,14 @@ class ItemPage:
 def validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
     """Validate wire order params against the allowed literals (422 on bad input)."""
     if order_by not in ORDER_BY_COLUMN:
-        raise ValidationError(field="order_by", reason=f"must be one of {sorted(ORDER_BY_COLUMN)}")
+        raise ValidationError(
+            field="order_by",
+            reason=f"must be one of {sorted(ORDER_BY_COLUMN)}; got {order_by!r}",
+        )
     if order not in ORDER_DIRECTION:
-        raise ValidationError(field="order", reason=f"must be one of {sorted(ORDER_DIRECTION)}")
+        raise ValidationError(
+            field="order", reason=f"must be one of {sorted(ORDER_DIRECTION)}; got {order!r}"
+        )
     return cast(OrderBy, order_by), cast(Order, order)
 
 
@@ -135,17 +142,26 @@ def lookup_mode(params: dict[str, Any]) -> LookupMode:
 
 
 async def resolve_tag_ids(
-    svc: WriteService, tag_ids: list[str] | None, tags: list[str] | None
+    svc: WriteService,
+    tag_ids: list[str] | None,
+    tags: list[str] | None,
+    *,
+    check_ids: bool = True,
 ) -> frozenset[TagId]:
-    """Tag ids to filter on, from ids and names; an unknown id or name is ``not_found``."""
+    """Tag ids to filter on, from ids and names; an unknown name is ``not_found``.
+
+    An unknown id is ``not_found`` too, unless ``check_ids`` is off (bulk_apply matches nothing).
+    """
     if not tag_ids and not tags:
         return frozenset()
+    if not tags and not check_ids:
+        return frozenset(TagId(t) for t in tag_ids or ())
     known = await svc.list_tags()
     by_id = {str(t.id) for t in known}
     by_name = {t.name: str(t.id) for t in known}
     resolved: set[TagId] = set()
     for tid in tag_ids or ():
-        if tid not in by_id:
+        if check_ids and tid not in by_id:
             hint = " (that is a tag name; pass it in tags)" if tid in by_name else ""
             raise NotFoundError(f"tag not found: {tid}{hint}")
         resolved.add(TagId(tid))
@@ -155,6 +171,66 @@ async def resolve_tag_ids(
             raise NotFoundError(f"tag not found: {name!r}")
         resolved.add(TagId(found))
     return frozenset(resolved)
+
+
+def build_item_query(
+    day: LocalDay,
+    *,
+    project_id: str | None = None,
+    tag_ids: frozenset[TagId] = frozenset(),
+    is_task: bool | None = None,
+    done: bool | None = None,
+    due_before: str | None = None,
+    due_after: str | None = None,
+    include_snoozed: bool = False,
+    include_archived: bool = False,
+    ready_only: bool = False,
+    no_project: bool = False,
+    assigned_to_me: bool | None = None,
+    updated_before: str | None = None,
+    created_after: str | None = None,
+    done_after: str | None = None,
+    has_due: bool | None = None,
+    archived_only: bool | None = None,
+    pinned: bool | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    order_by: str = "updated",
+    order: str = "desc",
+) -> ItemQuery:
+    """The ``ItemQuery`` for the list filters find_items and bulk_apply share.
+
+    A filter added to find_items is added here, so both read it the same way; dates are read in
+    ``day``'s zone and tag names must already be resolved to ids.
+    """
+    validated_order_by, validated_order = validate_order(order_by, order)
+
+    def when(value: str | None, field: str) -> datetime | None:
+        return parse_when(value, day=day, field=field) if value else None
+
+    return ItemQuery(
+        project_id=as_project_id(project_id),
+        tag_ids=tag_ids,
+        is_task=is_task,
+        done=done,
+        due_before=when(due_before, "due_before"),
+        due_after=when(due_after, "due_after"),
+        include_snoozed=include_snoozed,
+        include_archived=include_archived,
+        ready_only=ready_only,
+        no_project=no_project,
+        assigned_to_me=assigned_to_me,
+        updated_before=when(updated_before, "updated_before"),
+        created_after=when(created_after, "created_after"),
+        done_after=when(done_after, "done_after"),
+        has_due=has_due,
+        archived_only=bool(archived_only),
+        pinned=pinned,
+        limit=limit,
+        offset=offset,
+        order_by=validated_order_by,
+        order=validated_order,
+    )
 
 
 async def find_items_page(
@@ -189,45 +265,34 @@ async def find_items_page(
     """Validate the filters, run the query and work out the next page."""
     offset = clip_offset(offset)
     limit = clip_limit(limit)
-    validated_order_by, validated_order = validate_order(order_by, order)
     if project_id and (project := as_project_id(project_id)) is not None:
         await svc.get_project(project)  # an unknown project is not_found, not an empty page
-    resolved_tags = await resolve_tag_ids(svc, tag_ids, tags)
-    after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
-    query = ItemQuery(
-        project_id=as_project_id(project_id),
-        tag_ids=resolved_tags,
+    query = build_item_query(
+        svc.local_day,
+        project_id=project_id,
+        tag_ids=await resolve_tag_ids(svc, tag_ids, tags),
         is_task=is_task,
         done=done,
-        due_before=parse_when(due_before, day=svc.local_day, field="due_before")
-        if due_before
-        else None,
-        due_after=parse_when(due_after, day=svc.local_day, field="due_after")
-        if due_after
-        else None,
+        due_before=due_before,
+        due_after=due_after,
         include_snoozed=include_snoozed,
         include_archived=include_archived,
         ready_only=ready_only,
         no_project=no_project,
         assigned_to_me=assigned_to_me,
-        updated_before=parse_when(updated_before, day=svc.local_day, field="updated_before")
-        if updated_before
-        else None,
-        created_after=parse_when(created_after, day=svc.local_day, field="created_after")
-        if created_after
-        else None,
-        done_after=parse_when(done_after, day=svc.local_day, field="done_after")
-        if done_after
-        else None,
+        updated_before=updated_before,
+        created_after=created_after,
+        done_after=done_after,
         has_due=has_due,
-        archived_only=bool(archived_only),
+        archived_only=archived_only,
         pinned=pinned,
-        limit=limit + 1,  # one extra row tells us whether another page exists
-        offset=0 if after else offset,
-        order_by=validated_order_by,
-        order=validated_order,
-        after=after,
+        order_by=order_by,
+        order=order,
     )
+    validated_order_by, validated_order = query.order_by, query.order
+    after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
+    # One extra row tells us whether another page exists.
+    query = replace(query, limit=limit + 1, offset=0 if after else offset, after=after)
     fetched = await svc.find_items(query, source=source)
     has_more = len(fetched) > limit
     items = fetched[:limit]

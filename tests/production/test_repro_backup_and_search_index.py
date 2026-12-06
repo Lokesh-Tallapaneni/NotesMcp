@@ -21,6 +21,13 @@ async def _add(cache: UnifiedCache, n: int) -> None:
         await cache.upsert_item(id=f"i{i:03d}", source="local", external_id=None, title=f"t{i}")
 
 
+async def _forget_newest_migration(cache: UnifiedCache) -> None:
+    """Pretend the newest migration (index-only, safe to repeat) has not run on this database."""
+    await cache._require_conn().execute(
+        "DELETE FROM _schema_version WHERE version = (SELECT MAX(version) FROM _schema_version)"
+    )
+
+
 async def test_p9_online_backup_is_restorable(tmp_path: Path) -> None:
     live = await _open(tmp_path / "live.db")
     await _add(live, 5)
@@ -57,10 +64,7 @@ async def test_p9_pending_migration_takes_a_backup_first(tmp_path: Path) -> None
     path = tmp_path / "live.db"
     cache = await _open(path)
     await _add(cache, 3)
-    # Pretend the newest migration has not run yet on this existing database.
-    conn = cache._require_conn()
-    await conn.execute("DROP TABLE idempotency_keys")
-    await conn.execute("DELETE FROM _schema_version WHERE version = 11")
+    await _forget_newest_migration(cache)
     await cache.close()
     assert not list(tmp_path.glob("*.pre-migrate-*.bak"))
 
@@ -93,9 +97,7 @@ async def test_p9_only_the_newest_pre_migrate_backups_are_kept(tmp_path: Path) -
     for n in range(5):
         cache = await _open(path)
         await _add(cache, 1) if n == 0 else None
-        conn = cache._require_conn()
-        await conn.execute("DROP TABLE idempotency_keys")
-        await conn.execute("DELETE FROM _schema_version WHERE version = 11")
+        await _forget_newest_migration(cache)
         await cache.close()
         again = await _open(path)
         await again.close()
