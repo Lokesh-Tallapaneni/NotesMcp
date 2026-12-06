@@ -10,7 +10,12 @@ from typing import ClassVar, Protocol, cast
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
 from notesmcp.config import Settings
-from notesmcp.core.errors import CredentialValidationError, NotesMCPError, ValidationError
+from notesmcp.core.errors import (
+    CredentialValidationError,
+    NotesMCPError,
+    NotFoundError,
+    ValidationError,
+)
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import Capability, lookup
 from notesmcp.services import api_keys as key_service
@@ -55,6 +60,13 @@ class HealthReport:
     database: str
     sources: dict[str, str]
     not_configured: list[str]
+
+
+def require_known_source(agg: AggregatorService, name: str) -> None:
+    """A name no provider has is not found (404); a provider that is not set up is a 409."""
+    if not lookup.is_registered(name):
+        raise NotFoundError(f"no source called {name!r}")
+    agg.require_source(name)
 
 
 def source_state(health: str) -> str:

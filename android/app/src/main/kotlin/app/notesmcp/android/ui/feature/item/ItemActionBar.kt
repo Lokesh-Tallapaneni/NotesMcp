@@ -233,7 +233,7 @@ private fun ActionSheets(
         ChoiceButton(stringResource(R.string.plan_today)) { choose(ItemAction.SetPlan("today")) }
         ChoiceButton(stringResource(R.string.plan_evening)) { choose(ItemAction.SetPlan("today", true)) }
         ChoiceButton(stringResource(R.string.plan_tomorrow)) { choose(ItemAction.SetPlan("tomorrow")) }
-        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan("none")) }
+        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan(null)) }
     }
     BottomSheet(visible = sheet == ItemSheet.REPEAT, onDismiss = close) {
         SheetTitle(stringResource(R.string.repeat_title))

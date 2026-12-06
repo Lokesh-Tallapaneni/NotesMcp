@@ -22,7 +22,7 @@ def _project(client: TestClient, name: str = "Jobs") -> str:  # noqa: F811
 def _define(client: TestClient, project: str, name: str, mode: str = "enforce") -> dict[str, Any]:  # noqa: F811
     body = {"project_id": project, "definition": job_types(mode)[name].to_json()}  # type: ignore[arg-type]
     response = client.post("/api/v1/record-types", json={**body}, headers=H)
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     return dict(response.json())
 
 

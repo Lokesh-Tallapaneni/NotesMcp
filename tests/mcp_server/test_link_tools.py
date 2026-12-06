@@ -41,7 +41,6 @@ async def test_create_link_returns_the_link() -> None:
         to_item_id=b["id"],
         link_type="related_to",
     )
-    assert res["ok"] is True
     assert res["from_item_id"] == a["id"]
     assert res["to_item_id"] == b["id"]
     assert res["link_type"] == "related_to"

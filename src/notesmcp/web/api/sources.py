@@ -140,12 +140,9 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
     )
 
 
-# --- MCP-exposed consolidated tools ----------------------------------------
+# --- MCP-exposed tools -----------------------------------------------------
 
 
-# `sources` returns different response shapes depending on ``detail`` (summary
-# → SourcesListResponse, status → SourceStatusResponse, health →
-# HealthCheckResponse). The response type stays dict[str, Any] here because
 @router.get(
     "",
     expose_as_mcp_tool=True,
@@ -171,7 +168,7 @@ async def list_sources(agg: _Agg) -> SourcesListResponse:
 )
 async def get_source(agg: _Agg, name: str) -> SourceStatusResponse:
     """One source's status from the cache."""
-    agg.require_source(name)
+    service.require_known_source(agg, name)
     return serialize_source_status(await agg.source_status(name))
 
 
@@ -187,7 +184,7 @@ async def check_source_health(agg: _Agg, name: str) -> HealthCheckResponse:
     # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
     # dependency, so MCP callers are covered too).
     require_scope("admin")
-    agg.require_source(name)
+    service.require_known_source(agg, name)
     hc = await agg.source_health_check(name)
     return HealthCheckResponse(
         healthy=hc.healthy,

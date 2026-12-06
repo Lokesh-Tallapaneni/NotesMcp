@@ -237,7 +237,9 @@ async def test_project_target_reads_words_clears_and_rejects_nonsense(
 ) -> None:
     pid = str((await agg.create_project("P")).id)
     assert (await project_updates.set_target(agg, pid, "tomorrow")) is not None
-    assert await project_updates.set_target(agg, pid, "  ") is None
+    assert await project_updates.set_target(agg, pid, None) is None
+    with pytest.raises(ValidationError):
+        await project_updates.set_target(agg, pid, "  ")
     with pytest.raises(ValidationError):
         await project_updates.set_target(agg, pid, "the day after never")
 

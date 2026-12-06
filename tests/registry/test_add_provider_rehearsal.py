@@ -157,7 +157,7 @@ async def _connect(http: AsyncTestClient) -> None:
 
 async def _sync(http: AsyncTestClient) -> Any:
     with acme_api():
-        return await http.post("/api/v1/sources/acme/sync")
+        return await http.post("/api/v1/sources/sync", json={"source": "acme"})
 
 
 async def test_the_sources_card_shows_the_spec_fields_and_saving_connects(
@@ -195,8 +195,8 @@ async def test_a_sync_lands_items_that_every_read_shows(
     await _connect(http)
     synced = await _sync(http)
     assert synced.status_code == 200, synced.text
-    assert synced.json()["items_upserted"] == 2
-    assert synced.headers["x-ratelimit-limit"] == "30"
+    assert synced.json()["results"]["acme"]["items_upserted"] == 2
+    assert synced.headers["x-ratelimit-limit"] == "10"
 
     rows = await svc.cache.find_item_rows(source="acme", include_archived=True)
     assert sorted(r["external_id"] for r in rows) == ["t-1", "t-2"]

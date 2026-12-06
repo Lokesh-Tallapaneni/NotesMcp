@@ -4,7 +4,7 @@ private const val API = "api/v1"
 
 /** Every server path the app calls, relative to the server address; a route change is one edit here. */
 internal object Endpoints {
-    const val HEALTH = "health"
+    const val HEALTH = "healthz"
     const val API_HEALTH = "$API/health"
     const val NAV_COUNTS = "$API/nav/counts"
     const val TODAY = "$API/today/view"
@@ -19,8 +19,8 @@ internal object Endpoints {
     const val SAVED_VIEWS = "$API/saved-views"
     const val ACTIVITY_FEED = "$API/activity/feed"
     const val ME = "$API/settings/me"
-    const val LINKS_MANAGE = "$API/links/manage"
-    const val DEPENDENCIES_MANAGE = "$API/dependencies/manage"
+    const val LINKS = "$API/links"
+    const val DEPENDENCIES = "$API/dependencies"
     const val ARCHIVE_ITEMS = "$API/archive/items"
     const val ARCHIVE = "$API/archive"
 
@@ -37,14 +37,10 @@ internal object Endpoints {
 
     const val ITEMS = "$API/items"
     const val PROJECTS = "$API/projects"
-    const val PROJECTS_MANAGE = "$API/projects/manage"
-    const val PROJECTS_UNARCHIVE = "$API/projects/unarchive"
     const val TAGS = "$API/tags"
-    const val TAGS_MANAGE = "$API/tags/manage"
 
     const val RECORDS = "$API/records"
     const val RECORDS_FIND = "$API/records/find"
-    const val RECORD_TYPES = "$API/record-types"
     const val RECORD_TYPES_OVERVIEW = "$API/record-types/overview"
     const val RECORD_SEARCH = "$API/record-search"
 
@@ -60,7 +56,23 @@ internal object Endpoints {
 
     fun itemBodyTask(id: String) = "$ITEMS/$id/body/task"
 
-    fun projectView(id: String) = "$API/projects/$id/view"
+    fun project(id: String) = "$PROJECTS/$id"
+
+    fun projectView(id: String) = "$PROJECTS/$id/view"
+
+    fun projectArchive(id: String) = "$PROJECTS/$id/archive"
+
+    fun recordType(projectId: String, typeName: String) = "$PROJECTS/$projectId/record-types/$typeName"
+
+    fun projectRestore(id: String) = "$PROJECTS/$id/restore"
+
+    fun tag(id: String) = "$TAGS/$id"
+
+    fun tagMerge(id: String) = "$TAGS/$id/merge"
+
+    fun link(fromId: String, toId: String, type: String) = "$LINKS/$fromId/$toId/$type"
+
+    fun dependency(blockerId: String, blockedId: String) = "$DEPENDENCIES/$blockerId/$blockedId"
 
     fun attachment(id: String) = "$API/attachments/$id"
 

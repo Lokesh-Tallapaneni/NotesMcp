@@ -9,6 +9,7 @@ import app.notesmcp.android.data.local.OutboxEntity
 import app.notesmcp.android.data.local.OutboxState
 import app.notesmcp.android.data.local.OutboxType
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.ClearableField
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.outbox.ChangeKind
@@ -135,7 +136,7 @@ class OutboxProcessor(
             ChangeKind.SNOOZE -> api.snooze(change.itemId, change.value.orEmpty())
             ChangeKind.UNSNOOZE -> api.unsnooze(change.itemId)
             ChangeKind.SET_DUE -> api.editItem(change.itemId, ItemPatchDto(due = change.value))
-            ChangeKind.CLEAR_DUE -> api.editItem(change.itemId, ItemPatchDto(clearDue = true))
+            ChangeKind.CLEAR_DUE -> api.editItem(change.itemId, ItemPatchDto(clear = setOf(ClearableField.DUE)))
         }
         return when (result) {
             is AppResult.Failure -> failed(sending, result.error)

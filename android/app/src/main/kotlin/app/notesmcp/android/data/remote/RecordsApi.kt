@@ -31,11 +31,8 @@ class RecordsApi(private val client: ApiClient) {
     }
 
     /** One type's full definition: its fields and rules, the shape of the form. */
-    suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinitionDto> = client.get(
-        Endpoints.RECORD_TYPES,
-        mapOf("project_id" to projectId, "type_name" to typeName),
-        RecordTypeDefinitionDto.serializer()
-    )
+    suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinitionDto> =
+        client.get(Endpoints.recordType(projectId, typeName), strategy = RecordTypeDefinitionDto.serializer())
 
     suspend fun page(id: String): AppResult<RecordPageDto> =
         client.get(Endpoints.record(id), strategy = RecordPageDto.serializer())

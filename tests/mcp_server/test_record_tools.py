@@ -16,7 +16,14 @@ from tests.mcp_server._helpers import McpToolError, make_server, make_service, m
 from tests.records_shapes import job_types
 
 H = {"X-Requested-With": "NotesMCP"}
-TOOLS = {"record_types", "find_records", "write_record", "link_record"}
+TOOLS = {
+    "list_record_types",
+    "get_record_type",
+    "find_records",
+    "write_record",
+    "link_record",
+    "unlink_record",
+}
 READER = Actor(prefix="nmk_reader", label="reader", scope="read")
 
 
@@ -42,7 +49,7 @@ async def _raw(server: MCPServer, tool: str, **arguments: Any) -> tuple[bool, di
     return bool(result.get("isError")), json.loads(result["content"][0]["text"])
 
 
-async def test_the_four_tools_are_listed_and_no_other_record_tool() -> None:
+async def test_the_record_tools_are_listed_and_no_other_record_tool() -> None:
     server = await make_server(await make_service())
     listing = await server.handle_message(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
@@ -79,9 +86,11 @@ async def test_link_record_tool_links_and_unlinks_a_note() -> None:
     note = str((await svc.add_item(title="notes")).id)
     record_id = made["record"]["id"]
     linked = await mcp_call(server, "link_record", record_id=record_id, item_id=note)
-    assert linked == {"ok": True}
+    assert linked == {"record_id": record_id, "item_id": note, "link_type": "related_to"}
     assert len(await svc.cache.list_record_item_links(record_id)) == 1
-    await mcp_call(server, "link_record", record_id=record_id, item_id=note, action="remove")
+    await mcp_call(
+        server, "unlink_record", record_id=record_id, item_id=note, link_type="related_to"
+    )
     assert await svc.cache.list_record_item_links(record_id) == []
 
 

@@ -15,9 +15,9 @@ def test_a_wrong_body_value_is_code_message_and_details(client: TestClient) -> N
     body = r.json()
     assert set(body) == {"code", "message", "details"}
     assert body["code"] == "validation"
-    assert body["message"].startswith("action: ")
-    assert body["details"]["field"] == "action"
-    assert body["details"]["errors"][0]["field"] == "action"
+    assert body["message"].startswith("name: ")
+    assert body["details"]["field"] == "name"
+    assert body["details"]["errors"][0]["field"] == "name"
 
 
 def test_a_wrong_query_type_names_the_parameter(client: TestClient) -> None:  # noqa: F811

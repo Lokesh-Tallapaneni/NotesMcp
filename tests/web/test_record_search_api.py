@@ -19,7 +19,7 @@ def _project(client: TestClient, name: str) -> str:  # noqa: F811
 def _define(client: TestClient, project: str, types: dict[str, Any], *names: str) -> None:  # noqa: F811
     for name in names:
         body = {"project_id": project, "definition": types[name].to_json()}
-        assert client.post("/api/v1/record-types", json={**body}, headers=H).status_code == 200
+        assert client.post("/api/v1/record-types", json={**body}, headers=H).status_code == 201
 
 
 def _write(client: TestClient, project: str, type_name: str, values: dict) -> str:  # noqa: F811

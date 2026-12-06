@@ -37,6 +37,7 @@ SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/archive/items"): "aggregator.archive_purge.purge_items needs admin",
     ("POST", "/api/v1/bulk/apply"): "BulkCollaborator methods are guarded (write)",
     ("POST", "/api/v1/dependencies"): _WRITE_GUARD,
+    ("DELETE", "/api/v1/dependencies/{blocker_id}/{blocked_id}"): _WRITE_GUARD,
     ("POST", "/api/v1/inbox/changes/{change_id}/accept"): _WRITE_GUARD,
     ("POST", "/api/v1/inbox/changes/{change_id}/revert"): _WRITE_GUARD,
     ("POST", "/api/v1/items"): _WRITE_GUARD,
@@ -44,6 +45,8 @@ SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/items/{item_id}/body/task"): _WRITE_GUARD,
     ("POST", "/api/v1/items/{item_id}/comments"): _WRITE_GUARD,
     ("POST", "/api/v1/items/authors"): "a read: who created each item, POST for a long id list",
+    ("POST", "/api/v1/projects"): _WRITE_GUARD,
+    ("POST", "/api/v1/projects/{project_id}/archive"): _WRITE_GUARD,
     ("POST", "/api/v1/projects/{project_id}/restore"): _WRITE_GUARD,
     ("POST", "/api/v1/records/find"): "a read: the record query is a JSON body",
     ("POST", "/api/v1/settings/api-keys"): _SETTINGS_GATE,
@@ -54,6 +57,9 @@ SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/settings/security"): _SETTINGS_GATE,
     ("DELETE", "/api/v1/settings/sessions"): _SETTINGS_GATE,
     ("PUT", "/api/v1/settings/sign-in-password"): _SETTINGS_GATE,
+    ("DELETE", "/api/v1/tags/{tag_id}"): _WRITE_GUARD,
+    ("PATCH", "/api/v1/tags/{tag_id}"): _WRITE_GUARD,
+    ("POST", "/api/v1/tags/{tag_id}/merge"): _WRITE_GUARD,
 }
 
 

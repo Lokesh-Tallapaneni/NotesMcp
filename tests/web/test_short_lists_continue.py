@@ -77,7 +77,7 @@ def test_rejected_writes_page_to_the_end(setup: tuple[TestClient, AggregatorServ
         json={"project_id": pid, "definition": definition},
         headers=H,
     )
-    assert made.status_code == 200, made.text
+    assert made.status_code == 201, made.text
     mistakes = [{"n": -1}, {"n": "x"}, {"tag": 5}, {"extra": 1}, {"n": -1, "tag": 5}]
     for values in mistakes:
         body = {"project_id": pid, "type_name": "Loose", "values": values}

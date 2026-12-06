@@ -36,7 +36,7 @@ METHODS = ("get", "post", "put", "patch", "delete")
 NOT_THROUGH_NM_API = {"attachments.upload"}
 
 # Android paths that are served outside the versioned API (checked by the health probe tests).
-OUTSIDE_THE_API = {"health"}
+OUTSIDE_THE_API = {"healthz"}
 
 ENUMERATE = """
 (async function () {

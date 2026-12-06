@@ -68,13 +68,14 @@ class CatalogEditorTest {
     private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
     @Test
-    fun `renaming a project posts its id and the trimmed name then refreshes`() = runTest {
+    fun `renaming a project patches it with the trimmed name then refreshes`() = runTest {
         reply(200, Fixtures.load("project_get"))
         val action = CatalogAction.RenameProject("p1", " New name ")
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/manage", request.path)
-        assertEquals("""{"action":"rename","project_id":"p1","name":"New name"}""", request.body.readUtf8())
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/projects/p1", request.path)
+        assertEquals("""{"name":"New name"}""", request.body.readUtf8())
         assertEquals(listOf<CatalogAction>(action), refreshed)
     }
 
@@ -87,12 +88,13 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `moving to the top level sends no parent, which the server reads as top level`() = runTest {
+    fun `moving to the top level sends a null parent`() = runTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.MoveProject("p2", null))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/manage", request.path)
-        assertEquals("""{"action":"move","project_id":"p2"}""", request.body.readUtf8())
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/projects/p2", request.path)
+        assertEquals("""{"parent_id":null}""", request.body.readUtf8())
     }
 
     @Test
@@ -107,25 +109,37 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `archiving a project posts only its id`() = runTest {
+    fun `archiving a project posts to its archive route`() = runTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.ArchiveProject("p1"))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/manage", request.path)
-        assertEquals("""{"action":"archive","project_id":"p1"}""", request.body.readUtf8())
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/projects/p1/archive", request.path)
     }
 
     @Test
-    fun `tag rename merge and delete use the manage call with the right action`() = runTest {
-        reply(200, Fixtures.load("tags_manage"))
-        reply(200, Fixtures.load("tags_manage"))
-        reply(200, Fixtures.load("tags_manage"))
-        editor.perform(CatalogAction.RenameTag("a", "#b"))
-        editor.perform(CatalogAction.MergeTag("a", "b"))
-        editor.perform(CatalogAction.DeleteTag("a"))
-        assertEquals("""{"action":"rename","name":"a","new_name":"b"}""", server.takeRequest().body.readUtf8())
-        assertEquals("""{"action":"merge","name":"a","new_name":"b"}""", server.takeRequest().body.readUtf8())
-        assertEquals("""{"action":"delete","name":"a"}""", server.takeRequest().body.readUtf8())
+    fun `tag rename merge and delete find the tag by name and address it by id`() = runTest {
+        val tags = """{"items":[{"id":"t1","name":"a","item_count":2},{"id":"t2","name":"b","item_count":1}]}"""
+        val tag = """{"id":"t1","name":"b","item_count":2}"""
+        listOf(tags, tag, tags, tags, tag, tags).forEach { reply(200, it) }
+        reply(204, "")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.RenameTag("A", "#b")))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.MergeTag("a", "b")))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteTag("a")))
+        val sent = (1..server.requestCount).map { server.takeRequest() }.filter { it.method != "GET" }
+        assertEquals(
+            listOf("PATCH /api/v1/tags/t1", "POST /api/v1/tags/t1/merge", "DELETE /api/v1/tags/t1"),
+            sent.map { "${it.method} ${it.path}" }
+        )
+        assertEquals(listOf("""{"name":"b"}""", """{"into_id":"t2"}""", ""), sent.map { it.body.readUtf8() })
+    }
+
+    @Test
+    fun `a tag that is not in the list is not found and nothing is changed`() = runTest {
+        reply(200, """{"items":[{"id":"t1","name":"a","item_count":2}]}""")
+        assertEquals(AppError.NotFound, editor.perform(CatalogAction.DeleteTag("ghost")).errorOrNull())
+        assertEquals(1, server.requestCount)
+        assertTrue(refreshed.isEmpty())
     }
 
     @Test
@@ -163,11 +177,11 @@ class CatalogEditorTest {
     fun `saving a view posts its name and state with showDone as a boolean`() = runTest {
         reply(200, Fixtures.load("saved_view_create"))
         val query = TaskQuery(TaskTab.OVERDUE, "#ops", true, TaskGroup.PROJECT, TaskOrder.PRIORITY)
-        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SaveView(" Ops ", query)))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SaveView(" Ops ", query, "k1")))
         val request = server.takeRequest()
         assertEquals("/api/v1/saved-views", request.path)
         assertEquals(
-            """{"name":"Ops","state":{"tab":"overdue","q":"#ops","showDone":true,"group":"project","order":"priority"}}""",
+            """{"name":"Ops","idempotency_key":"k1","state":{"tab":"overdue","q":"#ops","showDone":true,"group":"project","order":"priority"}}""",
             request.body.readUtf8()
         )
     }
@@ -293,11 +307,8 @@ class CatalogEditorTest {
         val action = CatalogAction.CreateProject("  Launch plan  ", idempotencyKey = "key-1")
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/manage", request.path)
-        assertEquals(
-            """{"action":"create","name":"Launch plan","idempotency_key":"key-1"}""",
-            request.body.readUtf8()
-        )
+        assertEquals("/api/v1/projects", request.path)
+        assertEquals("""{"name":"Launch plan","idempotency_key":"key-1"}""", request.body.readUtf8())
         assertEquals(listOf<CatalogAction>(action), refreshed)
     }
 
@@ -307,8 +318,8 @@ class CatalogEditorTest {
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.CreateTag(" #urgent ")))
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/api/v1/tags/manage", request.path)
-        assertEquals("""{"action":"create","name":"urgent"}""", request.body.readUtf8())
+        assertEquals("/api/v1/tags", request.path)
+        assertEquals("""{"name":"urgent"}""", request.body.readUtf8())
     }
 
     @Test
@@ -343,13 +354,12 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `restoring a project posts its id and says when it went to the top level`() = runTest {
+    fun `restoring a project posts to its restore route and says when it went to the top level`() = runTest {
         reply(200, """{"id":"p1","name":"Ledger","archived":false,"moved_to_root":true}""")
         val result = editor.perform(CatalogAction.UnarchiveProject("p1", "Ledger"))
         assertEquals(AppResult.Success(CatalogDone.MOVED_TO_ROOT), result)
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/unarchive", request.path)
-        assertEquals("""{"project_id":"p1"}""", request.body.readUtf8())
+        assertEquals("/api/v1/projects/p1/restore", request.path)
     }
 
     @Test

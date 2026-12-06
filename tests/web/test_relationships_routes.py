@@ -37,7 +37,7 @@ def test_relationships_route_explains_why_blocked(client: TestClient) -> None:
         json={"blocker_id": root, "blocked_id": target},
         headers=HEADERS,
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     rels = client.get(f"/api/v1/items/{target}/relationships").json()
     assert rels["is_blocked"] is True
     assert [n["title"] for n in rels["waits_on"]] == ["root cause"]

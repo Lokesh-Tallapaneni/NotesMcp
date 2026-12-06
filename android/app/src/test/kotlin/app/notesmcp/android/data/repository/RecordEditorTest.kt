@@ -147,16 +147,14 @@ class RecordEditorTest {
         assertEquals("Job", result.value.name)
         assertTrue(result.value.fields.single().required)
         val url = server.takeRequest().requestUrl!!
-        assertEquals("/api/v1/record-types", url.encodedPath)
-        assertEquals("p1", url.queryParameter("project_id"))
-        assertEquals("Job", url.queryParameter("type_name"))
+        assertEquals("/api/v1/projects/p1/record-types/Job", url.encodedPath)
     }
 
     @Test
     fun `picking a record gives the matches as titled references`() = runTest {
         server.enqueue(
             MockResponse().setBody(
-                """{"total":2,"shown":2,"rows":[{"id":"c1","name":"Google"},{"id":"c2","name":"Gojek"}]}"""
+                """{"total":2,"next_cursor":null,"items":[{"id":"c1","name":"Google"},{"id":"c2","name":"Gojek"}]}"""
             )
         )
         val result = editor.pick("p1", "Company", "go") as AppResult.Success

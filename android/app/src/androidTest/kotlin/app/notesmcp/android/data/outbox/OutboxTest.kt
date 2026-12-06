@@ -643,7 +643,7 @@ class OutboxTest {
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
         on("/api/v1/projects", "GET") {
-            ok("""{"projects":[{"id":"PROJ1","name":"launch","created_at":"x","updated_at":"x"}],"total":1}""")
+            ok("""{"items":[{"id":"PROJ1","name":"launch","created_at":"x","updated_at":"x"}],"total":1}""")
         }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
@@ -655,7 +655,7 @@ class OutboxTest {
         repository.createProject("Launch")
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/projects", "GET") { ok("""{"projects":[],"total":0}""") }
+        on("/api/v1/projects", "GET") { ok("""{"items":[],"total":0}""") }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.NOT_FOUND, (repository.check(id) as AppResult.Success).value)
         assertEquals(1, rows().size)
@@ -666,7 +666,7 @@ class OutboxTest {
         repository.createTag("Work Stuff")
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/tags", "GET") { ok("""{"tags":[{"name":"work-stuff","item_count":2}],"total":1}""") }
+        on("/api/v1/tags", "GET") { ok("""{"items":[{"name":"work-stuff","item_count":2}],"total":1}""") }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
         assertTrue(rows().isEmpty())
@@ -677,7 +677,7 @@ class OutboxTest {
     fun aTaskQueuedUnderAQueuedProjectGetsTheRealProjectId() = runBlocking {
         val project = (repository.createProject("Launch") as AppResult.Success).value
         repository.createItem(item("task", project = project))
-        on("/api/v1/projects/manage") { ok("""{"id":"PROJ1","name":"Launch","created_at":"x","updated_at":"x"}""") }
+        on("/api/v1/projects") { ok("""{"id":"PROJ1","name":"Launch","created_at":"x","updated_at":"x"}""") }
         on("/api/v1/items") { ok(itemJson("S1")) }
         assertTrue(processor.processAll().finished)
         assertTrue(bodies.last().contains("\"project_id\":\"PROJ1\""))
@@ -688,7 +688,7 @@ class OutboxTest {
     fun aTaskWaitsWhileItsProjectIsStuck() = runBlocking {
         val project = (repository.createProject("Launch") as AppResult.Success).value
         repository.createItem(item("task", project = project))
-        on("/api/v1/projects/manage") {
+        on("/api/v1/projects") {
             MockResponse().setResponseCode(
                 422
             ).setBody("""{"code":"validation","message":"m","details":{"field":"name","reason":"bad"}}""")
@@ -714,17 +714,17 @@ class OutboxTest {
         repository.createProject("Launch")
         db.outboxDao().update(row().copy(firstSentAt = now.toEpochMilli() - 1000))
         on("/api/v1/projects", "GET") {
-            ok("""{"projects":[{"id":"P9","name":"Launch","created_at":"x","updated_at":"x"}],"total":1}""")
+            ok("""{"items":[{"id":"P9","name":"Launch","created_at":"x","updated_at":"x"}],"total":1}""")
         }
-        on("/api/v1/projects/manage") { ok("""{"id":"DUP","name":"Launch","created_at":"x","updated_at":"x"}""") }
+        on("/api/v1/projects") { ok("""{"id":"DUP","name":"Launch","created_at":"x","updated_at":"x"}""") }
         assertTrue(processor.processAll().finished)
-        assertEquals(0, requests.count { it.path == "/api/v1/projects/manage" })
+        assertEquals(0, requests.count { it.method == "POST" && it.path == "/api/v1/projects" })
     }
 
     @Test
     fun aTagThatAlreadyExistsCountsAsSuccess() = runBlocking {
         repository.createTag("errand")
-        on("/api/v1/tags/manage") { ok("""{"action":"create","name":"errand","changed":false}""") }
+        on("/api/v1/tags") { ok("""{"id":"T1","name":"errand","item_count":0}""") }
         assertTrue(processor.processAll().finished)
         assertTrue(rows().isEmpty())
     }

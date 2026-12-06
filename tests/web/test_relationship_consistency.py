@@ -212,7 +212,7 @@ def test_an_untagged_search_hit_has_no_tag_ids(client: TestClient) -> None:  # n
 
 
 def test_syncing_an_unconfigured_source_is_a_clear_409(client: TestClient) -> None:  # noqa: F811
-    r = client.post(f"{P}/sources/azure/sync", json={}, headers=H)
+    r = client.post(f"{P}/sources/sync", json={"source": "azure"}, headers=H)
     assert r.status_code == 409
     assert r.json()["code"] == "source_not_configured"
 

@@ -42,7 +42,7 @@ TOOL_MAX_CHARS = {
     "create_tag": 700,
     "delete_dependency": 650,
     "delete_link": 550,
-    "delete_tag": 400,
+    "delete_tag": 450,
     "drain_messages": 1_400,
     "duplicate_item": 2_350,
     "find_items": 7_100,

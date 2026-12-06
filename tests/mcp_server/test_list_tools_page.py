@@ -12,6 +12,8 @@ PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
 CAPPED = {"list_comments"}
 # Consumption queues and capped groups: what is read is gone or grouped, so they say ``truncated``.
+# A small fixed set under its own key: one card per provider, one project's record types.
+BOUNDED = {"list_sources", "list_record_types"}
 NOT_PAGED = {"receive_messages", "drain_messages", "get_today", "get_review", "get_agent_context"}
 
 
@@ -33,7 +35,11 @@ def _outputs(tool: dict[str, Any]) -> set[str]:
 
 async def test_every_list_and_find_tool_declares_limit_and_returns_next_cursor() -> None:
     tools = await _tools()
-    named = [name for name in tools if name.startswith(("list_", "find_"))]
+    named = [
+        name
+        for name in tools
+        if name.startswith(("list_", "find_")) and name not in BOUNDED | CAPPED
+    ]
     assert named
     wrong = {
         name: (sorted(_inputs(tools[name]) & {"limit", "cursor"}), sorted(_outputs(tools[name])))

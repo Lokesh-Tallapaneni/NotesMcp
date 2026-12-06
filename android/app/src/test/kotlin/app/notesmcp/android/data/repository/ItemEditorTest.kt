@@ -103,7 +103,7 @@ class ItemEditorTest {
         val sent = listOf(
             ItemAction.Reopen to """{"done":false}""",
             ItemAction.Snooze("2026-11-20T09:00:00+00:00") to """{"snoozed_until":"2026-11-20T09:00:00+00:00"}""",
-            ItemAction.Unsnooze to """{"snoozed_until":""}"""
+            ItemAction.Unsnooze to """{"snoozed_until":null}"""
         )
         sent.forEach { (action, body) ->
             reply(200, Fixtures.load("item_done"))
@@ -270,8 +270,11 @@ class ItemEditorTest {
         assertEquals("/api/v1/items/item1", plan.path)
         assertEquals("""{"plan":"today","plan_evening":true}""", plan.body.readUtf8())
         reply(200, Fixtures.load("item_done"))
-        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan("none")))
-        assertEquals("""{"plan":"none"}""", server.takeRequest().body.readUtf8())
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan(null)))
+        assertEquals("""{"plan":null}""", server.takeRequest().body.readUtf8())
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetRepeat(null)))
+        assertEquals("""{"repeat":null}""", server.takeRequest().body.readUtf8())
     }
 
     @Test
@@ -295,47 +298,41 @@ class ItemEditorTest {
     }
 
     @Test
-    fun `clearing the due date sends clear_due and a read only comment maps cleanly`() = runTest {
+    fun `clearing the due date sends a null due and a read only comment maps cleanly`() = runTest {
         reply(200, Fixtures.load("item_patch_due"))
         editor.perform("item1", ItemAction.ClearDue)
-        assertEquals("""{"clear_due":true}""", server.takeRequest().body.readUtf8())
-        reply(400, Fixtures.load("error_400_read_only_comment"))
+        assertEquals("""{"due":null}""", server.takeRequest().body.readUtf8())
+        reply(409, Fixtures.load("error_409_read_only_comment"))
         assertEquals(AppError.ReadOnlyItem, editor.perform("item1", ItemAction.Comment("hi")).errorOrNull())
     }
 
     @Test
     fun `a link goes from this item to the chosen one and a dependency makes this item wait`() = runTest {
-        reply(200, Fixtures.load("links_add"))
-        reply(200, "{\"ok\": true}")
+        reply(201, Fixtures.load("links_add"))
+        reply(201, """{"blocker_id":"blocker","blocked_id":"me"}""")
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
         val link = server.takeRequest()
-        assertEquals("/api/v1/links/manage", link.path)
+        assertEquals("POST /api/v1/links", "${link.method} ${link.path}")
         assertEquals(
-            """{"action":"add","from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            """{"from_item_id":"me","to_item_id":"other","link_type":"references"}""",
             link.body.readUtf8()
         )
         val dependency = server.takeRequest()
-        assertEquals("/api/v1/dependencies/manage", dependency.path)
-        assertEquals(
-            """{"action":"add","blocker_id":"blocker","blocked_id":"me"}""",
-            dependency.body.readUtf8()
-        )
+        assertEquals("POST /api/v1/dependencies", "${dependency.method} ${dependency.path}")
+        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
     }
 
     @Test
-    fun `removing a link or a dependency uses the remove calls`() = runTest {
-        reply(200, "{\"ok\": true}")
-        reply(200, "{\"ok\": true}")
-        editor.perform("me", ItemAction.RemoveLink("other"))
-        editor.perform("me", ItemAction.RemoveWaitsOn("blocker"))
-        assertEquals("/api/v1/links/manage", server.takeRequest().path)
+    fun `removing a link or a dependency deletes it`() = runTest {
+        reply(204, "")
+        reply(204, "")
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.RemoveLink("other")))
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.RemoveWaitsOn("blocker")))
+        val link = server.takeRequest()
+        assertEquals("DELETE /api/v1/links/me/other/references", "${link.method} ${link.path}")
         val dependency = server.takeRequest()
-        assertEquals("/api/v1/dependencies/manage", dependency.path)
-        assertEquals(
-            """{"action":"remove","blocker_id":"blocker","blocked_id":"me"}""",
-            dependency.body.readUtf8()
-        )
+        assertEquals("DELETE /api/v1/dependencies/blocker/me", "${dependency.method} ${dependency.path}")
     }
 
     @Test
@@ -375,14 +372,14 @@ class ItemEditorTest {
     }
 
     @Test
-    fun `moving sends the project id or clear_project and tags are added or removed with a patch`() = runTest {
+    fun `moving sends the project id or a null project and tags are added or removed with a patch`() = runTest {
         repeat(4) { reply(200, Fixtures.load("item_patch_due")) }
         editor.perform("me", ItemAction.MoveToProject("p1"))
         editor.perform("me", ItemAction.MoveToProject(null))
         editor.perform("me", ItemAction.AddTag(" #Ops "))
         editor.perform("me", ItemAction.RemoveTag("old"))
         assertEquals("""{"project_id":"p1"}""", server.takeRequest().body.readUtf8())
-        assertEquals("""{"clear_project":true}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"project_id":null}""", server.takeRequest().body.readUtf8())
         assertEquals("""{"add_tags":["Ops"]}""", server.takeRequest().body.readUtf8())
         assertEquals("""{"remove_tags":["old"]}""", server.takeRequest().body.readUtf8())
         assertTrue(editor.perform("me", ItemAction.AddTag(" # ")).errorOrNull() is AppError.Validation)
@@ -392,12 +389,13 @@ class ItemEditorTest {
     fun `an attachment is sent as base64 under its name and deleting one uses its id`() = runTest {
         reply(200, Fixtures.load("item_attachments_text"))
         reply(200, "{\"ok\": true}")
-        val file = ItemAction.AddAttachment("note.txt", "hi".toByteArray())
+        val file = ItemAction.AddAttachment("note.txt", "hi".toByteArray(), "k1")
         assertEquals(AppResult.Success(Unit), editor.perform("me", file))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.DeleteAttachment("att1")))
         val upload = server.takeRequest()
         assertEquals("/api/v1/items/me/attachments", upload.path)
-        assertEquals("""{"file_name":"note.txt","content_base64":"aGk="}""", upload.body.readUtf8())
+        val sent = """{"file_name":"note.txt","content_base64":"aGk=","idempotency_key":"k1"}"""
+        assertEquals(sent, upload.body.readUtf8())
         val delete = server.takeRequest()
         assertEquals("DELETE", delete.method)
         assertEquals("/api/v1/attachments/att1", delete.path)
@@ -423,6 +421,6 @@ class ItemEditorTest {
         assertEquals("/api/v1/items/i1", first.path)
         assertEquals("""{"assignee":"Sam"}""", first.body.readUtf8())
         editor.perform("i1", ItemAction.SetAssignee(" "))
-        assertEquals("""{"assignee":""}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"assignee":null}""", server.takeRequest().body.readUtf8())
     }
 }

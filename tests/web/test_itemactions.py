@@ -26,7 +26,7 @@ NM.api = function (path, opts) {
   var body = opts && opts.body;
   var m = path.match(/items\/([^/]+)$/);
   if (!m || !opts || opts.method !== "PATCH" || !body || body.snoozed_until === undefined) return Promise.reject(new Error("unexpected " + path));
-  var wake = body.snoozed_until === "";
+  var wake = body.snoozed_until === null;
   server.calls.push({ path: path, body: body, label: m[1] + "/" + (wake ? "unsnooze" : "snooze") });
   if (!wake && server.refuse[m[1]]) return Promise.reject(new Error(server.refuse[m[1]]));
   if (wake && server.failUnsnooze) return Promise.reject(new Error("boom"));

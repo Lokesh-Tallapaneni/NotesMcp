@@ -18,7 +18,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_p8_healthz_is_a_liveness_probe(client: TestClient) -> None:
     r = client.get("/healthz")
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+    assert set(r.json()) == {"status", "instance_id"}
 
 
 def test_p8_readyz_reports_database_and_source_counts(client: TestClient) -> None:

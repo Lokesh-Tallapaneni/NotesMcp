@@ -64,7 +64,7 @@ def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:
         json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
-    assert added.status_code == 200
+    assert added.status_code == 201
     body = _complete_all(client, {"project_id": project}).json()
     reasons = {s["item_id"]: s["reason"] for s in body["skipped_items"]}
     assert reasons == {blocked: "blocked"}

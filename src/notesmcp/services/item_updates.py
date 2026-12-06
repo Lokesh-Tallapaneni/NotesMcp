@@ -155,6 +155,10 @@ CLEARABLE: Final = frozenset(
 )
 
 
+# The fields whose old clearing word was "none"; elsewhere "none" is an ordinary value.
+_NONE_WAS_CLEAR: Final = frozenset({"priority", "plan", "repeat"})
+
+
 def fields_to_clear(sent: frozenset[str], values: Mapping[str, object]) -> frozenset[str]:
     """The fields a merge patch clears: the ones sent as JSON ``null``.
 
@@ -170,7 +174,8 @@ def fields_to_clear(sent: frozenset[str], values: Mapping[str, object]) -> froze
                 raise ValidationError(field=name, reason="cannot be null")
             cleared.add(name)
         elif name in CLEARABLE and isinstance(value, str):
-            if not value.strip() or value.strip().lower() == "none":
+            blank = not value.strip()
+            if blank or (name in _NONE_WAS_CLEAR and value.strip().lower() == "none"):
                 raise ValidationError(field=name, reason="send null to clear it")
     return frozenset(cleared)
 

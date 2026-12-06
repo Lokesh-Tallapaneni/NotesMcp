@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.PeopleApi
+import app.notesmcp.android.data.remote.dto.ClearableField
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
@@ -91,8 +92,8 @@ class DefaultItemEditor(
             )
         )
         is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
-        ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
-        is ItemAction.Comment -> api.addComment(itemId, action.body)
+        ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clear = setOf(ClearableField.DUE)))
+        is ItemAction.Comment -> api.addComment(itemId, action.body, action.idempotencyKey)
         is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked)
         else -> sendRelation(itemId, action)
     }
@@ -103,7 +104,8 @@ class DefaultItemEditor(
         is ItemAction.AddAttachment -> api.uploadAttachment(
             itemId,
             action.fileName,
-            Base64.getEncoder().encodeToString(action.bytes)
+            Base64.getEncoder().encodeToString(action.bytes),
+            action.idempotencyKey
         )
         is ItemAction.DeleteAttachment -> api.deleteAttachment(action.id)
         is ItemAction.RemoveLink -> api.relations.removeLink(itemId, action.toId, action.type)
@@ -117,6 +119,9 @@ class DefaultItemEditor(
         else -> AppResult.Failure(AppError.Validation(null, "unsupported action"))
     }
 
-    private fun projectPatch(projectId: String?) =
-        if (projectId == null) ItemPatchDto(clearProject = true) else ItemPatchDto(projectId = projectId)
+    private fun projectPatch(projectId: String?) = if (projectId == null) {
+        ItemPatchDto(clear = setOf(ClearableField.PROJECT))
+    } else {
+        ItemPatchDto(projectId = projectId)
+    }
 }

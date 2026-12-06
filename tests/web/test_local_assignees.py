@@ -34,12 +34,19 @@ def test_a_local_item_takes_an_assignee_and_shows_it_everywhere(client) -> None:
     assert next(i for i in found if i["id"] == tid)["assignee"] == "Priya"
 
 
-def test_an_empty_assignee_clears_it(client) -> None:  # noqa: F811
+def test_null_clears_the_assignee_and_blank_is_refused(client) -> None:  # noqa: F811
     tid = _task(client, "Call Sam")
     _assign(client, tid, "Priya")
-    assert _assign(client, tid, "").json()["assignee"] is None
+    assert _assign(client, tid, None).json()["assignee"] is None
     _assign(client, tid, "Priya")
-    assert _assign(client, tid, "   ").json()["assignee"] is None
+    for blank in ("", "   "):
+        assert _assign(client, tid, blank).status_code == 422
+    assert client.get(f"/api/v1/items/{tid}").json()["item"]["assignee"] == "Priya"
+
+
+def test_an_assignee_may_be_called_none(client) -> None:  # noqa: F811
+    tid = _task(client, "Call Sam")
+    assert _assign(client, tid, "None").json()["assignee"] == "None"
 
 
 def test_an_assignee_longer_than_100_characters_is_refused(client) -> None:  # noqa: F811

@@ -37,7 +37,7 @@ def workspace(client: TestClient) -> TestClient:  # noqa: F811
         json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
-    assert added.status_code == 200
+    assert added.status_code == 201
     return client
 
 
