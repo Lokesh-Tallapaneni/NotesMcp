@@ -46,6 +46,7 @@ from notesmcp.sources._helpers import (
     sync_tags,
 )
 from notesmcp.sources._html import html_to_markdown
+from notesmcp.sources._item_meta import ItemMeta, Person
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -615,9 +616,7 @@ class AzureSource(BaseSource):
 
 
 _META_FIELD_MAP: dict[str, str] = {
-    "System.State": "state",
     "System.Reason": "reason",
-    "System.WorkItemType": "work_item_type",
     "System.AreaPath": "area_path",
     "System.IterationPath": "iteration_path",
     "System.Tags": "tags",
@@ -639,14 +638,25 @@ def _extract_metadata(fields: dict[str, Any], wi: dict[str, Any]) -> dict[str, A
     pairs — the raw upstream object includes avatar URLs and descriptor
     strings we don't render and don't want to bloat the cache with.
     """
-    meta: dict[str, Any] = {}
+    assigned = fields.get("System.AssignedTo")
+    meta = ItemMeta(
+        state=fields.get("System.State") or None,
+        item_type=fields.get("System.WorkItemType") or None,
+        assignee=(
+            Person(
+                display_name=assigned.get("displayName"),
+                unique_name=assigned.get("uniqueName"),
+            )
+            if isinstance(assigned, dict)
+            else None
+        ),
+    ).payload()
     for raw_key, out_key in _META_FIELD_MAP.items():
         value = fields.get(raw_key)
         if value is None or value == "":
             continue
         meta[out_key] = value
     for raw_key, out_key in (
-        ("System.AssignedTo", "assignee"),
         ("System.CreatedBy", "created_by"),
         ("System.ChangedBy", "changed_by"),
     ):

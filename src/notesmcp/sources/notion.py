@@ -18,6 +18,7 @@ participate without code changes; databases without one degrade to
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -48,6 +49,7 @@ from notesmcp.sources._helpers import (
     resolve_or_mint,
     sync_tags,
 )
+from notesmcp.sources._item_meta import ItemMeta, Person
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -555,6 +557,7 @@ class NotionSource(BaseSource):
         due_at = _parse_due(props.get(self._due_prop, {}), self._zone)
         assigned = _assigned_to_identity(props, identity)
         project_id = await self._project_row_id()
+        meta = _item_meta(props, self._assignee_prop, self._status_prop).payload()
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,
@@ -571,6 +574,7 @@ class NotionSource(BaseSource):
             archived=bool(page.get("archived")),
             created_at=parse_iso(page.get("created_time")),
             updated_at=parse_iso(page.get("last_edited_time")),
+            raw_payload=json.dumps(meta) if meta else None,
         )
         await sync_tags(self._cache, item_id, _multi_select_names(props.get(self._tags_prop) or {}))
         await apply_relations(
@@ -841,6 +845,25 @@ def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
         if is_assigned_to_me(identity, [p.get("id") for p in people if isinstance(p, dict)]):
             return True
     return False
+
+
+def _item_meta(props: Mapping[str, Any], assignee_prop: str, status_prop: str) -> ItemMeta:
+    """The first person of the assignee property and the name of the status or select option."""
+    people = (props.get(assignee_prop) or {}).get("people") or []
+    first = next((p for p in people if isinstance(p, dict) and p.get("id")), None)
+    status = props.get(status_prop) or {}
+    option = status.get(status["type"]) if status.get("type") in ("status", "select") else None
+    return ItemMeta(
+        assignee=(
+            Person(
+                display_name=first.get("name") or None,
+                unique_name=str((first.get("person") or {}).get("email") or first["id"]),
+            )
+            if first is not None
+            else None
+        ),
+        state=str(option["name"]) if isinstance(option, dict) and option.get("name") else None,
+    )
 
 
 __all__ = ["NotionSource"]
