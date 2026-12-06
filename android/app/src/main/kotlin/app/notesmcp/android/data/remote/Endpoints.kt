@@ -13,6 +13,8 @@ internal object Endpoints {
     const val TODAY = "$UI/today/view"
     const val PALETTE = "$UI/palette"
     const val GRAPH = "$API/graph"
+    const val MAP = "$UI/map"
+    const val MAP_CLUSTERS = "$UI/map/clusters"
     const val TREE = "$UI/tree"
     const val MEDIA = "$API/media"
     const val SOURCES = "$API/sources"

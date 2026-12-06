@@ -140,7 +140,7 @@
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
   var narrow = window.matchMedia("(max-width: 600px)").matches, view = narrow ? "list" : "graph", project = "";
-  /* A large map starts as one card per project (from /graph?clusters=1); Expand loads that project. */
+  /* A large map starts as one card per project (from /api/ui/map/clusters); Expand loads that project. */
   var clusters = null;
   function clusterCards() {
     var c = clusters;

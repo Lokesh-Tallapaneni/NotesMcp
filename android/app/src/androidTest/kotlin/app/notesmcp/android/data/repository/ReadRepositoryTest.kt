@@ -16,6 +16,7 @@ import app.notesmcp.android.data.local.SnapshotEntity
 import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.model.MapCluster
@@ -102,7 +103,7 @@ class ReadRepositoryTest {
             ProjectsApi(client)
         )
         search = DefaultSearchRepository(api, db.itemDao()::searchTitles, reads.notes(), connectivity)
-        maps = MapRepository(api, db.snapshotDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
+        maps = MapRepository(MapApi(client), db.snapshotDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
     }
 
     @After
@@ -337,7 +338,7 @@ class ReadRepositoryTest {
 
     @Test
     fun aLargeMapListsProjectClusters() = runBlocking {
-        exact["/api/v1/graph?clusters=1"] = ok(
+        exact["/api/ui/map/clusters"] = ok(
             """{"view":"clusters","total":3925,"threshold":120,"clusters":[""" +
                 """{"project_id":"p1","name":"Payments","path":"Eng / Payments","nodes":140,"blocked":61,"overdue":9}]}"""
         )
@@ -349,8 +350,8 @@ class ReadRepositoryTest {
 
     @Test
     fun aSmallMapReadsTheMapItems() = runBlocking {
-        exact["/api/v1/graph?clusters=1"] = ok("""{"view":"clusters","total":2,"threshold":120,"clusters":[]}""")
-        exact["/api/v1/graph?view=map"] = ok("""{"view":"map","nodes":[$node],"blocks":[["a","b"]],"total":2}""")
+        exact["/api/ui/map/clusters"] = ok("""{"view":"clusters","total":2,"threshold":120,"clusters":[]}""")
+        exact["/api/ui/map"] = ok("""{"view":"map","nodes":[$node],"blocks":[["a","b"]],"total":2}""")
         maps.overview().refresh()
         val board = maps.overview().observe().first()?.value as MapOverview.Board
         assertEquals(2, board.graph.nodes.size)

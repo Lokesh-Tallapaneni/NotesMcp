@@ -22,3 +22,10 @@ async def test_every_tool_but_the_deletes_has_an_output_schema() -> None:
         await svc.cache.close()
     missing = {t["name"] for t in resp["result"]["tools"] if "outputSchema" not in t}
     assert missing == NO_BODY
+    # One shape per tool: a union would leave a client unable to check what it got (API-013).
+    unions = [
+        t["name"]
+        for t in resp["result"]["tools"]
+        if {"anyOf", "oneOf"} & set(t.get("outputSchema", {}))
+    ]
+    assert not unions

@@ -191,10 +191,6 @@ class NotesApi(private val client: ApiClient) {
     suspend fun activity(): AppResult<ActivityDto> =
         client.get(Endpoints.ACTIVITY_FEED, mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
 
-    /** A map view: `view=map`, `project_id=…`, or `clusters=1`. */
-    suspend fun graph(query: Map<String, String>): AppResult<GraphDto> =
-        client.get(Endpoints.GRAPH, query, GraphDto.serializer())
-
     suspend fun stats(): AppResult<StatsDto> =
         client.get(Endpoints.STATS, mapOf("days" to "14"), StatsDto.serializer())
 

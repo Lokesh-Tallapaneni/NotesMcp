@@ -69,8 +69,8 @@
     },
     graph: {
       tree: function (params) { return uiQuery("/tree", params); },
-      map: function (projectId) { return get("/graph?view=map" + (projectId ? "&project_id=" + enc(projectId) : "")); },
-      clusters: function () { return get("/graph?clusters=1"); }
+      map: function (projectId) { return uiQuery("/map", { project_id: projectId || null }); },
+      clusters: function () { return ui("/map/clusters"); }
     },
     inbox: {
       changes: function (cursor) { return withQuery("/inbox/changes", { cursor: cursor }); },

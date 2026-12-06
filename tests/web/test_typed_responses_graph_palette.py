@@ -11,7 +11,7 @@ from veloce import TestClient
 
 from notesmcp.core.paths import UI_PREFIX
 from notesmcp.web.app import create_app
-from tests.web._openapi import fields, list_item, resolve, response_schema
+from tests.web._openapi import fields, list_item, response_schema
 from tests.web.conftest import _build_aggregator
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -68,13 +68,16 @@ def test_the_tree_level_names_its_fields(spec: dict[str, Any]) -> None:
     }
 
 
-def test_the_graph_publishes_its_three_shapes(spec: dict[str, Any]) -> None:
-    op = spec["paths"][f"{API}/graph"]["get"]["responses"]["200"]
-    schema = op["content"]["application/json"]["schema"]
-    shapes = [set(fields(spec, resolve(spec, s))) for s in schema["oneOf"]]
-    assert {"items", "blocks", "next_cursor", "limit", "total"} in shapes
-    assert {"view", "nodes", "blocks", "total"} in shapes
-    assert {"view", "total", "threshold", "clusters"} in shapes
+def test_the_graph_and_map_routes_each_publish_one_shape(spec: dict[str, Any]) -> None:
+    shapes = {
+        path: set(fields(spec, response_schema(spec, path, "get")))
+        for path in (f"{API}/graph", f"{UI_PREFIX}/map", f"{UI_PREFIX}/map/clusters")
+    }
+    assert shapes == {
+        f"{API}/graph": {"items", "blocks", "next_cursor", "limit", "total"},
+        f"{UI_PREFIX}/map": {"view", "nodes", "blocks", "total"},
+        f"{UI_PREFIX}/map/clusters": {"view", "total", "threshold", "clusters"},
+    }
 
 
 def test_the_palette_names_its_fields(spec: dict[str, Any]) -> None:
@@ -88,9 +91,9 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     graph = client.get(f"{API}/graph", headers=H).json()
     assert set(graph) == {"items", "blocks", "next_cursor", "limit", "total"}
     assert len(graph["blocks"]) == 1
-    mapped = client.get(f"{API}/graph?view=map", headers=H).json()
+    mapped = client.get(f"{UI_PREFIX}/map", headers=H).json()
     assert set(mapped) == {"view", "nodes", "blocks", "total"} and mapped["total"] == 2
-    clusters = client.get(f"{API}/graph?clusters=1", headers=H).json()
+    clusters = client.get(f"{UI_PREFIX}/map/clusters", headers=H).json()
     assert set(clusters) == {"view", "total", "threshold", "clusters"}
     tree = client.get(f"{UI_PREFIX}/tree?loose=true", headers=H).json()
     assert [n["title"] for n in tree["items"]] == ["Blocked", "Blocker"]

@@ -31,6 +31,7 @@ import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.FileApi
+import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.data.remote.ProjectsApi
@@ -124,7 +125,7 @@ class AppContainer(context: Context) {
     val trees: TreeRepository by lazy { TreeRepository(TreeApi(apiClient)) }
 
     val maps: MapRepository by lazy {
-        MapRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
+        MapRepository(MapApi(apiClient), database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
     }
 
     val recordsModule: RecordsModule by lazy {

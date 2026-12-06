@@ -153,6 +153,28 @@
     "tag_names"
    ]
   },
+  "GET /api/ui/map": {
+   "params": [
+    "query:project_id"
+   ],
+   "body": [],
+   "response": [
+    "blocks",
+    "nodes",
+    "total",
+    "view"
+   ]
+  },
+  "GET /api/ui/map/clusters": {
+   "params": [],
+   "body": [],
+   "response": [
+    "clusters",
+    "threshold",
+    "total",
+    "view"
+   ]
+  },
   "GET /api/ui/nav/about": {
    "params": [],
    "body": [],
@@ -391,14 +413,17 @@
   },
   "GET /api/v1/graph": {
    "params": [
-    "query:clusters",
     "query:cursor",
-    "query:limit",
-    "query:project_id",
-    "query:view"
+    "query:limit"
    ],
    "body": [],
-   "response": []
+   "response": [
+    "blocks",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
   },
   "GET /api/v1/health": {
    "params": [],

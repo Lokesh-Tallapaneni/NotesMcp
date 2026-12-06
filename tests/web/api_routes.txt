@@ -15,6 +15,8 @@ GET /
 GET /activity
 GET /agents
 GET /api/ui/items/{item_id}/view
+GET /api/ui/map
+GET /api/ui/map/clusters
 GET /api/ui/nav/about
 GET /api/ui/nav/counts
 GET /api/ui/palette
