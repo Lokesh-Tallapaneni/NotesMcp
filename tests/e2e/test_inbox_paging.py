@@ -49,6 +49,9 @@ def _task(n: int) -> dict[str, Any]:
     }
 
 
+INBOX_TOTAL = 101  # the Inbox reads 100 a page
+
+
 def _json(route: Any, body: dict[str, Any]) -> None:
     route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
@@ -63,11 +66,15 @@ def _review(route: Any) -> None:
 
 
 def _inbox(route: Any) -> None:
-    cursor = parse_qs(urlparse(route.request.url).query).get("cursor")
-    if not cursor:
-        body = {"items": [_task(1), _task(2)], "truncated": True, "next_cursor": "p2", "total": 3}
+    """Like the server: a full page of ``limit`` rows while more wait, then the one left over."""
+    query = parse_qs(urlparse(route.request.url).query)
+    size, total = int(query["limit"][0]), INBOX_TOTAL
+    if not query.get("cursor"):
+        rows = [_task(n) for n in range(1, size + 1)]
+        body = {"items": rows, "truncated": True, "next_cursor": "p2", "total": total}
     else:
-        body = {"items": [_task(3)], "truncated": False, "next_cursor": None, "total": 3}
+        rows = [_task(n) for n in range(size + 1, total + 1)]
+        body = {"items": rows, "truncated": False, "next_cursor": None, "total": total}
     _json(route, body)
 
 
@@ -86,10 +93,10 @@ def _pages(seeded: Seeded) -> dict[str, Any]:
 
         page.route("**/api/v1/queries/find-items*", _inbox)
         page.goto(f"{seeded.base_url}/inbox")
-        expect(page.locator("#list", has_text="Loose 2")).to_be_visible()
+        expect(page.locator("#list", has_text="Loose 100")).to_be_visible()
         out["inbox_sub"] = page.locator("#sub").inner_text()
         page.get_by_role("button", name="Load more").click()
-        expect(page.locator("#list", has_text="Loose 3")).to_be_visible()
+        expect(page.locator("#list", has_text="Loose 101")).to_be_visible()
         browser.close()
     return out
 
@@ -98,4 +105,4 @@ async def test_review_and_inbox_load_past_the_first_page(seeded: Seeded) -> None
     out = await asyncio.to_thread(_in_browser_thread, lambda: _pages(seeded))
     assert out["review_sub"].startswith("3 changes"), out
     assert out["review_more_after"] == 0, out
-    assert out["inbox_sub"].startswith("3 tasks"), out
+    assert out["inbox_sub"].startswith(f"{INBOX_TOTAL} tasks"), out

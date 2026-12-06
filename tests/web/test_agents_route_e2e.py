@@ -118,7 +118,7 @@ def test_two_keys_mutual_messaging(
         },
         headers=_auth(codex_token),
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
 
     # Claude polls and sees the threaded reply.
     r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))

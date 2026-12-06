@@ -42,13 +42,13 @@ def test_a_second_sibling_with_the_same_name_is_refused(client, again: str) -> N
 def test_the_same_name_under_another_parent_is_allowed(client) -> None:  # noqa: F811
     team = _project(client, "Team")
     _project(client, "Payments")
-    assert _post(client, "create", name="Payments", parent_id=team).status_code == 200
+    assert _post(client, "create", name="Payments", parent_id=team).status_code == 201
 
 
 def test_an_archived_sibling_does_not_block_the_name(client) -> None:  # noqa: F811
     old = _project(client, "Payments")
     assert _post(client, "archive", project_id=old).status_code == 200
-    assert _post(client, "create", name="Payments").status_code == 200
+    assert _post(client, "create", name="Payments").status_code == 201
 
 
 def test_rename_onto_a_sibling_name_is_refused_but_own_name_is_fine(client) -> None:  # noqa: F811

@@ -76,6 +76,7 @@ NOT_EXPORTED: dict[str, str] = {
     "agent_messages": "transient agent messaging",
     "item_changes": "change history stays on this server",
     "idempotency_keys": "short-lived retry keys",
+    "idempotent_responses": "the stored answers of those retry keys",
     "webhook_deliveries": "delivery ids kept to refuse replays",
     "sync_checkpoints": "per-source sync cursors, rebuilt by the next sync",
     "graph_version": "a counter for cached graph reads",
