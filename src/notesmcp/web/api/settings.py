@@ -367,12 +367,7 @@ async def settings_keys_mint(
     if expires_days is not None and expires_days < 1:
         raise ValidationError(field="expires_days", reason="must be at least 1")
     expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
-    try:
-        minted = await key_service.mint(
-            svc, label=label, scope=scope, expires_at=expires_at, kind=kind
-        )
-    except ValueError as exc:
-        raise ValidationError(field="scope", reason=str(exc)) from exc
+    minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at, kind=kind)
     return MintedKeyResponse(
         prefix=minted.prefix, label=minted.label, token=minted.token, kind=kind
     )

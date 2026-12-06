@@ -39,6 +39,7 @@ from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
+from notesmcp.security.middleware import network_refusal
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
@@ -80,6 +81,13 @@ async def agents_ws(ws: WebSocket) -> None:
     # Veloce 0.13+ stamps ``ws.app`` on connection, mirroring ``request.app``.
     svc: WriteService = app_state.service(ws.app)
     cache = svc.cache
+
+    # The upgrade never passes the HTTP gate, so the IP and origin allowlists are checked here.
+    store = app_state.access_settings_store(ws.app)
+    if store is not None and network_refusal(ws, await store.snapshot()) is not None:
+        await ws.accept()
+        await ws.close(code=_CLOSE_BROWSER_REFUSED, reason="forbidden")
+        return
 
     token = _token_from_ws(ws)
     loopback = is_loopback_peer(ws.client, ws.headers)

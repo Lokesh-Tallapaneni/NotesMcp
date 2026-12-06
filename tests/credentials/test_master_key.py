@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.credentials import master_key as mk
 
 
@@ -90,7 +91,7 @@ def test_staged_key_becomes_live_on_commit(tmp_path: Path) -> None:
 
 def test_stage_rotation_rejects_empty_key(tmp_path: Path) -> None:
     """Refuse to stage an empty value."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         mk.stage_rotation(new_key="", config_dir=tmp_path)
 
 

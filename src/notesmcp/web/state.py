@@ -61,6 +61,12 @@ def app_settings(app: Any) -> Settings:
     return value
 
 
+def access_settings_store(app: Any) -> AppSettingsStore | None:
+    """The access-control settings store, or None outside aggregator deployments."""
+    value: AppSettingsStore | None = app.state.get("app_settings_store")
+    return value
+
+
 def wake_registry(app: Any) -> WakeRegistry | None:
     """The agent long-poll registry, or None before ``create_app`` installs it."""
     value: WakeRegistry | None = app.state.get("wake_registry")

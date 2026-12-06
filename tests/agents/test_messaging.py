@@ -589,3 +589,17 @@ async def test_an_agent_not_seen_for_a_week_leaves_the_roster(cache) -> None:
     assert [a.prefix for a in await messaging.list_agents(cache)] == ["stdio-new"]
     everyone = await messaging.list_agents(cache, seen_within=None)
     assert {a.prefix for a in everyone} == {"stdio-old", "stdio-new"}
+
+
+async def test_a_read_key_can_ack_and_drain_its_own_inbox(cache, wake) -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    await messaging.register(cache, prefix="sender", display_name="Sender")
+    await messaging.register(cache, prefix="reader", display_name="Reader")
+    first = await messaging.send(cache, wake, from_prefix="sender", to_prefix="reader", body="1")
+    await messaging.send(cache, wake, from_prefix="sender", to_prefix="reader", body="2")
+    with acting_as(Actor(prefix="reader", label="reader", scope="read")):
+        acked = await messaging.ack(cache, prefix="reader", message_id=first.id)
+        drained = await messaging.drain_inbox(cache, prefix="reader")
+    assert acked.acked_at is not None
+    assert [m.body for m in drained] == ["2"]

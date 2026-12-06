@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.security.scope import KINDS
 
 if TYPE_CHECKING:
@@ -182,13 +183,13 @@ async def mint(
     owner uses, treated like the dashboard).
     """
     if not label or not label.strip():
-        raise ValueError("label must be non-empty")
+        raise ValidationError(field="label", reason="must be non-empty")
     if scope not in {"read", "write", "admin"}:
-        raise ValueError(f"scope must be read, write or admin (got {scope!r})")
+        raise ValidationError(field="scope", reason=f"must be read, write or admin (got {scope!r})")
     if kind not in KINDS:
-        raise ValueError(f"kind must be agent or person (got {kind!r})")
+        raise ValidationError(field="kind", reason=f"must be agent or person (got {kind!r})")
     if expires_at is not None and expires_at <= datetime.now(UTC):
-        raise ValueError("expires_at must be in the future")
+        raise ValidationError(field="expires_at", reason="must be in the future")
     label = label.strip()
     # Prefix has its own 48-bit entropy so collisions are negligible; retry
     # at the SQL layer if one ever fires.

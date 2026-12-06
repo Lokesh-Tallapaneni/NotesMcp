@@ -28,6 +28,8 @@ from pathlib import Path
 
 import platformdirs
 
+from notesmcp.core.errors import ValidationError
+
 logger = logging.getLogger(__name__)
 
 _KEY_BYTES = 32
@@ -155,7 +157,7 @@ def _staged_path(config_dir: Path | None) -> Path:
 def stage_rotation(*, new_key: str, config_dir: Path | None = None) -> Path:
     """Write ``new_key`` beside the live key file without touching it; returns the staged path."""
     if not new_key:
-        raise ValueError("new master key must be non-empty")
+        raise ValidationError(field="new_key", reason="must be non-empty")
     staged = _staged_path(config_dir)
     _write_file(staged, new_key)
     return staged

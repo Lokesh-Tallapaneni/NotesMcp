@@ -434,7 +434,9 @@ async def recv(
     return []
 
 
-@requires_scope("write")
+# Acking touches only the caller's own inbox, so a read key may do it; otherwise its unacked
+# count would climb until every sender is refused.
+@requires_scope("read")
 async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     """Mark a message as read by its recipient.
 
@@ -473,7 +475,7 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     )
 
 
-@requires_scope("write")
+@requires_scope("read")
 async def drain_inbox(
     cache: UnifiedCache, *, prefix: str, limit: int | None = None
 ) -> list[Message]:

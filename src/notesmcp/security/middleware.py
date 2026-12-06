@@ -17,7 +17,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlparse
 
-from veloce import RedirectResponse, Request, Response
+from veloce import RedirectResponse, Request, Response, WebSocket
 
 from notesmcp.security._flags import env_flag
 from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
@@ -118,7 +118,7 @@ def _is_disabled() -> bool:
     return env_flag(_DISABLE_ENV)
 
 
-def client_ip(request: Request, *, trust_proxy: bool) -> str:
+def client_ip(request: Request | WebSocket, *, trust_proxy: bool) -> str:
     """Return the client IP the allowlist should check.
 
     Declared proxies (``NOTESMCP_TRUSTED_PROXIES``) are always believed; ``trust_proxy=True``
@@ -133,7 +133,7 @@ def client_ip(request: Request, *, trust_proxy: bool) -> str:
     return policy.client_address(peer_host(request), request.headers)
 
 
-def peer_host(request: Request) -> str:
+def peer_host(request: Request | WebSocket) -> str:
     """The socket peer's address ("" when unknown)."""
     return str(getattr(getattr(request, "client", None), "host", None) or "")
 
@@ -166,7 +166,7 @@ def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:
     return False
 
 
-def _request_origin(request: Request) -> str | None:
+def _request_origin(request: Request | WebSocket) -> str | None:
     """Return scheme://host[:port] from the Origin or Referer header, else None."""
     origin: str | None = request.headers.get("origin")
     if origin:
@@ -213,14 +213,26 @@ def _session_check_applies(path: str) -> bool:
 _OPEN_TO_REMOTE_WITHOUT_SESSION = ("/setup", "/settings/logout")
 
 
+def network_refusal(conn: Request | WebSocket, cfg: AppSettings) -> str | None:
+    """Why the IP or origin allowlist refuses ``conn`` (a request or a WebSocket), else None.
+
+    None too while gating is switched off (``NOTESMCP_DISABLE_GATING``).
+    """
+    if _is_disabled():
+        return None
+    if not ip_allowed(client_ip(conn, trust_proxy=cfg.trust_proxy_headers), cfg.allowed_ips):
+        return "ip_not_allowed"
+    if not _origin_allowed(_request_origin(conn), cfg.allowed_origins):
+        return "origin_not_allowed"
+    return None
+
+
 def _check(request: Request, cfg: AppSettings) -> None:
     """Raise Forbidden or SessionExpired if `request` fails any active check."""
     path = request.url.path
-    ip = client_ip(request, trust_proxy=cfg.trust_proxy_headers)
-    if not ip_allowed(ip, cfg.allowed_ips):
-        raise Forbidden(reason="ip_not_allowed")
-    if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
-        raise Forbidden(reason="origin_not_allowed")
+    refusal = network_refusal(request, cfg)
+    if refusal is not None:
+        raise Forbidden(reason=refusal)
     remote = not is_loopback_peer(request.client, request.headers)
     needs_session = cfg.require_master_key_for_dashboard or (
         remote and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)

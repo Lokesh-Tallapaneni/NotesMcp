@@ -80,7 +80,7 @@ def decrypt(ciphertext: bytes, *, master_key: str) -> str:
     elif first == _FERNET_LEGACY_PREFIX:
         payload = ciphertext
     else:
-        raise ValueError(f"unknown ciphertext version byte: 0x{first:02x}")
+        raise CredentialsUnreadableError(f"unknown ciphertext version byte: 0x{first:02x}")
     try:
         return Fernet(derive_key(master_key)).decrypt(payload).decode("utf-8")
     except (InvalidToken, InvalidSignature) as e:

@@ -33,6 +33,7 @@ Two header names accepted: ``Authorization: Bearer nmcp_<prefix>.<secret>``
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
@@ -126,6 +127,13 @@ def _is_loopback_client(request: Request) -> bool:
     return is_loopback_peer(request.client, request.headers)
 
 
+def _is_loopback_ip(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
     """Shared loopback decision for HTTP requests and WebSocket upgrades.
 
@@ -170,7 +178,9 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
             # the header we can trust. The left-most entry is whatever the
             # original client sent, which is attacker-controlled.
             real = xff.rsplit(",", 1)[-1].strip()
-            return real in _LOOPBACK_HOSTS
+            # A header value is text anyone upstream wrote: only a loopback IP literal counts,
+            # never a name such as "localhost" or the test client's "testclient".
+            return _is_loopback_ip(real)
     return host in _LOOPBACK_HOSTS
 
 
@@ -207,8 +217,14 @@ def _key_actor(key: APIKey) -> Actor:
     return Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind)
 
 
+# The open-API escape hatch acts as a reviewed agent: admin (sync, sources, keys) needs a key.
+ANONYMOUS_ACTOR: Final = Actor(prefix="anonymous", label="anonymous", scope="write", kind="agent")
+_WARNED_PEERS_MAX: Final = 1024
+
+
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
+    warned_peers: set[str] = set()
 
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -266,7 +282,11 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         any_active = await has_any_active_key(cache)
         if not any_active:
             if policy.allow_unauthenticated:
-                with acting_as(Actor(prefix="anonymous", label="anonymous", scope="admin")):
+                peer = str(getattr(request.client, "host", "") or "")
+                if peer not in warned_peers and len(warned_peers) < _WARNED_PEERS_MAX:
+                    warned_peers.add(peer)
+                    logger.warning("unauthenticated_api_caller", extra={"peer": peer})
+                with acting_as(ANONYMOUS_ACTOR):
                     return await call_next(request)
             return error_response(
                 "no_api_keys",

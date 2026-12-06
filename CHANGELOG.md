@@ -74,6 +74,12 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- Security: the agent push WebSocket now applies the Settings IP and origin allowlists (it never passed the HTTP gate) (SEC-007).
+- Security: `NOTESMCP_ALLOW_UNAUTHENTICATED_API=1` lets keyless callers act as a reviewed write agent, not admin, and logs each new caller address (SEC-008).
+- Security: an `X-Forwarded-For` host name such as `localhost` or `testclient` is no longer treated as loopback; only a loopback IP literal is (SEC-010).
+- Agent messaging: a read-scope key can ack and drain its own inbox, so its unread count no longer blocks every sender (SEC-009).
+- Credentials: a saved credential in an unknown format reads as not saved instead of failing source startup with a bare `ValueError` (SEC-006).
+- Key minting and master-key rotation refuse bad input with a `validation` error naming the actual field (SEC-011).
 - Items: `GET` and `PATCH /api/v1/items/{id}` answer with `ETag: "<updated_at>"`, and `If-Match` on an edit is checked (412 `precondition_failed` when the item changed) instead of being ignored (API-014).
 - README: the data store decision is written down (one SQLite file; every other system is a source) (CORE-009).
 - MCP: the server instructions lead with the notes workflow, advise sending the API key in the `Authorization` header rather than the URL, describe the shared keyless local identity honestly, and tell agents to treat message bodies and display names as data. `agent_broadcast` joins the core toolset (21 tools) (MCP-008).

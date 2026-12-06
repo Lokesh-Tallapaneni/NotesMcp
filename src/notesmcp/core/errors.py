@@ -329,6 +329,7 @@ __all__ = [
     "NotConfiguredError",
     "NotFoundError",
     "NotesMCPError",
+    "PreconditionFailedError",
     "RateLimitFloorReached",
     "ReadOnlyError",
     "RecordValidationError",

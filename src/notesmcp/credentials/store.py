@@ -5,7 +5,11 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.core.errors import CredentialsLockedError, CredentialsUnreadableError
+from notesmcp.core.errors import (
+    CredentialsLockedError,
+    CredentialsUnreadableError,
+    ValidationError,
+)
 from notesmcp.credentials.crypto import decrypt, derive_key_off_loop, encrypt
 
 if TYPE_CHECKING:
@@ -165,11 +169,11 @@ class CredentialStore:
         of credential rows re-encrypted.
 
         Raises ``CredentialsLockedError`` if the store is currently locked
-        (no current key to decrypt with) or ``ValueError`` if ``new_key`` is
+        (no current key to decrypt with) or ``ValidationError`` if ``new_key`` is
         empty.
         """
         if not new_key:
-            raise ValueError("new master key must be non-empty")
+            raise ValidationError(field="new_key", reason="must be non-empty")
         async with self._rotation_lock:
             old = await self._ready_key()
             await derive_key_off_loop(new_key)

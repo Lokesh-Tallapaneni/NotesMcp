@@ -289,7 +289,11 @@ async def test_unauthenticated_api_env_disables_gate(
         called = {"hit": False}
 
         async def passthrough(_req: object) -> object:
+            from notesmcp.security.scope import current_actor
+
             called["hit"] = True
+            actor = current_actor()
+            called["scope"], called["kind"] = actor.scope, actor.kind  # type: ignore[union-attr]
 
             class _Resp:
                 status_code = 200
@@ -298,6 +302,8 @@ async def test_unauthenticated_api_env_disables_gate(
 
         await gate(_FakeRequest(), passthrough)  # type: ignore[arg-type]
         assert called["hit"]
+        # A reviewed agent, never admin: sync, sources and keys still need a real key.
+        assert (called["scope"], called["kind"]) == ("write", "agent")
     finally:
         await cache.close()
 

@@ -110,3 +110,13 @@ def test_dashboard_pages_still_need_the_session_with_a_key(
     client, token = remote_keyed_with_dashboard_lock
     r = client.get("/today", headers={"Authorization": f"Bearer {token}"}, follow_redirects=False)
     assert r.status_code == 303
+
+
+def test_the_push_channel_honours_the_ip_allowlist(client_with_ip_denied: TestClient) -> None:
+    """The WebSocket upgrade skips the HTTP gate, so the handler applies the allowlist itself."""
+    with (
+        client_with_ip_denied.websocket_connect("/api/v1/agents/ws") as ws,
+        pytest.raises(Exception) as closed,
+    ):
+        ws.receive_json()
+    assert "4403" in str(closed.value)
