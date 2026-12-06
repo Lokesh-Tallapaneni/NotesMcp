@@ -12,6 +12,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
 from notesmcp.operations.serialization import serialize_bulk_result
 from notesmcp.services.guards import require_source
+from notesmcp.services.item_queries import resolve_tag_ids
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
     BulkResultResponse,
@@ -55,7 +56,12 @@ async def bulk_apply(
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
-    q, source = query.to_domain(svc.local_day)
+    tag_ids = (
+        await resolve_tag_ids(svc, query.tag_ids, query.tags, check_ids=False)
+        if query.tags
+        else None
+    )
+    q, source = query.to_domain(svc.local_day, tag_ids)
     require_source(svc, source)
     limit = q.limit if "limit" in query.model_fields_set else None
     if action == "archive":
