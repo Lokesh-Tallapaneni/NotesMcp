@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.writes import REMOTE_OPS
+from notesmcp.aggregator.write_base import REMOTE_OPS
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import (

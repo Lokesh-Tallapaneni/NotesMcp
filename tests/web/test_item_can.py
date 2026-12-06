@@ -6,8 +6,9 @@ import asyncio
 
 import pytest
 
-from notesmcp.aggregator import writes
+from notesmcp.aggregator import write_base
 from notesmcp.registry import lookup
+from notesmcp.registry.spec import VERB_CAPABILITY
 from notesmcp.services.catalog import CAN_KEYS, LOCAL_ONLY, PROVIDER_FLAGS, item_can, source_catalog
 from tests.web.conftest import aggregator_app
 
@@ -25,10 +26,10 @@ def test_a_local_item_can_do_everything_but_provider_comments() -> None:
 def test_a_provider_item_can_do_what_the_write_gate_allows(name: str) -> None:
     can = item_can(name)
     for flag, op in PROVIDER_FLAGS.items():
-        if op in writes.REMOTE_OPS:
-            assert can[flag] is writes._declares(name, op), (name, flag)
+        if op in write_base.REMOTE_OPS:
+            assert can[flag] is write_base._declares(name, op), (name, flag)
         else:
-            assert can[flag] is (writes._VERB_CAPABILITY[op] in lookup.capabilities(name))
+            assert can[flag] is (VERB_CAPABILITY[op] in lookup.capabilities(name))
     assert not any(can[flag] for flag in LOCAL_ONLY), name
 
 

@@ -10,7 +10,7 @@ import inspect
 import pytest
 
 from notesmcp.aggregator import _change_log as change_log
-from notesmcp.aggregator import writes
+from notesmcp.aggregator import item_writes, provider_writes, state_writes, write_base, writes
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
@@ -18,6 +18,13 @@ from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import WebhookAcceptingSource
 from notesmcp.sources._registry import all_sources
 from tests.web.conftest import _build_aggregator
+
+_WRITE_MODULES = (writes, write_base, item_writes, state_writes, provider_writes)
+
+
+def _write_source() -> str:
+    """The item write path's source, across the modules it is split into."""
+    return "".join(inspect.getsource(m) for m in _WRITE_MODULES)
 
 
 class _OneOpSource(BaseSource):
@@ -46,7 +53,7 @@ async def test_k1_an_op_the_source_does_not_implement_is_still_read_only() -> No
 
 
 def test_k1_the_unconfigured_stub_has_every_remote_write_op() -> None:
-    missing = [op for op in writes.REMOTE_OPS if not hasattr(UnconfiguredSource, op)]
+    missing = [op for op in write_base.REMOTE_OPS if not hasattr(UnconfiguredSource, op)]
     assert missing == []
 
 
@@ -181,12 +188,12 @@ async def test_c2_rebuilding_a_source_needs_admin_scope() -> None:
 
 
 def test_c1_the_read_back_check_is_written_once() -> None:
-    text = inspect.getsource(writes)
+    text = _write_source()
     assert text.count("vanished") <= 2, f"{text.count('vanished')} copies of the read-back check"
 
 
 def test_c1_a_row_is_written_through_few_call_sites() -> None:
-    text = inspect.getsource(writes)
+    text = _write_source()
     assert text.count("_cache.upsert_item(") <= 2, "item rows are spelled out column by column"
     assert text.count("_cache.upsert_project(") <= 2, (
         "project rows are spelled out column by column"
@@ -194,17 +201,17 @@ def test_c1_a_row_is_written_through_few_call_sites() -> None:
 
 
 def test_c1_the_two_remote_label_writes_share_their_drift_handling() -> None:
-    assert inspect.getsource(writes).count('"tag_mirror_drift"') == 1
+    assert _write_source().count('"tag_mirror_drift"') == 1
 
 
 def test_c1_local_item_edits_share_one_lock_read_check_write_sequence() -> None:
-    text = inspect.getsource(writes)
+    text = _write_source()
     assert text.count("async with self._lock(LOCAL_SOURCE):") <= 4
 
 
-def test_c1_writes_py_is_split_along_its_sections() -> None:
-    lines = inspect.getsource(writes).count("\n")
-    assert lines <= 1250, f"writes.py is {lines} lines"
+def test_c1_the_write_modules_stay_split_along_their_sections() -> None:
+    sizes = {m.__name__: len(inspect.getsource(m).splitlines()) for m in _WRITE_MODULES}
+    assert max(sizes.values()) <= 500, sizes
 
 
 async def test_c1_the_moved_project_writes_are_still_guarded_by_scope() -> None:

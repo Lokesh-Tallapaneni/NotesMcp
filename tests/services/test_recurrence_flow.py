@@ -175,7 +175,7 @@ async def test_a_follow_up_that_fails_does_not_fail_the_completion_and_a_retry_c
 async def test_the_follow_up_is_created_even_when_agents_may_not_create_items(
     agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from notesmcp.aggregator import writes
+    from notesmcp.aggregator import item_writes
 
     task = await agg.add_item(title="Stand-up", is_task=True)
     await recurrence.set_recurrence(agg, str(task.id), "daily")
@@ -184,6 +184,6 @@ async def test_the_follow_up_is_created_even_when_agents_may_not_create_items(
         if _args[1:2] == ("add_item",):
             raise ValidationError(field="rule", reason="held")
 
-    monkeypatch.setattr(writes, "guard", refuse)
+    monkeypatch.setattr(item_writes, "guard", refuse)
     await agg.mark_done(task.id)
     assert len(await _open_tasks(agg, "Stand-up")) == 1
