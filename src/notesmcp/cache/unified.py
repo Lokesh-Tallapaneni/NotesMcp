@@ -41,7 +41,7 @@ from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
-from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
+from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, utc_iso
 
 logger = logging.getLogger(__name__)
 
@@ -316,14 +316,14 @@ class UnifiedCache(
                 body,
                 int(is_task),
                 int(done),
-                done_at.isoformat() if done_at else None,
+                utc_iso(done_at) if done_at else None,
                 due_at.isoformat() if due_at else None,
                 snoozed_until.isoformat() if snoozed_until else None,
                 project_id,
                 int(assigned_to_me),
                 int(archived),
-                (created_at or now).isoformat(),
-                (updated_at or now).isoformat(),
+                utc_iso(created_at or now),
+                utc_iso(updated_at or now),
                 raw_payload,
             ),
         )

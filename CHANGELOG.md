@@ -69,6 +69,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Item and project times are stored in UTC.** A time written with an offset (`10:00+05:30`) was stored as written and then compared as text, so `updated_before` / `updated_after`, the order by updated time and the find-items cursor could miss, skip or repeat it. `created_at`, `updated_at` and `done_at` are now converted to UTC on write, a naive time is refused, and migration 0039 rewrites existing rows (a value without an offset is read as UTC). Due and snooze times keep the offset the client sent; they were already compared as instants.
 - Live updates from other requests and syncs are no longer held back and folded into a running bulk operation's summary; only the bulk operation's own changes are folded.
 - **Bulk operations no longer stop halfway on a provider error.** A failure on one item (a provider 5xx, a network error, a concurrent change) skips that item with its error code and the rest still apply, so `applied_ids` stays complete; a source past its rate-limit floor or without credentials skips its remaining items untried.
 - Shutdown stops running syncs and on-access sync kicks before closing each source (under its lock); a source was closed while its sync was still writing.

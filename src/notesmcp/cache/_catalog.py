@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._search import reindex_tag_items
-from notesmcp.cache._types import chunks
+from notesmcp.cache._types import chunks, utc_iso
 from notesmcp.core.errors import AdapterError, ConflictError
 
 if TYPE_CHECKING:
@@ -55,8 +55,8 @@ class CatalogMixin(CacheHost):
                 parent_id,
                 name,
                 int(archived),
-                (created_at or now).isoformat(),
-                (updated_at or now).isoformat(),
+                utc_iso(created_at or now),
+                utc_iso(updated_at or now),
             ),
         )
 
