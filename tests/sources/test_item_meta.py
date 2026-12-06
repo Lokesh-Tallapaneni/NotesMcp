@@ -92,7 +92,11 @@ def test_azure_assignee_with_only_a_unique_name() -> None:
 
 def test_todoist_writes_no_reserved_keys() -> None:
     task = {"priority": 4, "responsible_uid": "123", "due": {"string": "every day"}}
-    assert _extract_task_metadata(task) == {"priority": 1, "due_string": "every day"}
+    assert _extract_task_metadata(task) == {
+        "priority": 1,
+        "due_string": "every day",
+        "due": {"string": "every day", "is_recurring": False},
+    }
 
 
 _PAGE: dict[str, Any] = {

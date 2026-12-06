@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 import pytest
 import respx
 from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.services.recurrence import remote_repeat
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.todoist import TodoistSource
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
@@ -66,6 +70,23 @@ async def test_a_second_todoist_sync_does_not_erase_the_date(cache: UnifiedCache
 async def test_clearing_the_due_date_upstream_clears_it_here(cache: UnifiedCache) -> None:
     await _todoist_sync(cache, {"date": "2026-07-01T09:30:00Z", "string": "Jul 1"})
     assert await _todoist_sync(cache, None) is None
+
+
+async def _todoist_repeat_after_sync(cache: UnifiedCache, due: object) -> dict[str, Any] | None:
+    await _todoist_sync(cache, due)
+    (row,) = await cache.find_item_rows(source="todoist")
+    return remote_repeat("todoist", json.loads(row["raw_payload"] or "{}"))
+
+
+async def test_a_todoist_repeat_is_still_shown_after_a_sync(cache: UnifiedCache) -> None:
+    due = {"date": "2026-07-01", "string": "every week", "is_recurring": True}
+    repeat = await _todoist_repeat_after_sync(cache, due)
+    assert repeat == {"rule": None, "label": "every week", "managed_by": "todoist"}
+
+
+async def test_a_one_off_todoist_date_shows_no_repeat_after_a_sync(cache: UnifiedCache) -> None:
+    due = {"date": "2026-07-01", "string": "Jul 1", "is_recurring": False}
+    assert await _todoist_repeat_after_sync(cache, due) is None
 
 
 async def _azure_sync(cache: UnifiedCache, due: str | None) -> str | None:
