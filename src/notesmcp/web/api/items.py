@@ -15,10 +15,9 @@ from notesmcp.core.models import Item
 from notesmcp.core.paths import item_url
 from notesmcp.security.scope import require_scope
 from notesmcp.services.catalog import item_can
-from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import fields_to_clear, parse_expected, update_item_fields
-from notesmcp.services.items import item_authors, item_view
+from notesmcp.services.items import item_authors, item_detail, item_view
 from notesmcp.services.pagination import (
     clip_limit,
     keyset_page,
@@ -90,23 +89,15 @@ async def get_item(
     item_id: str,
 ) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, and dependency edges."""
-    view = await svc.get_item(as_item_id(item_id))
-    relationships = serialize_relationships(
-        await svc.item_relationships(view.item.id), now=svc.local_day.now()
-    )
-    last_changed = None
-    latest = (await latest_changes(svc, [str(view.item.id)])).get(str(view.item.id))
-    if latest is not None:
-        last_changed = LastChangeResponse(
-            actor=str(latest["actor_label"]),
-            actor_kind=actor_kind(latest),
-            op=str(latest["op"]),
-            at=str(latest["at"]),
-        )
+    detail = await item_detail(svc, item_id)
+    view = detail.view
+    relationships = serialize_relationships(detail.relationships, now=svc.local_day.now())
     [row] = await serialize_rows(svc, [view.item])
     _send_etag(row)
     return ItemDetailResponse(
-        last_changed=last_changed,
+        last_changed=(
+            LastChangeResponse.model_validate(detail.last_changed) if detail.last_changed else None
+        ),
         item=row,
         project_name=view.project_name,
         tag_names=list(view.tag_names),

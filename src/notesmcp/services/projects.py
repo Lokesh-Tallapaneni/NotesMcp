@@ -16,7 +16,6 @@ from notesmcp.services._shared import (
     TASK_ROW_CAP,
     TaskRow,
     parse_time,
-    require_project,
     tag_names,
     task_row,
 )
@@ -95,8 +94,12 @@ class ProjectView(TypedDict):
 
 
 async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
-    """One project's counts, the tasks holding it up, what is due next and its notes."""
-    project = await require_project(agg, project_id)
+    """One project's counts, the tasks holding it up, what is due next and its notes.
+
+    It starts from ``get_project``, as ``GET /projects/{id}`` does.
+    """
+    found = await get_project(agg, project_id)
+    project = found.project
     now = agg.local_day.now()
     rows = await agg.cache.find_item_rows(
         project_id=project_id,
@@ -107,7 +110,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         order="asc",
     )
     graph = await agg.relationship_graph()
-    names = {project_id: str(project["name"])}
+    names = {project_id: project.name}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
     priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
     tasks = [
@@ -119,15 +122,15 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
     counts = await _counts(agg, project_id)
     updates = await agg.cache.list_project_updates(project_id, limit=20)
-    target_at = await agg.cache.get_project_target(project_id)
+    target_at = found.target_at
     target = parse_time(target_at)
     reported = next((u["health"] for u in updates if u["health"]), None)
     computed = "off_track" if counts["overdue"] else "at_risk" if counts["waiting"] else "on_track"
     return {
         "project": {
             "id": project_id,
-            "name": project["name"],
-            "archived": bool(project["archived"]),
+            "name": project.name,
+            "archived": project.archived,
         },
         "counts": counts,
         "target_at": target_at,

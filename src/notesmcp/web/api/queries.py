@@ -17,12 +17,12 @@ from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
     MAX_LIMIT,
-    cap_buckets,
     clip_limit,
     offset_page,
     query_fingerprint,
     read_offset_cursor,
 )
+from notesmcp.services.today import review_buckets, today_buckets
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     ActivityEventResponse,
@@ -60,17 +60,7 @@ router = APIRouter(prefix="/queries", tags=["queries"])
 )
 async def get_today(svc: Agg) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
-    buckets = await svc.today()
-    capped = cap_buckets(
-        {
-            "overdue": buckets.overdue,
-            "due_today": buckets.due_today,
-            "snoozed_waking_today": buckets.snoozed_waking_today,
-            "recently_done": buckets.recently_done,
-            "planned_today": buckets.planned_today,
-        },
-        MAX_LIMIT,
-    )
+    capped = await today_buckets(svc, cap=MAX_LIMIT)
     rows = await serialize_buckets(svc, capped.shown)
     return TodayResponse(**rows, truncated=capped.truncated, totals=capped.totals)
 
@@ -93,17 +83,7 @@ async def get_review(
 ) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
     when = require_when("since", since, day=svc.local_day)
-    b = await svc.review(since=when)
-    capped = cap_buckets(
-        {
-            "created": b.created,
-            "completed": b.completed,
-            "still_open": b.still_open,
-            "stale": b.stale,
-        },
-        clip_limit(limit),
-        totals=b.totals,
-    )
+    capped = await review_buckets(svc, since=when, cap=clip_limit(limit))
     shown = await serialize_buckets(svc, capped.shown, compact)
     return ReviewResponse(**shown, truncated=capped.truncated, totals=capped.totals)
 

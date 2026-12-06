@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.ids import as_item_id
 from notesmcp.core.recurrence import parse_rule
+from notesmcp.core.relationships import ItemRelationships
+from notesmcp.core.views import ItemView
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
@@ -40,6 +44,42 @@ async def item_authors(svc: AggregatorService, ids: list[str]) -> dict[str, dict
     return await svc.cache.get_creators_by_ids(ids)
 
 
+class LastChange(TypedDict):
+    actor: str
+    actor_kind: str
+    op: str
+    at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ItemDetail:
+    """What every read of one item starts from: the item, its relationships, its last change."""
+
+    view: ItemView
+    relationships: ItemRelationships
+    last_changed: LastChange | None
+
+
+async def item_detail(svc: AggregatorService, item_id: str) -> ItemDetail:
+    """One item for ``GET /items/{id}`` and the item page alike."""
+    view = await svc.get_item(as_item_id(item_id))
+    key = str(view.item.id)
+    latest = (await latest_changes(svc, [key])).get(key)
+    last_changed: LastChange | None = None
+    if latest is not None:
+        last_changed = {
+            "actor": str(latest["actor_label"]),
+            "actor_kind": actor_kind(latest),
+            "op": str(latest["op"]),
+            "at": str(latest["at"]),
+        }
+    return ItemDetail(
+        view=view,
+        relationships=await svc.item_relationships(view.item.id),
+        last_changed=last_changed,
+    )
+
+
 async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     """Everything the item page shows: item, rendered body, relationships, links, history.
 
@@ -47,12 +87,12 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     """
     import json
 
-    from notesmcp.core.ids import as_item_id
     from notesmcp.core.wikilinks import extract_wikilink_titles
     from notesmcp.services.markdown import render_markdown
     from notesmcp.sources._remote_attachments import remote_attachments
 
-    view = await svc.get_item(as_item_id(item_id))
+    detail = await item_detail(svc, item_id)
+    view = detail.view
     item = view.item
     now = svc.local_day.now()
     row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
@@ -64,7 +104,7 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
         "external_id": "",
         "source": "local",
         "meta": {},
-        "last_changed": None,
+        "last_changed": detail.last_changed,
         "links": {"outgoing": [], "incoming": []},
         "days_overdue": days_overdue(row, now),
         "placeholder": False,
@@ -85,15 +125,7 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
             out["meta"] = parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
             out["meta"] = {}
-    latest = (await latest_changes(svc, [item_id])).get(item_id)
-    if latest:
-        out["last_changed"] = {
-            "actor": latest["actor_label"],
-            "actor_kind": actor_kind(latest),
-            "op": latest["op"],
-            "at": latest["at"],
-        }
-    relationships = await svc.item_relationships(item.id)
+    relationships = detail.relationships
     waiting = len(relationships.waits_on)
     out["relationships"] = relationships
     out["links"] = await svc.list_links(item_id)

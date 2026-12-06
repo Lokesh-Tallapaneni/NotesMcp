@@ -8,6 +8,7 @@ from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.models import Item
 from notesmcp.core.relationships import longest_waiting_chain
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
@@ -17,6 +18,7 @@ from notesmcp.services._shared import (
     tag_names,
     task_row,
 )
+from notesmcp.services.pagination import CappedBuckets, cap_buckets
 
 # Today lists at most this many overdue tasks; the response says how many there are in all.
 ACT_NOW_OVERDUE_SHOWN = 100
@@ -61,6 +63,38 @@ class TodayView(TypedDict):
     recent: list[dict[str, Any]]
     back_from_snooze: list[dict[str, Any]]
     pinned_notes: list[dict[str, Any]]
+
+
+async def today_buckets(agg: AggregatorService, *, cap: int) -> CappedBuckets[Item]:
+    """Today's triage for agents: the buckets the Today page starts from, at most ``cap`` each."""
+    buckets = await agg.today()
+    return cap_buckets(
+        {
+            "overdue": buckets.overdue,
+            "due_today": buckets.due_today,
+            "snoozed_waking_today": buckets.snoozed_waking_today,
+            "recently_done": buckets.recently_done,
+            "planned_today": buckets.planned_today,
+        },
+        cap,
+    )
+
+
+async def review_buckets(
+    agg: AggregatorService, *, since: datetime, cap: int
+) -> CappedBuckets[Item]:
+    """The weekly review since ``since``: created, completed, still open and stale."""
+    found = await agg.review(since=since)
+    return cap_buckets(
+        {
+            "created": found.created,
+            "completed": found.completed,
+            "still_open": found.still_open,
+            "stale": found.stale,
+        },
+        cap,
+        totals=found.totals,
+    )
 
 
 async def close_the_day(agg: AggregatorService) -> DayClose:
