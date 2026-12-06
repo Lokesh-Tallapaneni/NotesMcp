@@ -18,19 +18,27 @@ from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
+from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.scheduled_jobs import ScheduledJobs
 from notesmcp.aggregator.sync import SyncCollaborator
-from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.aggregator.views import ViewsCollaborator
 from notesmcp.aggregator.write_base import _provider_title
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core import limits
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
+from notesmcp.core.models import is_local
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
-from notesmcp.hooks.contract import HookContext, HookSpec, JobContext, JobSpec, Maintenance
+from notesmcp.hooks.contract import (
+    HookContext,
+    HookSpec,
+    JobContext,
+    JobSpec,
+    Maintenance,
+    SourceChanged,
+)
 from notesmcp.hooks.discovery import discover_hooks, discover_jobs
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import (
@@ -66,7 +74,7 @@ class AggregatorService:
         self._background_sync: BackgroundSync | None = None
         self._events = EventBus()
         cache.set_change_listener(self._events.publish_nowait)
-        self._hooks = SyncHooks(
+        self._hooks = HookRunner(
             [
                 s
                 for s in discover_hooks()
@@ -144,7 +152,19 @@ class AggregatorService:
             record_upstream_change=record_upstream_change,
             refresh_wikilinks=self._writes.refresh_wikilinks,
             source_title=_provider_title,
+            sync_soon=self._sync_soon,
         )
+
+    def _sync_soon(self, name: str) -> bool:
+        # Local items need no sync; an unconfigured source has nothing to sync with.
+        if self._background_sync is None or is_local(name) or not self._sync.is_configured(name):
+            return False
+        self._background_sync.sync_soon(name)
+        return True
+
+    def source_changed(self, name: str, *, connected: bool) -> None:
+        """Tell the hooks a source was connected or disconnected; they run in the background."""
+        self._hooks.dispatch(SourceChanged(name, connected, self._clock()))
 
     def _job_context(self, spec: JobSpec, now: datetime) -> JobContext:
         """What a scheduled job may use: housekeeping that keeps this server's retention."""
@@ -180,7 +200,7 @@ class AggregatorService:
         """Run the scheduled jobs due at ``now`` (the background loop calls this every tick)."""
         return await self._jobs.run_due(now)
 
-    async def drain_sync_hooks(self) -> None:
+    async def drain_hooks(self) -> None:
         """Wait for the sync hooks started so far (tests, and before a clean shutdown)."""
         await self._hooks.drain()
 

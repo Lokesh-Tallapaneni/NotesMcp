@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
+from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.source_card import SourceCard, SourceState
-from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
 from notesmcp.core.models import is_local
@@ -67,7 +67,7 @@ class SyncCollaborator:
         clock: Clock,
         locks: LockRegistry,
         events: EventBus,
-        hooks: SyncHooks,
+        hooks: HookRunner,
     ) -> None:
         self._cache = cache
         self._sources = sources

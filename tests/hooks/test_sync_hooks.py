@@ -6,6 +6,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,14 +14,21 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.sync_changes import SyncChanges
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.hooks.contract import HookContext, HookSpec, SyncFinished, on_sync
+from notesmcp.hooks.contract import (
+    HookContext,
+    HookSpec,
+    SourceChanged,
+    SyncFinished,
+    on_source,
+    on_sync,
+)
 from notesmcp.hooks.discovery import discover_hooks
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
@@ -234,9 +242,9 @@ async def test_a_failing_slow_or_broken_hook_never_stops_the_next() -> None:
         ran.append(ctx.name)
 
     def context(spec: HookSpec) -> HookContext:
-        return HookContext(spec.name, None, None, None, None, None, None)  # type: ignore[arg-type]
+        return HookContext(spec.name, None, None, None, None, None, None, None)  # type: ignore[arg-type]
 
-    hooks = SyncHooks([boom, slow, bad_when, last], context=context, coalesce=nullcontext)
+    hooks = HookRunner([boom, slow, bad_when, last], context=context, coalesce=nullcontext)
     hooks.dispatch(_event())
     await hooks.drain()
     assert ran == ["last"]
@@ -255,9 +263,9 @@ async def test_a_hook_runs_only_for_its_sources_and_outcomes() -> None:
         ran.append(event.outcome)
 
     def context(spec: HookSpec) -> HookContext:
-        return HookContext(spec.name, None, None, None, None, None, None)  # type: ignore[arg-type]
+        return HookContext(spec.name, None, None, None, None, None, None, None)  # type: ignore[arg-type]
 
-    hooks = SyncHooks([todoist_only, any_ok], context=context, coalesce=nullcontext)
+    hooks = HookRunner([todoist_only, any_ok], context=context, coalesce=nullcontext)
     hooks.dispatch(_event("failed"))
     hooks.dispatch(_event("ok"))
     await hooks.drain()
@@ -273,7 +281,7 @@ async def test_a_sync_logs_upstream_changes_for_history_but_not_for_review(
     source = _Upstream(cache, [_row("1", "Plan trip")])
     svc = _service(cache, source)
     await svc.sync_source("github")
-    await svc.drain_sync_hooks()
+    await svc.drain_hooks()
     item_id = await _id_of(cache, "1")
     (created,) = await cache.list_item_changes(item_id)
     assert created["op"] == "sync" and created["actor_label"] == "GitHub"
@@ -281,12 +289,12 @@ async def test_a_sync_logs_upstream_changes_for_history_but_not_for_review(
     assert actor_kind(created) == "source"
 
     await svc.sync_source("github")
-    await svc.drain_sync_hooks()
+    await svc.drain_hooks()
     assert len(await cache.list_item_changes(item_id)) == 1, "an unchanged sync logs nothing"
 
     source.rows = [_row("1", "Plan the trip", done=True)]
     await svc.sync_source("github")
-    await svc.drain_sync_hooks()
+    await svc.drain_hooks()
     edited = (await cache.list_item_changes(item_id))[0]
     assert json.loads(edited["diff"]) == {
         "title": ["Plan trip", "Plan the trip"],
@@ -302,7 +310,7 @@ async def test_a_sync_announces_new_assignments_and_refreshes_open_pages_once(
     svc = _service(cache, source)
     async with svc._events.subscribe() as queue:
         await svc.sync_source("github")
-        await svc.drain_sync_hooks()
+        await svc.drain_hooks()
         published = [queue.get_nowait() for _ in range(queue.qsize())]
     for event in published:
         event.pop("seq", None)
@@ -315,7 +323,7 @@ async def test_a_synced_body_gets_its_wikilinks(cache: UnifiedCache) -> None:
     source = _Upstream(cache, [_row("1", "Budget"), _row("2", "Trip", body="See [[Budget]].")])
     svc = _service(cache, source)
     await svc.sync_source("github")
-    await svc.drain_sync_hooks()
+    await svc.drain_hooks()
     links = await svc.list_links(await _id_of(cache, "2"))
     assert [link["item_title"] for link in links["outgoing"]] == ["Budget"]
 
@@ -324,5 +332,93 @@ async def test_a_switched_off_hook_does_not_run(cache: UnifiedCache) -> None:
     source = _Upstream(cache, [_row("1", "Plan trip")])
     svc = _service(cache, source, hooks_disabled="upstream_history")
     await svc.sync_source("github")
-    await svc.drain_sync_hooks()
+    await svc.drain_hooks()
     assert await cache.list_item_changes(await _id_of(cache, "1")) == []
+
+
+# --- source connected and disconnected -----------------------------------------------------------
+
+
+def _changed(connected: bool, source: str = "github") -> SourceChanged:
+    return SourceChanged(source, connected, datetime(2026, 1, 1, tzinfo=UTC))
+
+
+async def test_a_source_hook_runs_only_on_its_own_kind_of_event() -> None:
+    ran: list[str] = []
+
+    @on_source(name="on_connect", connected=True)
+    async def on_connect(event: SourceChanged, ctx: HookContext) -> None:
+        ran.append(f"connect:{event.source}")
+
+    @on_source(name="on_disconnect", connected=False, sources=frozenset({"todoist"}))
+    async def on_disconnect(event: SourceChanged, ctx: HookContext) -> None:
+        ran.append(f"disconnect:{event.source}")
+
+    @on_sync(name="after_sync")
+    async def after_sync(event: SyncFinished, ctx: HookContext) -> None:
+        ran.append("sync")
+
+    def context(spec: HookSpec) -> HookContext:
+        return HookContext(spec.name, None, None, None, None, None, None, None)  # type: ignore[arg-type]
+
+    hooks = HookRunner(
+        [on_connect, on_disconnect, after_sync], context=context, coalesce=nullcontext
+    )
+    hooks.dispatch(_changed(True))
+    hooks.dispatch(_changed(False))  # github: not one of on_disconnect's sources
+    hooks.dispatch(_changed(False, "todoist"))
+    hooks.dispatch(_event())
+    await hooks.drain()
+    assert sorted(ran) == ["connect:github", "disconnect:todoist", "sync"]
+
+
+async def test_connecting_a_source_asks_the_background_loop_to_sync_it_now(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _service(cache, _Upstream(cache, []))
+    asked: list[str] = []
+
+    class _Loop:
+        def sync_soon(self, name: str) -> None:
+            asked.append(name)
+
+    monkeypatch.setattr(svc, "_background_sync", _Loop())
+    svc.source_changed("github", connected=True)
+    svc.source_changed("github", connected=False)
+    svc.source_changed("local", connected=True)
+    await svc.drain_hooks()
+    assert asked == ["github"]
+
+
+async def test_without_a_background_loop_connecting_asks_for_nothing(cache: UnifiedCache) -> None:
+    svc = _service(cache, _Upstream(cache, []))
+    svc.source_changed("github", connected=True)
+    await svc.drain_hooks()
+    assert dict(svc._hooks.failures) == {}
+
+
+async def test_a_requested_source_syncs_on_the_next_tick_even_when_fresh(
+    cache: UnifiedCache,
+) -> None:
+    from notesmcp.aggregator.background_sync import BackgroundSync
+
+    class _Fresh(_Upstream):
+        syncs = 0
+
+        async def sync(self, *, since: Any, identity: Any) -> SyncResult:
+            self.syncs += 1
+            return await super().sync(since=since, identity=identity)
+
+        def sync_state(self) -> SyncState:
+            return replace(super().sync_state(), last_sync_at=datetime.now(UTC))
+
+    source = _Fresh(cache, [_row("1", "Plan trip")])
+    svc = _service(cache, source, github_stale_secs=3600)
+    loop = BackgroundSync(service=svc)
+    await loop._tick()
+    assert source.syncs == 0
+    loop.sync_soon("github")
+    await loop._tick()
+    assert source.syncs == 1
+    await loop._tick()
+    assert source.syncs == 1

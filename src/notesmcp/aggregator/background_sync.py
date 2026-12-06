@@ -31,6 +31,8 @@ class BackgroundSync:
         self._service = service
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
+        self._woken = asyncio.Event()
+        self._requested: set[str] = set()
 
     def start(self) -> None:
         if self._task is not None:
@@ -38,10 +40,16 @@ class BackgroundSync:
         self._stopping.clear()
         self._task = asyncio.create_task(self._run(), name="aggregator-background-sync")
 
+    def sync_soon(self, name: str) -> None:
+        """Sync ``name`` on a tick that starts now, whether or not it is stale."""
+        self._requested.add(name)
+        self._woken.set()
+
     async def stop(self) -> None:
         if self._task is None:
             return
         self._stopping.set()
+        self._woken.set()
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
@@ -56,22 +64,21 @@ class BackgroundSync:
                         await self._tick()
                 except Exception:
                     logger.exception("background_sync_tick_failed")
-                try:
-                    await asyncio.wait_for(self._stopping.wait(), timeout=interval)
-                except TimeoutError:
-                    continue
-                else:
-                    return
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._woken.wait(), timeout=interval)
+                self._woken.clear()
         except asyncio.CancelledError:
             raise
 
     async def _tick(self) -> None:
         now = self._service.clock()
+        names = set(self._service.due_sources(now)) | self._requested
+        self._requested.clear()
         # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
         # beside them, and a failing job is logged without stopping a sync.
         await asyncio.gather(
             self._run_jobs(now),
-            *(self._sync_one(name) for name in self._service.due_sources(now)),
+            *(self._sync_one(name) for name in sorted(names)),
         )
 
     async def _run_jobs(self, now: datetime) -> None:

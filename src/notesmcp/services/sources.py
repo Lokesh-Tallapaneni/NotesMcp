@@ -186,6 +186,7 @@ async def save_credentials(
         for key in to_clear:
             await store.delete(name, key)
     await agg.rebuild_source(name)
+    agg.source_changed(name, connected=True)
     overrides = env_overrides(schema, agg.settings)
     if overrides:
         logger.warning("settings_env_overrides_saved", extra={"source": name, "fields": overrides})
@@ -209,6 +210,7 @@ async def disconnect_source(
         purged, files = await agg.cache.remove_source_items(name)
         await agg.cache.dismiss_changes_for_items(purged)
         await agg.cache.delete_attachment_files(files)
+    agg.source_changed(name, connected=False)
     kept = await agg.cache.count_items(source=name)
     env = env_overrides(schema, agg.settings)
     logger.info(

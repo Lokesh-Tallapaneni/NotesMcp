@@ -1,4 +1,4 @@
-"""Every sync hook: ``hooks.discovery`` imports each module of ``notesmcp.hooks`` by scanning."""
+"""Every hook and scheduled job: ``hooks.discovery`` imports each module of ``notesmcp.hooks``."""
 
 from PyInstaller.utils.hooks import collect_submodules
 

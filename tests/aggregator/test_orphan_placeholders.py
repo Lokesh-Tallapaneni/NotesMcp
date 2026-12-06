@@ -11,9 +11,9 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.events import EventBus
+from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.sync import SyncCollaborator
-from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.hooks.contract import HookContext, HookSpec
@@ -61,7 +61,7 @@ async def _sync(cache: UnifiedCache, outcome: str) -> None:
         clock=lambda: datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
-        hooks=SyncHooks((), context=_no_hook_context, coalesce=nullcontext),
+        hooks=HookRunner((), context=_no_hook_context, coalesce=nullcontext),
     )
     await collab.sync_source("github")
 

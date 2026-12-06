@@ -7,8 +7,10 @@ from notesmcp.hooks.contract import (
     JobContext,
     JobSpec,
     Maintenance,
+    SourceChanged,
     SyncFinished,
     every,
+    on_source,
     on_sync,
 )
 
@@ -18,8 +20,10 @@ __all__ = [
     "JobContext",
     "JobSpec",
     "Maintenance",
+    "SourceChanged",
     "SyncChanges",
     "SyncFinished",
     "every",
+    "on_source",
     "on_sync",
 ]

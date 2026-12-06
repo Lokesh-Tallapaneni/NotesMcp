@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
+from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.sync import SyncCollaborator
-from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.core.sync_changes import SyncChanges
 from notesmcp.hooks.contract import HookContext, HookSpec
@@ -81,7 +81,7 @@ def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
         clock=lambda: now or datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
-        hooks=SyncHooks((), context=_no_hook_context, coalesce=nullcontext),
+        hooks=HookRunner((), context=_no_hook_context, coalesce=nullcontext),
     )
 
 

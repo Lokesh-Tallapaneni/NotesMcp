@@ -11,6 +11,8 @@ from typing import Any, Literal
 from notesmcp.core.sync_changes import SyncChanges
 from notesmcp.providers.contract import SyncOutcome
 
+EventName = Literal["sync.finished", "source.connected", "source.disconnected"]
+
 
 @dataclass(frozen=True, slots=True)
 class SyncFinished:
@@ -20,6 +22,26 @@ class SyncFinished:
     outcome: SyncOutcome
     changes: SyncChanges
     finished_at: datetime
+
+    @property
+    def name(self) -> EventName:
+        return "sync.finished"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceChanged:
+    """A source's credentials were saved (connected) or removed (disconnected)."""
+
+    source: str
+    connected: bool
+    at: datetime
+
+    @property
+    def name(self) -> EventName:
+        return "source.connected" if self.connected else "source.disconnected"
+
+
+HookEvent = SyncFinished | SourceChanged
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,31 +60,43 @@ class HookContext:
     refresh_wikilinks: Callable[[str, str], Awaitable[None]]
     # A source's display name ("Todoist").
     source_title: Callable[[str], str]
+    # Sync a source on a background tick that starts now, stale or not; False when no
+    # background sync runs (tests, ``--doctor``) or the source is not configured.
+    sync_soon: Callable[[str], bool]
 
 
 HookRun = Callable[[SyncFinished, HookContext], Awaitable[None]]
+SourceHookRun = Callable[[SourceChanged, HookContext], Awaitable[None]]
 
 
 def _finished_ok(event: SyncFinished) -> bool:
     return event.outcome == "ok"
 
 
+def _always(event: Any) -> bool:
+    return True
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class HookSpec:
-    """A hook: what runs, on which event and sources, and whether it is on by default."""
+    """A hook: what runs, on which event and sources, and whether it is on by default.
+
+    ``run`` and ``when`` take the event named by ``event``; ``on_sync`` and ``on_source`` type
+    them for the hook's author, and the runner only hands a hook its own kind of event.
+    """
 
     name: str
-    event: Literal["sync.finished"]
-    run: HookRun
+    event: EventName
+    run: Callable[[Any, HookContext], Awaitable[None]]
     sources: frozenset[str] | Literal["*"] = "*"
-    when: Callable[[SyncFinished], bool] = _finished_ok
+    when: Callable[[Any], bool] = _finished_ok
     timeout_secs: float = 10.0
     order: int = 100
     default_enabled: bool = False
 
-    def matches(self, event: SyncFinished) -> bool:
+    def matches(self, event: HookEvent) -> bool:
         """Whether this hook runs for ``event`` (its ``when`` aside)."""
-        return self.sources == "*" or event.source in self.sources
+        return event.name == self.event and (self.sources == "*" or event.source in self.sources)
 
 
 def on_sync(
@@ -154,15 +188,46 @@ def every(
     return declare
 
 
+def on_source(
+    *,
+    name: str,
+    connected: bool,
+    sources: frozenset[str] | Literal["*"] = "*",
+    timeout_secs: float = 10.0,
+    order: int = 100,
+    default_enabled: bool = False,
+) -> Callable[[SourceHookRun], HookSpec]:
+    """Declare a hook on a source being connected (or, ``connected=False``, disconnected)."""
+
+    def declare(run: SourceHookRun) -> HookSpec:
+        return HookSpec(
+            name=name,
+            event="source.connected" if connected else "source.disconnected",
+            run=run,
+            sources=sources,
+            when=_always,
+            timeout_secs=timeout_secs,
+            order=order,
+            default_enabled=default_enabled,
+        )
+
+    return declare
+
+
 __all__ = [
+    "EventName",
     "HookContext",
+    "HookEvent",
     "HookRun",
     "HookSpec",
     "JobContext",
     "JobRun",
     "JobSpec",
     "Maintenance",
+    "SourceChanged",
+    "SourceHookRun",
     "SyncFinished",
     "every",
+    "on_source",
     "on_sync",
 ]
