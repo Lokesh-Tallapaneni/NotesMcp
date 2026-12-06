@@ -70,7 +70,9 @@ async def guard(cache: UnifiedCache, op: str, *, item_id: str, synced: bool, is_
         item_id=item_id,
         op=op,
         needed="rule",
-        actor=actor,
+        actor_prefix=actor.prefix,
+        actor_label=actor.label,
+        by_agent=is_agent(actor),
         request_id=current_request_id(),
         require_item=False,
     )

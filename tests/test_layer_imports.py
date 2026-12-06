@@ -77,6 +77,11 @@ HOOKS_DENY = [
     f"notesmcp.{p}"
     for p in ("services", "web", "adapters", "aggregator", "sources", "cache", "credentials")
 ]
+# Storage takes who acted as arguments; it never reads request context or a layer above it.
+CACHE_DENY = [
+    f"notesmcp.{p}"
+    for p in ("security", "services", "web", "aggregator", "sources", "hooks", "credentials")
+]
 CORE_DENY = [
     f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")
 ]
@@ -92,6 +97,10 @@ def test_routes_and_pages_import_neither_the_cache_nor_the_adapters() -> None:
 
 def test_core_imports_no_layer_above_it() -> None:
     assert _offenders(SRC, "core", CORE_DENY) == []
+
+
+def test_the_cache_imports_neither_request_context_nor_a_layer_above_it() -> None:
+    assert _offenders(SRC, "cache", CACHE_DENY) == []
 
 
 def test_hooks_import_no_layer_they_are_not_given() -> None:

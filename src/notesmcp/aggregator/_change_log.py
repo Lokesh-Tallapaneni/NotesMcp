@@ -196,7 +196,9 @@ async def _record_refusal(
         item_id=item_id,
         op=op,
         needed=refusal.needed,
-        actor=actor,
+        actor_prefix=actor.prefix,
+        actor_label=actor.label,
+        by_agent=is_agent(actor),
         request_id=current_request_id(),
     )
 

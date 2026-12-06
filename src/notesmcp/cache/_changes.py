@@ -10,11 +10,9 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
-from notesmcp.security.scope import is_agent
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
-    from notesmcp.security.scope import Actor
 else:
     CacheHost = object
 
@@ -190,11 +188,13 @@ class ChangesMixin(CacheHost):
         item_id: str,
         op: str,
         needed: str,
-        actor: Actor,
+        actor_prefix: str,
+        actor_label: str,
+        by_agent: bool,
         request_id: str | None,
         require_item: bool = True,
     ) -> bool:
-        """Log that ``actor`` was refused ``op`` on an item, as ``refused:<op>:<needed>``.
+        """Log that an actor was refused ``op`` on an item, as ``refused:<op>:<needed>``.
 
         With ``require_item`` an id that does not exist is not logged; returns whether it was.
         """
@@ -206,10 +206,10 @@ class ChangesMixin(CacheHost):
         await self.record_item_change(
             item_id=item_id,
             op=f"refused:{op}:{needed}",
-            actor_prefix=actor.prefix,
-            actor_label=actor.label,
+            actor_prefix=actor_prefix,
+            actor_label=actor_label,
             request_id=request_id,
-            by_agent=is_agent(actor),
+            by_agent=by_agent,
         )
         return True
 

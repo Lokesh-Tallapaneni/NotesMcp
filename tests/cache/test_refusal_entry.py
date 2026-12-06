@@ -14,7 +14,7 @@ import notesmcp
 from notesmcp.aggregator import agent_rules, writes
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import HeldByRuleError
-from notesmcp.security.scope import Actor, ScopeError, acting_as
+from notesmcp.security.scope import Actor, ScopeError, acting_as, is_agent
 from notesmcp.services import changes
 from tests.web.conftest import _build_aggregator
 
@@ -30,6 +30,10 @@ async def agg() -> AsyncIterator[AggregatorService]:
     svc = await _build_aggregator()
     yield svc
     await svc.cache.close()
+
+
+def _as(actor: Actor) -> dict[str, Any]:
+    return {"actor_prefix": actor.prefix, "actor_label": actor.label, "by_agent": is_agent(actor)}
 
 
 async def _via_web(agg: AggregatorService, item_id: str) -> None:
@@ -87,7 +91,7 @@ async def test_every_caller_writes_the_same_entry(
 
 async def test_a_refusal_on_an_unknown_item_is_not_logged(agg: AggregatorService) -> None:
     logged = await agg.cache.record_refusal(
-        item_id="no-such-item", op="update_item", needed="write", actor=AGENT, request_id="r1"
+        item_id="no-such-item", op="update_item", needed="write", **_as(AGENT), request_id="r1"
     )
     assert logged is False
     assert await agg.cache.list_item_changes("no-such-item") == []
@@ -98,7 +102,7 @@ async def test_a_rule_refusal_is_logged_for_the_id_it_is_given(agg: AggregatorSe
         item_id="new",
         op="add_item",
         needed="rule",
-        actor=AGENT,
+        **_as(AGENT),
         request_id="r1",
         require_item=False,
     )
@@ -111,7 +115,7 @@ async def test_a_person_key_refusal_is_not_marked_as_an_agent(agg: AggregatorSer
     item_id = str((await agg.add_item(title="T", is_task=True)).id)
     person = Actor(prefix="nm_p", label="phone", scope="read", kind="person")
     await agg.cache.record_refusal(
-        item_id=item_id, op="update_item", needed="write", actor=person, request_id=None
+        item_id=item_id, op="update_item", needed="write", **_as(person), request_id=None
     )
     (row,) = [r for r in await agg.cache.list_item_changes(item_id) if r["actor_prefix"] == "nm_p"]
     assert row["by_agent"] == 0
