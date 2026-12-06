@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from notesmcp.bootstrap import build_service
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 
 
 @pytest.fixture
@@ -87,20 +90,22 @@ async def test_nothing_is_pruned_before_the_200th_write(cache: UnifiedCache) -> 
     assert "old" in await _items(cache)
 
 
-async def test_a_restart_prunes_even_after_few_writes(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    first = UnifiedCache(path=str(tmp_path / "u.db"))
+async def test_starting_the_server_prunes_even_after_few_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
+    monkeypatch.setenv("NOTESMCP_SOURCES", "local")
+    first = UnifiedCache(path=str(tmp_path / "notes.db"))
     await first.open()
     await first.migrate()
     await _log(first, "old")
     await _backdate(first, "old", 91)
     await first.close()
-    again = UnifiedCache(path=str(tmp_path / "u.db"))
-    await again.open()
-    await again.migrate()
+    svc, _ = await build_service(Settings(sqlite_path=tmp_path / "notes.db"))
     try:
-        assert "old" not in await _items(again)
+        assert "old" not in await _items(svc.cache)
     finally:
-        await again.close()
+        await svc.close_adapter()
 
 
 async def test_who_created_an_item_outlives_the_prune(cache: UnifiedCache) -> None:

@@ -116,7 +116,6 @@ class UnifiedCache(
         await self._align_legacy_unified_columns()
         await super().migrate()
         await self._rename_legacy_tables()
-        await self.prune_change_log()
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:
         if version == 2:

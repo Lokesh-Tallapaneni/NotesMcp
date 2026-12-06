@@ -150,6 +150,8 @@ async def _open_service(
     settings: Settings, cache: UnifiedCache, names: list[str]
 ) -> tuple[AggregatorService, MasterKey]:
     await cache.migrate()
+    # A short-lived stdio server may never reach the every-200th-write prune.
+    await cache.prune_change_log()
     await reconcile_staged_rotation(CredentialStore(cache=cache, master_key=None))
     master_key = load_or_generate()
     credential_store = CredentialStore(cache=cache, master_key=master_key.value)

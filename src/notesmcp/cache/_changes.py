@@ -145,7 +145,7 @@ class ChangesMixin(CacheHost):
             await self.prune_change_log(now)
 
     async def prune_change_log(self, now: datetime | None = None) -> None:
-        """Drop change entries older than 90 days; it also runs at startup (``migrate``).
+        """Drop change entries older than 90 days; the server also runs it at startup.
 
         Kept regardless of age: a change still waiting in Review (same test as the review queue)
         and each item's ``add_item`` entry, which is where "created by" comes from.
