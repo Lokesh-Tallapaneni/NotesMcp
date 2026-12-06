@@ -21,5 +21,6 @@
 <section{% if nav != 'search' and not is_connect and view_title != 'Welcome' %} class="panel u-clip"{% endif %} aria-live="polite">
   <div id="list" data-kind="{{ "connect" if is_connect else nav }}"><div class="empty">{% if nav == 'search' %}Type a query.{% else %}Loading…{% endif %}</div></div>
 </section>
+{% if nav in ('inbox', 'review') %}<div id="list-foot"></div>{% endif %}
 {% endblock %}
 {% block scripts %}{% if nav == 'search' %}<script src="/static/search.js?v={{ asset_v }}"></script>{% elif nav in ('inbox', 'review') %}<script src="/static/inbox.js?v={{ asset_v }}"></script>{% elif nav == 'agents' %}<script src="/static/agents.js?v={{ asset_v }}"></script>{% else %}<script src="/static/connect.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}

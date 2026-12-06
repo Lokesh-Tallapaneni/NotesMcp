@@ -65,7 +65,7 @@
       clusters: function () { return get("/graph?clusters=1"); }
     },
     inbox: {
-      changes: function () { return get("/inbox/changes"); },
+      changes: function (offset) { return get("/inbox/changes" + (offset ? "?offset=" + enc(offset) : "")); },
       accept: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/revert", {}); },
       activity: function (limit, offset) { return get("/activity/feed?limit=" + limit + (offset === undefined ? "" : "&offset=" + offset)); }

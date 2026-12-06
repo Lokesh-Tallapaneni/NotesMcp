@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- Review and Inbox show a Load more button past their first 100 rows, and their counts say how many are waiting in all, not how many are on screen (UI-006).
 - A write made while a sync or another change held the database's write lock no longer stalls every page read until the lock is released (up to 5 s); every write now waits its turn on the writer connection (CACHE-019).
 - The Sources page and the sidebar show a sync's age in the largest unit ("2 d ago", not "2880 min ago"); the snooze menu and the date picker close through the same code as the other menus (UI-010).
 - A source credential set in `.env` or `config.toml` is used. It used to pass the startup check and then be ignored, leaving the source "not configured"; the Settings page also reports such a value as overriding the saved one.
