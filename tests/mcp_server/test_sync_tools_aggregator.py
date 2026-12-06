@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from functools import partial
 
 import pytest
 import pytest_asyncio
@@ -22,13 +23,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError, NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.base import BaseSource
-from notesmcp.web.api.backends import HANDLERS
-
-azure_sync, azure_sync_status = HANDLERS["azure"]
-blob_sync, blob_sync_status = HANDLERS["blob"]
-github_sync, github_sync_status = HANDLERS["github"]
-notion_sync, notion_sync_status = HANDLERS["notion"]
-todoist_sync, todoist_sync_status = HANDLERS["todoist"]
+from notesmcp.web.api.backends import source_sync, source_sync_status
 
 pytestmark = pytest.mark.asyncio
 
@@ -68,21 +63,9 @@ class _NoopSource(BaseSource):
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
 
 
-_SYNC_OPS = {
-    "github": github_sync,
-    "todoist": todoist_sync,
-    "azure": azure_sync,
-    "notion": notion_sync,
-    "blob": blob_sync,
-}
-
-_STATUS_OPS = {
-    "github": github_sync_status,
-    "todoist": todoist_sync_status,
-    "azure": azure_sync_status,
-    "notion": notion_sync_status,
-    "blob": blob_sync_status,
-}
+_NAMES = ("github", "todoist", "azure", "notion", "blob")
+_SYNC_OPS = {name: partial(source_sync, name=name) for name in _NAMES}
+_STATUS_OPS = {name: partial(source_sync_status, name=name) for name in _NAMES}
 
 
 @pytest_asyncio.fixture

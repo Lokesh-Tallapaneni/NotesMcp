@@ -47,6 +47,13 @@ def _default_sqlite_path() -> Path:
     return Path(user_data_dir("notesmcp", appauthor=False)) / "notes.db"
 
 
+DEFAULT_REQUEST_TIMEOUT = 30.0
+
+
+def _default_cache_path(family: str) -> Path:
+    return Path(user_data_dir("notesmcp", appauthor=False)) / f"{family}_cache.db"
+
+
 def _default_timezone() -> str:
     # tzlocal 5.x raises ZoneInfoNotFoundError when the platform name can't be
     # mapped, LookupError on Windows when the registry key is missing, and
@@ -341,12 +348,18 @@ class Settings(BaseSettings):
             for f in spec.credentials.fields
             if _settings_field(f.env_var) in fields
         }
+        # A provider added after the flat fields has none: it gets the values they default to.
+        timeout_field, cache_field = f"{family}_request_timeout", f"{family}_cache_path"
         return ProviderSettings(
             name=name,
-            request_timeout=float(getattr(self, f"{family}_request_timeout")),
+            request_timeout=float(getattr(self, timeout_field))
+            if timeout_field in fields
+            else DEFAULT_REQUEST_TIMEOUT,
             stale_secs=self.stale_secs(name),
             ratelimit_floor=self.ratelimit_floor(name),
-            cache_path=Path(getattr(self, f"{family}_cache_path")),
+            cache_path=Path(getattr(self, cache_field))
+            if cache_field in fields
+            else _default_cache_path(family),
             credentials=MappingProxyType(credentials),
         )
 

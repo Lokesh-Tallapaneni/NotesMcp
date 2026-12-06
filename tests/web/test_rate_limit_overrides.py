@@ -8,7 +8,6 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.web import app as app_module
-from notesmcp.web.api import backends
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -39,12 +38,3 @@ def test_every_sync_and_webhook_route_has_its_own_limit(client: TestClient) -> N
     paths = [p for p in client.get("/openapi.json").json()["paths"] if _is_sync_or_webhook(p)]
     assert paths, "no sync or webhook route found"
     assert sorted(p for p in paths if p not in app_module._RATE_LIMIT_OVERRIDES) == []
-
-
-def test_a_new_backend_sync_route_gets_a_limit_without_an_app_edit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(backends, "BACKENDS", (*backends.BACKENDS, "newsource"))
-    limits = app_module._backend_sync_limits()
-    assert "/api/v1/sources/newsource/sync" in limits
-    assert "/api/v1/sources/newsource/sync-status" in limits

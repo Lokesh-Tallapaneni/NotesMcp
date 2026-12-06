@@ -24,7 +24,7 @@ from notesmcp.sources.github import GitHubSource
 from notesmcp.sources.local import LocalSource
 from notesmcp.sources.notion import NotionSource
 from notesmcp.sources.todoist import TodoistSource
-from notesmcp.web.api.backends import HANDLERS
+from notesmcp.web.api.backends import source_sync, source_sync_status
 from tests.sources.test_azure_source import _TASK_STATES, _WORK_ITEM
 from tests.sources.test_github_source import _ISSUE
 from tests.sources.test_notion_source import _PAGE
@@ -134,7 +134,7 @@ async def test_the_sync_route_syncs_the_real_source(cache: UnifiedCache, name: s
     make, upstream = _SYSTEMS[name]
     svc = _service(cache, {name: make(cache)})
     with upstream():
-        result = (await HANDLERS[name][0](svc)).model_dump()
+        result = (await source_sync(svc, name)).model_dump()
     assert result["ok"] is True
     assert result["outcome"] == "ok"
     assert result["items_upserted"] == 1
@@ -148,8 +148,8 @@ async def test_the_status_route_reports_what_the_sync_cached(
     make, upstream = _SYSTEMS[name]
     svc = _service(cache, {name: make(cache)})
     with upstream():
-        await HANDLERS[name][0](svc)
-    status = (await HANDLERS[name][1](svc)).model_dump()
+        await source_sync(svc, name)
+    status = (await source_sync_status(svc, name)).model_dump()
     assert status["name"] == name
     assert status["items_total"] == 1
     assert status["last_sync_at"] is not None
@@ -162,15 +162,15 @@ async def test_the_status_route_refuses_a_source_that_is_not_configured(
 ) -> None:
     svc = _service(cache, {})
     with pytest.raises(NotConfiguredError) as raised:
-        await HANDLERS[name][1](svc)
+        await source_sync_status(svc, name)
     assert raised.value.source == name
 
 
-@pytest.mark.parametrize("handler", [0, 1], ids=["sync", "sync-status"])
+@pytest.mark.parametrize("handler", [source_sync, source_sync_status], ids=["sync", "sync-status"])
 async def test_the_blob_routes_refuse_because_no_source_is_named_blob(
-    cache: UnifiedCache, handler: int
+    cache: UnifiedCache, handler: Callable[..., Any]
 ) -> None:
     svc = _service(cache, {})
     with pytest.raises(NotConfiguredError) as raised:
-        await HANDLERS["blob"][handler](svc)
+        await handler(svc, "blob")
     assert raised.value.source == "blob"
