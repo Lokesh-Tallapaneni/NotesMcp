@@ -19,6 +19,20 @@
       }).join("&");
   }
   function withQuery(path, params) { var q = params ? query(params) : ""; return get(path + (q ? "?" + q : "")); }
+  // every row of an offset-paged list, so a picker never silently stops at the page size
+  function allPages(path, key, params, size) {
+    var rows = [];
+    function page(offset) {
+      return withQuery(path, Object.assign({}, params, { limit: size || null, offset: offset })).then(function (r) {
+        rows = rows.concat(r[key]);
+        if (r.next_offset) return page(r.next_offset);
+        var all = { truncated: false, total: rows.length, next_offset: null };
+        all[key] = rows;
+        return all;
+      });
+    }
+    return page(0);
+  }
   function editItem(id, fields) { return send("PATCH", "/items/" + enc(id), fields); }
 
   NM.server = {
@@ -88,17 +102,7 @@
     },
     projects: {
       list: function (params) { return withQuery("/projects", params); },
-      // every project, a page at a time, so a picker never silently stops at the page size
-      all: function (params) {
-        var out = [];
-        function page(offset) {
-          return withQuery("/projects", Object.assign({}, params, { limit: 500, offset: offset })).then(function (r) {
-            out = out.concat(r.projects);
-            return r.next_offset ? page(r.next_offset) : { projects: out, truncated: false, total: out.length, next_offset: null };
-          });
-        }
-        return page(0);
-      },
+      all: function (params) { return allPages("/projects", "projects", params, 500); },
       manage: function (body) { return post("/projects/manage", body); },
       unarchive: function (projectId) { return post("/projects/unarchive", { project_id: projectId }); },
       view: function (projectId) { return get("/projects/" + enc(projectId) + "/view"); },
@@ -161,6 +165,7 @@
     },
     tags: {
       list: function (params) { return withQuery("/tags", params); },
+      all: function (params) { return allPages("/tags", "tags", params); },
       create: function (name) { return post("/tags/manage", { action: "create", name: name }); },
       manage: function (body) { return post("/tags/manage", body); }
     },

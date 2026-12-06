@@ -1,7 +1,8 @@
-"""Project pickers read every page of projects instead of stopping at one page's limit."""
+"""Project and tag pickers read every page instead of stopping at one page's limit."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -10,9 +11,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from veloce import TestClient
+
+from notesmcp.web.app import create_app
+from tests.web.conftest import _build_aggregator
 
 STATIC = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static"
 HARNESS = Path(__file__).with_name("ds_harness.js")
+H = {"X-Requested-With": "NotesMCP"}
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
@@ -68,3 +74,31 @@ def test_no_page_reads_projects_with_its_own_limit() -> None:
         if "projects.list(" in line
     ]
     assert callers == []
+
+
+def test_all_tags_follows_next_offset_to_the_end() -> None:
+    out = _run(
+        READ_ALL.replace("projects", "tags").replace(
+            "NM.server.tags.all({ include_archived: true })", "NM.server.tags.all({})"
+        )
+    )
+    assert out["count"] == 1200
+    assert out["asked"][-1] == "/api/v1/tags?offset=1000"
+
+
+def test_the_urls_it_builds_are_accepted_by_the_server() -> None:
+    client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
+    asked = (
+        _run(READ_ALL)["asked"]
+        + _run(
+            READ_ALL.replace("projects", "tags").replace(
+                "NM.server.tags.all({ include_archived: true })", "NM.server.tags.all({})"
+            )
+        )["asked"]
+    )
+    refused = [
+        (url, r.status_code)
+        for url in asked
+        if (r := client.get(url, headers=H)).status_code != 200
+    ]
+    assert refused == []
