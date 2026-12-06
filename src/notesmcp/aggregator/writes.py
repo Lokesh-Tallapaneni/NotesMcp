@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._change_log import (
-    _logged_write,
     _record_change,
     _record_refusal,
     _snapshot_before,
@@ -569,26 +568,20 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         stale read with ``ConflictError``.
         """
         iid = str(item_id)
-        async with self._lock(LOCAL_SOURCE):
-            row = await self._cache.get_item_row(iid)
-            if row is None:
-                raise NotFoundError(f"item not found: {iid}")
-            if not is_local(str(row["source"])):
-                raise _local_only(str(row["source"]), iid)
-            self._check_expected(row, expected_updated_at)
 
-            fields: dict[str, Any] = {"updated_at": self._clock().isoformat()}
-            fields["title"] = row["title"] if title is None else validate_title(str(title))
+        async def build(row: dict[str, Any]) -> dict[str, Any]:
+            fields: dict[str, Any] = {
+                "title": row["title"] if title is None else validate_title(str(title))
+            }
             if body is not None:
                 fields["body"] = validate_body(body)
             if is_task is not None:
                 fields["is_task"] = is_task
+            return fields
 
-            async with _logged_write(self, iid):
-                await self._write_local_row({**row, **fields})
-            if body is not None:
-                await self.refresh_wikilinks(iid, body)
-        updated = await self._read_back(iid, "between update and read-back")
+        updated = await self._edit_local(iid, expected_updated_at, build, op="update_item")
+        if body is not None:
+            await self.refresh_wikilinks(iid, body)
         return await self._enrich(row_to_item(updated))
 
     async def _apply_mutation(
@@ -640,17 +633,10 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
     async def archive_item(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> None:
-        async def build(row: dict[str, Any]) -> dict[str, Any]:
-            await guard(
-                self._cache,
-                "archive_item",
-                item_id=str(item_id),
-                synced=False,
-                is_note=not row["is_task"],
-            )
+        async def build(_row: dict[str, Any]) -> dict[str, Any]:
             return {"archived": True}
 
-        await self._edit_local(item_id, expected_updated_at, build)
+        await self._edit_local(item_id, expected_updated_at, build, op="archive_item")
 
     async def restore_item(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
@@ -660,7 +646,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         async def build(_row: dict[str, Any]) -> dict[str, Any]:
             return {"archived": False}
 
-        await self._edit_local(item_id, expected_updated_at, build)
+        await self._edit_local(item_id, expected_updated_at, build, op="restore_item")
 
     async def mark_done(
         self,
@@ -744,21 +730,25 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         item_id: ItemId | str,
         expected_updated_at: datetime | None,
         build: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]],
+        *,
+        op: str,
     ) -> dict[str, Any]:
-        """Edit one local item under the write lock and return the row as stored afterwards.
+        """Edit one local item through the write gate and return the row as stored afterwards.
 
-        ``build`` gets the current row (already checked against ``expected_updated_at``) and
+        ``build`` gets the latest row (already checked against ``expected_updated_at``) and
         returns the fields to change, or ``None`` to change nothing. ``updated_at`` is set here.
         """
-        async with self._lock(LOCAL_SOURCE):
-            row = await self._require_local(str(item_id))
-            self._check_expected(row, expected_updated_at)
-            async with _logged_write(self, str(item_id)):
-                changes = await build(row)
-                if changes is not None:
-                    merged = {**row, **changes, "updated_at": self._clock().isoformat()}
-                    await self._write_local_row(merged)
-        return await self._read_back(str(item_id), "between write and read-back")
+        iid = str(item_id)
+        await self._require_local(iid)
+
+        async def apply(row: dict[str, Any]) -> None:
+            changes = await build(row)
+            if changes is not None:
+                merged = {**row, **changes, "updated_at": self._clock().isoformat()}
+                await self._write_local_row(merged)
+
+        await self._gated(iid, op, apply, local_only=True, expected_updated_at=expected_updated_at)
+        return await self._read_back(iid, "between write and read-back")
 
     async def snooze(
         self, item_id: ItemId, until: datetime, *, expected_updated_at: datetime | None = None
@@ -770,7 +760,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             return {"snoozed_until": until.isoformat()}
 
         return await self._enrich(
-            row_to_item(await self._edit_local(item_id, expected_updated_at, build))
+            row_to_item(await self._edit_local(item_id, expected_updated_at, build, op="snooze"))
         )
 
     async def unsnooze(
@@ -782,7 +772,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             return {"snoozed_until": None} if row.get("snoozed_until") is not None else None
 
         return await self._enrich(
-            row_to_item(await self._edit_local(item_id, expected_updated_at, build))
+            row_to_item(await self._edit_local(item_id, expected_updated_at, build, op="unsnooze"))
         )
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
@@ -1006,7 +996,9 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
                 raise NotFoundError(f"project not found: {project_id}")
             return {"project_id": str(project_id) if project_id is not None else None}
 
-        return await self._enrich(row_to_item(await self._edit_local(item_id, None, build)))
+        return await self._enrich(
+            row_to_item(await self._edit_local(item_id, None, build, op="set_project"))
+        )
 
     async def add_tags(
         self,
@@ -1022,7 +1014,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             return {}
 
         return await self._enrich(
-            row_to_item(await self._edit_local(item_id, expected_updated_at, build))
+            row_to_item(await self._edit_local(item_id, expected_updated_at, build, op="add_tags"))
         )
 
     async def remove_tags(
@@ -1041,7 +1033,9 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             return {}
 
         return await self._enrich(
-            row_to_item(await self._edit_local(item_id, expected_updated_at, build))
+            row_to_item(
+                await self._edit_local(item_id, expected_updated_at, build, op="remove_tags")
+            )
         )
 
     async def add_dependency(
