@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import UTC, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
@@ -139,42 +138,37 @@ async def tasks_by_project(agg: AggregatorService) -> dict[str, Any]:
     Per project: open, overdue, waiting and dated counts, the next task due, and the source most
     of its open tasks come from. ``open_tasks`` is the total; tasks without a project are left out.
     """
-    now = agg.local_day.now()
-    rows = await agg.cache.find_item_rows(
-        is_task=True,
-        done=False,
-        limit=NO_LIMIT,
-        projection="summary",
-        include_snoozed=True,
-        order_by="due",
-        order="asc",
-    )
-    graph = await agg.relationship_graph()
+    day = agg.local_day
+    start_of_today = day.start_of(day.today())
     figures: dict[str, dict[str, Any]] = {}
-    sources: dict[str, Counter[str]] = defaultdict(Counter)
-    for row in rows:
-        if not row["project_id"]:
-            continue
-        pid = str(row["project_id"])
-        entry = figures.setdefault(
-            pid, {"open": 0, "overdue": 0, "waiting": 0, "dated": 0, "next_due": None}
-        )
-        status = task_status(row, len(open_blockers(graph, str(row["id"]))), now)
-        entry["open"] += 1
-        if status in ("overdue", "waiting"):
-            entry[status] += 1
-        if row["due_at"]:
-            entry["dated"] += 1
-            if entry["next_due"] is None:  # rows come earliest due first
-                entry["next_due"] = {
-                    "id": str(row["id"]),
-                    "title": row["title"],
-                    "due_at": row["due_at"],
-                }
-        sources[pid][str(row["source"])] += 1
-    for pid, entry in figures.items():
-        entry["source"] = sources[pid].most_common(1)[0][0]
-    return {"open_tasks": len(rows), "projects": figures}
+    for row in await agg.cache.list_open_task_figures(overdue_before=start_of_today):
+        next_due = None
+        if row["next_id"] is not None:
+            next_due = {"id": row["next_id"], "title": row["next_title"], "due_at": row["next_due"]}
+        figures[str(row["project_id"])] = {
+            "open": int(row["open"]),
+            "overdue": int(row["overdue"]),
+            "waiting": 0,
+            "dated": int(row["dated"]),
+            "next_due": next_due,
+            "source": str(row["source"]),
+        }
+    # Waiting needs the dependency graph: only tasks with an open blocker are read.
+    graph = await agg.relationship_graph()
+    blocked = sorted({b for _, b in graph.blocks if open_blockers(graph, b)})
+    now = day.now()
+    for row in await agg.cache.get_item_rows_by_ids(blocked):
+        entry = figures.get(str(row["project_id"]))
+        hidden = row["done"] or row["archived"] or row["is_placeholder"]
+        if (
+            entry is not None
+            and row["is_task"]
+            and not hidden
+            and task_status(row, 1, now) == "waiting"
+        ):
+            entry["waiting"] += 1
+    open_tasks = await agg.cache.count_item_rows(is_task=True, done=False, include_snoozed=True)
+    return {"open_tasks": open_tasks, "projects": figures}
 
 
 async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:

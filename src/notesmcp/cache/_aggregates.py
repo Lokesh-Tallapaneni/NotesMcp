@@ -56,6 +56,52 @@ async def register_text_functions(conn: aiosqlite.Connection) -> None:
 class AggregatesMixin(CacheHost):
     """Exact counts, tallies and group-by summaries computed in SQL."""
 
+    async def list_open_task_figures(self, *, overdue_before: datetime) -> list[dict[str, Any]]:
+        """Open-task figures per project in one grouped read, for the Projects page.
+
+        Each row: ``project_id``, ``open``, ``overdue`` (due before ``overdue_before``),
+        ``dated``, the next task due (``next_id``, ``next_title``, ``next_due``) and the
+        ``source`` most of its open tasks come from (a tie goes to the first task in due order,
+        undated first).
+        Snoozed tasks count; archived tasks and archived projects do not.
+        """
+        async with self._require_conn().execute(
+            f"""
+            WITH open AS (
+              SELECT id, title, due_at, source, project_id,
+                ROW_NUMBER() OVER (
+                  PARTITION BY project_id ORDER BY COALESCE({instant("due_at")}, 0), id
+                ) AS pos
+              FROM items
+              WHERE is_placeholder = 0 AND archived = 0 AND is_task = 1 AND done = 0
+                AND project_id IS NOT NULL
+                AND project_id NOT IN (SELECT id FROM projects WHERE archived = 1)
+            ),
+            by_source AS (
+              SELECT project_id, source, ROW_NUMBER() OVER (
+                PARTITION BY project_id ORDER BY COUNT(*) DESC, MIN(pos)
+              ) AS rank
+              FROM open GROUP BY project_id, source
+            ),
+            next AS (
+              SELECT project_id, id, title, due_at, ROW_NUMBER() OVER (
+                PARTITION BY project_id ORDER BY {instant("due_at")}, id
+              ) AS rank
+              FROM open WHERE due_at IS NOT NULL
+            )
+            SELECT o.project_id, COUNT(*) AS open,
+              SUM(o.due_at IS NOT NULL) AS dated,
+              SUM(o.due_at IS NOT NULL AND {instant("o.due_at")} < julianday(?)) AS overdue,
+              s.source, n.id AS next_id, n.title AS next_title, n.due_at AS next_due
+            FROM open o
+            JOIN by_source s ON s.project_id = o.project_id AND s.rank = 1
+            LEFT JOIN next n ON n.project_id = o.project_id AND n.rank = 1
+            GROUP BY o.project_id
+            """,
+            (utc_iso(overdue_before),),
+        ) as cur:
+            return [dict(r) async for r in cur]
+
     async def count_items(
         self,
         *,
