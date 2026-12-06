@@ -58,36 +58,35 @@ async def _names(agg: AggregatorService, diffs: list[dict[str, Any] | None]) -> 
             for value in (diff or {}).get(key, []):
                 if value:
                     ids.add((key, str(value)))
-    names: dict[str, str] = {}
-    for key, value in ids:
-        row = (
-            await agg.cache.get_project_row(value)
-            if key == "project_id"
-            else await agg.cache.get_item_row(value)
-        )
-        if row is not None:
-            names[value] = str(row.get("name") or row.get("title") or "")
+    projects = await agg.cache.get_project_rows_by_ids(
+        sorted(v for k, v in ids if k == "project_id")
+    )
+    items = await agg.cache.get_item_rows_by_ids(sorted(v for k, v in ids if k == "parent_id"))
+    names = {str(r["id"]): str(r["name"] or "") for r in projects}
+    names.update({str(r["id"]): str(r["title"] or "") for r in items})
     return names
 
 
-async def _preview(agg: AggregatorService, row: dict[str, Any]) -> dict[str, Any] | None:
-    """A new item as it looks now: title, project, due date and the start of its notes."""
-    if row["op"] != "add_item":
-        return None
-    item = await agg.cache.get_item_row(str(row["item_id"]))
-    if item is None:
-        return None
-    project = (
-        await agg.cache.get_project_row(str(item["project_id"])) if item.get("project_id") else None
-    )
-    body = str(item.get("body") or "").strip()
-    return {
-        "title": item["title"],
-        "project_name": project["name"] if project else None,
-        "due_at": item.get("due_at"),
-        "is_task": bool(item.get("is_task")),
-        "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
-    }
+async def _previews(
+    agg: AggregatorService, rows: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Each created item as it looks now: title, project, due date and the start of its notes."""
+    created = sorted({str(r["item_id"]) for r in rows if r["op"] == "add_item"})
+    items = await agg.cache.get_item_rows_by_ids(created)
+    project_ids = sorted({str(i["project_id"]) for i in items if i.get("project_id")})
+    projects = {str(p["id"]): p for p in await agg.cache.get_project_rows_by_ids(project_ids)}
+    previews: dict[str, dict[str, Any]] = {}
+    for item in items:
+        project = projects.get(str(item.get("project_id")))
+        body = str(item.get("body") or "").strip()
+        previews[str(item["id"])] = {
+            "title": item["title"],
+            "project_name": project["name"] if project else None,
+            "due_at": item.get("due_at"),
+            "is_task": bool(item.get("is_task")),
+            "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
+        }
+    return previews
 
 
 async def unreviewed_changes(agg: AggregatorService, limit: int, offset: int = 0) -> dict[str, Any]:
@@ -97,11 +96,16 @@ async def unreviewed_changes(agg: AggregatorService, limit: int, offset: int = 0
     more = len(rows) > size
     rows = rows[:size]
     diffs = [json.loads(r["diff"]) for r in rows]
+    previews = await _previews(agg, rows)
     return {
         "count": await agg.cache.count_unreviewed_changes(),
         "next_offset": start + size if more else None,
         "changes": [
-            {**_change_row(r), "diff": diff, "preview": await _preview(agg, r)}
+            {
+                **_change_row(r),
+                "diff": diff,
+                "preview": previews.get(str(r["item_id"])) if r["op"] == "add_item" else None,
+            }
             for r, diff in zip(rows, diffs, strict=True)
         ],
         "names": await _names(agg, diffs),

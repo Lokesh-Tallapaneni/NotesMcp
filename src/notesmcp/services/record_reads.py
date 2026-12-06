@@ -6,7 +6,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
@@ -58,6 +58,38 @@ class _Reader:
     agg: AggregatorService
     definitions: dict[str, RecordTypeDef]
     type_names: dict[str, str]
+    records: dict[str, dict[str, Any] | None] = field(default_factory=dict)
+
+    async def prefetch(self, record_ids: Sequence[str]) -> None:
+        """Read the records not seen yet in one query, so titles of a page cost no extra reads."""
+        missing = sorted({i for i in record_ids if i not in self.records})
+        if not missing:
+            return
+        self.records.update(dict.fromkeys(missing))
+        for record in await self.agg.cache.get_records_by_ids(missing):
+            self.records[str(record["id"])] = record
+
+    async def record(self, record_id: str) -> dict[str, Any] | None:
+        await self.prefetch([record_id])
+        return self.records[record_id]
+
+    async def prefetch_references(
+        self,
+        definition: RecordTypeDef,
+        stored: Sequence[Mapping[str, Any]],
+        names: Sequence[str],
+    ) -> None:
+        """Every record that ``names`` of these records point at, read in one query."""
+        ids: list[str] = []
+        for name in names:
+            if not _is_reference(definition.field(name)):
+                continue
+            for record in stored:
+                value = record["data"].get(name)
+                ids.extend(
+                    i for i in (value if isinstance(value, list) else [value]) if isinstance(i, str)
+                )
+        await self.prefetch(ids)
 
     async def definition(self, type_id: str) -> RecordTypeDef | None:
         if type_id not in self.definitions:
@@ -78,7 +110,7 @@ class _Reader:
         return str(record["id"])
 
     async def title_of(self, record_id: str) -> str:
-        record = await self.agg.cache.get_record(record_id)
+        record = await self.record(record_id)
         return record_id if record is None else await self.title(record)
 
     async def reference(self, field: FieldDef, value: Any) -> Any:
@@ -120,7 +152,7 @@ class _Reader:
             ids = value if isinstance(value, list) else [value]
             rows = []
             for target_id in [i for i in ids if isinstance(i, str)][:RELATED_SHOWN]:
-                target = await self.agg.cache.get_record(target_id)
+                target = await self.record(target_id)
                 target_def = await self.definition(target["type_id"]) if target else None
                 if target is not None and target_def is not None:
                     rows.append(await self.compact(target_def, target, target_def.summary_fields))
@@ -140,6 +172,7 @@ class _Reader:
                 type_id=group["type_id"],
                 field=group["field"],
             )
+            await self.prefetch([str(row["record_id"]) for row in referrers])
             titles = [await self.title_of(row["record_id"]) for row in referrers]
             await self.definition(group["type_id"])
             entries.append(
@@ -344,6 +377,7 @@ async def find_records(
             search=(words, text_fields) if words else None,
         )
         names = list(fields) if fields else list(definition.summary_fields)
+        await reader.prefetch_references(definition, stored, [*names, *include])
         rows = []
         for record in stored:
             row = await reader.compact(definition, record, names)

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
+from notesmcp.cache._types import chunks
 from notesmcp.core.errors import AdapterError, ConflictError
 from notesmcp.core.ulid import new_ulid
 
@@ -247,6 +248,15 @@ class RecordsMixin:
     async def get_record(self, record_id: str) -> dict[str, Any] | None:
         row = await self._one("SELECT * FROM records WHERE id = ?", (record_id,))
         return None if row is None else _record_row(row)
+
+    async def get_records_by_ids(self, record_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """Records for ``record_ids`` (any order); unknown ids are skipped."""
+        found: list[dict[str, Any]] = []
+        for chunk in chunks(list(record_ids)):
+            sql = f"SELECT * FROM records WHERE id IN ({','.join('?' * len(chunk))})"
+            async with self._require_conn().execute(sql, chunk) as cur:
+                found.extend([_record_row(row) async for row in cur])
+        return found
 
     async def find_record_by_key(self, type_id: str, key_norm: str) -> dict[str, Any] | None:
         """The record holding this key, archived or not."""

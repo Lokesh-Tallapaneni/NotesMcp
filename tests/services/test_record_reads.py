@@ -264,3 +264,28 @@ async def test_flat_meeting_type_lists_without_references(agg: AggregatorService
     )
     found = await _find(agg, project, "Meeting")
     assert found["rows"][0]["title"] == "Sync" and found["rows"][0]["held_on"] == "2026-12-01"
+
+
+async def _statements_for_jobs(n: int) -> int:
+    from tests.aggregator.test_review_efficiency import _statements
+
+    svc = await _build_aggregator()
+    try:
+        project = await _jobs_project(svc)
+        for index in range(n):
+            company = (await _write(svc, project, "Company", {"name": f"Co {index}"}))["id"]
+            await _job(svc, project, company, f"Role {index}")
+        page: dict[str, Any] = {}
+
+        async def read() -> None:
+            page.update(await _find(svc, project, "Job"))
+
+        seen = await _statements(svc, read)
+        assert {r["company"] for r in page["rows"]} == {f"Co {i}" for i in range(n)}
+        return len(seen)
+    finally:
+        await svc.cache.close()
+
+
+async def test_a_page_reads_its_references_in_one_query() -> None:
+    assert await _statements_for_jobs(2) == await _statements_for_jobs(12)

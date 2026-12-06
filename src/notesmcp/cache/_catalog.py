@@ -80,6 +80,17 @@ class CatalogMixin(CacheHost):
                 return dict(row)
         return None
 
+    async def get_project_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
+        """Project rows for ``ids`` (any order); unknown ids are skipped."""
+        conn = self._require_conn()
+        rows: list[dict[str, Any]] = []
+        for chunk in chunks(ids):
+            async with conn.execute(
+                f"SELECT * FROM projects WHERE id IN ({','.join('?' * len(chunk))})", chunk
+            ) as cur:
+                rows.extend([dict(r) async for r in cur])
+        return rows
+
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         conn = self._require_conn()
         sql = "SELECT * FROM projects"
