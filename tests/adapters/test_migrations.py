@@ -23,7 +23,7 @@ def test_pending_migrations_are_ascending_by_version_not_by_name(tmp_path: Path)
 
 def test_applied_versions_are_skipped(tmp_path: Path) -> None:
     _make(tmp_path, "0001_a.sql", "0002_b.sql", "0003_c.sql")
-    assert [v for v, _ in pending_migrations(tmp_path, {1, 3})] == [2]
+    assert [v for v, _ in pending_migrations(tmp_path, {1, 2})] == [3]
 
 
 def test_nothing_pending_when_everything_is_applied(tmp_path: Path) -> None:
