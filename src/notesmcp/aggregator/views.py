@@ -112,6 +112,7 @@ class ViewsCollaborator:
         self._list_sources = list_sources
         self._source_names = source_names
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
+        self._snapshot_build = asyncio.Lock()  # one rebuild at a time; the others reuse it
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None
@@ -195,6 +196,13 @@ class ViewsCollaborator:
         stamp = await self._cache.change_stamp()
         if self._snapshot is not None and self._snapshot[0] == stamp:
             return self._snapshot[1]
+        async with self._snapshot_build:
+            stamp = await self._cache.change_stamp()
+            if self._snapshot is not None and self._snapshot[0] == stamp:
+                return self._snapshot[1]
+            return await self._build_snapshot(stamp)
+
+    async def _build_snapshot(self, stamp: int) -> RelationshipSnapshot:
         rows, edges = await self._cache.load_relationship_rows()
         nodes = [
             Node(
@@ -258,9 +266,8 @@ class ViewsCollaborator:
             proj = await self._cache.get_project_row(str(item.project_id))
             project_name = proj["name"] if proj else None
         tag_id_list = await self._cache.get_item_tag_ids(str(item_id))
-        all_tags = await self._cache.list_tag_rows()
-        tags_by_id = {t["id"]: t["name"] for t in all_tags}
-        tag_names = tuple(sorted(tags_by_id[tid] for tid in tag_id_list if tid in tags_by_id))
+        names = await self._cache.get_tag_names_for_items([str(item_id)])
+        tag_names = tuple(sorted(names.get(str(item_id), [])))
         blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
         blocked_by = tuple(
             ItemId(b) for b in await self._cache.list_blocked_by(item_id=str(item_id))
@@ -394,11 +401,18 @@ class ViewsCollaborator:
         )
 
     async def today(
-        self, *, source: str | None = None, limit: int = NO_LIMIT, overdue_limit: int | None = None
+        self,
+        *,
+        source: str | None = None,
+        limit: int = NO_LIMIT,
+        overdue_limit: int | None = None,
+        snoozed_limit: int = NO_LIMIT,
+        done_limit: int = NO_LIMIT,
     ) -> TodayBuckets:
         """The day's buckets; ``limit`` caps the overdue and due-today lists (nothing else).
 
-        ``overdue_limit`` caps only the overdue list, for a page that counts the rest in SQL.
+        ``overdue_limit`` caps only the overdue list, for a page that counts the rest in SQL;
+        ``snoozed_limit`` and ``done_limit`` keep the most recently updated of those buckets.
         """
         today = self._day.today()
         start = self._day.start_of(today)
@@ -410,11 +424,11 @@ class ViewsCollaborator:
         )
         due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
         snoozed_waking_today = await self.find_items(
-            ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=NO_LIMIT),
+            ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=snoozed_limit),
             source=source,
         )
         recently_done = await self.find_items(
-            ItemQuery(is_task=True, done=True, done_after=yesterday, limit=NO_LIMIT),
+            ItemQuery(is_task=True, done=True, done_after=yesterday, limit=done_limit),
             source=source,
         )
         planned_today = await self._planned_today(
@@ -540,7 +554,11 @@ class ViewsCollaborator:
         stale_rows = cap(AGENT_CONTEXT_STALE_CAP) + 3 * primary + cap(AGENT_CONTEXT_INBOX_CAP)
         sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
         raw = await asyncio.gather(
-            self.today(limit=primary),
+            self.today(
+                limit=primary,
+                snoozed_limit=NO_LIMIT if limit is None else limit,
+                done_limit=cap(AGENT_CONTEXT_RECENTLY_DONE_CAP),
+            ),
             self.inbox(limit=inbox_rows),
             self.find_assigned_to_me(source=None, limit=3 * primary),
             self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS, limit=stale_rows),
@@ -600,9 +618,7 @@ class ViewsCollaborator:
         recently_done = tuple(
             newest_first(today_buckets.recently_done)[: cap(AGENT_CONTEXT_RECENTLY_DONE_CAP)]
         )
-        snoozed_waking_today = tuple(
-            today_buckets.snoozed_waking_today[: cap(len(today_buckets.snoozed_waking_today))]
-        )
+        snoozed_waking_today = tuple(today_buckets.snoozed_waking_today)
         try:
             totals = await self._agent_context_totals()
         except Exception:

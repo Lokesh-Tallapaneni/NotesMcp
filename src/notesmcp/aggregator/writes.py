@@ -551,12 +551,9 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         source_row = await self._cache.get_item_row(str(item_id))
         if source_row is None:
             raise NotFoundError(f"item not found: {item_id}")
-        source_tag_ids = set(await self._cache.get_item_tag_ids(str(item_id)))
-        tag_names = [
-            str(row["name"])
-            for row in await self._cache.list_tag_rows()
-            if str(row["id"]) in source_tag_ids
-        ]
+        tag_names = (await self._cache.get_tag_names_for_items([str(item_id)])).get(
+            str(item_id), []
+        )
         pid = source_row.get("project_id")
         return await self.add_item(
             title=(str(source_row.get("title") or "")) + title_suffix,

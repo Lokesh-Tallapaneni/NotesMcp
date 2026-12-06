@@ -67,14 +67,14 @@ class RecurrenceWrites:
             rule = parse_rule(rule_text)
             now = self._clock()
             due = next_due(rule, done.due_at or now, after=now, zone=self._zone)
-            names = {str(r["id"]): str(r["name"]) for r in await self._cache.list_tag_rows()}
+            tags = (await self._cache.get_tag_names_for_items([key])).get(key, [])
             priority = (await self._cache.get_priorities([key])).get(key)
             # Internal create: the person's guards already allowed the completion that asks for it.
             follow_up = await self._add_item(
                 title=done.title,
                 body=done.body,
                 project_id=done.project_id,
-                tags=[names[str(t)] for t in done.tag_ids if str(t) in names],
+                tags=tags,
                 is_task=True,
                 due_at=due,
                 snoozed_until=None,
