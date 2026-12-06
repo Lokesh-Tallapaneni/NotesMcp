@@ -15,6 +15,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _API = "https://api.github.com"
 _URL = "https://github.com/acme/r/issues/1"
@@ -34,7 +35,7 @@ def _source(cache: UnifiedCache) -> GitHubSource:
     settings.github_token = SecretStr("ghp_test")
     settings.github_login = "me"
     settings.github_owners = "acme/r"
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 async def test_list_comments_translates_a_transport_error(cache: UnifiedCache) -> None:

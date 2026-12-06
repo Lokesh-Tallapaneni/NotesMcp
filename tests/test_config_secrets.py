@@ -55,10 +55,13 @@ async def test_saved_credentials_reach_the_clients(settings: Settings) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        github = await GitHubSource.from_credentials(
-            cache=cache,
-            creds={"token": "ghp_saved", "login": "me", "owners": "me"},
-            settings=settings,
+        github = await GitHubSource.from_context(
+            source_context(
+                cache,
+                "github",
+                settings,
+                creds={"token": "ghp_saved", "login": "me", "owners": "me"},
+            )
         )
         todoist = await TodoistSource.from_context(
             source_context(cache, "todoist", settings, creds={"token": "td_saved", "user_id": "1"})

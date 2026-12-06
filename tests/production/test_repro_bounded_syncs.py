@@ -16,6 +16,7 @@ from notesmcp.config import Settings
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 TOTAL = 300
@@ -59,7 +60,7 @@ def _github_source(cache: UnifiedCache, cap: int = CAP) -> GitHubSource:
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     settings.sync_max_items_per_run = cap
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 class _GitHubServer:

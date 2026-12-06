@@ -37,7 +37,7 @@ def _github(cache: UnifiedCache) -> GitHubSource:
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 @contextmanager

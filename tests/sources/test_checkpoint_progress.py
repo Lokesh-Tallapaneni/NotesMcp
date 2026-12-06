@@ -15,6 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.sources._budget import Checkpoint
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 _BASE = datetime(2026, 1, 1, tzinfo=UTC)
 _SAME_MINUTE = 250  # more pages than one run's budget share the first minute
@@ -136,7 +137,7 @@ def _github_issues(request: Request) -> Response:
 
 async def test_github_resume_gets_past_issues_sharing_one_timestamp(cache: UnifiedCache) -> None:
     settings = Settings(github_token="t", github_owners="o/r", sync_max_items_per_run=_CAP)
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/repos/o/r/issues").mock(side_effect=_github_issues)
         for _ in range(3):

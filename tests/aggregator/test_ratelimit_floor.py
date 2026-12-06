@@ -13,6 +13,7 @@ from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from tests.providers._context import source_context
 
 
 class _FakeSource(BaseSource):
@@ -101,7 +102,7 @@ async def test_github_source_sync_refused_by_floor_makes_no_http(tmp_path) -> No
             github_owners="me/repo",
             github_ratelimit_floor=50,
         )
-        source = GitHubSource(cache=cache, settings=settings)
+        source = GitHubSource(source_context(cache, "github", settings))
         # Prime a low remaining budget directly so the floor triggers without HTTP.
         source._client._ratelimit_remaining = 10
         source._last_sync_at = datetime.now(UTC)

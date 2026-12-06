@@ -11,6 +11,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 from tests.sources.test_github_source import _ISSUE
 
 
@@ -27,7 +28,7 @@ def _source(cache: UnifiedCache, owners: str) -> GitHubSource:
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = owners
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 @pytest.mark.parametrize("owners", ["owner", "Owner", "owner/repo", "acme, owner"])

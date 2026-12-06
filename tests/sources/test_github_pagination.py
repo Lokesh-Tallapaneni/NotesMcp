@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 
 def _issue(number: int, repo_full: str) -> dict[str, object]:
@@ -45,7 +46,7 @@ def _make_source(cache: UnifiedCache) -> GitHubSource:
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 class _FakeIssues:

@@ -9,6 +9,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _ISSUE = {
     "id": 123,
@@ -40,7 +41,7 @@ async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
@@ -64,7 +65,7 @@ async def test_github_sync_refuses_when_ratelimit_zero(cache: UnifiedCache) -> N
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     # Force ratelimit_remaining to 0 (test-only access; the prod path drains
     # naturally via _record_rate_limit on real responses).
     src._client._ratelimit_remaining = 0
@@ -79,7 +80,7 @@ async def test_github_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
@@ -98,7 +99,7 @@ async def test_github_sync_emits_repo_project_and_assigns_item(cache: UnifiedCac
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
@@ -135,7 +136,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
@@ -164,7 +165,7 @@ async def test_github_sync_reuses_existing_project_row(cache: UnifiedCache) -> N
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
@@ -175,7 +176,7 @@ async def test_github_sync_reuses_existing_project_row(cache: UnifiedCache) -> N
         first = await cache.list_project_rows(source="github")
         # Second sync, fresh source instance — the per-instance cache is empty
         # so this exercises the by-external_id lookup path.
-        src2 = GitHubSource(cache=cache, settings=settings)
+        src2 = GitHubSource(source_context(cache, "github", settings))
         await src2.sync(since=None, identity="Lokesh-Tallapaneni")
     second = await cache.list_project_rows(source="github")
     assert [p["id"] for p in first] == [p["id"] for p in second]

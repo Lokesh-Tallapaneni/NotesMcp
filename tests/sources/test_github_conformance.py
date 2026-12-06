@@ -11,6 +11,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 from tests.sources._conformance import SourceConformance
 
 _API = "https://api.github.com"
@@ -41,7 +42,7 @@ class TestGitHubConformance(SourceConformance):
         settings.github_token = SecretStr("ghp_test")
         settings.github_login = "me"
         settings.github_owners = "o/r"
-        return GitHubSource(cache=cache, settings=settings)
+        return GitHubSource(source_context(cache, "github", settings))
 
     def upstream(self) -> respx.MockRouter:
         router = respx.mock(base_url=_API, assert_all_called=False)

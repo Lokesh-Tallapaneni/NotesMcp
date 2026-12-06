@@ -13,6 +13,7 @@ from httpx import Response
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 
 def _issue(number: int) -> dict[str, object]:
@@ -81,7 +82,7 @@ async def _run(src: GitHubSource, owner: _Owner, cache: UnifiedCache) -> set[str
 
 def _source(cache: UnifiedCache, clock: _Clock) -> GitHubSource:
     settings = Settings(github_token="ghp_test", github_owners="owner")
-    return GitHubSource(cache=cache, settings=settings, clock=clock)
+    return GitHubSource(source_context(cache, "github", settings, clock=clock))
 
 
 async def test_deleted_transferred_and_renamed_issues_leave_after_the_next_listing(

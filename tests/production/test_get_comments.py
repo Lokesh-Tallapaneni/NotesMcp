@@ -43,7 +43,7 @@ async def svc():
         cache=cache,
         sources={
             "local": LocalSource(source_context(cache, "local")),
-            "github": GitHubSource(cache=cache, settings=settings),
+            "github": GitHubSource(source_context(cache, "github", settings)),
             "azure": AzureSource(cache=cache, settings=settings),
             "notion": NotionSource(cache=cache, settings=settings),
             "todoist": TodoistSource(source_context(cache, "todoist", settings)),

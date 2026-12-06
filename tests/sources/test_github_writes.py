@@ -11,6 +11,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _URL = "https://github.com/owner/repo/issues/42"
 
@@ -28,7 +29,7 @@ def _make_source(cache: UnifiedCache) -> GitHubSource:
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 @pytest.mark.asyncio

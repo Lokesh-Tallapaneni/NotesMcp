@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _API = "https://api.github.com"
 _T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -57,8 +58,8 @@ def _source(cache: UnifiedCache, owners: str, *, login: str = "me", clock: Any =
     settings.github_login = login
     settings.github_owners = owners
     if clock is None:
-        return GitHubSource(cache=cache, settings=settings)
-    return GitHubSource(cache=cache, settings=settings, clock=clock)
+        return GitHubSource(source_context(cache, "github", settings))
+    return GitHubSource(source_context(cache, "github", settings, clock=clock))
 
 
 async def _external_ids(cache: UnifiedCache) -> set[str]:

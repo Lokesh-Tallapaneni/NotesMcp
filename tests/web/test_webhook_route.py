@@ -23,6 +23,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.web.app import create_app
+from tests.providers._context import source_context
 
 _FAKE_SCHEMA = CredentialSchema(
     source="github",
@@ -153,7 +154,7 @@ def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) 
         sources = await build_sources(
             names=["local"], cache=cache, settings=settings, credential_store=store
         )
-        gh = GitHubSource(cache=cache, settings=settings)
+        gh = GitHubSource(source_context(cache, "github", settings))
         sources["github"] = gh
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
@@ -274,7 +275,7 @@ def test_webhook_missing_secret_returns_503() -> None:
         sources = await build_sources(
             names=["local"], cache=cache, settings=settings, credential_store=store
         )
-        gh = GitHubSource(cache=cache, settings=settings)
+        gh = GitHubSource(source_context(cache, "github", settings))
         sources["github"] = gh
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
@@ -315,7 +316,7 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
         sources = await build_sources(
             names=["local"], cache=cache, settings=settings, credential_store=store
         )
-        gh = GitHubSource(cache=cache, settings=settings)
+        gh = GitHubSource(source_context(cache, "github", settings))
         sources["github"] = gh
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store

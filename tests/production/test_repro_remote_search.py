@@ -46,7 +46,7 @@ async def _service(names: list[str]) -> AggregatorService:
     store = CredentialStore(cache=cache, master_key=None)
     factories = {
         "local": lambda: LocalSource(source_context(cache, "local")),
-        "github": lambda: GitHubSource(cache=cache, settings=settings),
+        "github": lambda: GitHubSource(source_context(cache, "github", settings)),
         "azure": lambda: AzureSource(cache=cache, settings=settings),
         "notion": lambda: NotionSource(cache=cache, settings=settings),
     }

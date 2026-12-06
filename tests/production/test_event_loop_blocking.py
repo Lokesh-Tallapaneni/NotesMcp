@@ -15,6 +15,7 @@ from veloce import TestClient
 
 from notesmcp.aggregator import link_writes as writes_module
 from notesmcp.web.app import create_app
+from tests.providers._context import source_context
 from tests.web.conftest import _build_aggregator
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
@@ -153,7 +154,7 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
     try:
         settings = Settings()
         settings.github_token = SecretStr("ghp_test")
-        source = GitHubSource(cache=cache, settings=settings)
+        source = GitHubSource(source_context(cache, "github", settings))
         await source._client.connect()
         await source.close()
     finally:

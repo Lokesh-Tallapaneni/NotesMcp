@@ -18,16 +18,14 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-from pydantic import SecretStr
 
 from notesmcp.adapters.http_errors import extract_error_message
-from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
-from notesmcp.config import reveal
-from notesmcp.core.clock import Clock, utc_now
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
+from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import (
     Comment,
     HealthCheck,
@@ -51,7 +49,7 @@ from notesmcp.sources.github.client import GitHubClient
 from notesmcp.sources.github.spec import GITHUB_SPEC
 
 if TYPE_CHECKING:
-    from notesmcp.config import Settings
+    pass
 
 # Issue webhook actions after which the issue no longer exists under its old number.
 _GONE_ACTIONS = frozenset({"deleted", "transferred"})
@@ -70,15 +68,15 @@ class GitHubSource(BaseSource):
     is_remote = True
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = GITHUB_SPEC.credentials
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
-        self._store = cache.get_source_store(self.name)
-        self._settings = settings
-        self._clock = clock
-        self._token = reveal(settings.github_token)
-        self._login = settings.github_login or ""
-        self._owners_raw = settings.github_owners or ""
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
+        self._settings = ctx.settings
+        self._clock = ctx.clock
+        self._token = ctx.cred("token")
+        self._login = ctx.cred("login")
+        self._owners_raw = ctx.cred("owners")
         self._client = GitHubClient(
-            token=self._token, request_timeout=settings.github_request_timeout, clock=clock
+            token=self._token, request_timeout=ctx.settings.request_timeout, clock=ctx.clock
         )
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
@@ -88,18 +86,9 @@ class GitHubSource(BaseSource):
         self._failed_repos: dict[str, str] = {}
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> GitHubSource:
-        cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        own = settings.model_copy(
-            update={
-                "github_token": SecretStr(creds["token"] or ""),
-                "github_login": creds["login"],
-                "github_owners": creds["owners"],
-            }
-        )
-        return cls(cache=cache, settings=own)
+    async def from_context(cls, ctx: ProviderContext) -> GitHubSource:
+        cls.CREDENTIAL_SCHEMA.validate_required(ctx.creds)
+        return cls(ctx)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         """Sync every configured repository; one failing owner or repo does not stop the rest.

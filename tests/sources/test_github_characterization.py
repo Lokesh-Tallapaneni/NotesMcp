@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _API = "https://api.github.com"
 
@@ -50,7 +51,7 @@ def _source(cache: UnifiedCache) -> GitHubSource:
     settings.github_token = SecretStr("ghp_secret_token")
     settings.github_login = "me"
     settings.github_owners = "o/r"
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 async def _sync(src: GitHubSource, *responses: Response) -> respx.Route:

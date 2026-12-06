@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource, _closing_refs, _parent_ref
+from tests.providers._context import source_context
 
 
 def _issue(number: int, **extra: object) -> dict[str, object]:
@@ -49,7 +50,7 @@ async def _sync(cache: UnifiedCache, issues: list[dict[str, object]], mock_extra
     settings = Settings()
     settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
