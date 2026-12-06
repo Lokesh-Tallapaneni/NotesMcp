@@ -429,6 +429,9 @@ async def test_a_requested_source_syncs_on_the_next_tick_even_when_fresh(
     assert source.syncs == 1
     await loop._tick()
     assert source.syncs == 1
+    # The sync's hooks run in the background; one still in a cache call when the loop closes
+    # kills the cache's thread, and closing that cache then waits forever.
+    await svc.drain_hooks()
 
 
 # --- a body written through this server ----------------------------------------------------------
