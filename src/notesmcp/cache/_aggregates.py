@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import aiosqlite
 
-from notesmcp.cache._types import ItemTally, instant, utc_iso
+from notesmcp.cache._types import SYNCED_ASSIGNEE_SQL, ItemTally, instant, utc_iso
 from notesmcp.core.errors import ValidationError
 
 if TYPE_CHECKING:
@@ -252,7 +252,7 @@ class AggregatesMixin(CacheHost):
         # A local item's own assignee first, as row_assignee reads it.
         assignee = (
             "COALESCE((SELECT a.assignee FROM item_assignees a WHERE a.item_id = i.id), "
-            "i.synced_assignee, 'Unassigned')"
+            f"{SYNCED_ASSIGNEE_SQL.format(p='i.')}, 'Unassigned')"
         )
         exprs = {
             "source": "i.source",

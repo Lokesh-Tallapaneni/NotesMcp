@@ -52,7 +52,7 @@ def test_the_synced_assignee_falls_back_to_the_unique_name(
     expected: str | None,
 ) -> None:
     _seed(client, payload)
-    item = client.get(f"/api/v1/items/{SYNCED}").json()
+    item = client.get(f"/api/v1/items/{SYNCED}").json()["item"]
     assert item.get("assignee") == expected
 
 

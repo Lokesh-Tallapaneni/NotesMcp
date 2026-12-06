@@ -75,7 +75,7 @@ def test_the_tasks_list_draws_a_page_at_a_time() -> None:
 
 def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert 'parts.push("q=" + encodeURIComponent(q))' in js
+    assert "q: state.q.trim()" in js
     # The search starts after a short pause, and the list only dims while the server answers.
     assert "searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);" in js
     assert "var SEARCH_PAUSE_MS = 150" in js and 'host.classList.toggle("is-searching", on)' in js

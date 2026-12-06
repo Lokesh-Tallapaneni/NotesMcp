@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -46,11 +45,9 @@ def test_settings_sets_my_name() -> None:
 @pytest.mark.parametrize(
     ("row", "name"),
     [
-        ({"local_assignee": "Sam"}, "Sam"),
-        ({"raw_payload": json.dumps({"assignee": {"displayName": "Ana B"}})}, "Ana B"),
-        ({"raw_payload": json.dumps({"assignee": {"login": "octocat"}})}, "octocat"),
-        ({"raw_payload": json.dumps({"assignee": None})}, None),
-        ({"raw_payload": "not json"}, None),
+        ({"local_assignee": "Sam", "synced_assignee": "Ana B"}, "Sam"),
+        ({"local_assignee": None, "synced_assignee": "Ana B"}, "Ana B"),
+        ({"local_assignee": None, "synced_assignee": None}, None),
         ({}, None),
     ],
 )

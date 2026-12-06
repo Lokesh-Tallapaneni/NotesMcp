@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from notesmcp.cache._types import (
+    SYNCED_ASSIGNEE_SQL,
     contains_pattern,
     fold_function,
     instant,
@@ -27,13 +28,14 @@ Projection = Literal["row", "summary", "title", "count", "count_by_project"]
 LOCAL_ASSIGNEE = (
     "(SELECT assignee FROM item_assignees a WHERE a.item_id = items.id) AS local_assignee"
 )
+ASSIGNEES = LOCAL_ASSIGNEE + ", " + SYNCED_ASSIGNEE_SQL.format(p="items.") + " AS synced_assignee"
 SUMMARY_COLUMNS = (
     "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
     "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
-    "parent_item_id, is_placeholder, synced_assignee, " + LOCAL_ASSIGNEE
+    "parent_item_id, is_placeholder, " + ASSIGNEES
 )
 _PROJECTIONS: dict[Projection, str] = {
-    "row": "*, " + LOCAL_ASSIGNEE,
+    "row": "*, " + ASSIGNEES,
     "summary": SUMMARY_COLUMNS,
     "title": "title",
     "count": "COUNT(*) AS n",
