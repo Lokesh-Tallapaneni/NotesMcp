@@ -26,7 +26,7 @@ class LocalSource(BaseSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = LOCAL_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache) -> None:
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
 
     @classmethod
     async def from_credentials(
@@ -39,7 +39,7 @@ class LocalSource(BaseSource):
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source="local")
+        items_cached = await self._store.count_items()
         return SourceStatus(
             name=self.name,
             last_sync_at=None,

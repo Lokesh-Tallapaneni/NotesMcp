@@ -6,10 +6,11 @@ old per-backend caches.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -375,6 +376,17 @@ class UnifiedCache(
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
+
+    async def delete_attachment_files(self, names: Iterable[str]) -> None:
+        """Delete the stored files of attachments whose rows were removed."""
+        names = list(names)
+        base = self.attachments_path
+        if base is None:
+            if names:
+                logger.warning("attachment_files_left", extra={"count": len(names)})
+            return
+        for name in names:
+            await asyncio.to_thread((base / name).unlink, missing_ok=True)
 
     def get_source_store(self, name: str) -> SourceStore:
         """This cache narrowed to one source's rows: what a provider is given."""

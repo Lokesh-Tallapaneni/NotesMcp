@@ -42,7 +42,6 @@ from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
-    remove_deleted_upstream,
     sync_tags,
 )
 from notesmcp.providers.sync import track_sync
@@ -124,7 +123,7 @@ class NotionSource(BaseSource):
         return out
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
         self._settings = settings
         self._clock = clock
         self._token = reveal(settings.notion_token)
@@ -156,7 +155,7 @@ class NotionSource(BaseSource):
         self._blocking_prop: str | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
-        self._projects = ProjectIdCache(cache=cache, source=self.name)
+        self._projects = ProjectIdCache(self._store)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
             read=self._read_tags, write=self._write_tags, ensure_open=self._ensure_open
@@ -184,7 +183,7 @@ class NotionSource(BaseSource):
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
-        checkpoint = Checkpoint.for_source(self._cache, self.name, self._database_id)
+        checkpoint = Checkpoint(self._store, self._database_id)
         async with track_sync(self.name, logger) as state:
             self._opened = False  # one GET a run, so a renamed or added column is seen
             await self._ensure_open()
@@ -224,7 +223,7 @@ class NotionSource(BaseSource):
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source=self.name)
+        items_cached = await self._store.count_items()
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -527,28 +526,26 @@ class NotionSource(BaseSource):
 
     async def _remove_unlisted(self, listed: set[str]) -> int:
         """Remove cached pages missing from a complete listing and note when it was taken."""
-        removed = await remove_deleted_upstream(
-            self._cache, source=self.name, present_external_ids=listed
-        )
-        await self._cache.set_sync_checkpoint(self._listed_at_key, self._clock().isoformat())
+        removed = len(await self._store.remove_missing_upstream(listed))
+        await self._store.set_checkpoint(self._listed_at_key, self._clock().isoformat())
         return removed
 
     @property
     def _listed_at_key(self) -> str:
-        return f"{self.name}:{self._database_id}:listed_at"
+        return f"{self._database_id}:listed_at"
 
     async def _listing_due(self) -> bool:
-        last = await self._cache.get_sync_checkpoint(self._listed_at_key)
+        last = await self._store.checkpoint(self._listed_at_key)
         return last is None or self._clock() - checkpoint_instant(last) >= _LISTING_EVERY
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
         # One transaction a page, so a crash never leaves it without its labels or relations.
-        async with self._cache.transaction():
+        async with self._store.transaction():
             await self._store_page(page, identity)
 
     async def _store_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])
-        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        existing = await self._store.item_by_external(external_id)
         # upsert_item answers the stored id, so a fresh id is only a proposal.
         item_id = str(existing["id"]) if existing else str(new_item_id())
         props = page.get("properties", {}) or {}
@@ -560,9 +557,8 @@ class NotionSource(BaseSource):
         assigned = _assigned_to_identity(props, identity)
         project_id = await self._project_row_id()
         meta = _item_meta(props, self._assignee_prop, self._status_prop).payload()
-        item_id = await self._cache.upsert_item(
+        item_id = await self._store.upsert_item(
             id=item_id,
-            source=self.name,
             external_id=external_id,
             external_url=str(page.get("url") or ""),
             title=title,
@@ -578,12 +574,11 @@ class NotionSource(BaseSource):
             updated_at=parse_iso(page.get("last_edited_time")),
             raw_payload=json.dumps(meta) if meta else None,
         )
-        await sync_tags(self._cache, item_id, _multi_select_names(props.get(self._tags_prop) or {}))
+        await sync_tags(self._store, item_id, _multi_select_names(props.get(self._tags_prop) or {}))
         await apply_relations(
-            self._cache,
-            source=self.name,
-            item_id=item_id,
-            refs=RelationRefs(
+            self._store,
+            item_id,
+            RelationRefs(
                 parent=next(iter(_relation_refs(props, self._parent_prop) or ()), None),
                 parent_known=self._parent_prop is not None,
                 blocked_by=_relation_refs(props, self._blocked_by_prop),
@@ -685,7 +680,7 @@ class NotionSource(BaseSource):
             )
         await self._upsert_page(page, self.identity or None)
         stored = str(page.get("id") or page_id)
-        row = await self._cache.get_item_by_external(source=self.name, external_id=stored)
+        row = await self._store.item_by_external(stored)
         if row is None:
             raise AdapterError(backend=self.name, message=f"page {stored} was not stored")
         return str(row["id"])

@@ -10,10 +10,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
-from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import LinkType
+
+if TYPE_CHECKING:
+    from notesmcp.providers.context import ProviderStore
 
 logger = logging.getLogger(__name__)
 
@@ -42,28 +44,22 @@ class RelationRefs:
     links: frozenset[tuple[ItemRef, LinkType]] = field(default_factory=frozenset)
 
 
-async def apply_relations(
-    cache: UnifiedCache, *, source: str, item_id: str, refs: RelationRefs
-) -> None:
+async def apply_relations(store: ProviderStore, item_id: str, refs: RelationRefs) -> None:
     """Persist ``refs`` for ``item_id``; the source owns parent and its own edges."""
 
     async def resolve(ref: ItemRef) -> str:
-        return await cache.ensure_placeholder(
-            id=str(new_item_id()),
-            source=source,
-            external_id=ref.external_id,
-            title=ref.title,
-            external_url=ref.url,
+        return await store.ensure_placeholder(
+            ref.external_id, title=ref.title, external_url=ref.url
         )
 
     if refs.parent_known:
         parent_id = await resolve(refs.parent) if refs.parent else None
         if parent_id == item_id:
             logger.warning(
-                "provider_self_parent_ignored", extra={"source": source, "item_id": item_id}
+                "provider_self_parent_ignored", extra={"source": store.name, "item_id": item_id}
             )
             parent_id = None
-        await cache.set_item_parent(item_id=item_id, parent_id=parent_id)
+        await store.set_parent(item_id, parent_id)
 
     blocker_ids = (
         None if refs.blocked_by is None else frozenset([await resolve(r) for r in refs.blocked_by])
@@ -71,13 +67,10 @@ async def apply_relations(
     blocked_ids = (
         None if refs.blocks is None else frozenset([await resolve(r) for r in refs.blocks])
     )
-    await cache.replace_origin_dependencies(
-        item_id=item_id,
+    await store.replace_dependencies(
+        item_id,
         blocker_ids=None if blocker_ids is None else blocker_ids - {item_id},
         blocked_ids=None if blocked_ids is None else blocked_ids - {item_id},
-        origin=source,
     )
     links = frozenset([(await resolve(ref), kind) for ref, kind in refs.links])
-    await cache.replace_origin_links(
-        from_item_id=item_id, links=links, origin=source, now=datetime.now(UTC)
-    )
+    await store.replace_links(item_id, links, now=datetime.now(UTC))

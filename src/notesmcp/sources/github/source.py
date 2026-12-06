@@ -39,7 +39,6 @@ from notesmcp.providers.contract import (
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     is_assigned_to_me,
-    remove_reported_deleted,
     resolve_or_mint,
     sync_tags,
 )
@@ -60,7 +59,7 @@ _GONE_ACTIONS = frozenset({"deleted", "transferred"})
 logger = logging.getLogger(__name__)
 # How often a complete run lists every issue to find the ones GitHub no longer has.
 _LISTING_EVERY = timedelta(hours=6)
-_LISTED_AT_KEY = "github:listed_at"
+_LISTED_AT_KEY = "listed_at"
 
 _COMMENT_PAGE = 100  # GitHub's largest page
 _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -72,7 +71,7 @@ class GitHubSource(BaseSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = GITHUB_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
         self._settings = settings
         self._clock = clock
         self._token = reveal(settings.github_token)
@@ -83,7 +82,7 @@ class GitHubSource(BaseSource):
         )
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
-        self._projects = ProjectIdCache(cache=cache, source=GITHUB_SPEC.name)
+        self._projects = ProjectIdCache(self._store)
         self._owner_kinds: dict[str, str] = {}
         self._synced_repos: list[str] = []
         self._failed_repos: dict[str, str] = {}
@@ -158,7 +157,7 @@ class GitHubSource(BaseSource):
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source=GITHUB_SPEC.name)
+        items_cached = await self._store.count_items()
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -288,9 +287,7 @@ class GitHubSource(BaseSource):
         external_id = f"{full_name}#{number}"
         action = payload.get("action") if isinstance(payload.get("action"), str) else "<unknown>"
         if event == "issues" and action in _GONE_ACTIONS:
-            await remove_reported_deleted(
-                self._cache, source=GITHUB_SPEC.name, external_ids=[external_id]
-            )
+            await self._store.remove_by_external_id([external_id])
             return WebhookResult(
                 accepted=True,
                 triggered_sync=False,
@@ -485,8 +482,8 @@ class GitHubSource(BaseSource):
 
     async def _remove_unconfigured_items(self) -> int:
         """Drop cached issues of repositories no longer under a configured owner or repository."""
-        rows = await self._cache.find_item_rows(
-            source=GITHUB_SPEC.name, include_archived=True, include_snoozed=True, limit=NO_LIMIT
+        rows = await self._store.find_items(
+            include_archived=True, include_snoozed=True, limit=NO_LIMIT
         )
         stale = {
             str(r["external_id"])
@@ -495,15 +492,13 @@ class GitHubSource(BaseSource):
             and "#" in str(r["external_id"])
             and not self._repo_is_configured(str(r["external_id"]).rsplit("#", 1)[0])
         }
-        return await remove_reported_deleted(
-            self._cache, source=GITHUB_SPEC.name, external_ids=stale
-        )
+        return len(await self._store.remove_by_external_id(stale))
 
     async def _listing_due(self) -> bool:
         """Whether the last full listing is old enough; the first run only starts the clock."""
-        last = await self._cache.get_sync_checkpoint(_LISTED_AT_KEY)
+        last = await self._store.checkpoint(_LISTED_AT_KEY)
         if last is None:
-            await self._cache.set_sync_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
+            await self._store.set_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
             return False
         return self._clock() - checkpoint_instant(last) >= _LISTING_EVERY
 
@@ -528,10 +523,10 @@ class GitHubSource(BaseSource):
         except AdapterError:
             logger.warning("github_listing_failed", exc_info=True, extra={"source": self.name})
             return 0
-        await self._cache.set_sync_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
+        await self._store.set_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
         synced = set(repos)
-        rows = await self._cache.find_item_rows(
-            source=GITHUB_SPEC.name, include_archived=True, include_snoozed=True, limit=NO_LIMIT
+        rows = await self._store.find_items(
+            include_archived=True, include_snoozed=True, limit=NO_LIMIT
         )
         gone = set()
         for row in rows:
@@ -541,9 +536,7 @@ class GitHubSource(BaseSource):
                 continue  # unconfigured repositories are removed by their own rule
             if repo_full not in synced or external_id not in listed:
                 gone.add(external_id)
-        return await remove_reported_deleted(
-            self._cache, source=GITHUB_SPEC.name, external_ids=gone
-        )
+        return len(await self._store.remove_by_external_id(gone))
 
     async def _sync_repo(
         self,
@@ -561,7 +554,7 @@ class GitHubSource(BaseSource):
         """
         owner, repo = repo_full.split("/", 1)
         path = f"/repos/{owner}/{repo}/issues"
-        checkpoint = Checkpoint.for_source(self._cache, GITHUB_SPEC.name, repo_full)
+        checkpoint = Checkpoint(self._store, repo_full)
         resume_from = since.isoformat() if since is not None else await checkpoint.get()
         cursor = resume_from
         page_no = 1
@@ -632,7 +625,7 @@ class GitHubSource(BaseSource):
         # Relations may need requests; read them before the write transaction opens.
         refs = await self._issue_relations(issue, repo_full, with_dependencies)
         # One transaction an issue, so a crash never leaves it without its labels or relations.
-        async with self._cache.transaction():
+        async with self._store.transaction():
             await self._store_issue(issue, identity, repo_full, external_id, refs)
 
     async def _store_issue(
@@ -643,17 +636,14 @@ class GitHubSource(BaseSource):
         external_id: str,
         refs: RelationRefs,
     ) -> None:
-        item_id = await resolve_or_mint(
-            self._cache, source=GITHUB_SPEC.name, external_id=external_id
-        )
+        item_id = await resolve_or_mint(self._store, external_id)
         assignees = issue.get("assignees") or []
         assigned = is_assigned_to_me(identity, [a.get("login") for a in assignees])
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
         meta = _extract_issue_metadata(issue)
         done = issue.get("state") == "closed"
-        item_id = await self._cache.upsert_item(
+        item_id = await self._store.upsert_item(
             id=item_id,
-            source=GITHUB_SPEC.name,
             external_id=external_id,
             external_url=str(issue["html_url"]),
             title=str(issue["title"]),
@@ -668,16 +658,14 @@ class GitHubSource(BaseSource):
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_issue_labels(item_id, issue.get("labels") or [])
-        await apply_relations(self._cache, source=GITHUB_SPEC.name, item_id=item_id, refs=refs)
+        await apply_relations(self._store, item_id, refs)
 
     async def _done_at(self, issue: dict[str, Any], external_id: str) -> datetime | None:
         """GitHub's ``closed_at``; without one, the completion time already stored is kept."""
         closed_at = parse_iso(issue.get("closed_at"))
         if closed_at is not None:
             return closed_at
-        row = await self._cache.get_item_by_external(
-            source=GITHUB_SPEC.name, external_id=external_id
-        )
+        row = await self._store.item_by_external(external_id)
         return parse_iso(row.get("done_at")) if row else None
 
     async def list_comments(
@@ -794,9 +782,7 @@ class GitHubSource(BaseSource):
         await self._upsert_issue(
             issue, self._login or None, repo_full=repo_full, with_dependencies=True
         )
-        row = await self._cache.get_item_by_external(
-            source=GITHUB_SPEC.name, external_id=external_id
-        )
+        row = await self._store.item_by_external(external_id)
         if row is None:
             raise AdapterError(
                 backend=GITHUB_SPEC.name, message=f"issue {external_id} was not stored"
@@ -865,7 +851,7 @@ class GitHubSource(BaseSource):
             for label in labels
             if isinstance(label, dict) and isinstance(label.get("name"), str)
         ]
-        await sync_tags(self._cache, item_id, names)
+        await sync_tags(self._store, item_id, names)
 
 
 def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:

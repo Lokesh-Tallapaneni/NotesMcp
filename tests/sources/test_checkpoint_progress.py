@@ -51,14 +51,14 @@ async def cache(tmp_path: Any) -> Any:
 async def test_advance_compares_instants_not_text(
     cache: UnifiedCache, stored: str, newer: str
 ) -> None:
-    checkpoint = Checkpoint(cache, "k")
+    checkpoint = Checkpoint(cache.get_source_store("notion"), "k")
     await checkpoint.advance(stored)
     await checkpoint.advance(newer)
     assert await checkpoint.get() == newer
 
 
 async def test_advance_never_moves_back(cache: UnifiedCache) -> None:
-    checkpoint = Checkpoint(cache, "k")
+    checkpoint = Checkpoint(cache.get_source_store("notion"), "k")
     await checkpoint.advance("2026-01-01T10:00:00.5Z")
     await checkpoint.advance("2026-01-01T10:00:00Z")
     assert await checkpoint.get() == "2026-01-01T10:00:00.5Z"

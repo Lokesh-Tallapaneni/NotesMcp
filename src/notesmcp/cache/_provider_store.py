@@ -8,7 +8,6 @@ remembered, so a sync does not pay one more query per item for the check.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
@@ -148,19 +147,10 @@ class SourceStore:
 
     async def _forget(self, gone: list[str], files: list[str]) -> list[str]:
         self._own.difference_update(gone)
-        await self._delete_attachment_files(files)
+        await self._cache.delete_attachment_files(files)
         if gone:
             logger.info("items_deleted_upstream", extra={"source": self._name, "count": len(gone)})
         return gone
-
-    async def _delete_attachment_files(self, names: list[str]) -> None:
-        base = self._cache.attachments_path
-        if base is None:
-            if names:
-                logger.warning("attachment_files_left", extra={"count": len(names)})
-            return
-        for name in names:
-            await asyncio.to_thread((base / name).unlink, missing_ok=True)
 
     def _key(self, key: str) -> str:
         return f"{self._name}:{key}" if key else self._name

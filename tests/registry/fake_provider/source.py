@@ -18,7 +18,7 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.providers.item_meta import ItemMeta, Person
-from notesmcp.providers.kit import is_assigned_to_me, remove_deleted_upstream, resolve_or_mint
+from notesmcp.providers.kit import is_assigned_to_me, resolve_or_mint
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since
 from tests.registry.fake_provider.client import BASE_URL, AcmeClient
@@ -43,7 +43,7 @@ class AcmeSource(BaseSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = ACME_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache, token: str, user: str) -> None:
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
         self._user = user
         self._client = AcmeClient(token=token)
         self._opened = False
@@ -66,8 +66,8 @@ class AcmeSource(BaseSource):
             for task in tasks:
                 await self._upsert(task, identity or self._user)
                 state.upserted += 1
-            state.deleted += await remove_deleted_upstream(
-                self._cache, source=self.name, present_external_ids=(str(t["id"]) for t in tasks)
+            state.deleted += len(
+                await self._store.remove_missing_upstream(str(t["id"]) for t in tasks)
             )
         if state.last_error is None:
             self._last_sync_at = datetime.now(UTC)
@@ -76,16 +76,15 @@ class AcmeSource(BaseSource):
 
     async def _upsert(self, task: dict[str, Any], identity: str) -> None:
         external_id = str(task["id"])
-        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
+        item_id = await resolve_or_mint(self._store, external_id)
         assignee = task.get("assignee")
         meta = ItemMeta(
             assignee=Person(display_name=assignee, unique_name=assignee) if assignee else None,
             state=task.get("state"),
             item_type=task.get("type"),
         )
-        await self._cache.upsert_item(
+        await self._store.upsert_item(
             id=item_id,
-            source=self.name,
             external_id=external_id,
             external_url=f"{BASE_URL}/tasks/{external_id}",
             title=str(task.get("title") or ""),
@@ -100,7 +99,7 @@ class AcmeSource(BaseSource):
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=await self._cache.count_items(source=self.name),
+            items_cached=await self._store.count_items(),
             ratelimit_remaining=self._client.ratelimit_remaining,
             ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
             last_error=self._last_error,

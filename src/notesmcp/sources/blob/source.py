@@ -28,7 +28,7 @@ from notesmcp.core.limits import MAX_BLOB_BYTES
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
-from notesmcp.providers.kit import remove_deleted_upstream, resolve_or_mint, sync_tags
+from notesmcp.providers.kit import resolve_or_mint, sync_tags
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
 from notesmcp.sources.blob.spec import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
@@ -61,9 +61,9 @@ class BlobSource(BaseSource):
         name: str = "blob",
     ) -> None:
         self.name = name
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
         self._settings = settings
-        self._store = store
+        self._blob = store
         self._opened = False
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
@@ -145,26 +145,23 @@ class BlobSource(BaseSource):
                     item_ids[row["external_id"]] = await self._upsert_item(row)
                     state.upserted += 1
                 for external_id, item_id in item_ids.items():
-                    await sync_tags(self._cache, item_id, doc.tag_names[external_id])
-                    await self._cache.replace_origin_dependencies(
-                        item_id=item_id,
+                    await sync_tags(self._store, item_id, doc.tag_names[external_id])
+                    await self._store.replace_dependencies(
+                        item_id,
                         blocker_ids=frozenset(
                             item_ids[b] for b in doc.blockers.get(external_id, ())
                         ),
                         blocked_ids=None,
-                        origin=self.name,
                     )
                 # The file holds every item, so one that is gone from it was deleted.
-                state.deleted += await remove_deleted_upstream(
-                    self._cache, source=self.name, present_external_ids=item_ids
-                )
+                state.deleted += len(await self._store.remove_missing_upstream(item_ids))
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source=self.name)
+        items_cached = await self._store.count_items()
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -183,8 +180,8 @@ class BlobSource(BaseSource):
         return {
             "backend": self.name,
             "identity": {
-                "store": self._store.name,
-                **dict(self._store.identity),
+                "store": self._blob.name,
+                **dict(self._blob.identity),
             },
             "is_remote": True,
         }
@@ -193,7 +190,7 @@ class BlobSource(BaseSource):
         t0 = datetime.now(UTC)
         try:
             await self._ensure_open()
-            self._check_size(await self._store.size())
+            self._check_size(await self._blob.size())
         except (AdapterError, ConfigError, OSError, httpx.HTTPError) as e:
             return HealthCheck(
                 healthy=False,
@@ -208,7 +205,7 @@ class BlobSource(BaseSource):
 
     async def _download_checked(self) -> bytes | None:
         """Download the document, refusing one over the size limit before it is parsed."""
-        data = await self._store.download()
+        data = await self._blob.download()
         self._check_size(None if data is None else len(data))
         return data
 
@@ -227,20 +224,16 @@ class BlobSource(BaseSource):
     async def _ensure_open(self) -> None:
         if self._opened:
             return
-        await self._store.open()
+        await self._blob.open()
         self._opened = True
 
     async def _upsert_item(self, row: dict[str, Any]) -> str:
-        item_id = await resolve_or_mint(
-            self._cache, source=self.name, external_id=row["external_id"]
-        )
-        return await self._cache.upsert_item(
-            id=item_id, source=self.name, assigned_to_me=False, **row
-        )
+        item_id = await resolve_or_mint(self._store, row["external_id"])
+        return await self._store.upsert_item(id=item_id, assigned_to_me=False, **row)
 
     async def _sync_projects(self, projects: list[dict[str, Any]]) -> dict[str, str]:
         """Upsert the file's projects; returns {file project id: local project id}."""
-        existing = await self._cache.list_project_rows(source=self.name)
+        existing = await self._store.list_projects()
         by_external = {str(r["external_id"]): str(r["id"]) for r in existing}
         local = {
             p["external_id"]: by_external.get(p["external_id"]) or str(new_project_id())
@@ -248,9 +241,8 @@ class BlobSource(BaseSource):
         }
         for p in projects:
             parent = p["parent_id"]
-            await self._cache.upsert_project(
+            await self._store.upsert_project(
                 id=local[p["external_id"]],
-                source=self.name,
                 external_id=p["external_id"],
                 name=p["name"],
                 parent_id=local[parent] if parent else None,

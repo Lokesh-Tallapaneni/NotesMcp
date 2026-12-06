@@ -8,10 +8,10 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import new_item_id, new_tag_id
+from notesmcp.core.ids import new_item_id
 
 if TYPE_CHECKING:
-    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.providers.context import ProviderStore
 
 
 logger = logging.getLogger(__name__)
@@ -78,13 +78,13 @@ def is_assigned_to_me(identity: str | None, assignees: Iterable[str | None]) -> 
     return bool(me) and any((a or "").strip().casefold() == me for a in assignees)
 
 
-async def resolve_or_mint(cache: UnifiedCache, *, source: str, external_id: str) -> str:
+async def resolve_or_mint(store: ProviderStore, external_id: str) -> str:
     """The local id of a provider item, minting one the first time it is seen."""
-    existing = await cache.get_item_by_external(source=source, external_id=external_id)
+    existing = await store.item_by_external(external_id)
     return str(existing["id"]) if existing else str(new_item_id())
 
 
-async def sync_tags(cache: UnifiedCache, item_id: str, names: Iterable[str]) -> None:
+async def sync_tags(store: ProviderStore, item_id: str, names: Iterable[str]) -> None:
     """Make ``names`` the item's provider labels, creating missing tags (blank names ignored).
 
     Pass the full current label list: a label the provider no longer lists is unlinked, while
@@ -93,49 +93,6 @@ async def sync_tags(cache: UnifiedCache, item_id: str, names: Iterable[str]) -> 
     tag_ids: set[str] = set()
     for raw in names:
         name = raw.strip()
-        if not name:
-            continue
-        tag_ids.add(await cache.upsert_tag(id=str(new_tag_id()), name=name))
-    await cache.reconcile_provider_tags(item_id=item_id, tag_ids=tag_ids)
-
-
-async def remove_deleted_upstream(
-    cache: UnifiedCache, *, source: str, present_external_ids: Iterable[str]
-) -> int:
-    """Remove cached items the source no longer lists; returns how many went.
-
-    Call only after a sync that listed everything the source holds, never an incremental one:
-    there a missing item is just unchanged.
-    """
-    gone, files = await cache.remove_items_missing_upstream(
-        source=source, present_external_ids={str(i) for i in present_external_ids}
-    )
-    await delete_attachment_files(cache, files)
-    if gone:
-        logger.info("items_deleted_upstream", extra={"source": source, "count": len(gone)})
-    return len(gone)
-
-
-async def remove_reported_deleted(
-    cache: UnifiedCache, *, source: str, external_ids: Iterable[str]
-) -> int:
-    """Remove cached items the source itself reported as deleted; returns how many went."""
-    gone, files = await cache.remove_items_by_external_id(
-        source=source, external_ids={str(i) for i in external_ids}
-    )
-    await delete_attachment_files(cache, files)
-    if gone:
-        logger.info("items_deleted_upstream", extra={"source": source, "count": len(gone)})
-    return len(gone)
-
-
-async def delete_attachment_files(cache: UnifiedCache, names: Iterable[str]) -> None:
-    """Delete the stored files of attachments whose items were removed."""
-    names = list(names)
-    base = cache.attachments_path
-    if base is None:
-        if names:
-            logger.warning("attachment_files_left", extra={"count": len(names)})
-        return
-    for name in names:
-        await asyncio.to_thread((base / name).unlink, missing_ok=True)
+        if name:
+            tag_ids.add(await store.upsert_tag(name))
+    await store.reconcile_tags(item_id, tag_ids)

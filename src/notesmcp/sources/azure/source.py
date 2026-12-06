@@ -39,7 +39,6 @@ from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
-    remove_deleted_upstream,
     sync_tags,
 )
 from notesmcp.providers.sync import track_sync
@@ -168,7 +167,7 @@ class AzureSource(BaseSource):
         return cls(cache=cache, settings=own)
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
         self._settings = settings
         self._org = settings.azure_org or ""
         self._project = settings.azure_project or ""
@@ -189,7 +188,7 @@ class AzureSource(BaseSource):
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         self._prune_skipped = False
-        self._projects = ProjectIdCache(cache=cache, source=self.name)
+        self._projects = ProjectIdCache(self._store)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
             read=self._read_tags,
@@ -200,7 +199,7 @@ class AzureSource(BaseSource):
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
-        checkpoint = Checkpoint.for_source(self._cache, self.name, f"{self._org}/{self._project}")
+        checkpoint = Checkpoint(self._store, f"{self._org}/{self._project}")
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()
@@ -242,7 +241,7 @@ class AzureSource(BaseSource):
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source=self.name)
+        items_cached = await self._store.count_items()
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -469,9 +468,7 @@ class AzureSource(BaseSource):
         if self._prune_skipped:
             logger.warning("azure_listing_capped", extra={"source": self.name})
             return 0
-        return await remove_deleted_upstream(
-            self._cache, source=self.name, present_external_ids=(str(i) for i in listed)
-        )
+        return len(await self._store.remove_missing_upstream(str(i) for i in listed))
 
     def _build_wiql(self, since: str | None) -> str:
         # Mirrors the legacy adapter's query so behavior stays consistent.
@@ -483,13 +480,13 @@ class AzureSource(BaseSource):
 
     async def _upsert_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
         # One transaction a work item, so a crash never leaves it without its tags or relations.
-        async with self._cache.transaction():
+        async with self._store.transaction():
             await self._store_workitem(wi, identity)
 
     async def _store_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
         az_id = int(wi["id"])
         external_id = str(az_id)
-        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        existing = await self._store.item_by_external(external_id)
         # upsert_item answers the stored id, so a fresh id is only a proposal.
         item_id = str(existing["id"]) if existing else str(new_item_id())
         fields = wi.get("fields", {}) or {}
@@ -508,9 +505,8 @@ class AzureSource(BaseSource):
         # iteration/area path — fields the unified `items` schema doesn't have
         # dedicated columns for. JSON-serialised here, parsed at render time.
         meta = _extract_metadata(fields, wi)
-        item_id = await self._cache.upsert_item(
+        item_id = await self._store.upsert_item(
             id=item_id,
-            source=self.name,
             external_id=external_id,
             external_url=_browser_url(self._org, self._project, az_id),
             title=str(fields.get("System.Title") or ""),
@@ -527,10 +523,7 @@ class AzureSource(BaseSource):
         )
         await self._sync_item_tags(item_id, str(fields.get("System.Tags") or ""))
         await apply_relations(
-            self._cache,
-            source=self.name,
-            item_id=item_id,
-            refs=_extract_relations(wi, self._org, self._project),
+            self._store, item_id, _extract_relations(wi, self._org, self._project)
         )
 
     async def list_comments(
@@ -596,7 +589,7 @@ class AzureSource(BaseSource):
         if not items:
             raise NotFoundError(f"azure work item not found: {external_id}")
         await self._upsert_workitem(items[0], self.identity or None)
-        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        row = await self._store.item_by_external(external_id)
         if row is None:
             raise AdapterError(backend=self.name, message=f"work item {external_id} was not stored")
         return str(row["id"])
@@ -608,7 +601,7 @@ class AzureSource(BaseSource):
         whitespace-only values are dropped. Idempotent re-syncs are safe;
         ``add_item_tag`` is INSERT OR IGNORE and ``upsert_tag`` keys on name.
         """
-        await sync_tags(self._cache, item_id, system_tags.split(";"))
+        await sync_tags(self._store, item_id, system_tags.split(";"))
 
     async def _project_row_id(self) -> str | None:
         """Resolve the internal id of the (org, project) Project row.

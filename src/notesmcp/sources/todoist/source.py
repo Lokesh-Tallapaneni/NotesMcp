@@ -41,7 +41,6 @@ from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceS
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
-    remove_reported_deleted,
     resolve_or_mint,
     sync_tags,
 )
@@ -78,6 +77,10 @@ class _Delta:
     next_token: str | None = None
 
 
+# Stored as "todoist:sync_token"; the store adds the source name.
+_SYNC_TOKEN = "sync_token"
+
+
 class TodoistSource(BaseSource):
     name = TODOIST_SPEC.name
     is_remote = True
@@ -85,7 +88,7 @@ class TodoistSource(BaseSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = TODOIST_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
-        self._cache = cache
+        self._store = cache.get_source_store(self.name)
         self._settings = settings
         self._user_id = settings.todoist_user_id or ""
         self._zone = load_zone(settings.timezone)
@@ -154,7 +157,7 @@ class TodoistSource(BaseSource):
                 state.partial = not settled
             # Last, so a run that fails anywhere above (or here) re-reads the same delta.
             if delta.next_token and not state.partial:
-                await self._cache.set_sync_checkpoint(f"{self.name}:sync_token", delta.next_token)
+                await self._store.set_checkpoint(_SYNC_TOKEN, delta.next_token)
         if state.last_error is None:
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
@@ -169,13 +172,12 @@ class TodoistSource(BaseSource):
         saved by ``sync`` only once the run has finished, so a failed run is replayed. A
         rejected token is dropped and the run starts from scratch, once.
         """
-        key = f"{self.name}:sync_token"
-        token = await self._cache.get_sync_checkpoint(key)
+        token = await self._store.checkpoint(_SYNC_TOKEN)
         try:
             delta = await self._client.sync(sync_token=token or "*", resource_types=["items"])
         except SyncTokenRejected:
             logger.warning("todoist_sync_token_rejected", extra={"source": self.name})
-            await self._cache.clear_sync_checkpoints(self.name)
+            await self._store.clear_checkpoints()
             token = None
             delta = await self._client.sync(sync_token="*", resource_types=["items"])
         fresh = delta.get("sync_token")
@@ -183,10 +185,10 @@ class TodoistSource(BaseSource):
         if token is None:
             return _Delta(from_scratch=True, next_token=next_token)
         items = [t for t in delta.get("items", []) or [] if isinstance(t, dict)]
-        removed = await remove_reported_deleted(
-            self._cache,
-            source=self.name,
-            external_ids=(str(t["id"]) for t in items if t.get("is_deleted")),
+        removed = len(
+            await self._store.remove_by_external_id(
+                str(t["id"]) for t in items if t.get("is_deleted")
+            )
         )
         completed = [t for t in items if not t.get("is_deleted") and _is_done(t)]
         return _Delta(deleted=removed, completed=completed, next_token=next_token)
@@ -202,12 +204,8 @@ class TodoistSource(BaseSource):
         open. Returns
         ``(upserted, deleted, every task settled)``.
         """
-        rows = await self._cache.find_item_rows(
-            source=self.name,
-            done=False,
-            include_archived=True,
-            include_snoozed=True,
-            limit=NO_LIMIT,
+        rows = await self._store.find_items(
+            done=False, include_archived=True, include_snoozed=True, limit=NO_LIMIT
         )
         unlisted = [str(r["external_id"]) for r in rows if str(r["external_id"]) not in listed]
         upserted = 0
@@ -233,11 +231,11 @@ class TodoistSource(BaseSource):
             task = self._client.parse_json(resp, what="task fetch")
             await self._upsert_task(task, identity)
             upserted += 1
-        deleted = await remove_reported_deleted(self._cache, source=self.name, external_ids=gone)
+        deleted = len(await self._store.remove_by_external_id(gone))
         return upserted, deleted, settled
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source=self.name)
+        items_cached = await self._store.count_items()
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -462,12 +460,12 @@ class TodoistSource(BaseSource):
 
     async def _upsert_task(self, task: dict[str, Any], identity: str | None) -> None:
         # One transaction a task, so a crash never leaves it without its labels or relations.
-        async with self._cache.transaction():
+        async with self._store.transaction():
             await self._store_task(task, identity)
 
     async def _store_task(self, task: dict[str, Any], identity: str | None) -> None:
         external_id = str(task["id"])
-        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
+        item_id = await resolve_or_mint(self._store, external_id)
         assigned = _assigned_to_identity(task, identity)
         td_project_id = task.get("project_id")
         project_id = self._project_id_map.get(str(td_project_id)) if td_project_id else None
@@ -476,13 +474,10 @@ class TodoistSource(BaseSource):
         done_at = parse_iso(task.get("completed_at")) if done else None
         if done and done_at is None:
             # Keep the completion time already recorded rather than clearing it.
-            existing = await self._cache.get_item_by_external(
-                source=self.name, external_id=external_id
-            )
+            existing = await self._store.item_by_external(external_id)
             done_at = parse_iso(existing.get("done_at")) if existing else None
-        item_id = await self._cache.upsert_item(
+        item_id = await self._store.upsert_item(
             id=item_id,
-            source=self.name,
             external_id=external_id,
             external_url=task_url(external_id),
             title=str(task.get("content") or ""),
@@ -498,9 +493,7 @@ class TodoistSource(BaseSource):
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_task_labels(item_id, task.get("labels") or [])
-        await apply_relations(
-            self._cache, source=self.name, item_id=item_id, refs=_extract_relations(task)
-        )
+        await apply_relations(self._store, item_id, _extract_relations(task))
 
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
@@ -585,14 +578,14 @@ class TodoistSource(BaseSource):
         await self._ensure_open()
         task = await self._fetch_task(external_id)
         await self._upsert_task(task, self.identity or None)
-        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        row = await self._store.item_by_external(external_id)
         if row is None:
             raise AdapterError(backend=self.name, message=f"task {external_id} was not stored")
         return str(row["id"])
 
     async def _sync_task_labels(self, item_id: str, labels: list[Any]) -> None:
         """Upsert each Todoist label as a tag and link it to the item."""
-        await sync_tags(self._cache, item_id, [raw for raw in labels if isinstance(raw, str)])
+        await sync_tags(self._store, item_id, [raw for raw in labels if isinstance(raw, str)])
 
     async def _sync_projects(self, projects: list[dict[str, Any]]) -> None:
         """Upsert each Todoist project and record the id mapping for task sync.
@@ -601,7 +594,7 @@ class TodoistSource(BaseSource):
         every non-deleted project. ``self._project_id_map`` is rebuilt fresh so
         a project deleted upstream stops resolving on the next sync.
         """
-        rows = await self._cache.list_project_rows(source=self.name)
+        rows = await self._store.list_projects()
         by_external = {str(r["external_id"]): str(r["id"]) for r in rows}
         listed = [p for p in projects if not p.get("is_deleted") and p.get("id")]
         # Ids first, so a sub-project listed before its parent still finds it.
@@ -611,9 +604,8 @@ class TodoistSource(BaseSource):
         for p in listed:
             td_id = str(p["id"])
             parent = p.get("parent_id")
-            await self._cache.upsert_project(
+            await self._store.upsert_project(
                 id=fresh[td_id],
-                source=self.name,
                 external_id=td_id,
                 name=str(p.get("name") or td_id),
                 parent_id=fresh.get(str(parent)) if parent else None,

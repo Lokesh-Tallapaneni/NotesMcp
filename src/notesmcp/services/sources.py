@@ -206,8 +206,6 @@ async def disconnect_source(
     until it is connected again. ``purge_items`` deletes them and their attachment files instead.
     Fields set through environment variables cannot be removed here and keep the source configured.
     """
-    from notesmcp.providers.kit import delete_attachment_files
-
     name = schema.source
     removed = await agg.credential_store.delete_all(name)
     await agg.rebuild_source(name)
@@ -215,7 +213,7 @@ async def disconnect_source(
     if purge_items:
         purged, files = await agg.cache.remove_source_items(name)
         await agg.cache.dismiss_changes_for_items(purged)
-        await delete_attachment_files(agg.cache, files)
+        await agg.cache.delete_attachment_files(files)
     kept = await agg.cache.count_items(source=name)
     env = env_overrides(schema, agg.settings)
     logger.info(

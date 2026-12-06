@@ -5,11 +5,21 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Protocol
 
-from notesmcp.cache.unified import UnifiedCache
-from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.providers.timestamps import parse_iso
+
+if TYPE_CHECKING:
+    from notesmcp.providers.context import ProviderStore
+
+
+class _BudgetSettings(Protocol):
+    @property
+    def sync_max_items_per_run(self) -> int: ...
+    @property
+    def sync_deadline_secs(self) -> float: ...
+
 
 __all__ = ["Checkpoint", "SyncBudget", "checkpoint_instant", "is_after"]
 
@@ -43,7 +53,7 @@ class SyncBudget:
     items: int = 0
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> SyncBudget:
+    def from_settings(cls, settings: _BudgetSettings) -> SyncBudget:
         return cls(
             max_items=settings.sync_max_items_per_run,
             deadline=time.monotonic() + settings.sync_deadline_secs,
@@ -58,25 +68,20 @@ class SyncBudget:
 
 
 class Checkpoint:
-    """One source's (or repo's) ingest high-water mark, persisted in the unified cache."""
+    """How far one ``scope`` (a database, a project, a repo) of a source has been ingested.
 
-    def __init__(self, cache: UnifiedCache, key: str) -> None:
-        self._cache = cache
-        self._key = key
+    The store keeps it under ``<source>:<scope>``, so pointing a source at another database
+    starts that one afresh and clearing the source's checkpoints clears it too.
+    """
 
-    @classmethod
-    def for_source(cls, cache: UnifiedCache, source: str, scope: str) -> Checkpoint:
-        """The checkpoint of one ``scope`` (a database, a project, a repo) of ``source``.
-
-        The key starts with the source name, which is how ``clear_sync_checkpoints`` finds it,
-        and names the scope, so pointing a source at another database starts that one afresh.
-        """
-        return cls(cache, f"{source}:{scope}")
+    def __init__(self, store: ProviderStore, scope: str) -> None:
+        self._store = store
+        self._scope = scope
 
     async def get(self) -> str | None:
-        return await self._cache.get_sync_checkpoint(self._key)
+        return await self._store.checkpoint(self._scope)
 
     async def advance(self, value: str) -> None:
         """Store ``value`` when it is a later instant than the stored one."""
         if is_after(value, await self.get()):
-            await self._cache.set_sync_checkpoint(self._key, value)
+            await self._store.set_checkpoint(self._scope, value)
