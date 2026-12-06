@@ -387,3 +387,30 @@ async def test_concurrent_sync_does_not_clobber_remote_write(cache: UnifiedCache
 
 # Silence asyncio's "coroutine never awaited" warnings on the helper class above.
 _ = asyncio  # keep import for type hints; tests use the asyncio plugin
+
+
+class _CommentingSource(_WritableSource):
+    async def add_comment(self, *, external_id, external_url, body) -> None:
+        self.calls.append(("add_comment", {"external_id": external_id}))
+
+    async def set_remote_status(self, *, external_id, external_url, status) -> None:
+        self.calls.append(("set_remote_status", {"external_id": external_id}))
+
+
+@pytest.mark.parametrize(
+    ("op", "args"), [("add_comment", ("Looks good",)), ("set_remote_status", ("closed",))]
+)
+async def test_a_remote_only_write_tells_live_clients(
+    cache: UnifiedCache, op: str, args: tuple[str, ...]
+) -> None:
+    gh = _CommentingSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R1", source="github", external_id="42", title="gh issue", body="", is_task=True
+    )
+    async with svc.subscribe_events() as queue:
+        await getattr(svc, op)("R1", *args)
+        events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert gh.calls[0][0] == op
+    announced = [(e["type"], e.get("item_id"), e.get("op")) for e in events]
+    assert ("item_changed", "R1", op) in announced
