@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
 from notesmcp.core.errors import AdapterError, ConflictError, ValidationError
 from notesmcp.core.ulid import new_ulid
@@ -87,6 +88,7 @@ class RecordsMixin(CacheHost):
         async with self._require_conn().execute(sql, params) as cur:
             return await cur.fetchone()
 
+    @writes
     async def create_record_type(
         self,
         *,
@@ -161,6 +163,7 @@ class RecordsMixin(CacheHost):
         ) as cur:
             return [_type_row(row) async for row in cur]
 
+    @writes
     async def update_record_type(
         self,
         type_id: str,
@@ -190,12 +193,14 @@ class RecordsMixin(CacheHost):
         )
         return updated
 
+    @writes
     async def set_record_type_archived(self, type_id: str, archived: bool) -> None:
         await self._require_conn().execute(
             "UPDATE record_types SET archived = ?, updated_at = ? WHERE id = ?",
             (int(archived), _now(), type_id),
         )
 
+    @writes
     async def insert_record(
         self,
         *,
@@ -233,6 +238,7 @@ class RecordsMixin(CacheHost):
             )
         return created
 
+    @writes
     async def update_record(
         self, record_id: str, *, data_json: str, key_norm: str | None, validated_version: int
     ) -> dict[str, Any]:
@@ -299,6 +305,7 @@ class RecordsMixin(CacheHost):
         async with conn.execute(sql, [*params, *order_params, limit, offset]) as cur:
             return [_record_row(row) async for row in cur], total
 
+    @writes
     async def rekey_records(self, type_id: str, keys: Mapping[str, str | None]) -> None:
         """Replace every record key of a type at once (cleared first, so keys can swap)."""
         conn = self._require_conn()
@@ -308,12 +315,14 @@ class RecordsMixin(CacheHost):
             [(key, record_id) for record_id, key in keys.items() if key is not None],
         )
 
+    @writes
     async def set_record_archived(self, record_id: str, archived: bool) -> None:
         await self._require_conn().execute(
             "UPDATE records SET archived = ?, updated_at = ? WHERE id = ?",
             (int(archived), _now(), record_id),
         )
 
+    @writes
     async def delete_record(self, record_id: str) -> None:
         await self._require_conn().execute("DELETE FROM records WHERE id = ?", (record_id,))
 
@@ -326,6 +335,7 @@ class RecordsMixin(CacheHost):
         async with self._require_conn().execute(sql, (project_id,)) as cur:
             return {str(row["type_id"]): int(row["n"]) async for row in cur}
 
+    @writes
     async def replace_record_refs(self, record_id: str, refs: Sequence[tuple[str, str]]) -> None:
         conn = self._require_conn()
         await conn.execute("DELETE FROM record_refs WHERE record_id = ?", (record_id,))
@@ -334,6 +344,7 @@ class RecordsMixin(CacheHost):
             [(record_id, field, target) for field, target in refs],
         )
 
+    @writes
     async def _write_type_version(
         self, type_id: str, version: int, schema_json: str, summary: str, author: str, now: str
     ) -> None:
@@ -382,6 +393,7 @@ class RecordsMixin(CacheHost):
         async with self._require_conn().execute(sql, (record_id,)) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def link_record_item(self, record_id: str, item_id: str, link_type: str) -> None:
         await self._require_conn().execute(
             "INSERT OR IGNORE INTO record_item_links (record_id, item_id, link_type, created_at) "
@@ -389,6 +401,7 @@ class RecordsMixin(CacheHost):
             (record_id, item_id, link_type, _now()),
         )
 
+    @writes
     async def unlink_record_item(self, record_id: str, item_id: str, link_type: str) -> None:
         await self._require_conn().execute(
             "DELETE FROM record_item_links WHERE record_id = ? AND item_id = ? AND link_type = ?",

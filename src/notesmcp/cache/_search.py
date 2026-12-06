@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import FtsStatus, search_filters_sql
 from notesmcp.core.models import ItemQuery
 
@@ -108,12 +109,14 @@ class SearchMixin(CacheHost):
             indexed = int((await cur.fetchone())["n"])  # type: ignore[index]
         return FtsStatus(items=items, indexed=indexed)
 
+    @writes
     async def rebuild_fts(self) -> None:
         """Re-index every item from scratch (repairs drift between items and the index)."""
         conn = self._require_conn()
         await conn.execute("DELETE FROM items_search")
         await conn.execute(_REINDEX_SQL)
 
+    @writes
     async def optimize_fts(self) -> None:
         """Merge FTS segments; keeps queries fast as the index grows."""
         conn = self._require_conn()

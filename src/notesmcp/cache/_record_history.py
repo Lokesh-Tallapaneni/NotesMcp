@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -31,6 +32,7 @@ class RecordHistoryMixin(CacheHost):
         async with self._require_conn().execute(sql, (type_id,)) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def set_record_violations(
         self, record_id: str, type_id: str, version: int, errors: Sequence[Mapping[str, Any]] | None
     ) -> None:
@@ -47,6 +49,7 @@ class RecordHistoryMixin(CacheHost):
             (record_id, type_id, version, json.dumps(list(errors)), _now()),
         )
 
+    @writes
     async def replace_type_violations(
         self, type_id: str, version: int, by_record: Mapping[str, Sequence[Mapping[str, Any]]]
     ) -> None:
@@ -63,6 +66,7 @@ class RecordHistoryMixin(CacheHost):
             ],
         )
 
+    @writes
     async def stamp_validated_version(self, type_id: str, version: int) -> None:
         """Mark a type's records as checked against ``version`` (their edit time is left alone)."""
         await self._require_conn().execute(
@@ -127,6 +131,7 @@ class RecordHistoryMixin(CacheHost):
         async with self._require_conn().execute(sql, (project_id,)) as cur:
             return {str(row["type_id"]): int(row["n"]) async for row in cur}
 
+    @writes
     async def upsert_failure(
         self,
         *,
@@ -161,6 +166,7 @@ class RecordHistoryMixin(CacheHost):
             ),
         )
 
+    @writes
     async def prune_failures(self, project_id: str, older_than: str, keep: int) -> None:
         """Drop entries not seen since ``older_than``, then all but the newest ``keep``."""
         conn = self._require_conn()
@@ -201,6 +207,7 @@ class RecordHistoryMixin(CacheHost):
                 rows.append(data)
         return rows, total
 
+    @writes
     async def delete_failure(self, failure_id: str) -> bool:
         cursor = await self._require_conn().execute(
             "DELETE FROM record_failures WHERE id = ?", (failure_id,)

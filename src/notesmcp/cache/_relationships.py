@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
 from notesmcp.core.errors import CycleError, ValidationError
 from notesmcp.core.models import LinkType
 
@@ -26,6 +27,7 @@ class RelationshipsMixin(CacheHost):
             self, *, source: str, external_id: str
         ) -> dict[str, Any] | None: ...
 
+    @writes
     async def add_dependency(
         self, *, blocker_id: str, blocked_id: str, origin: str = "user"
     ) -> bool:
@@ -59,6 +61,7 @@ class RelationshipsMixin(CacheHost):
                 stack.extend([row["blocked_id"] async for row in cur])
         return False
 
+    @writes
     async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> bool:
         """Drop the edge; True if there was one to drop."""
         conn = self._require_conn()
@@ -82,6 +85,7 @@ class RelationshipsMixin(CacheHost):
         ) as cur:
             return [row["blocked_id"] async for row in cur]
 
+    @writes
     async def add_link(
         self,
         *,
@@ -107,6 +111,7 @@ class RelationshipsMixin(CacheHost):
             (from_item_id, to_item_id, link_type.value, now.isoformat(), origin),
         )
 
+    @writes
     async def remove_link(
         self,
         *,
@@ -149,6 +154,7 @@ class RelationshipsMixin(CacheHost):
 
     # --- hierarchy, provider-owned edges, placeholders -----------------------
 
+    @writes
     async def set_item_parent(self, *, item_id: str, parent_id: str | None) -> None:
         """Point ``item_id`` at ``parent_id`` (None clears it). Callers validate cycles."""
         conn = self._require_conn()
@@ -162,6 +168,7 @@ class RelationshipsMixin(CacheHost):
         ) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def ensure_placeholder(
         self,
         *,

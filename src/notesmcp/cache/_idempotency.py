@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import IdempotencyRecord
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ class IdempotencyMixin(CacheHost):
             request_hash=str(request_hash) if request_hash is not None else None,
         )
 
+    @writes
     async def record_idempotency_key(
         self,
         *,
@@ -68,6 +70,7 @@ class IdempotencyMixin(CacheHost):
         ) as cur:
             return await cur.fetchone() is not None
 
+    @writes
     async def record_webhook_delivery(
         self, *, source: str, delivery_id: str, now: datetime, expire_before: datetime
     ) -> None:
@@ -82,6 +85,7 @@ class IdempotencyMixin(CacheHost):
             (source, delivery_id, now.isoformat()),
         )
 
+    @writes
     async def purge_idempotency_keys(self, *, before: datetime) -> int:
         """Delete keys created before ``before``; returns how many."""
         conn = self._require_conn()

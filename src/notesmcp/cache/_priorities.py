@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
 
 if TYPE_CHECKING:
@@ -18,6 +19,7 @@ PRIORITY_LEVELS = ("urgent", "high", "medium", "low")
 class PrioritiesMixin(CacheHost):
     """Set, clear and read item priorities."""
 
+    @writes
     async def set_priority(self, item_id: str, level: str | None) -> None:
         """Set an item's priority; ``None`` clears it."""
         conn = self._require_conn()

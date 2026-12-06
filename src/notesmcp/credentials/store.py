@@ -68,7 +68,7 @@ class CredentialStore:
         """This install's salt, created on first use and kept in ``app_settings``."""
         if self._salt is None:
             now = datetime.now(UTC).isoformat()
-            async with self._cache.connect() as conn:
+            async with self._cache.transaction() as conn:
                 await conn.execute(
                     "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
                     (_SALT_KEY, base64.b64encode(new_salt()).decode("ascii"), now),
@@ -109,7 +109,7 @@ class CredentialStore:
         mk = await self._ready_key()
         ct = encrypt(value, master_key=mk, salt=await self._install_salt())
         now = datetime.now(UTC).isoformat()
-        async with self._cache.connect() as conn:
+        async with self._cache.transaction() as conn:
             await conn.execute(
                 "INSERT INTO credentials (source, key, value_encrypted, updated_at) "
                 "VALUES (?, ?, ?, ?) "
@@ -135,13 +135,13 @@ class CredentialStore:
 
     async def delete(self, source: str, key: str) -> None:
         self._require_key()
-        async with self._cache.connect() as conn:
+        async with self._cache.transaction() as conn:
             await conn.execute("DELETE FROM credentials WHERE source=? AND key=?", (source, key))
 
     async def delete_all(self, source: str) -> list[str]:
         """Remove every stored field of ``source``; returns the keys that were stored."""
         self._require_key()
-        async with self._cache.connect() as conn:
+        async with self._cache.transaction() as conn:
             async with conn.execute(
                 "SELECT key FROM credentials WHERE source=? ORDER BY key", (source,)
             ) as cur:

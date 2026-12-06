@@ -6,6 +6,7 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._search import reindex_tag_items
 from notesmcp.cache._types import chunks, utc_iso
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
@@ -19,6 +20,7 @@ else:
 class CatalogMixin(CacheHost):
     """Project and tag rows, and the item-tag links."""
 
+    @writes
     async def upsert_project(
         self,
         *,
@@ -102,6 +104,7 @@ class CatalogMixin(CacheHost):
         async with conn.execute(sql, params) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def upsert_tag(self, *, id: str, name: str) -> str:
         """Make sure a tag called ``name`` exists; returns its id.
 
@@ -243,6 +246,7 @@ class CatalogMixin(CacheHost):
                     found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))
         return found
 
+    @writes
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(
@@ -289,6 +293,7 @@ class CatalogMixin(CacheHost):
         except sqlite3.IntegrityError as e:
             raise ConflictError(f"a tag given for item {item_id} does not exist") from e
 
+    @writes
     async def remove_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(

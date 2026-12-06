@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from notesmcp.cache._protocols import writes
+
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
@@ -19,6 +21,7 @@ class AgentRulesMixin(CacheHost):
         async with conn.execute("SELECT rule, enabled FROM agent_rules") as cur:
             return {str(r["rule"]): bool(r["enabled"]) async for r in cur}
 
+    @writes
     async def set_agent_rule(self, rule: str, enabled: bool) -> None:
         conn = self._require_conn()
         await conn.execute(

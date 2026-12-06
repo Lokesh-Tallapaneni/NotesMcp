@@ -34,6 +34,7 @@ from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._record_history import RecordHistoryMixin
 from notesmcp.cache._records import RecordsMixin
@@ -253,6 +254,7 @@ class UnifiedCache(
                 return str(exc)
         return None
 
+    @writes
     async def upsert_item(
         self,
         *,

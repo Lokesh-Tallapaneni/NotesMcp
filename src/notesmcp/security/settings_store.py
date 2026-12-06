@@ -93,7 +93,7 @@ class AppSettingsStore:
     async def bump_session_epoch(self) -> int:
         """Revoke every session cookie issued so far; returns the new epoch."""
         now = datetime.now(UTC).isoformat()
-        async with self._cache.connect() as conn:
+        async with self._cache.transaction() as conn:
             await conn.execute(
                 "INSERT INTO app_settings (key, value, updated_at) VALUES (?, '1', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT), "
@@ -115,7 +115,7 @@ class AppSettingsStore:
         if until is None:
             return
         now = datetime.now(UTC).isoformat()
-        async with self._cache.connect() as conn:
+        async with self._cache.transaction() as conn:
             await conn.execute(
                 "DELETE FROM app_settings WHERE key LIKE ? AND CAST(value AS INTEGER) < ?",
                 (_SIGNED_OUT_PREFIX + "%", int(time.time())),
@@ -139,7 +139,7 @@ class AppSettingsStore:
 
     async def set_password_hash(self, encoded: str | None) -> None:
         """Store (or, with None, clear) the sign-in password hash and sign every browser out."""
-        async with self._cache.connect() as conn:
+        async with self._cache.transaction() as conn:
             if encoded is None:
                 await conn.execute("DELETE FROM app_settings WHERE key = ?", (_PASSWORD_KEY,))
             else:
@@ -154,7 +154,7 @@ class AppSettingsStore:
     async def instance_id(self) -> str:
         """This server's random id, made on first use and kept in the database for good."""
         if self._instance_id is None:
-            async with self._cache.connect() as conn:
+            async with self._cache.transaction() as conn:
                 await conn.execute(
                     "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
                     (_INSTANCE_KEY, uuid.uuid4().hex, datetime.now(UTC).isoformat()),

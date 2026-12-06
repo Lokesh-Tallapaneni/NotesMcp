@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
 from notesmcp.security.scope import is_agent
 
@@ -59,6 +60,7 @@ class ChangesMixin(CacheHost):
             row = await cur.fetchone()
         return str(row["checkpoint"]) if row else None
 
+    @writes
     async def set_sync_checkpoint(self, key: str, checkpoint: str) -> None:
         conn = self._require_conn()
         await conn.execute(
@@ -68,6 +70,7 @@ class ChangesMixin(CacheHost):
             (key, checkpoint, datetime.now(UTC).isoformat()),
         )
 
+    @writes
     async def clear_sync_checkpoints(self, source: str) -> None:
         """Forget progress for ``source`` (and its per-repo keys) so the next sync is a full one."""
         conn = self._require_conn()
@@ -88,6 +91,7 @@ class ChangesMixin(CacheHost):
         last = state.get("last_sync_at")
         return (datetime.fromisoformat(last) if last else None), state.get("last_error")
 
+    @writes
     async def set_source_sync_state(
         self, source: str, *, last_sync_at: datetime | None, last_error: str | None
     ) -> None:
@@ -106,6 +110,7 @@ class ChangesMixin(CacheHost):
             (_SYNC_STATE_PREFIX + source, value, datetime.now(UTC).isoformat()),
         )
 
+    @writes
     async def record_item_change(
         self,
         *,
@@ -164,6 +169,7 @@ class ChangesMixin(CacheHost):
         if self._change_writes % 200 == 0:
             await self.prune_change_log(now)
 
+    @writes
     async def prune_change_log(self, now: datetime | None = None) -> None:
         """Drop change entries older than 90 days; the server also runs it at startup.
 
@@ -242,6 +248,7 @@ class ChangesMixin(CacheHost):
         ) as cur:
             return [dict(r) async for r in cur]
 
+    @writes
     async def accept_unreviewed_changes(self, *, limit: int) -> int:
         """Accept the newest ``limit`` unreviewed agent changes at once; returns how many."""
         conn = self._require_conn()
@@ -280,6 +287,7 @@ class ChangesMixin(CacheHost):
             row = await cur.fetchone()
         return dict(row) if row else None
 
+    @writes
     async def mark_change_reviewed(self, change_id: int, state: str) -> bool:
         """Record a review outcome (``accepted`` or ``reverted``); False if already reviewed."""
         conn = self._require_conn()
@@ -290,6 +298,7 @@ class ChangesMixin(CacheHost):
         )
         return cur.rowcount > 0
 
+    @writes
     async def dismiss_changes_for_items(self, item_ids: list[str]) -> None:
         """Close the review of changes to items that no longer exist (there is nothing to keep)."""
         if not item_ids:

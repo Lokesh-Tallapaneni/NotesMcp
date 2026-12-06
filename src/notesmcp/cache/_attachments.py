@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
+
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
@@ -18,6 +20,7 @@ _COLUMNS = (
 class AttachmentsMixin(CacheHost):
     """Create, list, read and delete attachment rows."""
 
+    @writes
     async def add_attachment(
         self,
         *,
@@ -70,6 +73,7 @@ class AttachmentsMixin(CacheHost):
             row = await cur.fetchone()
         return dict(row) if row else None
 
+    @writes
     async def delete_attachment(self, attachment_id: str) -> bool:
         """Remove one attachment row. True when a row was deleted."""
         conn = self._require_conn()

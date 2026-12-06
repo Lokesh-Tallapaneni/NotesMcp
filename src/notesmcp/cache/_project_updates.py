@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ else:
 class ProjectUpdatesMixin(CacheHost):
     """Per-project target date and update log."""
 
+    @writes
     async def set_project_target(self, project_id: str, target_at: datetime | None) -> None:
         """Set the project's target date; ``None`` clears it."""
         conn = self._require_conn()
@@ -36,6 +38,7 @@ class ProjectUpdatesMixin(CacheHost):
             row = await cur.fetchone()
         return str(row["target_at"]) if row else None
 
+    @writes
     async def add_project_update(
         self, project_id: str, *, author: str, body: str, health: str | None
     ) -> dict[str, Any]:

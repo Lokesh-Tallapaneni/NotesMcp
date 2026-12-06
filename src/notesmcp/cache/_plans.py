@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ else:
 class PlansMixin(CacheHost):
     """Set, clear and read the plan for an item."""
 
+    @writes
     async def set_plan(self, item_id: str, plan_date: str | None, *, evening: bool = False) -> None:
         """Plan an item for a local day (``YYYY-MM-DD``); ``None`` clears the plan."""
         conn = self._require_conn()

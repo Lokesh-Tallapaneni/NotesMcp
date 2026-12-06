@@ -110,7 +110,7 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
             reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
         )
     now = _now_iso()
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         await conn.execute(
             """
             INSERT INTO agents (prefix, display_name, registered_at, last_seen_at)
@@ -139,7 +139,7 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
 
 async def _touch_last_seen(cache: UnifiedCache, prefix: str) -> None:
     """Bump last_seen_at without changing display_name. Best-effort."""
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         await conn.execute("UPDATE agents SET last_seen_at=? WHERE prefix=?", (_now_iso(), prefix))
 
 
@@ -257,7 +257,7 @@ async def send(
     message_id = new_ulid()
     now = _now_iso()
     # The cap is checked by the INSERT itself, so concurrent sends cannot all pass it.
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         cur = await conn.execute(
             """
             INSERT INTO agent_messages
@@ -448,7 +448,7 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
     if not message_id:
         raise ValidationError(field="message_id", reason="message_id must be non-empty")
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         async with conn.execute(
             "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
             "FROM agent_messages WHERE id=? AND to_prefix=?",
@@ -526,7 +526,7 @@ async def drain_inbox(
         )
         params = (now, prefix, limit)
     async with (
-        cache.connect() as conn,
+        cache.transaction() as conn,
         conn.execute(stmt, params) as cur,
     ):
         rows = [dict(row) async for row in cur]

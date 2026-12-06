@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ else:
 class RecurrenceMixin(CacheHost):
     """Set, clear and read repeat rules and the spawned follow-ups."""
 
+    @writes
     async def set_recurrence(self, item_id: str, rule: str | None) -> None:
         """Store the rule key (``weeks:2``); ``None`` clears it."""
         conn = self._require_conn()
@@ -44,6 +46,7 @@ class RecurrenceMixin(CacheHost):
                 found.update({str(r["item_id"]): str(r["rule"]) async for r in cur})
         return found
 
+    @writes
     async def record_spawn(self, item_id: str, next_id: str) -> None:
         """Remember the follow-up created when ``item_id`` was completed."""
         conn = self._require_conn()
@@ -62,6 +65,7 @@ class RecurrenceMixin(CacheHost):
             row = await cur.fetchone()
         return str(row["next_id"]) if row else None
 
+    @writes
     async def clear_spawn(self, item_id: str) -> None:
         conn = self._require_conn()
         await conn.execute("DELETE FROM item_recurrence_spawn WHERE item_id = ?", (item_id,))

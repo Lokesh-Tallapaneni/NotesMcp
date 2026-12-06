@@ -196,7 +196,7 @@ async def mint(
     prefix = secrets.token_urlsafe(_PREFIX_LEN)[:_PREFIX_LEN]
     secret = secrets.token_urlsafe(_SECRET_BYTES)
     secret_hash = _hash_secret(secret)
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         await conn.execute(
             "INSERT INTO api_keys "
             "(prefix, secret_sha256, label, created_at, scope, expires_at, kind) "
@@ -241,7 +241,7 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     if cached is not None and cached[1] > now_mono:
         return None if cached[0].is_expired else cached[0]
 
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         async with conn.execute(
             "SELECT secret_sha256, label, created_at, last_used_at, revoked_at, scope, "
             "expires_at, kind FROM api_keys WHERE prefix=? AND revoked_at IS NULL",
@@ -309,7 +309,7 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
     """Mark a key as revoked so it stops authenticating. Returns False on miss."""
     if not prefix:
         return False
-    async with cache.connect() as conn:
+    async with cache.transaction() as conn:
         cur = await conn.execute(
             "UPDATE api_keys SET revoked_at=? WHERE prefix=? AND revoked_at IS NULL",
             (_now_iso(), prefix),

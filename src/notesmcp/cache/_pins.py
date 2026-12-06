@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.cache._protocols import writes
+
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
@@ -14,6 +16,7 @@ else:
 class PinsMixin(CacheHost):
     """Pin, unpin and list pinned item ids."""
 
+    @writes
     async def pin_item(self, item_id: str) -> None:
         """Pin an item (a no-op when it is already pinned)."""
         conn = self._require_conn()
@@ -22,6 +25,7 @@ class PinsMixin(CacheHost):
             (item_id, datetime.now(UTC).isoformat()),
         )
 
+    @writes
     async def unpin_item(self, item_id: str) -> None:
         """Unpin an item (a no-op when it is not pinned)."""
         conn = self._require_conn()
