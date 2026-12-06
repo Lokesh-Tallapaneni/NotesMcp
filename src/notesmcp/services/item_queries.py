@@ -10,7 +10,7 @@ from notesmcp.aggregator.provider import RemoteHit
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.ids import TagId, as_item_id, as_project_id
+from notesmcp.core.ids import TagId, as_item_ids, as_project_id
 from notesmcp.core.models import (
     ORDER_BY_COLUMN,
     ORDER_DIRECTION,
@@ -383,7 +383,7 @@ async def _read_by_ids(svc: WriteService, ids: list[str]) -> ItemRows:
     """Items in the order given; unknown ids are skipped."""
     if len(ids) > MAX_BATCH_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    items = await svc.items_by_ids([str(as_item_id(i)) for i in ids])
+    items = await svc.items_by_ids([str(i) for i in as_item_ids(ids)])
     return ItemRows(items=items, truncated=False, total=len(items))
 
 

@@ -144,3 +144,17 @@ def test_text_pages_with_limit_and_offset_and_filters_by_source(client: TestClie
     rest = _find(client, text="needle", limit=2, offset=first["next_offset"]).json()
     assert len(rest["items"]) == 1 and rest["truncated"] is False
     assert _find(client, text="needle", source="github").json()["items"] == []
+
+
+def test_ids_sent_as_one_comma_list_are_refused_not_matched_to_nothing(client: TestClient) -> None:  # noqa: F811
+    first, second = _add(client, "First"), _add(client, "Second")
+    joined = _find(client, ids=f"{first},{second}")
+    assert joined.status_code == 422, joined.text[:200]
+    assert joined.json()["details"]["field"] == "ids"
+    repeated = _find(client, ids=[first, second])
+    assert [i["id"] for i in repeated.json()["items"]] == [first, second]
+
+
+def test_purging_by_a_comma_list_is_refused(client: TestClient) -> None:  # noqa: F811
+    r = client.delete("/api/v1/archive/items?ids=a,b", headers=H)
+    assert r.status_code == 422 and r.json()["details"]["field"] == "ids"

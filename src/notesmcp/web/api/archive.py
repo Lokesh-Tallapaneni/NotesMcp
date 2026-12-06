@@ -10,6 +10,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.archive_purge import empty_archive, purge_items
 from notesmcp.core import limits
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import as_item_ids
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import PurgeResponse
 
@@ -27,7 +28,7 @@ async def delete_for_good(agg: _Agg, ids: list[str] | None = None) -> PurgeRespo
         raise ValidationError(field="ids", reason="choose at least one archived item")
     if len(ids) > MAX_PURGE_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_PURGE_IDS} items at once")
-    result = await purge_items(agg, ids)
+    result = await purge_items(agg, [str(i) for i in as_item_ids(ids)])
     return PurgeResponse(deleted=result.deleted, skipped=result.skipped)
 
 
