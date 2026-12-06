@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
@@ -33,7 +34,7 @@ from tests.sources.test_todoist_source import _TASK, _sync_response
 
 def _github(cache: UnifiedCache) -> GitHubSource:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     return GitHubSource(cache=cache, settings=settings)
 
@@ -51,7 +52,7 @@ def _github_upstream() -> Iterator[None]:
 
 def _notion(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     return NotionSource(cache=cache, settings=settings)
 
@@ -72,7 +73,7 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     return AzureSource(cache=cache, settings=settings)
 
 
@@ -95,7 +96,7 @@ def _azure_upstream() -> Iterator[None]:
 
 def _todoist(cache: UnifiedCache) -> TodoistSource:
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
     return TodoistSource(cache=cache, settings=settings)
 

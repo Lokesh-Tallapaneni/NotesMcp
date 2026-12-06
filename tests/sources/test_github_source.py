@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
@@ -37,7 +38,7 @@ async def cache(tmp_path):
 @pytest.mark.asyncio
 async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
@@ -61,7 +62,7 @@ async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
 async def test_github_sync_refuses_when_ratelimit_zero(cache: UnifiedCache) -> None:
     """When ratelimit_remaining drops to zero, sync must refuse rather than 429."""
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     # Force ratelimit_remaining to 0 (test-only access; the prod path drains
@@ -76,7 +77,7 @@ async def test_github_sync_refuses_when_ratelimit_zero(cache: UnifiedCache) -> N
 async def test_github_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     issue = {**_ISSUE, "assignees": [{"login": "someone-else"}]}
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
@@ -95,7 +96,7 @@ async def test_github_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
 async def test_github_sync_emits_repo_project_and_assigns_item(cache: UnifiedCache) -> None:
     """Each repo gets one project row; issues link to it via project_id."""
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
@@ -132,7 +133,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
         "comments": 7,
     }
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
@@ -161,7 +162,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
 async def test_github_sync_reuses_existing_project_row(cache: UnifiedCache) -> None:
     """A second sync must not create a duplicate project for the same repo."""
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:

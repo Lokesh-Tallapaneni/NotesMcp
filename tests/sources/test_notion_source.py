@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
@@ -51,7 +52,7 @@ async def cache(tmp_path):
 @pytest.mark.asyncio
 async def test_notion_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     src = NotionSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
@@ -87,7 +88,7 @@ async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
         },
     }
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     src = NotionSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
@@ -108,7 +109,7 @@ async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
 async def test_notion_sync_emits_database_project_with_title(cache: UnifiedCache) -> None:
     """One project row per Notion database, named after the database title."""
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     src = NotionSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
@@ -136,7 +137,7 @@ async def test_notion_sync_emits_database_project_with_title(cache: UnifiedCache
 @pytest.mark.asyncio
 async def test_notion_sync_falls_back_to_db_id_when_title_missing(cache: UnifiedCache) -> None:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     src = NotionSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:

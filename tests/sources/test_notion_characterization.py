@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
@@ -39,7 +40,7 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
 
 def _source(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     return NotionSource(cache=cache, settings=settings)
 

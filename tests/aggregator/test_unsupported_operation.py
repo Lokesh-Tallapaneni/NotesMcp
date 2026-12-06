@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 import pytest
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
@@ -99,7 +100,7 @@ async def test_aggregator_set_body_on_azure_raises_read_only(cache: UnifiedCache
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projY"
-    settings.azure_token = "pat"
+    settings.azure_token = SecretStr("pat")
     src = AzureSource(cache=cache, settings=settings)
     svc = _make_svc(cache, {"local": _NoopLocal(), "azure": src})
     await cache.upsert_item(

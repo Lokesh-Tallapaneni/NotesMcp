@@ -7,6 +7,7 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -27,7 +28,7 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> NotionSource:
     s = Settings()
-    s.notion_token = "secret_test"
+    s.notion_token = SecretStr("secret_test")
     s.notion_database_id = "db-123"
     return NotionSource(cache=cache, settings=s)
 

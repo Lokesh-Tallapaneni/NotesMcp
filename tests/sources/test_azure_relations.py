@@ -5,6 +5,7 @@ import copy
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import (
     SyncResult,  # noqa: F401  (import order: breaks a pre-existing cycle)
@@ -46,7 +47,7 @@ async def _sync(cache: UnifiedCache, work_items: list[dict[str, object]]) -> Non
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     src = AzureSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         mock.get("/orgX/projectY/_apis/wit/fields").mock(

@@ -8,6 +8,7 @@ from typing import Any
 
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -25,7 +26,7 @@ class TestTodoistConformance(SourceConformance):
 
     def make_source(self, cache: UnifiedCache) -> Any:
         settings = Settings()
-        settings.todoist_token = "secret_test"
+        settings.todoist_token = SecretStr("secret_test")
         settings.todoist_user_id = "user-uuid-1"
         return TodoistSource(cache=cache, settings=settings)
 

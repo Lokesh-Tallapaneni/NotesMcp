@@ -28,7 +28,7 @@ from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
 from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.config import Settings
+from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.master_key import MasterKey, load_or_generate
@@ -108,10 +108,10 @@ async def build_adapter(settings: Settings) -> PostgresAdapter:
     backend = settings.storage_backend
     if backend != "postgres":
         raise ConfigError(f"build_adapter only opens storage_backend=postgres, not {backend!r}")
-    if settings.postgres_url is None:
+    if not reveal(settings.postgres_url):
         raise ConfigError(f"postgres_url is required for storage_backend={backend!r}")
     adapter = PostgresAdapter(
-        url=settings.postgres_url,
+        url=reveal(settings.postgres_url),
         pool_min=settings.postgres_pool_min,
         pool_max=settings.postgres_pool_max,
     )

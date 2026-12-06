@@ -7,6 +7,7 @@ from typing import Any
 
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -28,7 +29,7 @@ class TestAzureConformance(SourceConformance):
         settings = Settings()
         settings.azure_org = "orgX"
         settings.azure_project = "projectY"
-        settings.azure_token = "pat_test"
+        settings.azure_token = SecretStr("pat_test")
         return AzureSource(cache=cache, settings=settings)
 
     def _router(self) -> respx.MockRouter:

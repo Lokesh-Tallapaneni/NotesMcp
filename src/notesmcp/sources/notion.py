@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
+from pydantic import SecretStr
 
 from notesmcp.adapters.notion.client import NotionClient
 from notesmcp.aggregator.provider import (
@@ -38,6 +39,7 @@ from notesmcp.aggregator.provider import (
     SyncResult,
 )
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
@@ -132,7 +134,7 @@ class NotionSource(BaseSource):
         self._cache = cache
         self._settings = settings
         self._clock = clock
-        self._token = settings.notion_token or ""
+        self._token = reveal(settings.notion_token)
         self._user_id = settings.notion_user_id or ""
         self._database_id = settings.notion_database_id or ""
         self._client = NotionClient(
@@ -180,7 +182,7 @@ class NotionSource(BaseSource):
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
         own = settings.model_copy(
             update={
-                "notion_token": creds["token"],
+                "notion_token": SecretStr(creds["token"] or ""),
                 "notion_database_id": creds["database_id"],
                 "notion_user_id": creds["user_id"],
             }

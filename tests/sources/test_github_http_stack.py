@@ -8,6 +8,7 @@ import httpx
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.adapters._http_base import shared_tls_context
 from notesmcp.cache.unified import UnifiedCache
@@ -30,7 +31,7 @@ async def cache(tmp_path: Any) -> Any:
 
 def _source(cache: UnifiedCache) -> GitHubSource:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_login = "me"
     settings.github_owners = "acme/r"
     return GitHubSource(cache=cache, settings=settings)

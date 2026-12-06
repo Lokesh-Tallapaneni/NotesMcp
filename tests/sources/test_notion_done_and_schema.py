@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -67,7 +68,7 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
 
 def _source(cache: UnifiedCache, *, user_id: str = "", zone: str = "UTC") -> NotionSource:
     settings = Settings(display_timezone=zone)
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.notion_user_id = user_id
     return NotionSource(cache=cache, settings=settings)

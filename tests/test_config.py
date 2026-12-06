@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.config import Settings
+from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError
 
 
@@ -160,7 +160,7 @@ def test_github_backend_loads_when_all_present(
     monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat,anthropics")
     s = Settings()
     assert s.storage_backend == "github"
-    assert s.github_token == "ghp_x"
+    assert reveal(s.github_token) == "ghp_x"
     assert s.github_login == "octocat"
     assert s.github_owners == "octocat,anthropics"
     assert s.github_request_timeout == 30.0
@@ -200,7 +200,7 @@ def test_todoist_backend_loads_when_token_present(
     monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
     s = Settings()
     assert s.storage_backend == "todoist"
-    assert s.todoist_token == "td_test"
+    assert reveal(s.todoist_token) == "td_test"
     assert s.todoist_request_timeout == 30.0
 
 
@@ -270,7 +270,7 @@ def test_azure_backend_loads_when_all_present(
     assert s.storage_backend == "azure"
     assert s.azure_org == "o"
     assert s.azure_project == "p"
-    assert s.azure_token == "pat_x"
+    assert reveal(s.azure_token) == "pat_x"
     assert s.azure_upn == "u@org"
     assert s.azure_request_timeout == 30.0
 
@@ -327,7 +327,7 @@ def test_notion_backend_loads_when_all_present(
     monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
     s = Settings()
     assert s.storage_backend == "notion"
-    assert s.notion_token == "secret_x"
+    assert reveal(s.notion_token) == "secret_x"
     assert s.notion_database_id == "db_x"
     assert s.notion_user_id == "user-x"
     assert s.notion_request_timeout == 30.0
@@ -371,7 +371,11 @@ def test_dropbox_backend_loads_with_key_secret_and_refresh_token(
     monkeypatch.setenv("NOTESMCP_DROPBOX_APP_SECRET", "s")
     monkeypatch.setenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", "r")
     s = Settings()
-    assert (s.dropbox_app_key, s.dropbox_app_secret, s.dropbox_refresh_token) == ("k", "s", "r")
+    assert (s.dropbox_app_key, reveal(s.dropbox_app_secret), reveal(s.dropbox_refresh_token)) == (
+        "k",
+        "s",
+        "r",
+    )
 
 
 # --- S3 backend validation ---

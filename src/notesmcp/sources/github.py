@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from pydantic import SecretStr
 
 from notesmcp.adapters._http_errors import extract_error_message
 from notesmcp.adapters.github.client import GitHubClient
@@ -30,6 +31,7 @@ from notesmcp.aggregator.provider import (
     WebhookResult,
 )
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
@@ -73,7 +75,7 @@ class GitHubSource(BaseSource):
         self._cache = cache
         self._settings = settings
         self._clock = clock
-        self._token = settings.github_token or ""
+        self._token = reveal(settings.github_token)
         self._login = settings.github_login or ""
         self._owners_raw = settings.github_owners or ""
         self._client = GitHubClient(
@@ -93,7 +95,7 @@ class GitHubSource(BaseSource):
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
         own = settings.model_copy(
             update={
-                "github_token": creds["token"],
+                "github_token": SecretStr(creds["token"] or ""),
                 "github_login": creds["login"],
                 "github_owners": creds["owners"],
             }

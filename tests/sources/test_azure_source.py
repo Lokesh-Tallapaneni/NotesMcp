@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
@@ -59,7 +60,7 @@ async def test_azure_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     src = AzureSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
@@ -103,7 +104,7 @@ async def test_azure_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     src = AzureSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
@@ -146,7 +147,7 @@ async def test_azure_sync_extracts_metadata_and_tags(cache: UnifiedCache) -> Non
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     src = AzureSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
@@ -194,7 +195,7 @@ async def test_azure_sync_skips_empty_tags(cache: UnifiedCache) -> None:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     src = AzureSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)

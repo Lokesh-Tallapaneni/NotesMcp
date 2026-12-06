@@ -9,6 +9,7 @@ from typing import Any
 
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -32,7 +33,7 @@ class TestNotionConformance(SourceConformance):
 
     def make_source(self, cache: UnifiedCache) -> NotionSource:
         settings = Settings()
-        settings.notion_token = "secret_test"
+        settings.notion_token = SecretStr("secret_test")
         settings.notion_database_id = "db-123"
         return NotionSource(cache=cache, settings=settings)
 

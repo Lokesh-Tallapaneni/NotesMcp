@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -28,7 +29,7 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.display_timezone = "Europe/Berlin"
     return NotionSource(cache=cache, settings=settings)
@@ -284,7 +285,7 @@ def test_a_notion_user_id_matches_with_or_without_dashes(
     cache: UnifiedCache, value: str, expected: bool
 ) -> None:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.notion_user_id = "6f1c2d3e-0000-4000-8000-00000000abcd"
     assert NotionSource(cache=cache, settings=settings).identity_matches(value) is expected

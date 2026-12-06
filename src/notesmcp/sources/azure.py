@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import unquote, urlsplit
 
 import httpx
+from pydantic import SecretStr
 
 from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.aggregator.provider import (
@@ -33,6 +34,7 @@ from notesmcp.aggregator.provider import (
     SyncResult,
 )
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import reveal
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
@@ -165,7 +167,7 @@ class AzureSource(BaseSource):
             update={
                 "azure_org": creds["org"],
                 "azure_project": creds["project"],
-                "azure_token": creds["token"],
+                "azure_token": SecretStr(creds["token"] or ""),
                 "azure_upn": creds["upn"],
             }
         )
@@ -180,7 +182,7 @@ class AzureSource(BaseSource):
         self._client = AzureClient(
             org=self._org,
             project=self._project,
-            token=settings.azure_token or "",
+            token=reveal(settings.azure_token),
             request_timeout=settings.azure_request_timeout,
         )
         self._opened = False

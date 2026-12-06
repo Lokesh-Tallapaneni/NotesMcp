@@ -6,6 +6,7 @@ from typing import Any
 
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -37,7 +38,7 @@ class TestGitHubConformance(SourceConformance):
 
     def make_source(self, cache: UnifiedCache) -> GitHubSource:
         settings = Settings()
-        settings.github_token = "ghp_test"
+        settings.github_token = SecretStr("ghp_test")
         settings.github_login = "me"
         settings.github_owners = "o/r"
         return GitHubSource(cache=cache, settings=settings)

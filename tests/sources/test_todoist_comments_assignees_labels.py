@@ -7,6 +7,7 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -25,7 +26,7 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> TodoistSource:
     s = Settings()
-    s.todoist_token = "secret_test"
+    s.todoist_token = SecretStr("secret_test")
     s.todoist_user_id = "user-1"
     return TodoistSource(cache=cache, settings=s)
 

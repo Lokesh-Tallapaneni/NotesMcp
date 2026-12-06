@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
+from pydantic import SecretStr
 
 from notesmcp.adapters._http_base import RateLimitedError
 from notesmcp.adapters.todoist.client import SyncTokenRejected, TodoistClient
@@ -37,6 +38,7 @@ from notesmcp.aggregator.provider import (
     SyncResult,
 )
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from notesmcp.config import reveal
 from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
@@ -95,7 +97,7 @@ class TodoistSource(BaseSource):
         self._user_id = settings.todoist_user_id or ""
         self._zone = load_zone(settings.timezone)
         self._client = TodoistClient(
-            token=settings.todoist_token or "",
+            token=reveal(settings.todoist_token),
             request_timeout=settings.todoist_request_timeout,
         )
         self._opened = False
@@ -120,7 +122,10 @@ class TodoistSource(BaseSource):
     ) -> TodoistSource:
         cls.CREDENTIAL_SCHEMA.validate_required(creds)
         own = settings.model_copy(
-            update={"todoist_token": creds["token"], "todoist_user_id": creds["user_id"]}
+            update={
+                "todoist_token": SecretStr(creds["token"] or ""),
+                "todoist_user_id": creds["user_id"],
+            }
         )
         return cls(cache=cache, settings=own)
 

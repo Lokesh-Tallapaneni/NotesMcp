@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -36,7 +37,7 @@ async def test_the_todoist_source_builds_its_http_client_off_the_loop(
     await cache.open()
     await cache.migrate()
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     try:
         with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
             mock.post("/api/v1/sync").mock(

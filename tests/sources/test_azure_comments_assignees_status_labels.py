@@ -7,6 +7,7 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -34,7 +35,7 @@ def _make_source(cache: UnifiedCache) -> AzureSource:
     s = Settings()
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat_test"
+    s.azure_token = SecretStr("pat_test")
     return AzureSource(cache=cache, settings=s)
 
 
@@ -207,7 +208,7 @@ def test_identity_matches_case_insensitive_upn(
     s = Settings()
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat_test"
+    s.azure_token = SecretStr("pat_test")
     s.azure_upn = upn_setting
 
     import asyncio

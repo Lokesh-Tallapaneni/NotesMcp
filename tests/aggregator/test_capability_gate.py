@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest
+from pydantic import SecretStr
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
@@ -55,7 +56,7 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projY"
-    settings.azure_token = "pat"
+    settings.azure_token = SecretStr("pat")
     return AzureSource(cache=cache, settings=settings)
 
 

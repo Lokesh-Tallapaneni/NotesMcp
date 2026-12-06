@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import respx
 from httpx import Request, Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.cache.unified import UnifiedCache
@@ -56,7 +57,7 @@ def _issue(n: int) -> dict[str, object]:
 
 def _github_source(cache: UnifiedCache, cap: int = CAP) -> GitHubSource:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     settings.sync_max_items_per_run = cap
     return GitHubSource(cache=cache, settings=settings)
@@ -184,7 +185,7 @@ class _NotionServer:
 
 def _notion_source(cache: UnifiedCache, cap: int = CAP) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.sync_max_items_per_run = cap
     return NotionSource(cache=cache, settings=settings)
@@ -268,7 +269,7 @@ def _azure_source(cache: UnifiedCache, cap: int = CAP) -> AzureSource:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     settings.sync_max_items_per_run = cap
     return AzureSource(cache=cache, settings=settings)
 

@@ -14,6 +14,7 @@ from platformdirs import user_data_dir
 from pydantic import (
     Field,
     PrivateAttr,
+    SecretStr,
     TypeAdapter,
     ValidationError,
     field_validator,
@@ -86,6 +87,11 @@ def detect_local_zone() -> str | None:
 def _settings_field(env_var: str) -> str:
     """The flat Settings field a ``NOTESMCP_*`` variable sets."""
     return env_var.removeprefix("NOTESMCP_").lower()
+
+
+def reveal(secret: SecretStr | None) -> str:
+    """The text of a secret Settings field, or "" when it is unset."""
+    return "" if secret is None else secret.get_secret_value()
 
 
 def _credential_value(env_var: str, loaded: Any) -> Any:
@@ -253,6 +259,8 @@ class Settings(BaseSettings):
             return live
         name = _settings_field(env_var)
         flat = getattr(self, name, None) if name in type(self).model_fields else None
+        if isinstance(flat, SecretStr):
+            flat = flat.get_secret_value()
         if isinstance(flat, str) and flat:
             return flat
         return self.provider_credentials.get(env_var) or None
@@ -274,7 +282,7 @@ class Settings(BaseSettings):
     # Show images that notes link to on other sites: this server fetches them (never the browser or
     # the phone) with a strict guard; off turns them back into plain links.
     remote_images: bool = True
-    postgres_url: str | None = None
+    postgres_url: SecretStr | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10
     display_timezone: str = Field(default_factory=_default_timezone)
@@ -304,19 +312,19 @@ class Settings(BaseSettings):
     records_failure_retention_days: int = 30
     # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
     # session is a write-scope agent with its own per-process prefix.
-    api_key: str | None = None
+    api_key: SecretStr | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     # Development aid: log the stack of any call that holds the event loop for over 100 ms.
     event_loop_watchdog: bool = False
-    github_token: str | None = None
+    github_token: SecretStr | None = None
     github_owner: str | None = None
     github_repo: str | None = None
     github_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "github_cache.db"
     )
     github_request_timeout: float = 30.0
-    todoist_token: str | None = None
+    todoist_token: SecretStr | None = None
     todoist_cache_path: Path = Field(
         default_factory=lambda: (
             Path(user_data_dir("notesmcp", appauthor=False)) / "todoist_cache.db"
@@ -325,30 +333,30 @@ class Settings(BaseSettings):
     todoist_request_timeout: float = 30.0
     azure_org: str | None = None
     azure_project: str | None = None
-    azure_token: str | None = None
+    azure_token: SecretStr | None = None
     azure_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "azure_cache.db"
     )
     azure_request_timeout: float = 30.0
-    notion_token: str | None = None
+    notion_token: SecretStr | None = None
     notion_database_id: str | None = None
     notion_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "notion_cache.db"
     )
     notion_request_timeout: float = 30.0
     dropbox_app_key: str | None = None
-    dropbox_app_secret: str | None = None
-    dropbox_refresh_token: str | None = None
+    dropbox_app_secret: SecretStr | None = None
+    dropbox_refresh_token: SecretStr | None = None
     dropbox_path: str = "/notesmcp.json"
     s3_bucket: str | None = None
     s3_key: str = "notesmcp.json"
     s3_region: str | None = None
     s3_access_key_id: str | None = None
-    s3_secret_access_key: str | None = None
-    s3_session_token: str | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_session_token: SecretStr | None = None
     gdrive_client_id: str | None = None
-    gdrive_client_secret: str | None = None
-    gdrive_refresh_token: str | None = None
+    gdrive_client_secret: SecretStr | None = None
+    gdrive_refresh_token: SecretStr | None = None
     gdrive_file_id: str | None = None
     blob_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "blob_cache.db"
@@ -531,7 +539,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _backend_credentials_present(self) -> Settings:
-        if self.storage_backend == "postgres" and not self.postgres_url:
+        if self.storage_backend == "postgres" and not reveal(self.postgres_url):
             raise ValueError(
                 "storage_backend=postgres requires NOTESMCP_POSTGRES_URL "
                 "(format: postgresql://user:pass@host:port/dbname or "

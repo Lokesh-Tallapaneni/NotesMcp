@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -137,7 +138,7 @@ async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
 
 async def _sync_notion(cache: UnifiedCache, page: dict[str, Any], schema: dict[str, Any]) -> None:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-1"
     src = NotionSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:

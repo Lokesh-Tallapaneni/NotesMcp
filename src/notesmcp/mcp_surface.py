@@ -22,7 +22,7 @@ from veloce import JSONResponse, Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
 from veloce.contrib.mcp.plan_bridge import build_input_schema
 
-from notesmcp.config import Settings
+from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.api_keys import verify
@@ -172,7 +172,7 @@ async def stdio_identity(
     whose prefix, ``stdio-<id>``, is unique to this process so two sessions can tell each other
     apart.
     """
-    token = settings.api_key
+    token = reveal(settings.api_key) or None
     if not token:
         actor = Actor(
             prefix=f"stdio-{new_ulid()[-8:].lower()}",

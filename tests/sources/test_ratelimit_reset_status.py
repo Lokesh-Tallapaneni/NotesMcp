@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -26,13 +27,13 @@ async def cache(tmp_path: Any) -> Any:
 
 def _azure(cache: UnifiedCache) -> Any:
     s = Settings()
-    s.azure_org, s.azure_project, s.azure_token = "o", "p", "t"
+    s.azure_org, s.azure_project, s.azure_token = "o", "p", SecretStr("t")
     return AzureSource(cache=cache, settings=s)
 
 
 def _todoist(cache: UnifiedCache) -> Any:
     s = Settings()
-    s.todoist_token = "t"
+    s.todoist_token = SecretStr("t")
     return TodoistSource(cache=cache, settings=s)
 
 

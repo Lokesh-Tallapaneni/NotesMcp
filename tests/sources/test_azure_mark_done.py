@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from notesmcp.adapters._http_base import HttpClientBase
 from notesmcp.cache.unified import UnifiedCache
@@ -61,7 +62,7 @@ def _make_source(cache: UnifiedCache) -> tuple[AzureSource, _FakeAzureClient]:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     src = AzureSource(cache=cache, settings=settings)
     fake = _FakeAzureClient()
     src._client = fake  # type: ignore[assignment]

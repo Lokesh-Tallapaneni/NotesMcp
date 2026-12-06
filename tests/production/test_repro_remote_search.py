@@ -8,6 +8,7 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
@@ -27,12 +28,12 @@ HEADERS = {"X-Requested-With": "NotesMCP"}
 
 def _settings() -> Settings:
     s = Settings()
-    s.github_token = "ghp_test"
+    s.github_token = SecretStr("ghp_test")
     s.github_owners = "acme"
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat"
-    s.notion_token = "secret"
+    s.azure_token = SecretStr("pat")
+    s.notion_token = SecretStr("secret")
     s.notion_database_id = "db-123"
     return s
 
@@ -295,7 +296,7 @@ def _todoist_service() -> AggregatorService:
         await cache.open()
         await cache.migrate()
         settings = _settings()
-        settings.todoist_token = "td-token"
+        settings.todoist_token = SecretStr("td-token")
         return AggregatorService(
             cache=cache,
             sources={"todoist": TodoistSource(cache=cache, settings=settings)},

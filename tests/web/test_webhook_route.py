@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import pytest
+from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator._stub import UnconfiguredSource
@@ -150,7 +151,7 @@ def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) 
         await cache.open()
         await cache.migrate()
         settings = Settings()
-        settings.github_token = "ghp"
+        settings.github_token = SecretStr("ghp")
         settings.github_login = "me"
         settings.github_owners = "owner"
         store = CredentialStore(cache=cache, master_key=None)
@@ -272,7 +273,7 @@ def test_webhook_missing_secret_returns_503() -> None:
         await cache.open()
         await cache.migrate()
         settings = Settings()
-        settings.github_token = "ghp"
+        settings.github_token = SecretStr("ghp")
         settings.github_login = "me"
         settings.github_owners = "owner"
         store = CredentialStore(cache=cache, master_key=None)
@@ -313,7 +314,7 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
         await cache.open()
         await cache.migrate()
         settings = Settings()
-        settings.github_token = "ghp"
+        settings.github_token = SecretStr("ghp")
         settings.github_login = "me"
         settings.github_owners = "owner"
         store = CredentialStore(cache=cache, master_key=None)

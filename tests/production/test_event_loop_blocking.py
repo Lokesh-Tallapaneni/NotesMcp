@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator import link_writes as writes_module
@@ -151,7 +152,7 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
     await cache.migrate()
     try:
         settings = Settings()
-        settings.github_token = "ghp_test"
+        settings.github_token = SecretStr("ghp_test")
         source = GitHubSource(cache=cache, settings=settings)
         await source._client.connect()
         await source.close()

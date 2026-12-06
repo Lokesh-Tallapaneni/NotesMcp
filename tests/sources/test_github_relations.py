@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.cache.unified import UnifiedCache
@@ -47,7 +48,7 @@ async def cache(tmp_path):
 
 async def _sync(cache: UnifiedCache, issues: list[dict[str, object]], mock_extra=None) -> None:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
