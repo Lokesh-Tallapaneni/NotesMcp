@@ -12,6 +12,7 @@ from typing import Any, ClassVar, Final
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotesMCPError
+from notesmcp.registry import WebhookSpec, lookup
 from notesmcp.services.guards import require_source
 
 # Real issue/PR events sit well under 100 KB; 1 MiB bounds the work one sender can push through
@@ -21,8 +22,6 @@ WEBHOOK_MAX_BODY_BYTES: Final[int] = limits.MAX_WEBHOOK_BODY_BYTES
 # How long an accepted delivery id is remembered (in the database, so a restart keeps it).
 # Providers redeliver within hours to a few days; a replay older than this is processed again.
 DELIVERY_TTL: Final[timedelta] = timedelta(days=7)
-
-_DELIVERY_HEADERS = ("x-github-delivery", "x-todoist-delivery-id", "x-notion-delivery-id")
 
 # One lock per (source, delivery id) in flight; an entry disappears once no request holds it.
 _delivery_locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
@@ -87,22 +86,27 @@ async def delivery_seen(agg: AggregatorService, source: str, delivery_id: str) -
     )
 
 
-def _delivery_id(headers: Mapping[str, str]) -> str | None:
-    return next((headers[h] for h in _DELIVERY_HEADERS if headers.get(h)), None)
+def _webhook_spec(source: str) -> WebhookSpec | None:
+    return lookup.get(source).webhook if lookup.is_registered(source) else None
+
+
+def _delivery_id(source: str, headers: Mapping[str, str]) -> str | None:
+    spec = _webhook_spec(source)
+    return (headers.get(spec.delivery_header) or None) if spec is not None else None
 
 
 async def _require_secret_when_declared(agg: AggregatorService, source: str) -> None:
     """A provider that declares a webhook secret must have one, or the endpoint is open."""
-    provider = agg.get_source(source)
-    declares = provider is not None and any(
-        f.key == "webhook_secret" for f in provider.CREDENTIAL_SCHEMA.fields
+    spec = _webhook_spec(source)
+    if spec is None or await agg.resolve_credential(source, spec.secret_field):
+        return
+    env_var = next(
+        f.env_var for f in lookup.get(source).credentials.fields if f.key == spec.secret_field
     )
-    if declares and not await agg.resolve_credential(source, "webhook_secret"):
-        raise WebhookSecretRequired(
-            f"configure NOTESMCP_{source.upper()}_WEBHOOK_SECRET to enable "
-            "webhook signature verification",
-            {"details": {"source": source}},
-        )
+    raise WebhookSecretRequired(
+        f"configure {env_var} to enable webhook signature verification",
+        {"details": {"source": source}},
+    )
 
 
 async def process_webhook(
@@ -118,7 +122,7 @@ async def process_webhook(
     if not agg.is_configured(source):
         raise WebhookSourceUnconfigured(f"source {source!r} unconfigured")
     await _require_secret_when_declared(agg, source)
-    delivery_id = _delivery_id(headers)
+    delivery_id = _delivery_id(source, headers)
     if not delivery_id:
         return await _handle(agg, source, headers, body, None)
     # The source verifies and applies in one call, so the same id is serialised around it.

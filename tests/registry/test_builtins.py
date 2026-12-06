@@ -25,7 +25,6 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
 from notesmcp.registry.builtins import BUILTINS, LOCAL_SPEC
 from notesmcp.registry.spec import Display, ProviderSpec, SyncPolicy
-from notesmcp.services import webhooks
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = json.loads(
@@ -144,7 +143,7 @@ def test_webhook_specs_match_todays_handlers() -> None:
     with_webhook = {s.name: s.webhook for s in BUILTINS if s.webhook is not None}
     assert set(with_webhook) == {"github"}
     assert with_webhook["github"] is not None
-    assert with_webhook["github"].delivery_header in webhooks._DELIVERY_HEADERS
+    assert with_webhook["github"].delivery_header == "x-github-delivery"
     # The secret is declared exactly where a webhook is accepted.
     declares_secret = {
         s.name for s in BUILTINS if any(f.key == "webhook_secret" for f in s.credentials.fields)
