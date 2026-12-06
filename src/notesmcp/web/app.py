@@ -520,7 +520,7 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
 
     """
     register_error_handlers(app)
-    install_argument_check(app)
+    install_argument_check(app, api_prefix=API_PREFIX)
     app.include_router(routes_main.router)
     app.include_router(routes_settings.router)
     app.include_router(routes_settings_api.router, prefix=API_PREFIX)

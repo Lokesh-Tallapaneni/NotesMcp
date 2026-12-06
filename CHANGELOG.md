@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Changed
+- **A misspelt query parameter on an `/api/v1` route is a 422 naming it and the accepted names** (for example `find-items?projectid=` used to return every item). Page URLs keep their query for the browser. MCP arguments and JSON bodies were already checked.
 - **A write a provider cannot do says so by name:** remote writes are allowed by the capabilities each provider declares in the registry (no more method lookup by name), and a refused one reads "<Provider> cannot <action>." ("Azure DevOps cannot change the body.", "Azure DevOps cannot reopen a done item.") instead of "remote items are read-only in v1"; the code stays `read_only`. A provider-only write on a local item lists providers by title. An unconfigured Azure source asked to reopen or change the body now answers `read_only` (it answered `source_not_configured`).
 - **Setting an assignee ignores case for every provider** (GitHub, Notion, Todoist and blob items now match "OctoCat" to "octocat", as Azure always did). The sync path is unchanged.
 - **One attachment route for every provider:** `GET /api/v1/sources/{name}/attachment/{attachment_id}`; each provider validates its own ids, the 25 MiB cap stays, and the Azure-named route stays as an alias. New errors: 404 `attachments_unsupported`, 503 `source_unconfigured`.
