@@ -500,39 +500,63 @@ class GitHubSource(BaseSource):
     ) -> tuple[int, bool]:
         """Stream one repo's issues oldest-change-first, checkpointing after every page.
 
-        Returns ``(items upserted, stopped early with more to fetch)``. The next run resumes from
-        the checkpoint, so nothing is re-fetched and memory holds a single page.
+        Pages are keyed on ``updated_at`` (each request asks ``since`` the last one seen), not
+        numbered: an issue updated mid-sync moves to the end, which shifts numbered pages and
+        hid the issue behind it. Page numbers step only while a whole page shares one instant.
+        Returns ``(items upserted, stopped early with more to fetch)``.
         """
         owner, repo = repo_full.split("/", 1)
+        path = f"/repos/{owner}/{repo}/issues"
         checkpoint = Checkpoint(self._cache, f"github:{repo_full}")
-        params: dict[str, Any] = {
-            "state": "all",
-            "per_page": 100,
-            "sort": "updated",
-            "direction": "asc",
-        }
         resume_from = since.isoformat() if since is not None else await checkpoint.get()
-        if resume_from is not None:
-            params["since"] = resume_from
+        cursor = resume_from
+        page_no = 1
+        seen: set[tuple[Any, datetime | None]] = set()
         count = 0
         await self._client.connect()
-        async for page in self._client.iter_pages(f"/repos/{owner}/{repo}/issues", params=params):
+        while True:
+            params: dict[str, Any] = {
+                "state": "all",
+                "per_page": 100,
+                "sort": "updated",
+                "direction": "asc",
+            }
+            if cursor is not None:
+                params["since"] = cursor
+            if page_no > 1:
+                params["page"] = page_no
+            page, next_link = await self._client.list_page(path, params=params)
             for issue in page:
-                # /issues includes PRs; skip them so we don't pollute the cache.
-                if issue.get("pull_request") is not None:
+                key = (issue.get("number"), parse_iso(issue.get("updated_at")))
+                # ``since`` is inclusive, so the last instant's issues come back on the next page.
+                if key in seen or issue.get("pull_request") is not None:
                     continue
                 await self._upsert_issue(
                     issue, identity, repo_full=repo_full, with_dependencies=True
                 )
                 count += 1
-            last_updated = str(page[-1]["updated_at"]) if page else None
-            if last_updated is not None and since is None:
+            if not page:
+                return count, False
+            last_updated = str(page[-1]["updated_at"])
+            last_instant = parse_iso(last_updated)
+            at_last = {
+                (i.get("number"), last_instant)
+                for i in page
+                if parse_iso(i.get("updated_at")) == last_instant
+            }
+            if cursor is not None and parse_iso(cursor) == last_instant:
+                page_no += 1
+                seen |= at_last
+            else:
+                cursor, page_no, seen = last_updated, 1, at_last
+            if since is None:
                 await checkpoint.advance(last_updated)
             budget.spend(len(page))
+            if next_link is None:
+                return count, False
             # ``since`` is inclusive: stop only past the instant this run began at.
-            if budget.exhausted and last_updated and is_after(last_updated, resume_from):
+            if budget.exhausted and is_after(last_updated, resume_from):
                 return count, True
-        return count, False
 
     async def _upsert_issue(
         self,

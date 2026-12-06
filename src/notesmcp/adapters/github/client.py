@@ -143,6 +143,16 @@ class _GitHubClient(HttpClientBase):
     async def delete(self, path: str) -> httpx.Response:
         return await self._request("DELETE", path)
 
+    async def list_page(
+        self, path: str, *, params: dict[str, Any] | None = None
+    ) -> tuple[list[Any], str | None]:
+        """One page of a list endpoint and its ``Link: rel="next"`` URL, if any."""
+        resp = await self._request("GET", path, params=params)
+        body = self.parse_json(resp, what=path)
+        if not isinstance(body, list):
+            raise AdapterError(backend=self._BACKEND, message=f"expected list response from {path}")
+        return body, parse_next_link(resp.headers.get("Link"))
+
     async def iter_pages(
         self, path: str, *, params: dict[str, Any] | None = None
     ) -> AsyncIterator[list[Any]]:
@@ -150,14 +160,9 @@ class _GitHubClient(HttpClientBase):
         next_url: str | None = path
         next_params = params
         while next_url is not None:
-            resp = await self._request("GET", next_url, params=next_params)
-            body = self.parse_json(resp, what=next_url)
-            if not isinstance(body, list):
-                raise AdapterError(
-                    backend=self._BACKEND, message=f"expected list response from {next_url}"
-                )
+            body, next_link = await self.list_page(next_url, params=next_params)
             yield body
-            next_url = parse_next_link(resp.headers.get("Link"))
+            next_url = next_link
             next_params = None  # follow-up URL already carries query
 
     async def get_paginated(
