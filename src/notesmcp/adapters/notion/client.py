@@ -70,6 +70,7 @@ class NotionClient(HttpClientBase):
         retry = resp.headers.get("Retry-After")
         if retry is not None:
             self._ratelimit_resets_at = retry
+            self._ratelimit_reset_wallclock = self._reset_wallclock(retry)
 
     # Public verb helpers -------------------------------------------------
 
