@@ -94,7 +94,8 @@ async def test_a_stored_weekdays_interval_is_rewritten_by_the_migration(tmp_path
     await cache.migrate()
     conn = cache._require_conn()
     await conn.execute("INSERT INTO item_recurrence VALUES ('a', 'weekdays:5', 'x')")
-    await conn.execute("DELETE FROM _schema_version WHERE version = 41")
+    # Later migrations go too: the runner refuses to apply one below the highest applied.
+    await conn.execute("DELETE FROM _schema_version WHERE version >= 41")
     await cache.migrate()
     rows = await (await conn.execute("SELECT rule FROM item_recurrence")).fetchall()
     assert [r[0] for r in rows] == ["weekdays:1"]

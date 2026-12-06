@@ -37,6 +37,12 @@ def instant(column: str) -> str:
     return f"julianday({column})"
 
 
+def contains_pattern(text: str) -> str:
+    """A LIKE pattern matching ``text`` anywhere, literally; use it with ``ESCAPE '!'``."""
+    escaped = text.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
+
+
 def fold_function(text: str) -> str:
     """The SQL lower-casing function to compare with ``text``: the indexed ASCII one when enough."""
     return "lower" if text.isascii() else "ulower"
@@ -87,12 +93,13 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         fold = fold_function(filters.assignee)
         clauses.append(
             "(EXISTS (SELECT 1 FROM item_assignees a "
-            f"WHERE a.item_id = {outer_id} AND {fold}(a.assignee) LIKE ?) OR "
+            f"WHERE a.item_id = {outer_id} AND {fold}(a.assignee) LIKE ? ESCAPE '!') OR "
             f"(json_valid({p}raw_payload) AND {fold}("
             f"COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
-            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) LIKE ?))"
+            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) "
+            "LIKE ? ESCAPE '!'))"
         )
-        params.extend([f"%{filters.assignee.lower()}%"] * 2)
+        params.extend([contains_pattern(filters.assignee)] * 2)
     if filters.mine_name is not None:
         # "Assigned to me": what a source marks as mine, plus local items under my name.
         mine = fold_function(filters.mine_name)

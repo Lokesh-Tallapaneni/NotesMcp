@@ -20,7 +20,7 @@ def test_s01_a_password_verifies_and_a_wrong_one_does_not() -> None:
 def test_the_hash_is_salted_and_never_contains_the_password() -> None:
     one, two = hash_password("same password!!"), hash_password("same password!!")
     assert one != two
-    assert "same password" not in one and one.startswith("scrypt$16384$8$1$")
+    assert "same password" not in one and one.startswith("scrypt$131072$8$1$")
 
 
 def test_parameters_come_from_the_stored_string() -> None:

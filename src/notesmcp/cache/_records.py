@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import aiosqlite
 
 from notesmcp.cache._types import chunks
-from notesmcp.core.errors import AdapterError, ConflictError
+from notesmcp.core.errors import AdapterError, ConflictError, ValidationError
 from notesmcp.core.ulid import new_ulid
 
 _COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
@@ -22,8 +22,13 @@ def _now() -> str:
 
 
 def _path(field: str) -> str:
-    """The JSON path of a top-level field, bound as a parameter so the name is never SQL."""
-    return '$."' + field.replace('"', '\\"') + '"'
+    """The JSON path of a top-level field, bound as a parameter so the name is never SQL.
+
+    SQLite's JSON paths cannot escape a quote inside a quoted key, so such a name is refused.
+    """
+    if '"' in field:
+        raise ValidationError(field="field", reason=f"field name {field!r} cannot hold a quote")
+    return '$."' + field + '"'
 
 
 def _type_row(row: aiosqlite.Row) -> dict[str, Any]:

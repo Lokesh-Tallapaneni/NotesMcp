@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiosqlite
 
-from notesmcp.cache._types import fold_function, instant, search_filters_sql, utc_iso
+from notesmcp.cache._types import (
+    contains_pattern,
+    fold_function,
+    instant,
+    search_filters_sql,
+    utc_iso,
+)
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
 Projection = Literal["row", "summary", "title", "count", "count_by_project"]
@@ -173,9 +179,7 @@ class ItemRowsMixin:
         )
         if text_match:
             # The Tasks search: part of the title, a tag, the project name or a local assignee.
-            # "!" escapes LIKE's own wildcards, so "50%" or "a_b" match literally.
-            escaped = text_match.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
-            like = f"%{escaped}%"
+            like = contains_pattern(text_match)
             # ASCII text keeps the indexed lower(); other scripts need the Unicode-aware ulower().
             fold = fold_function(text_match)
             # Tags, projects and assignees are matched once (IN lists), not per item row.
