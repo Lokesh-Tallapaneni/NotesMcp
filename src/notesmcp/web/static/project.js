@@ -48,7 +48,7 @@
     $("notes-sec").hidden = !d.notes.length;
     $("blocking").innerHTML = d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("");
     $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row s-9efc871"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
-    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
+    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
   /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
   function place(projects) {

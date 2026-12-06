@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- Web: links and ids from server data are escaped wherever they go into markup (`NM.href` for links, which also refuses anything but a local path or an http(s) link), and the guard test covers every attribute (UI-008).
 - Web: reminders treat a date-only due (midnight on the server's clock) as a day and show the due time on the server's clock, so a browser in another zone no longer gets a reminder for every dated task (UI-013).
 - Web: creating a note from the `[[` picker on the item page reports a failure as a toast instead of throwing with the picker left open (UI-012).
 - Security: the agent push WebSocket now applies the Settings IP and origin allowlists (it never passed the HTTP gate) (SEC-007).

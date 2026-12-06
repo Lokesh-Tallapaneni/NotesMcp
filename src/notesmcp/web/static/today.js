@@ -114,7 +114,7 @@
 
     $("pin-sec").hidden = !d.pinned_notes.length;
     $("pin").innerHTML = d.pinned_notes.map(function (n) {
-      return '<div class="row s-99fb937"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
+      return '<div class="row s-99fb937"><div class="grow"><a class="title" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
     }).join("");
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();

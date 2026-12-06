@@ -1065,9 +1065,11 @@ def test_while_offline_only_the_added_nodes_are_scanned_for_write_controls() -> 
 
 
 def test_an_item_id_is_escaped_where_it_is_put_into_an_attribute() -> None:
+    """A data field (``x.id``, ``x.url``, ``x.href``) never goes into an attribute raw, whatever
+    the attribute or the text before it (``href="/projects/' + p.id``, ``id="mv-' + p.id``)."""
     import re
 
-    pattern = re.compile(r"=\"' \+ ([A-Za-z_]\w*(?:\.\w+)*\.id) \+ '\"")
+    pattern = re.compile(r"""=["'][^"'<>]*['"] \+ ((?:[A-Za-z_$]\w*\.)+(?:id|url|href)) \+ """)
     sites = [
         f"{path.name}:{number}"
         for path in sorted(DS.parent.glob("*.js"))
@@ -1503,3 +1505,21 @@ def test_events_replayed_after_a_reconnect_are_not_counted_again(
         + "NM.pendingChanges())"
     )
     assert run_ds(script) == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "markup"),
+    [
+        ("/api/v1/attachments/a1/file", "/api/v1/attachments/a1/file"),
+        ("https://example.com/a?b=1&c=2", "https://example.com/a?b=1&amp;c=2"),
+        ("javascript:alert(1)", "#"),
+        ("//evil.example/x", "#"),
+        ('/x"onerror="y', "/x&quot;onerror=&quot;y"),
+        ('/x" onerror="y', "#"),
+        (None, "#"),
+    ],
+)
+def test_href_keeps_local_paths_and_web_links_and_escapes_them(
+    url: str | None, markup: str
+) -> None:
+    assert run_ds(f"NM.href({json.dumps(url)})") == markup

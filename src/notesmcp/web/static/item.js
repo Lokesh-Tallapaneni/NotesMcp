@@ -43,7 +43,7 @@
     box.hidden = !files.length;
     if (!files.length) { box.innerHTML = ""; return; }
     box.innerHTML = '<h3 class="meta s-cafd282">From ' + NM.esc(NM.srcName(view.source)) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
-      return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.srcName(f.from)) + "</div></div></div>";
+      return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.href(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.srcName(f.from)) + "</div></div></div>";
     }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(NM.srcName(view.source)) + " sign-in never reaches the browser.</p>";
   }
   var sourceState = null;

@@ -14,7 +14,7 @@
   function render() {
     $("att-count").textContent = list.length ? list.length + (list.length === 1 ? " file" : " files") : "";
     $("att-list").innerHTML = list.length ? '<div class="att-grid">' + list.map(function (a, i) {
-      var thumb = isImage(a) ? '<img src="' + a.url + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
+      var thumb = isImage(a) ? '<img src="' + NM.href(a.url) + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
       // Removing deletes the stored file, so it takes a second, named confirmation.
       var del = confirming === a.id
         ? '<button type="button" class="link due-over" data-att-del="' + NM.esc(a.id) + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
@@ -93,14 +93,14 @@
     view.anim = null;
     var textual = !isImage(a) && NM.isTextFile(a.file_name) && a.size_bytes <= TEXT_LIMIT;
     var stage = isImage(a)
-      ? '<img id="v-img" src="' + a.url + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
+      ? '<img id="v-img" src="' + NM.href(a.url) + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
       : textual ? '<pre class="v-text" id="v-text" tabindex="0" aria-label="Contents of ' + NM.esc(a.file_name) + '">Loading…</pre>'
-      : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</div><p>" + (a.inline ? "Opens in a new tab." : "No preview for this type. Download it to open it.") + '</p><a class="vbtn" href="' + a.url + '" ' + (a.inline ? 'target="_blank" rel="noopener">Open' : 'download="' + NM.esc(a.file_name) + '">Download') + "</a></div>";
+      : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</div><p>" + (a.inline ? "Opens in a new tab." : "No preview for this type. Download it to open it.") + '</p><a class="vbtn" href="' + NM.href(a.url) + '" ' + (a.inline ? 'target="_blank" rel="noopener">Open' : 'download="' + NM.esc(a.file_name) + '">Download') + "</a></div>";
     var strip = list.map(function (x, k) { return '<button type="button" class="v-thumb" data-v-go="' + k + '" aria-current="' + (k === view.i) + '">' + NM.esc(kind(x).split(" ")[0]) + "</button>"; }).join("");
     var zoomBtns = isImage(a) ? '<button type="button" class="vbtn" data-v-zoom="-1" aria-label="Zoom out">−</button><span class="v-dim" aria-live="polite">' + Math.round(view.zoom * 100) + '%</span><button type="button" class="vbtn" data-v-zoom="1" aria-label="Zoom in">+</button>' : "";
     var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
     el.innerHTML = '<header class="v-bar"><div><b>' + NM.esc(a.file_name) + '</b> <span class="v-dim">' + (view.i + 1) + " of " + list.length + '</span></div><div class="v-actions">' + zoomBtns +
-      '<a class="vbtn" href="' + a.url + '" download="' + NM.esc(a.file_name) + '">Download</a><button type="button" class="vbtn" data-v-copy>Copy link</button><button type="button" class="vbtn" id="v-close" aria-label="Close viewer">✕</button></div></header>' +
+      '<a class="vbtn" href="' + NM.href(a.url) + '" download="' + NM.esc(a.file_name) + '">Download</a><button type="button" class="vbtn" data-v-copy>Copy link</button><button type="button" class="vbtn" id="v-close" aria-label="Close viewer">✕</button></div></header>' +
       '<div class="v-body"><div class="v-stage"' + (anim ? ' data-anim="' + anim + '"' : "") + '>' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + NM.bytes(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : NM.srcName(a.source)) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim"><kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
     var c = $("v-close");
     if (c && document.activeElement === document.body) c.focus();

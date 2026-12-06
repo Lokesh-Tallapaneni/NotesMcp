@@ -21,6 +21,12 @@
     var s = String(url == null ? "" : url).trim();
     return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
   };
+  /* An href or src value ready for markup: a path on this server or a safe web link, else "#". */
+  NM.href = function (url) {
+    var s = String(url == null ? "" : url).trim();
+    var local = /^\/(?!\/)/.test(s) && !/[\u0000-\u001f\s]/.test(s);
+    return NM.esc(local || NM.safeUrl(s) ? s : "#");
+  };
 
   /* One CSV cell. Text a spreadsheet would run as a formula (= + - @ tab CR) is kept as text. */
   NM.csvCell = function (v) {

@@ -71,7 +71,7 @@
     }
     if ((searchIn === "all" || searchIn === "remote") && d.remote_hits.length) {
       body += '<div class="panel s-ecdd34b"><div class="s-20fee6b"><h2 class="h2">Not synced yet</h2><span class="meta">Found by searching the source directly</span></div><p class="meta s-54eb290">These match but are not in NotesMCP because they sit in something you do not sync.</p>' + d.remote_hits.map(function (h, k) {
-        return '<div class="row s-4157fbe"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.title(h.title, "(untitled)") + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + '</div></div><button type="button" class="btn" data-import="' + k + '">Import</button></div>';
+        return '<div class="row s-4157fbe"><div class="grow"><a class="title" href="' + NM.href(h.url) + '" target="_blank" rel="noopener noreferrer">' + NM.title(h.title, "(untitled)") + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + '</div></div><button type="button" class="btn" data-import="' + k + '">Import</button></div>';
       }).join("") + "</div>";
     }
     var none = "No matches for “" + NM.esc(found.query) + "”.";
