@@ -47,7 +47,7 @@ def test_project_routes_name_their_fields(spec: dict[str, Any]) -> None:
         "tasks",
         "notes",
     }
-    assert names(spec, "/projects/{project_id}/updates") == {"updates"}
+    assert names(spec, "/projects/{project_id}/updates") == {"updates", "next_offset"}
     update = {"id", "project_id", "author", "body", "health", "created_at"}
     assert names(spec, "/projects/{project_id}/updates", "post") == update
 

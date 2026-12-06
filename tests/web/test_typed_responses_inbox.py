@@ -52,7 +52,7 @@ def spec(client: TestClient) -> dict[str, Any]:
 
 def test_the_review_queue_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/v1/inbox/changes", "get")
-    assert set(fields(spec, schema)) == {"count", "changes", "names"}
+    assert set(fields(spec, schema)) == {"count", "next_offset", "changes", "names"}
     change = fields(spec, list_item(spec, fields(spec, schema)["changes"]))
     assert set(change) == CHANGE | {"diff", "preview"}
 

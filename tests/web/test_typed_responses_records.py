@@ -108,7 +108,12 @@ def test_record_history_names_its_fields(spec: dict[str, Any]) -> None:
         "next_offset",
         "rows",
     }
-    assert names(spec, "/record-history/failures") == {"total", "truncated", "entries"}
+    assert names(spec, "/record-history/failures") == {
+        "total",
+        "truncated",
+        "next_offset",
+        "entries",
+    }
     assert names(spec, "/record-history/failures/{failure_id}", "delete") == {"ok"}
     assert names(spec, "/records/manage", "post") == {"ok"}
     assert names(spec, "/records/{record_id}/links", "post") == {"ok"}
