@@ -13,7 +13,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
@@ -34,7 +34,7 @@ from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import GITHUB_SPEC
-from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
 from notesmcp.sources._helpers import (
     is_assigned_to_me,
     remove_reported_deleted,
@@ -55,6 +55,9 @@ if TYPE_CHECKING:
 _GONE_ACTIONS = frozenset({"deleted", "transferred"})
 
 logger = logging.getLogger(__name__)
+# How often a complete run lists every issue to find the ones GitHub no longer has.
+_LISTING_EVERY = timedelta(hours=6)
+_LISTED_AT_KEY = "github:listed_at"
 
 _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -137,6 +140,8 @@ class GitHubSource(BaseSource):
             state.partial = cut_by_budget or bool(failed)
             if not state.partial:
                 state.deleted += await self._remove_unconfigured_items()
+                if await self._listing_due():
+                    state.deleted += await self._remove_gone_issues(synced)
         self._synced_repos = synced
         self._failed_repos = failed
         logger.info(
@@ -490,6 +495,50 @@ class GitHubSource(BaseSource):
             and not self._repo_is_configured(str(r["external_id"]).rsplit("#", 1)[0])
         }
         return await remove_reported_deleted(self._cache, source="github", external_ids=stale)
+
+    async def _listing_due(self) -> bool:
+        """Whether the last full listing is old enough; the first run only starts the clock."""
+        last = await self._cache.get_sync_checkpoint(_LISTED_AT_KEY)
+        if last is None:
+            await self._cache.set_sync_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
+            return False
+        return self._clock() - checkpoint_instant(last) >= _LISTING_EVERY
+
+    async def _remove_gone_issues(self, repos: list[str]) -> int:
+        """Drop cached issues GitHub no longer lists: deleted, transferred, or of a renamed repo.
+
+        Incremental runs never see an issue disappear, so every configured repository is listed
+        in full now and then. A listing that fails removes nothing; the next one tries again.
+        """
+        listed: set[str] = set()
+        try:
+            for repo_full in repos:
+                owner, repo = repo_full.split("/", 1)
+                async for page in self._client.iter_pages(
+                    f"/repos/{owner}/{repo}/issues", params={"state": "all", "per_page": 100}
+                ):
+                    listed.update(
+                        f"{repo_full}#{issue['number']}"
+                        for issue in page
+                        if issue.get("pull_request") is None
+                    )
+        except AdapterError:
+            logger.warning("github_listing_failed", exc_info=True, extra={"source": self.name})
+            return 0
+        await self._cache.set_sync_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
+        synced = set(repos)
+        rows = await self._cache.find_item_rows(
+            source="github", include_archived=True, include_snoozed=True, limit=NO_LIMIT
+        )
+        gone = set()
+        for row in rows:
+            external_id = str(row.get("external_id") or "")
+            repo_full = external_id.rsplit("#", 1)[0]
+            if "#" not in external_id or not self._repo_is_configured(repo_full):
+                continue  # unconfigured repositories are removed by their own rule
+            if repo_full not in synced or external_id not in listed:
+                gone.add(external_id)
+        return await remove_reported_deleted(self._cache, source="github", external_ids=gone)
 
     async def _sync_repo(
         self,
