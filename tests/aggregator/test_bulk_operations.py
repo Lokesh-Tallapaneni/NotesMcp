@@ -225,3 +225,33 @@ async def test_skipped_items_capped_at_50(svc) -> None:
     assert result.applied == 0
     assert result.skipped == 60
     assert len(result.skipped_items) == 50
+
+
+async def test_a_provider_failure_skips_that_item_and_the_batch_goes_on(svc) -> None:
+    from notesmcp.core.errors import AdapterError, RateLimitFloorReached
+
+    for item_id in ("L1", "L2", "L3"):
+        await _seed_item(svc, item_id=item_id, source="local")
+    for item_id in ("G1", "G2"):
+        await _seed_item(svc, item_id=item_id, source="github")
+    tried: list[str] = []
+
+    async def mark_done(item_id, *, force=False) -> None:
+        tried.append(str(item_id))
+        if item_id == "L2":
+            raise AdapterError(backend="local", message="disk full")
+        if str(item_id).startswith("G"):
+            raise RateLimitFloorReached(source="github", remaining=3, floor=10)
+
+    svc._writes.mark_done = mark_done
+    result = await svc.bulk_complete(query=ItemQuery(is_task=True))
+    reasons = {s.item_id: s.reason for s in result.skipped_items}
+    assert set(result.applied_ids) == {"L1", "L3"}
+    assert reasons == {
+        "L2": "adapter_error",
+        "G1": "ratelimit_floor",
+        "G2": "ratelimit_floor",
+    }
+    # The rest of a source past its rate-limit floor is not tried.
+    assert len([t for t in tried if t.startswith("G")]) == 1
+    assert result.applied + result.skipped == result.matched == 5

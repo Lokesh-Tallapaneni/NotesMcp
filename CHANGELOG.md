@@ -65,6 +65,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Bulk operations no longer stop halfway on a provider error.** A failure on one item (a provider 5xx, a network error, a concurrent change) skips that item with its error code and the rest still apply, so `applied_ids` stays complete; a source past its rate-limit floor or without credentials skips its remaining items untried.
 - Shutdown stops running syncs and on-access sync kicks before closing each source (under its lock); a source was closed while its sync was still writing.
 - A sync that was waiting while a source was rebuilt (credentials saved) now runs on the new connection; it used to run on the old one after it was closed.
 - **GitHub issues deleted, transferred to another repository or left under a renamed repository now leave the cache** without needing a signed webhook: at most every 6 hours a complete sync lists each configured repository's issue numbers and removes the cached ones GitHub no longer lists. A listing that fails removes nothing.

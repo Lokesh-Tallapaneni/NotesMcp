@@ -42,7 +42,7 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
         "skipped); move (project_id, null = inbox); set_due (until, null clears). More than "
         "1000 matches is refused unless query.limit takes the first N. Items that cannot "
         "change are skipped with a reason (read_only, blocked, not_a_task, held_by_rule, "
-        "conflict, not_found); the rest apply."
+        "conflict, not_found, or a provider error code); the rest apply."
     ),
 )
 async def bulk_apply(

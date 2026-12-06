@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
-    ConflictError,
-    HeldByRuleError,
-    NotFoundError,
+    NotConfiguredError,
+    NotesMCPError,
+    RateLimitFloorReached,
     ReadOnlyError,
     ValidationError,
 )
@@ -83,8 +83,7 @@ class BulkCollaborator:
     ) -> BulkResult:
         """Snooze every item matching `query` until `until`. Skips read-only items per-item.
 
-        Per-item, not all-or-nothing: a non-ReadOnlyError on item N propagates after
-        items 0..N-1 have already been mutated.
+        Per-item, not all-or-nothing: an item that fails is skipped with its reason.
         """
 
         if until <= self._clock():
@@ -151,8 +150,7 @@ class BulkCollaborator:
     ) -> BulkResult:
         """Archive every item matching `query`. Skips read-only items per-item.
 
-        Per-item, not all-or-nothing: a non-ReadOnlyError on item N propagates after
-        items 0..N-1 have already been mutated.
+        Per-item, not all-or-nothing: an item that fails is skipped with its reason.
         """
 
         async def op(item_id: ItemId) -> None:
@@ -197,8 +195,9 @@ class BulkCollaborator:
 
         ``limit`` (when the caller set one) takes only the first ``limit`` matches in the query's
         order. Without it every match is taken, and more than ``MAX_BULK_LIMIT`` is refused
-        rather than silently cut. A per-item refusal (read-only source, open blockers, an agent
-        rule, a concurrent change) skips that item and the batch goes on.
+        rather than silently cut. Any domain error on one item (a refusal, a provider failure, a
+        concurrent change) skips that item and the batch goes on; a source past its rate-limit
+        floor or without credentials skips its remaining items untried.
         """
         if limit is not None and not 1 <= limit <= MAX_BULK_LIMIT:
             raise ValidationError(field="limit", reason=f"must be between 1 and {MAX_BULK_LIMIT}")
@@ -213,36 +212,37 @@ class BulkCollaborator:
                 reason=f"bulk operation exceeds limit ({MAX_BULK_LIMIT}); narrow your filter",
             )
         applied_ids: list[str] = []
-        skipped = 0
         skipped_items: list[BulkSkip] = []
+        skipped = 0
+        # A source past its rate-limit floor or without credentials refuses the rest of its items.
+        stopped: dict[str, str] = {}
+
+        def skip(item: Item, reason: str, source_name: str | None = None) -> None:
+            nonlocal skipped
+            skipped += 1
+            if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                skipped_items.append(
+                    BulkSkip(item_id=str(item.id), source=source_name or item.source, reason=reason)
+                )
+
         with self._events.coalesce_item_changes():
             for item in matches:
                 reason = ineligible(item) if ineligible is not None else None
+                if reason is None:
+                    reason = stopped.get(item.source)
                 if reason is not None:
-                    skipped += 1
-                    if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
-                        skipped_items.append(
-                            BulkSkip(item_id=str(item.id), source=item.source, reason=reason)
-                        )
+                    skip(item, reason)
                     continue
                 try:
                     await op(item.id)
-                except (
-                    ReadOnlyError,
-                    BlockedByDependenciesError,
-                    HeldByRuleError,
-                    NotFoundError,
-                    ConflictError,
-                ) as e:
-                    skipped += 1
-                    if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
-                        skipped_items.append(
-                            BulkSkip(
-                                item_id=str(item.id),
-                                source=e.source if isinstance(e, ReadOnlyError) else item.source,
-                                reason=_SKIP_REASONS.get(type(e), e.code),
-                            )
-                        )
+                except (RateLimitFloorReached, NotConfiguredError) as e:
+                    stopped[item.source] = e.code
+                    skip(item, e.code)
+                    continue
+                except NotesMCPError as e:
+                    # One item's refusal or provider failure skips it; the batch goes on.
+                    source_name = e.source if isinstance(e, ReadOnlyError) else None
+                    skip(item, _SKIP_REASONS.get(type(e), e.code), source_name)
                     continue
                 applied_ids.append(str(item.id))
         duration_ms = int((self._clock() - t0).total_seconds() * 1000)
