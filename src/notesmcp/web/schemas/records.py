@@ -236,4 +236,5 @@ class RecordFailuresResponse(WireModel):
 
     total: int
     truncated: bool
+    next_offset: int | None
     entries: list[RecordFailureResponse]

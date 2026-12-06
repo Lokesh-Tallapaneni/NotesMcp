@@ -55,9 +55,12 @@ async def record_failures(
     project_id: str,
     type_name: str | None = None,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
+    offset: int = 0,
 ) -> RecordFailuresResponse:
     """Recent rejected writes with their input, newest first; repeats are one entry."""
-    found = await record_history.list_failures(agg, project_id, type_name, limit=limit)
+    found = await record_history.list_failures(
+        agg, project_id, type_name, limit=limit, offset=offset
+    )
     return RecordFailuresResponse(**found)
 
 

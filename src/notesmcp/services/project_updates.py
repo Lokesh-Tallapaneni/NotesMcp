@@ -9,16 +9,21 @@ from notesmcp.core import limits
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.services._shared import require_project
+from notesmcp.services.pagination import clip_limit, clip_offset
 
 HEALTHS = ("on_track", "at_risk", "off_track")
 MAX_UPDATE_CHARS = limits.MAX_PROJECT_UPDATE_CHARS
 MAX_LIST = 200
 
 
-async def list_updates(agg: AggregatorService, project_id: str, limit: int) -> list[dict[str, Any]]:
-    """Status updates on a project, newest first."""
+async def list_updates(
+    agg: AggregatorService, project_id: str, limit: int, offset: int = 0
+) -> tuple[list[dict[str, Any]], int | None]:
+    """Status updates on a project, newest first, and where the next page starts (None if last)."""
+    size, start = clip_limit(limit, MAX_LIST), clip_offset(offset)
     await require_project(agg, project_id)
-    return await agg.cache.list_project_updates(project_id, limit=min(max(limit, 1), MAX_LIST))
+    rows = await agg.cache.list_project_updates(project_id, limit=size + 1, offset=start)
+    return rows[:size], (start + size if len(rows) > size else None)
 
 
 async def post_update(

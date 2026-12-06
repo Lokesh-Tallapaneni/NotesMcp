@@ -18,6 +18,7 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Depends, Request
 
+from notesmcp.agents.messaging import MAX_LIST_LIMIT
 from notesmcp.agents.messaging import (
     ack as msg_ack,
 )
@@ -53,6 +54,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
+from notesmcp.services.pagination import clip_limit
 from notesmcp.web.deps import (
     get_aggregator,
     get_cache_and_wake,
@@ -297,6 +299,7 @@ async def agent_list_messages(
 ) -> AgentMessagesHistoryResponse:
     """Paged history of the (you, with_prefix) thread; without with_prefix, all agents (admin)."""
     cache, _ = get_cache_and_wake(request)
+    limit = clip_limit(limit, MAX_LIST_LIMIT)
     if with_prefix is None:
         require_scope("admin")
         msgs = await msg_recent_messages(cache, limit=limit, before_message_id=before_message_id)

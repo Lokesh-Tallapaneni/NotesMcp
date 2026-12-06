@@ -7,6 +7,7 @@ from typing import Any
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.records import FieldKind, RecordTypeDef
+from notesmcp.services.pagination import clip_limit
 from notesmcp.services.record_reads import _is_reference, _Reader, record_view
 from notesmcp.services.record_types import describe_types
 
@@ -30,10 +31,10 @@ async def overview(agg: AggregatorService) -> dict[str, Any]:
 
 async def search_records(agg: AggregatorService, text: str, limit: int = 10) -> dict[str, Any]:
     """Records of every project whose text fields contain the words, a few per type."""
+    size = clip_limit(limit, 50)
     words = text.strip()
     if not words:
         return {"total": 0, "truncated": False, "rows": []}
-    size = min(max(limit, 1), 50)
     rows: list[dict[str, Any]] = []
     total = 0
     for project_id in await agg.cache.list_record_type_projects():

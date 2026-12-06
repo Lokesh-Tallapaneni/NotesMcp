@@ -27,11 +27,11 @@ DEFAULT_LIMIT: Final = 100
 MAX_LIMIT: Final = 500
 
 
-def clip_limit(limit: int) -> int:
-    """Clip an operator-supplied limit to ``MAX_LIMIT``; below 1 is a validation error."""
+def clip_limit(limit: int, maximum: int = MAX_LIMIT) -> int:
+    """Clip an operator-supplied limit to the list's ``maximum``; below 1 is a validation error."""
     if limit < 1:
         raise ValidationError(field="limit", reason="must be at least 1")
-    return min(limit, MAX_LIMIT)
+    return min(limit, maximum)
 
 
 def clip_offset(offset: int) -> int:

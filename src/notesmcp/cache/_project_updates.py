@@ -64,14 +64,14 @@ class ProjectUpdatesMixin:
             return [dict(r) async for r in cur]
 
     async def list_project_updates(
-        self, project_id: str, *, limit: int = 50
+        self, project_id: str, *, limit: int = 50, offset: int = 0
     ) -> list[dict[str, Any]]:
         """The project's updates, newest first."""
         conn = self._require_conn()
         async with conn.execute(
             "SELECT * FROM project_updates WHERE project_id = ? "
-            "ORDER BY created_at DESC, id DESC LIMIT ?",
-            (project_id, limit),
+            "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            (project_id, limit, offset),
         ) as cur:
             return [dict(r) async for r in cur]
 

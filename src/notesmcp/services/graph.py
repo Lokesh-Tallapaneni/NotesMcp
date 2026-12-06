@@ -6,12 +6,13 @@ from collections import defaultdict
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
 )
+from notesmcp.services.pagination import clip_limit
 
 
 async def graph_view(agg: AggregatorService) -> dict[str, Any]:
@@ -158,9 +159,7 @@ async def tree_level(
     "loose" ones without. ``attention`` keeps items that are overdue or waiting, or have such an
     item below them. Rows are ordered by title, then id.
     """
-    if limit < 1:
-        raise ValidationError(field="limit", reason="must be at least 1")
-    limit = min(limit, TREE_PAGE_MAX)
+    limit = clip_limit(limit, TREE_PAGE_MAX)
     offset = max(0, offset)
     now = agg.local_day.now()
     rows, _edges, graph = await agg.relationship_snapshot()

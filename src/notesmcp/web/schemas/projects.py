@@ -47,6 +47,7 @@ class ProjectUpdateResponse(WireModel):
 
 class ProjectUpdatesResponse(WireModel):
     updates: list[ProjectUpdateResponse]
+    next_offset: int | None
 
 
 class ProjectBriefResponse(WireModel):

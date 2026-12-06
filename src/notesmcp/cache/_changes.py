@@ -199,7 +199,9 @@ class ChangesMixin(CacheHost):
         else:
             block.on_commit(lambda: listener(event))
 
-    async def list_unreviewed_changes(self, *, limit: int = 100) -> list[dict[str, Any]]:
+    async def list_unreviewed_changes(
+        self, *, limit: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
         """Changes made by agents that nobody has accepted or reverted."""
         conn = self._require_conn()
         async with conn.execute(
@@ -207,8 +209,8 @@ class ChangesMixin(CacheHost):
             "FROM item_changes c LEFT JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
             f"AND c.{_NOT_TAG} "
-            "ORDER BY c.id DESC LIMIT ?",
-            (limit,),
+            "ORDER BY c.id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
         ) as cur:
             return [dict(r) async for r in cur]
 

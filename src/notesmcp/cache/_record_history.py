@@ -177,7 +177,7 @@ class RecordHistoryMixin:
         )
 
     async def list_failures(
-        self, project_id: str, type_name: str | None, *, limit: int
+        self, project_id: str, type_name: str | None, *, limit: int, offset: int = 0
     ) -> tuple[list[dict[str, Any]], int]:
         """Logged rejected writes, newest first, and the total."""
         where, params = "project_id = ?", [project_id]
@@ -189,8 +189,11 @@ class RecordHistoryMixin:
             f"SELECT COUNT(*) AS n FROM record_failures WHERE {where}", params
         ) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
-        sql = f"SELECT * FROM record_failures WHERE {where} ORDER BY last_at DESC, id DESC LIMIT ?"
-        async with conn.execute(sql, [*params, limit]) as cur:
+        sql = (
+            f"SELECT * FROM record_failures WHERE {where} "
+            "ORDER BY last_at DESC, id DESC LIMIT ? OFFSET ?"
+        )
+        async with conn.execute(sql, [*params, limit, offset]) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)

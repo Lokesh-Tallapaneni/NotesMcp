@@ -12,6 +12,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor
+from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.services.record_reads import compact_record
 from notesmcp.services.record_types import require_type
 
@@ -38,8 +39,8 @@ async def list_violations(
     offset: int = 0,
 ) -> dict[str, Any]:
     """Records that break the type's current rules, with what each one breaks."""
+    size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
-    size = min(max(limit, 1), MAX_PAGE)
     start = max(offset, 0)
     stored, total = await agg.cache.list_violations(
         handle.row["id"], rule=rule, path=path, limit=size, offset=start
@@ -131,13 +132,22 @@ async def list_failures(
     type_name: str | None = None,
     *,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """Recent rejected writes, newest first; the same mistake is one entry with a count."""
+    start = clip_offset(offset)
     rows, total = await agg.cache.list_failures(
-        project_id, type_name, limit=min(max(limit, 1), MAX_PAGE)
+        project_id, type_name, limit=clip_limit(limit, MAX_PAGE), offset=start
     )
     entries = [{key: value for key, value in row.items() if key != "signature"} for row in rows]
-    return {"total": total, "truncated": total > len(entries), "entries": entries}
+    end = start + len(entries)
+    more = total > end
+    return {
+        "total": total,
+        "truncated": more,
+        "next_offset": end if more else None,
+        "entries": entries,
+    }
 
 
 async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:

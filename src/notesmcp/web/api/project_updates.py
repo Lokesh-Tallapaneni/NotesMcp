@@ -18,10 +18,12 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("/{project_id}/updates")
-async def list_updates(agg: _Agg, project_id: str, limit: int = 50) -> ProjectUpdatesResponse:
+async def list_updates(
+    agg: _Agg, project_id: str, limit: int = 50, offset: int = 0
+) -> ProjectUpdatesResponse:
     """Status updates on a project, newest first."""
-    found = await service.list_updates(agg, project_id, limit)
-    return ProjectUpdatesResponse.model_validate({"updates": found})
+    found, next_offset = await service.list_updates(agg, project_id, limit, offset)
+    return ProjectUpdatesResponse.model_validate({"updates": found, "next_offset": next_offset})
 
 
 @router.post("/{project_id}/updates", dependencies=[needs_scope("write")])

@@ -24,9 +24,9 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("/changes")
-async def list_changes(agg: _Agg, limit: int = 100) -> InboxChangesResponse:
+async def list_changes(agg: _Agg, limit: int = 100, offset: int = 0) -> InboxChangesResponse:
     """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
-    return InboxChangesResponse(**await service.unreviewed_changes(agg, limit))
+    return InboxChangesResponse(**await service.unreviewed_changes(agg, limit, offset))
 
 
 @activity_router.get("/feed")

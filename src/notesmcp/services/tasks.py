@@ -18,6 +18,7 @@ from notesmcp.services._shared import (
     task_row,
     task_status,
 )
+from notesmcp.services.pagination import clip_limit
 
 MAX_STATUS_IDS = 100
 MAX_QUERY_LEN = 200
@@ -39,9 +40,7 @@ async def tasks_view(
     ``total`` counts every matching task and ``next_offset`` is where the next page starts (None on
     the last page), so a client can read past the per-page cap of ``TASKS_PAGE_MAX``.
     """
-    if limit < 1:
-        raise ValidationError(field="limit", reason="must be at least 1")
-    limit = min(limit, TASKS_PAGE_MAX)
+    limit = clip_limit(limit, TASKS_PAGE_MAX)
     offset = max(0, offset)
     now = agg.local_day.now()
     filters: dict[str, Any] = {

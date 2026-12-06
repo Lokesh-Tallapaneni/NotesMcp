@@ -40,6 +40,7 @@ class InboxChangeResponse(ChangeEntryResponse):
 
 class InboxChangesResponse(WireModel):
     count: int
+    next_offset: int | None
     changes: list[InboxChangeResponse]
     # Project and parent ids a diff mentions, to the name to show.
     names: dict[str, str]
