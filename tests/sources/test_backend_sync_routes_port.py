@@ -22,7 +22,7 @@ from notesmcp.core.errors import NotConfiguredError, NotFoundError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.github import GitHubSource
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion import NotionSource
 from notesmcp.sources.todoist import TodoistSource
 from notesmcp.web.api.sources import get_source

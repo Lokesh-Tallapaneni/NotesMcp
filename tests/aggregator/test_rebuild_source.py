@@ -12,7 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 
 
 @pytest_asyncio.fixture

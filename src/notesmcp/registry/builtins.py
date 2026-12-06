@@ -18,15 +18,10 @@ from notesmcp.registry.spec import (
     SyncPolicy,
     WebhookSpec,
 )
+from notesmcp.sources.local.spec import LOCAL_SPEC
 
 
 # Loaders import inside the body so reading a spec stays import-light.
-def load_local() -> type[ProviderClass]:
-    from notesmcp.sources.local import LocalSource
-
-    return LocalSource
-
-
 def load_github() -> type[ProviderClass]:
     from notesmcp.sources.github import GitHubSource
 
@@ -80,16 +75,6 @@ _REMOTE_EDITS = frozenset(
         Capability.COMMENT_READ,
         Capability.REMOTE_SEARCH,
     }
-)
-
-LOCAL_SPEC = ProviderSpec(
-    order=0,
-    name="local",
-    title="Local notes",
-    display=Display(short_code="MD"),
-    credentials=CredentialSchema(source="local", title="Local notes", fields=()),
-    load_source=load_local,
-    sync=SyncPolicy(stale_secs=0, ratelimit_floor=0),
 )
 
 GITHUB_SPEC = ProviderSpec(

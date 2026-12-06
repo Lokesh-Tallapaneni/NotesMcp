@@ -18,7 +18,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, ScopeError, acting_as
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.github import GitHubSource
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion import NotionSource
 from notesmcp.web.app import create_app
 

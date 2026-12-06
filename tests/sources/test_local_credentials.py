@@ -6,7 +6,7 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 
 
 def test_local_has_empty_schema() -> None:

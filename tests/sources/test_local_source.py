@@ -4,7 +4,7 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.providers.contract import SyncResult
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 
 
 @pytest.fixture

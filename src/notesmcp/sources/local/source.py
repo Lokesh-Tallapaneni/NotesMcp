@@ -14,7 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
-from notesmcp.registry.builtins import LOCAL_SPEC
+from notesmcp.sources.local.spec import LOCAL_SPEC
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

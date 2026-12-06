@@ -1,9 +1,9 @@
 """Guards for the provider registry package (registry-architecture-plan.md, phases 1 and 2A).
 
 At module level ``notesmcp.registry`` may import only the standard library,
-``notesmcp.credentials.schema``, ``notesmcp.core.errors`` and itself, so specs load without httpx,
-dateparser (about 140 ms) or any provider module. Typed loaders import their provider class
-inside the function body.
+``notesmcp.credentials.schema``, ``notesmcp.core.errors``, itself and providers' ``spec`` modules,
+so specs load without httpx, dateparser (about 140 ms) or any provider code. Typed loaders
+import their provider class inside the function body.
 """
 
 from __future__ import annotations
@@ -23,10 +23,16 @@ import notesmcp.registry
 from notesmcp.registry import lookup
 lookup.specs()
 lookup.catalog()
+# A provider's spec module and its (empty) folder package are light; nothing else of it is.
+def provider_code(m):
+    if not m.startswith("notesmcp.sources"):
+        return False
+    return not (m.endswith(".spec") or hasattr(sys.modules[m], "__path__"))
 heavy = sorted(
     m for m in sys.modules
     if m in ("httpx", "dateparser", "notesmcp.core.dates")
-    or m.startswith(("httpx.", "dateparser.", "notesmcp.sources", "notesmcp.adapters"))
+    or m.startswith(("httpx.", "dateparser.", "notesmcp.adapters"))
+    or provider_code(m)
 )
 print(heavy)
 sys.exit(1 if heavy else 0)
@@ -52,6 +58,8 @@ def _module_level_imports(tree: ast.Module) -> set[str]:
 def _is_allowed(module: str) -> bool:
     if module.split(".", 1)[0] in sys.stdlib_module_names:
         return True
+    if module.startswith("notesmcp.sources.") and module.endswith(".spec"):
+        return True  # a provider's spec module, itself held light by test_provider_folders.py
     return any(module == ok or module.startswith(ok + ".") for ok in ALLOWED_FIRST_PARTY)
 
 
@@ -87,7 +95,7 @@ def test_the_guard_ignores_function_body_imports_only() -> None:
         "import json\n"
         "if True:\n    import httpx\n"
         "class C:\n    import yaml\n"
-        "def load():\n    from notesmcp.sources.local import LocalSource\n"
+        "def load():\n    from notesmcp.sources.local.source import LocalSource\n"
     )
     assert _module_level_imports(tree) == {"json", "httpx", "yaml"}
 

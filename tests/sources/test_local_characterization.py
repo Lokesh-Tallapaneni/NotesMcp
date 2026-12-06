@@ -19,7 +19,7 @@ from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id, new_project_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 
 
 @pytest.fixture

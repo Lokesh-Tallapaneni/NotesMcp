@@ -14,7 +14,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.local import LocalSource
+from notesmcp.sources.local.source import LocalSource
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 

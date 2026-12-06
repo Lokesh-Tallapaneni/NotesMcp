@@ -165,7 +165,7 @@ async def test_a_source_that_cannot_be_built_does_not_stop_the_others(tmp_path: 
 @pytest.mark.asyncio
 async def test_the_local_source_failing_to_build_still_stops_startup(tmp_path: Path) -> None:
     cache, store, settings = await _setup(tmp_path)
-    from notesmcp.sources.local import LocalSource
+    from notesmcp.sources.local.source import LocalSource
 
     async def broken(**kwargs: object) -> None:
         raise ConfigError("local store unreadable")
