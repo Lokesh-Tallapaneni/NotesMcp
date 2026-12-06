@@ -74,6 +74,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- Web: reminders treat a date-only due (midnight on the server's clock) as a day and show the due time on the server's clock, so a browser in another zone no longer gets a reminder for every dated task (UI-013).
+- Web: creating a note from the `[[` picker on the item page reports a failure as a toast instead of throwing with the picker left open (UI-012).
 - Security: the agent push WebSocket now applies the Settings IP and origin allowlists (it never passed the HTTP gate) (SEC-007).
 - Security: `NOTESMCP_ALLOW_UNAUTHENTICATED_API=1` lets keyless callers act as a reviewed write agent, not admin, and logs each new caller address (SEC-008).
 - Security: an `X-Forwarded-For` host name such as `localhost` or `testclient` is no longer treated as loopback; only a loopback IP literal is (SEC-010).
