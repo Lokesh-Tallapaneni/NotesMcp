@@ -124,7 +124,7 @@ def overlays_for(op: str) -> tuple[str, ...]:
 
 async def _overlay_value(cache: UnifiedCache, item_id: str, field: str) -> Any:
     if field == "pinned":
-        return item_id in await cache.get_pinned_times()
+        return item_id in await cache.get_pinned_times_by_ids([item_id])
     if field == "priority":
         return (await cache.get_priorities([item_id])).get(item_id)
     if field == "plan":

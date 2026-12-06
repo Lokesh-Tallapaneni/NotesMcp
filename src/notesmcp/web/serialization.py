@@ -62,13 +62,13 @@ def serialize_item(
     item: Item,
     *,
     compact: bool = False,
-    tag_names: Mapping[str, str] | None = None,
+    tag_names: Sequence[str] | None = None,
     pinned_at: str | None = None,
 ) -> ItemResponse:
     """Wire shape of an item; ``compact`` cuts the body to a short preview for list results.
 
-    ``tag_names`` maps tag id to name; when given, the response also carries ``tag_names`` (sorted),
-    so a list does not need a second call to show an item's tags. ``pinned`` and ``pinned_at`` come
+    ``tag_names`` are this item's tag names; when given, the response carries them (sorted), so a
+    list does not need a second call to show an item's tags. ``pinned`` and ``pinned_at`` come
     from one lookup per response (``services.pins.pinned_among``), not from the item.
     """
     cut = compact and len(item.body) > COMPACT_BODY_CHARS
@@ -92,11 +92,7 @@ def serialize_item(
         assignee=item.assignee,
         pinned=pinned_at is not None,
         pinned_at=pinned_at,
-        tag_names=(
-            sorted(tag_names[t] for t in map(str, item.tag_ids) if t in tag_names)
-            if tag_names is not None
-            else None
-        ),
+        tag_names=sorted(tag_names) if tag_names is not None else None,
     )
 
 
@@ -104,12 +100,15 @@ async def serialize_rows(
     svc: WriteService, items: Sequence[Item], compact: bool = False
 ) -> list[ItemResponse]:
     """Item rows with their tag names and pins, read once for the whole list."""
-    from notesmcp.services.pins import pinned_among
+    from notesmcp.services.pins import pinned_among, tag_names_among
 
-    names = {str(t.id): t.name for t in await svc.list_tags()}
-    pinned = await pinned_among(svc, [str(i.id) for i in items])
+    ids = [str(i.id) for i in items]
+    names = await tag_names_among(svc, ids)
+    pinned = await pinned_among(svc, ids)
     return [
-        serialize_item(i, compact=compact, tag_names=names, pinned_at=pinned.get(str(i.id)))
+        serialize_item(
+            i, compact=compact, tag_names=names.get(str(i.id), []), pinned_at=pinned.get(str(i.id))
+        )
         for i in items
     ]
 
