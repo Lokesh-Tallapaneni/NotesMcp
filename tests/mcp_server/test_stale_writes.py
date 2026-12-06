@@ -49,7 +49,7 @@ async def test_a_stale_write_is_a_409_with_the_current_value(
     server = await make_server(await make_service())
     item_id, old, current = await _stale_item(server)
     is_error, payload = await _raw(server, tool, item_id=item_id, expected_updated_at=old, **extra)
-    assert is_error and payload["code"] == "conflict"
+    assert is_error and payload["code"] == "stale_write"
     assert payload["details"]["current_updated_at"] == current
 
 
@@ -129,5 +129,5 @@ async def test_a_stale_local_assignee_is_a_409_with_the_current_value() -> None:
     is_error, payload = await _raw(
         server, "update_item", item_id=item_id, assignee="bob", expected_updated_at=old
     )
-    assert is_error and payload["code"] == "conflict"
+    assert is_error and payload["code"] == "stale_write"
     assert payload["details"]["current_updated_at"] == current

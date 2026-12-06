@@ -66,6 +66,8 @@ class AlreadyReviewedError(ConflictError):
 class StaleWriteError(ConflictError):
     """The item changed since the caller read it (``expected_updated_at`` no longer matches)."""
 
+    code: ClassVar[str] = "stale_write"
+
     def __init__(self, *, item_id: str, current_updated_at: str | None) -> None:
         self.item_id = item_id
         self.current_updated_at = current_updated_at
@@ -95,6 +97,8 @@ class ValidationError(NotesMCPError):
 
 class RecordValidationError(ValidationError):
     """A record or record type broke its rules; ``errors`` holds every problem found."""
+
+    code: ClassVar[str] = "record_invalid"
 
     def __init__(self, errors: Sequence[Mapping[str, Any]]) -> None:
         self.errors: tuple[dict[str, Any], ...] = tuple(dict(e) for e in errors)

@@ -171,24 +171,19 @@ def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatc
     assert "secret123" not in sink.getvalue()
 
 
-_OLD_ADAPTER_LOGGERS = {
-    *(f"notesmcp.adapters.{n}" for n in ("github", "notion", "azure", "todoist")),
-    *(f"notesmcp.adapters.{n}" for n in ("dropbox", "s3", "gdrive")),
-    "notesmcp.adapters.postgres",
-    "notesmcp.adapters.blob",
-}
+ADAPTER_MODULES = ["notesmcp.adapters.github", "notesmcp.adapters.blob.s3_store", "httpx"]
 
 
-def test_adapter_loggers_come_from_the_registry() -> None:
-    from notesmcp.logging_setup import adapter_logger_names
+@pytest.mark.parametrize("name", ADAPTER_MODULES)
+def test_adapter_loggers_are_quieted_above_debug(name: str) -> None:
+    configure_logging(level="INFO", fmt="text")
+    assert logging.getLogger(name).getEffectiveLevel() == logging.WARNING
 
-    assert set(adapter_logger_names()) == _OLD_ADAPTER_LOGGERS
 
-
-@pytest.mark.parametrize("name", sorted(_OLD_ADAPTER_LOGGERS))
-def test_adapter_loggers_are_quieted_to_warning(name: str) -> None:
+@pytest.mark.parametrize("name", ADAPTER_MODULES)
+def test_debug_reaches_the_adapters(name: str) -> None:
     configure_logging(level="DEBUG", fmt="text")
-    assert logging.getLogger(name).level == logging.WARNING
+    assert logging.getLogger(name).getEffectiveLevel() == logging.DEBUG
 
 
 def test_logging_setup_does_not_name_sources() -> None:

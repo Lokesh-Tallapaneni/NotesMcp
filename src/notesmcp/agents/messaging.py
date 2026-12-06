@@ -9,7 +9,8 @@ caller (the operation handler) maps an API-key prefix from
 Conversation model: every unordered ``(A, B)`` prefix pair shares one
 thread. Each ``recv`` SELECT filters by ``to_prefix = me`` (and optionally
 ``from_prefix``); cursor is the message ULID so callers loop with
-``after = last_msg.id``.
+``after = last_msg.id``. Pages follow insertion order (rowid), which holds across processes
+sharing the database; ULID order alone holds only within one process.
 
 Body cap: 64 KiB. wait_secs cap: 60 s (clamped + WARNING log).
 """
@@ -327,11 +328,16 @@ async def _select_inbox(
         sql.append("AND from_prefix = ?")
         params.append(from_prefix)
     if after_message_id is not None:
-        sql.append("AND id > ?")
-        params.append(after_message_id)
+        # Insertion order (rowid, taken under the write lock) holds across processes; a ULID minted
+        # by another process in the same millisecond can sort below a cursor already read.
+        sql.append(
+            "AND (rowid > (SELECT rowid FROM agent_messages WHERE id = ?) "
+            "OR (NOT EXISTS (SELECT 1 FROM agent_messages WHERE id = ?) AND id > ?))"
+        )
+        params.extend([after_message_id] * 3)
     else:
         sql.append("AND acked_at IS NULL")  # without a cursor, only what is still to be handled
-    sql.append("ORDER BY id ASC LIMIT ?")
+    sql.append("ORDER BY rowid ASC LIMIT ?")
     params.append(limit)
     async with (
         cache.connect() as conn,

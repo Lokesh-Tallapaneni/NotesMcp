@@ -337,7 +337,9 @@ Every error has one shape, `{"code", "message", "details"}`:
 |---|---|---|
 | `not_found` | 404 | no such item, project or message |
 | `validation` | 422 | bad input, including an unknown or missing argument; `details` names the field |
-| `conflict` | 409 | the item changed since you read it (`expected_updated_at`; `details.current_updated_at` is the value to re-read against) or a uniqueness rule |
+| `record_invalid` | 422 | a record or record type broke its rules; `details.errors` lists every problem as `{path, rule, expected, received, options}` |
+| `stale_write` | 409 | the item changed since you read it (`expected_updated_at`); `details.current_updated_at` is the value to re-read against, then retry |
+| `conflict` | 409 | a uniqueness rule (for example a duplicate name) or a revert the item has moved past: pick another value or act by hand rather than retrying |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
 | `read_only` | 400 | the item lives in a source that does not allow this write |

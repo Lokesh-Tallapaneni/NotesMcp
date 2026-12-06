@@ -133,18 +133,7 @@ def stop_background_logging() -> None:
         _listener = None
 
 
-def adapter_logger_names() -> tuple[str, ...]:
-    """Adapter loggers kept at WARNING or above: every remote provider and family, and Postgres."""
-    from notesmcp.core.models import LOCAL_SOURCE
-    from notesmcp.registry import lookup
-
-    groups = dict.fromkeys(
-        group
-        for name in lookup.names()
-        if name != LOCAL_SOURCE
-        for group in (name, lookup.family(name))
-    )
-    return (*(f"notesmcp.adapters.{g}" for g in groups), "notesmcp.adapters.postgres")
+QUIET_LOGGERS = ("notesmcp.adapters", "psycopg", "httpx", "httpcore")
 
 
 def configure_logging(
@@ -178,12 +167,10 @@ def configure_logging(
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler
-    quiet_loggers = (
-        *adapter_logger_names(),
-        "psycopg",
-        "psycopg.pool",
-        "httpx",
-        "httpcore",
-    )
-    for name in quiet_loggers:
-        logging.getLogger(name).setLevel(max(logging.WARNING, logging.getLevelName(level)))
+    # Chatty HTTP and database loggers stay at WARNING unless DEBUG is asked for; the parent
+    # covers every adapter module, so a new provider needs no entry here.
+    wanted = logging.getLevelName(level)
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(
+            logging.NOTSET if wanted <= logging.DEBUG else max(logging.WARNING, wanted)
+        )

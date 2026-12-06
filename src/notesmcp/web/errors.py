@@ -4,7 +4,7 @@ import logging
 import re
 from typing import Any
 
-from veloce import JSONResponse, Request, Response, Veloce
+from veloce import HTTPException, JSONResponse, Request, Response, Veloce, http_exception_handler
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
 from notesmcp.core.errors import NotesMCPError
@@ -92,6 +92,19 @@ def register_error_handlers(app: Veloce) -> None:
         if cls.status >= 500:
             logger.error("domain_error", extra={"code": cls.code, "details": exc.details()})
         return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
+
+    # The framework's own answers (unknown route, wrong method) keep their status and body.
+    app.exception_handler(HTTPException)(http_exception_handler)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+        # The documented error shape even for a bug; the cause is logged, never sent.
+        rid = request.state.get("request_id")
+        logger.exception("unhandled_error", extra={"path": request.url.path, "request_id": rid})
+        return JSONResponse(
+            _payload("internal", "internal error", {"request_id": str(rid) if rid else None}),
+            status_code=500,
+        )
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:

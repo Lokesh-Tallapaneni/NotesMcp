@@ -125,7 +125,7 @@ async def test_a_stale_state_edit_is_a_409_with_the_current_value(fields: dict[s
     is_error, payload = await _raw(
         server, "update_item", item_id=task["id"], expected_updated_at=old, **fields
     )
-    assert is_error and payload["code"] == "conflict"
+    assert is_error and payload["code"] == "stale_write"
     assert payload["details"]["current_updated_at"] == edited["updated_at"]
 
 
