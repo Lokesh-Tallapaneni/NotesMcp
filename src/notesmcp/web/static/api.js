@@ -19,19 +19,19 @@
       }).join("&");
   }
   function withQuery(path, params) { var q = params ? query(params) : ""; return get(path + (q ? "?" + q : "")); }
-  // every row of an offset-paged list, so a picker never silently stops at the page size
-  function allPages(path, key, params, size) {
-    var rows = [];
-    function page(offset) {
-      return withQuery(path, Object.assign({}, params, { limit: size || null, offset: offset })).then(function (r) {
-        rows = rows.concat(r[key]);
-        if (r.next_offset) return page(r.next_offset);
-        var all = { truncated: false, total: rows.length, next_offset: null };
-        all[key] = rows;
-        return all;
+  // every row of a list, following next_cursor, so a picker never silently stops at the page size;
+  // the answer is the first page's with all the rows in ``items``
+  function allPages(path, params, size) {
+    var rows = [], first = null;
+    function page(cursor) {
+      return withQuery(path, Object.assign({}, params, { limit: size || null, cursor: cursor })).then(function (r) {
+        first = first || r;
+        rows = rows.concat(r.items);
+        if (r.next_cursor) return page(r.next_cursor);
+        return Object.assign({}, first, { items: rows, next_cursor: null, total: rows.length });
       });
     }
-    return page(0);
+    return page(null);
   }
   function editItem(id, fields) { return send("PATCH", "/items/" + enc(id), fields); }
 
@@ -39,8 +39,8 @@
     agents: {
       rules: function () { return get("/agents/rules"); },
       setRule: function (rule, enabled) { return post("/agents/rules", { rule: rule, enabled: enabled }); },
-      list: function () { return get("/agents/list"); },
-      connectedKeys: function () { return get("/agents/connected-keys"); },
+      list: function () { return allPages("/agents/list", {}, 500); },
+      connectedKeys: function () { return allPages("/agents/connected-keys", {}, 500); },
       messages: function (limit) { return get("/agents/messages?limit=" + limit); },
       broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
     },
@@ -49,7 +49,7 @@
       remove: function (ids) { return send("DELETE", "/archive/items?" + query({ ids: ids })); }
     },
     attachments: {
-      forItem: function (itemId) { return get("/items/" + enc(itemId) + "/attachments"); },
+      forItem: function (itemId) { return allPages("/items/" + enc(itemId) + "/attachments", {}, 500); },
       upload: function (itemId, body, onProgress) { return NM.upload(P + "/items/" + enc(itemId) + "/attachments", body, onProgress); },
       remove: function (id) { return send("DELETE", "/attachments/" + enc(id)); }
     },
@@ -65,17 +65,17 @@
       clusters: function () { return get("/graph?clusters=1"); }
     },
     inbox: {
-      changes: function (offset) { return get("/inbox/changes" + (offset ? "?offset=" + enc(offset) : "")); },
+      changes: function (cursor) { return withQuery("/inbox/changes", { cursor: cursor }); },
       accept: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/revert", {}); },
-      activity: function (limit, offset) { return get("/activity/feed?limit=" + limit + (offset === undefined ? "" : "&offset=" + offset)); }
+      activity: function (limit, cursor) { return withQuery("/activity/feed", { limit: limit, cursor: cursor }); }
     },
     items: {
       get: function (id) { return get("/items/" + enc(id)); },
       view: function (id) { return get("/items/" + enc(id) + "/view"); },
       create: function (body) { return post("/items", body); },
       edit: editItem,
-      history: function (id, limit) { return get("/items/" + enc(id) + "/history?limit=" + limit); },
+      history: function (id, limit, cursor) { return withQuery("/items/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
       addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
       relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
@@ -102,7 +102,7 @@
     },
     projects: {
       list: function (params) { return withQuery("/projects", params); },
-      all: function (params) { return allPages("/projects", "projects", params, 500); },
+      all: function (params) { return allPages("/projects", params, 500); },
       manage: function (body) { return post("/projects/manage", body); },
       unarchive: function (projectId) { return post("/projects/unarchive", { project_id: projectId }); },
       view: function (projectId) { return get("/projects/" + enc(projectId) + "/view"); },
@@ -131,7 +131,7 @@
       get: function (id) { return get("/records/" + enc(id)); },
       archive: function (id, archived) { return post("/records/manage", { action: archived ? "archive" : "restore", record_id: id }); },
       remove: function (id) { return post("/records/manage", { action: "delete", record_id: id }); },
-      search: function (text, limit) { return get("/record-search?q=" + enc(text) + "&limit=" + limit); }
+      search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
       list: function () { return get("/saved-views"); },
@@ -146,7 +146,7 @@
       saveSecurity: function (body) { return send("PUT", "/settings/security", body); },
       signInPassword: function () { return get("/settings/sign-in-password"); },
       setSignInPassword: function (body) { return send("PUT", "/settings/sign-in-password", body); },
-      apiKeys: function () { return get("/settings/api-keys"); },
+      apiKeys: function () { return allPages("/settings/api-keys", {}, 500); },
       mintApiKey: function (body) { return post("/settings/api-keys", body); },
       revokeApiKey: function (prefix) { return send("DELETE", "/settings/api-keys/" + enc(prefix)); },
       revokeSessions: function () { return send("DELETE", "/settings/sessions"); },
@@ -165,7 +165,7 @@
     },
     tags: {
       list: function (params) { return withQuery("/tags", params); },
-      all: function (params) { return allPages("/tags", "tags", params); },
+      all: function (params) { return allPages("/tags", params, 500); },
       create: function (name) { return post("/tags/manage", { action: "create", name: name }); },
       manage: function (body) { return post("/tags/manage", body); }
     },

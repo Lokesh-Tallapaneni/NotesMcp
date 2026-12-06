@@ -25,10 +25,25 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("/versions")
-async def record_versions(agg: _Agg, project_id: str, type_name: str) -> RecordVersionsResponse:
-    """Every saved version of a record type, newest first, with its one-sentence summary."""
-    found = await record_history.list_versions(agg, project_id, type_name)
-    return RecordVersionsResponse.model_validate({"versions": found})
+async def record_versions(
+    agg: _Agg,
+    project_id: str,
+    type_name: str,
+    limit: int = limits.RECORD_DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> RecordVersionsResponse:
+    """Saved versions of a record type, newest first, with their one-sentence summaries."""
+    page = await record_history.list_versions(
+        agg, project_id, type_name, limit=limit, cursor=cursor
+    )
+    return RecordVersionsResponse.model_validate(
+        {
+            "items": page.window,
+            "next_cursor": page.next_cursor,
+            "limit": page.limit,
+            "total": page.total,
+        }
+    )
 
 
 @router.get("/violations")
@@ -39,11 +54,11 @@ async def record_violations(
     rule: str | None = None,
     path: str | None = None,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
-    offset: int = 0,
+    cursor: str | None = None,
 ) -> RecordViolationsResponse:
     """Records that break the type's current rules, with what each one breaks."""
     found = await record_history.list_violations(
-        agg, project_id, type_name, rule=rule, path=path, limit=limit, offset=offset
+        agg, project_id, type_name, rule=rule, path=path, limit=limit, cursor=cursor
     )
     return RecordViolationsResponse(**found)
 
@@ -54,11 +69,11 @@ async def record_failures(
     project_id: str,
     type_name: str | None = None,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
-    offset: int = 0,
+    cursor: str | None = None,
 ) -> RecordFailuresResponse:
     """Recent rejected writes with their input, newest first; repeats are one entry."""
     found = await record_history.list_failures(
-        agg, project_id, type_name, limit=limit, offset=offset
+        agg, project_id, type_name, limit=limit, cursor=cursor
     )
     return RecordFailuresResponse(**found)
 

@@ -66,14 +66,15 @@ class ProjectUpdatesMixin(CacheHost):
             return [dict(r) async for r in cur]
 
     async def list_project_updates(
-        self, project_id: str, *, limit: int = 50, offset: int = 0
+        self, project_id: str, *, limit: int = 50, before: tuple[str, str] | None = None
     ) -> list[dict[str, Any]]:
-        """The project's updates, newest first."""
+        """The project's updates, newest first; below ``(created_at, id)`` when given."""
         conn = self._require_conn()
+        below, params = ("AND (created_at, id) < (?, ?) ", list(before)) if before else ("", [])
         async with conn.execute(
-            "SELECT * FROM project_updates WHERE project_id = ? "
-            "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
-            (project_id, limit, offset),
+            f"SELECT * FROM project_updates WHERE project_id = ? {below}"
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (project_id, *params, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

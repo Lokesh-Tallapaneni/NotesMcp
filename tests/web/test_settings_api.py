@@ -40,7 +40,7 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
         "/api/v1/settings/api-keys", json={"label": "laptop", "scope": "read", "expires_days": 7}
     ).json()
     assert minted["token"].startswith("nmcp_")
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    keys = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert [(k["label"], k["scope"], k["revoked_at"]) for k in keys] == [("laptop", "read", None)]
     assert "token" not in keys[0]
     assert (
@@ -49,7 +49,7 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
         ).status_code
         == 204
     )
-    assert authed_client.get("/api/v1/settings/api-keys").json()["keys"][0]["revoked_at"]
+    assert authed_client.get("/api/v1/settings/api-keys").json()["items"][0]["revoked_at"]
 
 
 @pytest.mark.parametrize(
@@ -70,13 +70,13 @@ def test_api_key_mint_rejects_bad_input(authed_client: TestClient, body: dict) -
 def test_api_key_mint_records_the_kind(authed_client: TestClient, kind: str) -> None:
     minted = authed_client.post("/api/v1/settings/api-keys", json={"label": "k", "kind": kind})
     assert minted.status_code == 201 and minted.json()["kind"] == kind
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert key["kind"] == kind
 
 
 def test_api_key_kind_defaults_to_agent(authed_client: TestClient) -> None:
     authed_client.post("/api/v1/settings/api-keys", json={"label": "k"})
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert key["kind"] == "agent"
 
 
@@ -85,14 +85,14 @@ def test_the_json_key_form_mints_a_person_key_and_lists_its_kind(authed_client: 
         "/api/v1/settings/api-keys", json={"label": "my-phone", "scope": "write", "kind": "person"}
     )
     assert r.status_code == 201
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert (key["label"], key["kind"]) == ("my-phone", "person")
 
 
 def test_the_json_key_form_rejects_an_unknown_kind(authed_client: TestClient) -> None:
     r = authed_client.post("/api/v1/settings/api-keys", json={"label": "x", "kind": "robot"})
     assert r.status_code in (400, 422)
-    assert authed_client.get("/api/v1/settings/api-keys").json()["keys"] == []
+    assert authed_client.get("/api/v1/settings/api-keys").json()["items"] == []
 
 
 def test_the_old_settings_pages_send_you_to_the_settings_shell(authed_client: TestClient) -> None:
@@ -305,7 +305,7 @@ def test_an_admin_key_may_revoke_a_key_without_a_session(client: TestClient) -> 
     )
     assert r.status_code == 204
     listed = client.get("/api/v1/settings/api-keys", headers=_bearer(client, "admin")).json()
-    (row,) = [k for k in listed["keys"] if k["prefix"] == victim.prefix]
+    (row,) = [k for k in listed["items"] if k["prefix"] == victim.prefix]
     assert row["revoked_at"]
 
 

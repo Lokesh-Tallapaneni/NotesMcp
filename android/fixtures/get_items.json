@@ -37,8 +37,7 @@
       "body_truncated": false
     }
   ],
-  "truncated": false,
   "total": 2,
-  "next_offset": null,
-  "next_cursor": null
+  "next_cursor": null,
+  "limit": 100
 }

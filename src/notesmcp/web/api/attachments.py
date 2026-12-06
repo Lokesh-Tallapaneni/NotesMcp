@@ -11,6 +11,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.paths import attachment_file_url
 from notesmcp.security.scope import current_actor
 from notesmcp.services import attachments as service
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -27,10 +28,21 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @items_router.get("/{item_id}/attachments")
-async def list_item_attachments(agg: _Agg, item_id: str) -> AttachmentsListResponse:
+async def list_item_attachments(
+    agg: _Agg, item_id: str, limit: int = 100, cursor: str | None = None
+) -> AttachmentsListResponse:
     """The files attached to an item, with the URL each is served from."""
+    size = clip_limit(limit)
     found = await service.list_for_item(agg, item_id)
-    return AttachmentsListResponse.model_validate({"attachments": found})
+    page = paged_window(found, cursor, size, query_fingerprint("attachments", item_id))
+    return AttachmentsListResponse.model_validate(
+        {
+            "items": page.window,
+            "next_cursor": page.next_cursor,
+            "limit": page.limit,
+            "total": page.total,
+        }
+    )
 
 
 @items_router.post("/{item_id}/attachments", dependencies=[needs_scope("write")])

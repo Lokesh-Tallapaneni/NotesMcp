@@ -19,7 +19,12 @@ from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_view
-from notesmcp.services.pagination import clip_limit
+from notesmcp.services.pagination import (
+    clip_limit,
+    keyset_page,
+    query_fingerprint,
+    read_after_id,
+)
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -119,12 +124,18 @@ async def item_history(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     limit: int = 50,
+    cursor: str | None = None,
 ) -> ItemHistoryResponse:
-    """The change log of one item."""
-    rows = await agg.item_history(as_item_id(item_id), limit=clip_limit(limit))
+    """The change log of one item, newest first; changes made between pages are never repeated."""
+    size, query = clip_limit(limit), query_fingerprint("item_history", item_id)
+    before_id = read_after_id(cursor, query)
+    found = await agg.item_history(as_item_id(item_id), limit=size + 1, before_id=before_id)
+    page = keyset_page(found, size, query, lambda r: int(r["id"]))
     return ItemHistoryResponse(
         item_id=item_id,
-        changes=[
+        next_cursor=page.next_cursor,
+        limit=page.limit,
+        items=[
             ItemChangeResponse(
                 op=str(r["op"]),
                 actor=str(r["actor_label"]),
@@ -136,17 +147,20 @@ async def item_history(
                 is_agent=bool(r.get("by_agent")),
                 actor_kind=actor_kind(r),
             )
-            for r in rows
+            for r in page.window
         ],
     )
+
+
+MAX_COMMENTS = 100  # every provider's comment read stops here
 
 
 @router.get(
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "A synced item's comment thread from its provider, oldest first. Local items have "
-        "none (empty list)."
+        "A synced item's newest comments from its provider (at most 100), oldest first. "
+        "Local items have none (empty list)."
     ),
 )
 async def get_comments(
@@ -154,13 +168,16 @@ async def get_comments(
     item_id: str,
     limit: int = 50,
 ) -> CommentsResponse:
-    """The remote comment thread for one item."""
-    found = await agg.comments(as_item_id(item_id), limit=clip_limit(limit))
+    """The newest ``limit`` comments of one item; providers give no older pages."""
+    size = clip_limit(limit, MAX_COMMENTS)
+    found = await agg.comments(as_item_id(item_id), limit=size)
     view = await agg.get_item(as_item_id(item_id))
     return CommentsResponse(
         item_id=item_id,
         source=view.item.source,
-        comments=[
+        next_cursor=None,
+        limit=size,
+        items=[
             CommentResponse(author=c.author, body=c.body, created_at=c.created_at) for c in found
         ],
     )

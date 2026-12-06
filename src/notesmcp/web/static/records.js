@@ -89,7 +89,7 @@
   function showTypes() {
     titleEl.textContent = "Records";
     Promise.all([NM.server.records.overview(), NM.server.projects.all({ include_archived: false })]).then(function (r) {
-      var projects = r[0].projects, all = r[1].projects;
+      var projects = r[0].projects, all = r[1].items;
       var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
       sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "Nothing here yet";
       var pick = '<select class="field" id="new-type-project" aria-label="Project for a new type">' + NM.projectOptions(all, projects.length ? projects[0].id : "") + "</select>";
@@ -127,7 +127,7 @@
     var mine = ++tab.seq;
     NM.server.records.find({ project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null }).then(function (r) {
       if (mine !== tab.seq) return;
-      tab.rows = reset ? r.rows : tab.rows.concat(r.rows);
+      tab.rows = reset ? r.items : tab.rows.concat(r.items);
       tab.next = r.next_cursor;
       tab.total = r.total;
       paintTable(null);
@@ -163,7 +163,7 @@
     if (!box.hidden && box.innerHTML) { box.hidden = true; return; }
     NM.server.recordHistory.violations({ project_id: projectId, type_name: tab.def.name, limit: 25 }).then(function (r) {
       box.hidden = false;
-      box.innerHTML = '<div class="u-pad-16">' + r.rows.map(function (row) {
+      box.innerHTML = '<div class="u-pad-16">' + r.items.map(function (row) {
         return "<div><a href=\"" + recordUrl(row.id) + '">' + esc(rowTitle(row.summary)) + '</a><div class="meta">' + row.errors.map(function (e) { return esc(say(e)) + (e.received !== null && e.received !== undefined ? " (now " + esc(String(e.received)) + ")" : ""); }).join(" ") + "</div></div>";
       }).join("") + "</div>";
     }).catch(fail);
@@ -280,7 +280,7 @@
     NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8 }).then(function (r) {
       if (mine !== form.refSeq) return;
       var menu = dlg.querySelector('[data-ref-menu="' + name + '"]');
-      menu.innerHTML = r.rows.length ? r.rows.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';
+      menu.innerHTML = r.items.length ? r.items.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';
       menu.hidden = false;
     }).catch(fail);
   }
@@ -416,7 +416,7 @@
 
   function loadHistory() {
     NM.server.recordHistory.versions({ project_id: projectId, type_name: schema.def.name }).then(function (r) {
-      $("schema-history").innerHTML = r.versions.map(function (v) { return "<li>Version " + v.version + " · " + esc(v.summary) + ' <span class="meta">' + esc(v.author) + "</span></li>"; }).join("");
+      $("schema-history").innerHTML = r.items.map(function (v) { return "<li>Version " + v.version + " · " + esc(v.summary) + ' <span class="meta">' + esc(v.author) + "</span></li>"; }).join("");
     }).catch(fail);
   }
 

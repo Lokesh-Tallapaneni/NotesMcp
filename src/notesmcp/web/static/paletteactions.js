@@ -96,7 +96,7 @@
         choices: function (typed) {
           var q = typed.trim().toLowerCase();
           return NM.server.projects.all({ include_archived: false }).then(function (r) {
-            return NM.projectTree(r.projects).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
+            return NM.projectTree(r.items).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
           });
         },
         apply: function (target) {
@@ -215,7 +215,7 @@
         choices: function (typed) {
           var name = typed.trim().replace(/^#/, "").toLowerCase();
           return NM.server.tags.all({}).then(function (r) {
-            var known = (r.tags || []).map(function (t) { return t.name; }).filter(function (t) { return !name || t.indexOf(name) !== -1; }).slice(0, 8);
+            var known = (r.items || []).map(function (t) { return t.name; }).filter(function (t) { return !name || t.indexOf(name) !== -1; }).slice(0, 8);
             var out = known.map(function (t) { return { label: "#" + t, sub: "", value: t }; });
             if (name && known.indexOf(name) === -1) out.unshift({ label: 'New tag "#' + name + '"', sub: "", value: name });
             return out;

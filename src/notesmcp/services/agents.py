@@ -7,6 +7,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security import api_keys as ak
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 
 ACTIVE_WINDOW = timedelta(minutes=5)
 
@@ -26,8 +27,10 @@ def _last_change(row: dict[str, Any] | None) -> dict[str, str] | None:
     return None if row is None else {"op": str(row["op"]), "at": str(row["at"])}
 
 
-async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
-    """Active API keys with their scope, last use and last change (who is connected)."""
+async def connected_keys(
+    agg: AggregatorService, limit: int = 100, cursor: str | None = None
+) -> dict[str, Any]:
+    """Active API keys with their scope, last use and last change; the sums cover every key."""
     changes = await agg.cache.last_change_by_actor()
     day = agg.local_day
     now = day.now()
@@ -49,8 +52,12 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
         for k in await ak.list_keys(agg.cache)
         if k.revoked_at is None and not k.is_expired
     ]
+    page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("connected_keys"))
     return {
-        "keys": keys,
+        "items": page.window,
+        "next_cursor": page.next_cursor,
+        "limit": page.limit,
+        "total": page.total,
         "live_now": sum(1 for k in keys if k["status"] == "active"),
         "toolset": agg.settings.mcp_toolset,
         "changes_week": sum(week.get(str(k["prefix"]), 0) for k in keys),

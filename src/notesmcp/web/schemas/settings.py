@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class EnvOverrideResponse(WireModel):
@@ -121,8 +122,8 @@ class ApiKeyRowResponse(WireModel):
     expired: bool
 
 
-class ApiKeysResponse(WireModel):
-    keys: list[ApiKeyRowResponse]
+class ApiKeysResponse(PageFields):
+    items: list[ApiKeyRowResponse]
 
 
 class MintedKeyResponse(WireModel):

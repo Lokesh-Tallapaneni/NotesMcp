@@ -1,8 +1,6 @@
 {
   "items": [],
-  "truncated": false,
   "total": null,
-  "next_offset": null,
   "searched_sources": [
     {
       "name": "local",
@@ -13,5 +11,7 @@
   "remote_hits": [],
   "remote_status": {},
   "did_you_mean": null,
-  "did_you_mean_count": null
+  "did_you_mean_count": null,
+  "next_cursor": null,
+  "limit": 50
 }

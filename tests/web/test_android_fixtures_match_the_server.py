@@ -52,7 +52,7 @@ MAPS = {
     "by_tag",
 }
 # Fields a route only sends when it has something to say.
-OPTIONAL = {"next_offset", "next_cursor", "total", "error", "last_error", "warnings", "snippet"}
+OPTIONAL = {"next_cursor", "total", "error", "last_error", "warnings", "snippet"}
 
 
 @pytest.fixture(scope="module")

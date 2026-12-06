@@ -1,4 +1,4 @@
-"""Small replies every domain shares: ok, ok with a detail, and the error shape."""
+"""Small replies every domain shares: ok, ok with a detail, the error shape and a list page."""
 
 from __future__ import annotations
 
@@ -28,3 +28,12 @@ class OkDetailResponse(WireModel):
 
     ok: bool = True
     detail: str
+
+
+class PageFields(WireModel):
+    """What every list answers beside ``items``: the cursor to the next page (null on the last),
+    the page size used, and the total when it is cheap to count."""
+
+    next_cursor: str | None
+    limit: int
+    total: int | None = None

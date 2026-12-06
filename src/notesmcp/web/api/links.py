@@ -10,7 +10,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.security.scope import require_scope
-from notesmcp.services.pagination import clip_offset
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
     LinkedItemResponse,
@@ -68,44 +68,32 @@ async def manage_link(
     return UnlinkResponse(ok=True, removed=removed)
 
 
-_LINKS_PAGE_SIZE = 500
-
-
 @items_router.get(
     "/{item_id}/links",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "An item's outgoing and incoming links, 500 per page per direction; page with "
-        "offset_outgoing / offset_incoming from `next_offsets` (null: no more)."
+        "An item's links, outgoing first, then incoming (each row has `direction`); pass "
+        "next_cursor back as cursor until it is null."
     ),
 )
 async def list_links(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
-    offset_outgoing: int = 0,
-    offset_incoming: int = 0,
+    limit: int = 100,
+    cursor: str | None = None,
 ) -> LinksListResponse:
-    """Return outgoing and incoming links touching ``item_id``, paginated per direction."""
+    """Links touching ``item_id``, outgoing then incoming, a page at a time."""
+    size = clip_limit(limit)
     payload = await svc.list_links(item_id)
-    outgoing = payload.get("outgoing", [])
-    incoming = payload.get("incoming", [])
-    off_out = clip_offset(offset_outgoing)
-    off_in = clip_offset(offset_incoming)
-    window_out = outgoing[off_out : off_out + _LINKS_PAGE_SIZE]
-    window_in = incoming[off_in : off_in + _LINKS_PAGE_SIZE]
-    trunc_out = len(outgoing) > off_out + _LINKS_PAGE_SIZE
-    trunc_in = len(incoming) > off_in + _LINKS_PAGE_SIZE
-    next_offsets: dict[str, int] = {}
-    if trunc_out:
-        next_offsets["outgoing"] = off_out + len(window_out)
-    if trunc_in:
-        next_offsets["incoming"] = off_in + len(window_in)
+    rows = [{**row, "direction": "outgoing"} for row in payload.get("outgoing", [])] + [
+        {**row, "direction": "incoming"} for row in payload.get("incoming", [])
+    ]
+    page = paged_window(rows, cursor, size, query_fingerprint("links", item_id))
     return LinksListResponse(
-        outgoing=[LinkedItemResponse(**row) for row in window_out],
-        incoming=[LinkedItemResponse(**row) for row in window_in],
-        truncated={"outgoing": trunc_out, "incoming": trunc_in},
-        totals={"outgoing": len(outgoing), "incoming": len(incoming)},
-        next_offsets=next_offsets or None,
+        items=[LinkedItemResponse(**row) for row in page.window],
+        next_cursor=page.next_cursor,
+        limit=page.limit,
+        total=page.total,
     )
 
 

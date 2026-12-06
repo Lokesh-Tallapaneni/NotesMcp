@@ -57,11 +57,12 @@ def _json(route: Any, body: dict[str, Any]) -> None:
 
 
 def _review(route: Any) -> None:
-    offset = int(parse_qs(urlparse(route.request.url).query).get("offset", ["0"])[0])
-    if offset == 0:
-        body = {"count": 3, "next_offset": 2, "changes": [_change(1), _change(2)], "names": {}}
+    cursor = parse_qs(urlparse(route.request.url).query).get("cursor")
+    page = {"total": 3, "limit": 100, "names": {}}
+    if not cursor:
+        body = {**page, "next_cursor": "c2", "items": [_change(1), _change(2)]}
     else:
-        body = {"count": 3, "next_offset": None, "changes": [_change(3)], "names": {}}
+        body = {**page, "next_cursor": None, "items": [_change(3)]}
     _json(route, body)
 
 
@@ -71,10 +72,10 @@ def _inbox(route: Any) -> None:
     size, total = int(query["limit"][0]), INBOX_TOTAL
     if not query.get("cursor"):
         rows = [_task(n) for n in range(1, size + 1)]
-        body = {"items": rows, "truncated": True, "next_cursor": "p2", "total": total}
+        body = {"items": rows, "limit": size, "next_cursor": "p2", "total": total}
     else:
         rows = [_task(n) for n in range(size + 1, total + 1)]
-        body = {"items": rows, "truncated": False, "next_cursor": None, "total": total}
+        body = {"items": rows, "limit": size, "next_cursor": None, "total": total}
     _json(route, body)
 
 

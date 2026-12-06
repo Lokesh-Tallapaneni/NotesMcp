@@ -83,8 +83,8 @@ def test_authors_is_a_map_of_named_entries(spec: dict[str, Any]) -> None:
 
 def test_attachment_routes_name_their_fields(spec: dict[str, Any]) -> None:
     listed = response_schema(spec, "/api/v1/items/{item_id}/attachments", "get")
-    assert set(fields(spec, listed)) == {"attachments"}
-    one = fields(spec, list_item(spec, fields(spec, listed)["attachments"]))
+    assert set(fields(spec, listed)) == {"items", "next_cursor", "limit", "total"}
+    one = fields(spec, list_item(spec, fields(spec, listed)["items"]))
     assert set(one) == ATTACHMENT
     uploaded = response_schema(spec, "/api/v1/items/{item_id}/attachments", "post")
     assert set(fields(spec, uploaded)) == ATTACHMENT
@@ -108,5 +108,5 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     up = client.post(f"/api/v1/items/{made}/attachments", json=body, headers=H).json()
     assert set(up) == ATTACHMENT
     listed = client.get(f"/api/v1/items/{made}/attachments", headers=H).json()
-    assert [a["id"] for a in listed["attachments"]] == [up["id"]]
+    assert [a["id"] for a in listed["items"]] == [up["id"]]
     assert client.delete(f"/api/v1/attachments/{up['id']}", headers=H).status_code == 204

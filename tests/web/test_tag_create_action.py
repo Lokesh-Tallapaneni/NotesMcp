@@ -15,7 +15,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 def _tags(client: TestClient) -> dict[str, int]:  # noqa: F811
     body = client.get("/api/v1/tags", headers=H).json()
-    return {t["name"]: t["item_count"] for t in body["tags"]}
+    return {t["name"]: t["item_count"] for t in body["items"]}
 
 
 def _create(client: TestClient, name: str):  # noqa: F811

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class TagManageResponse(WireModel):
@@ -19,8 +20,5 @@ class TagCountResponse(WireModel):
     item_count: int
 
 
-class TagsListResponse(WireModel):
-    tags: list[TagCountResponse]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
+class TagsListResponse(PageFields):
+    items: list[TagCountResponse]

@@ -22,7 +22,7 @@ def _manage(client: TestClient, action: str, name: str, new_name: str | None = N
 
 
 def _tag_names(client: TestClient) -> list[str]:  # noqa: F811
-    return [t["name"] for t in client.get("/api/v1/tags", headers=H).json()["tags"]]
+    return [t["name"] for t in client.get("/api/v1/tags", headers=H).json()["items"]]
 
 
 def _hits(client: TestClient, text: str) -> set[str]:  # noqa: F811
@@ -86,7 +86,7 @@ def test_adding_the_new_name_later_finds_the_same_tag(client: TestClient) -> Non
 
 
 def _tag_events(client: TestClient) -> list[dict]:  # noqa: F811
-    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
     return [e for e in events if e["op"].endswith("_tag")]
 
 
@@ -133,4 +133,4 @@ def test_an_agents_tag_change_is_shown_but_not_queued_for_review(
     (event,) = _tag_events(client)
     assert event["is_agent"] and event["diff"] == {"name": ["alpha", "beta"]}
     assert event["revertable"] is False
-    assert client.get("/api/v1/inbox/changes", headers=H).json()["count"] == 0
+    assert client.get("/api/v1/inbox/changes", headers=H).json()["total"] == 0

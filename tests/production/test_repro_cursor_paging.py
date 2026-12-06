@@ -30,17 +30,11 @@ def _touch(client: TestClient, item_id: str) -> None:
     )
 
 
-def test_p16_offset_paging_repeats_rows_when_items_change_between_pages(
-    client: TestClient,
-) -> None:
-    """Documents the defect that the cursor fixes (offset keeps working, it just is not safe)."""
+def test_p16_offset_paging_is_gone(client: TestClient) -> None:
+    """Offset paging repeated rows when items changed between pages, so only the cursor is left."""
     _seed(client)
-    first = _find(client, limit=PAGE, offset=0)
-    for i in range(3):  # other sessions add notes while we are between pages
-        client.post("/api/v1/items", json={"title": f"late {i}"}, headers=HEADERS)
-    second = _find(client, limit=PAGE, offset=first["next_offset"])
-    repeated = {i["id"] for i in first["items"]} & {i["id"] for i in second["items"]}
-    assert repeated, "expected the shifted window to repeat rows with offset paging"
+    r = client.get("/api/v1/queries/find-items?limit=5&offset=5", headers=HEADERS)
+    assert r.status_code == 422 and r.json()["details"]["field"] == "offset"
 
 
 def test_p16_cursor_paging_returns_each_item_exactly_once_despite_concurrent_edits(
@@ -59,10 +53,9 @@ def test_p16_cursor_paging_returns_each_item_exactly_once_despite_concurrent_edi
             for i in range(3):
                 client.post("/api/v1/items", json={"title": f"late {i}"}, headers=HEADERS)
             edited = True
-        if not page["truncated"]:
-            break
         cursor = page["next_cursor"]
-        assert cursor
+        if cursor is None:
+            break
     assert len(seen) == len(set(seen)), "an item was returned twice"
     assert set(ids) <= set(seen), "an item was skipped"
 
@@ -79,19 +72,19 @@ def test_p16_cursor_works_for_every_ordering(client: TestClient, order_by: str, 
         extra = {"cursor": cursor} if cursor else {}
         page = _find(client, limit=PAGE, order_by=order_by, order=order, **extra)
         seen.extend(i["id"] for i in page["items"])
-        if not page["truncated"]:
-            break
         cursor = page["next_cursor"]
+        if cursor is None:
+            break
     assert len(seen) == TOTAL and set(seen) == set(ids)
 
 
-def test_p16_truncated_is_exact_when_the_last_page_is_full(client: TestClient) -> None:
+def test_p16_next_cursor_is_null_when_the_last_page_is_full(client: TestClient) -> None:
     for i in range(PAGE):
         client.post("/api/v1/items", json={"title": f"x{i}"}, headers=HEADERS)
     page = _find(client, limit=PAGE)
     assert len(page["items"]) == PAGE
-    assert page["truncated"] is False and page["next_cursor"] is None
-    assert "has_more" not in page
+    assert page["next_cursor"] is None
+    assert "has_more" not in page and "truncated" not in page
 
 
 def test_p16_cursor_for_a_different_ordering_is_rejected(client: TestClient) -> None:

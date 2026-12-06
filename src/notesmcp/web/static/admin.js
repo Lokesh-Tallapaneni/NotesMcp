@@ -6,7 +6,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = $("list");
   var kind = host.getAttribute("data-kind");
-  var state = { editing: null, confirm: null, offset: 0, events: [] };
+  var state = { editing: null, confirm: null };
 
   var fail = NM.showError;
   function clear() { $("err").textContent = ""; }
@@ -23,7 +23,7 @@
     ]);
   }
   function paintProjects(r) {
-    var counts = r[1].by_project, open = r[2], all = r[0].projects;
+    var counts = r[1].by_project, open = r[2], all = r[0].items;
     var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
     $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + open.open_tasks + " open tasks";
     var seg = $("proj-seg");
@@ -86,8 +86,8 @@
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
     return a !== b && n(a) === n(b);
   }
-  var tagPager = NM.pager(function (offset) {
-    return NM.server.tags.list({ offset: offset || 0 }).then(function (d) { return { items: d.tags, next: d.truncated ? d.next_offset : null, total: d.total }; });
+  var tagPager = NM.pager(function (cursor) {
+    return NM.server.tags.list({ cursor: cursor }).then(function (d) { return { items: d.items, next: d.next_cursor, total: d.total }; });
   });
   if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
   function fetchTags(paged) {
@@ -182,13 +182,14 @@
     }).join("");
   }
   function fetchActivity(more) {
-    if (!more) state.feed = [];
-    return NM.server.inbox.activity(50, state.feed.length);
+    if (!more) { state.feed = []; state.feedNext = null; }
+    return NM.server.inbox.activity(50, more ? state.feedNext : null);
   }
   function paintActivity(d) {
-    state.feed = state.feed.concat(d.events);
+    state.feed = state.feed.concat(d.items);
+    state.feedNext = d.next_cursor;
     state.names = Object.assign(state.names || {}, d.names || {});
-    $("more-wrap").hidden = !d.truncated;
+    $("more-wrap").hidden = !d.next_cursor;
     renderFeed();
   }
 

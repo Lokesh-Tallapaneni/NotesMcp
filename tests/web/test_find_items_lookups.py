@@ -47,7 +47,7 @@ def test_ids_come_back_in_the_order_given_and_unknown_ids_are_skipped(client: Te
     a, b = _add(client, "A"), _add(client, "B")
     body = _find(client, ids=[b, "01NOSUCHITEM000000000000", a]).json()
     assert [i["title"] for i in body["items"]] == ["B", "A"]
-    assert body["truncated"] is False and body["total"] == 2
+    assert body["next_cursor"] is None and body["total"] == 2
     assert all("snippet" not in i for i in body["items"])
 
 
@@ -106,7 +106,7 @@ def test_text_ranks_and_carries_snippets_and_the_searched_sources(client: TestCl
     body = _find(client, text="needle").json()
     assert [i["title"] for i in body["items"]] == ["Buy needle thread"]
     assert "[needle]" in body["items"][0]["snippet"]
-    assert body["truncated"] is False and body["searched_sources"][0]["name"] == "local"
+    assert body["next_cursor"] is None and body["searched_sources"][0]["name"] == "local"
     assert body["remote_hits"] == [] and "did_you_mean" not in body
 
 
@@ -136,13 +136,15 @@ def test_every_way_of_reading_returns_the_same_row(client: TestClient) -> None: 
         assert shape == shapes["list"], mode
 
 
-def test_text_pages_with_limit_and_offset_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
+def test_text_pages_with_limit_and_cursor_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
     for n in range(3):
         _add(client, f"needle {n}")
     first = _find(client, text="needle", limit=2).json()
-    assert len(first["items"]) == 2 and first["truncated"] is True
-    rest = _find(client, text="needle", limit=2, offset=first["next_offset"]).json()
-    assert len(rest["items"]) == 1 and rest["truncated"] is False
+    assert len(first["items"]) == 2 and first["next_cursor"] is not None
+    rest = _find(client, text="needle", limit=2, cursor=first["next_cursor"]).json()
+    assert len(rest["items"]) == 1 and rest["next_cursor"] is None
+    other = _find(client, text="thread", limit=2, cursor=first["next_cursor"])
+    assert other.status_code == 422
     assert _find(client, text="needle", source="github").json()["items"] == []
 
 

@@ -21,7 +21,7 @@ def _counts(client: TestClient) -> dict:  # noqa: F811
 
 
 def _listed_tasks(client: TestClient) -> int:  # noqa: F811
-    return len(client.get("/api/v1/tasks/view", headers=H).json()["tasks"])
+    return len(client.get("/api/v1/tasks/view", headers=H).json()["items"])
 
 
 def _listed_notes(client: TestClient) -> int:  # noqa: F811

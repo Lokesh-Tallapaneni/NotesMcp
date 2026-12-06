@@ -42,10 +42,10 @@ def test_a_person_keys_writes_never_wait_for_review(setup) -> None:
     _write(client, tokens["person"], "From my phone")
     agent_item = _write(client, tokens["agent"], "From the agent")
     review = client.get("/api/v1/inbox/changes", headers=H).json()
-    assert review["changes"] and {c["item_id"] for c in review["changes"]} == {agent_item}
-    assert all(c["actor_kind"] == "agent" for c in review["changes"])
-    assert review["count"] == len(review["changes"])
-    assert client.get("/api/v1/nav/counts", headers=H).json()["review"] == review["count"]
+    assert review["items"] and {c["item_id"] for c in review["items"]} == {agent_item}
+    assert all(c["actor_kind"] == "agent" for c in review["items"])
+    assert review["total"] == len(review["items"])
+    assert client.get("/api/v1/nav/counts", headers=H).json()["review"] == review["total"]
 
 
 def test_change_entries_say_whether_the_item_is_a_task_or_a_note(setup) -> None:
@@ -53,8 +53,8 @@ def test_change_entries_say_whether_the_item_is_a_task_or_a_note(setup) -> None:
     task = _write(client, tokens["agent"], "A task")
     note = client.post("/api/v1/items", json={"title": "A note"}, headers=_as(tokens["agent"]))
     note_id = str(note.json()["id"])
-    review = client.get("/api/v1/inbox/changes", headers=H).json()["changes"]
-    feed = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    review = client.get("/api/v1/inbox/changes", headers=H).json()["items"]
+    feed = client.get("/api/v1/activity/feed", headers=H).json()["items"]
     for entries in (review, feed):
         kinds = {e["item_id"]: e["is_task"] for e in entries}
         assert kinds[task] is True and kinds[note_id] is False
@@ -62,7 +62,7 @@ def test_change_entries_say_whether_the_item_is_a_task_or_a_note(setup) -> None:
     client.delete(f"/api/v1/items/{note_id}", headers=H)
     gone = [
         e
-        for e in client.get("/api/v1/activity/feed", headers=H).json()["events"]
+        for e in client.get("/api/v1/activity/feed", headers=H).json()["items"]
         if e["item_id"] == note_id
     ]
     assert all(e["is_task"] in (None, False) for e in gone)
@@ -73,11 +73,11 @@ def test_activity_and_history_name_the_kind_of_actor(setup) -> None:
     mine = _write(client, tokens["person"], "Mine")
     theirs = _write(client, tokens["agent"], "Theirs")
     client.post("/api/v1/items", json={"title": "Browser"}, headers=H)
-    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
     kinds = {(e["item_id"], e["actor_kind"], e["actor"]) for e in events}
     assert (mine, "person", "my phone") in kinds and (theirs, "agent", "claude-laptop") in kinds
     assert all(e["is_agent"] == (e["actor_kind"] == "agent") for e in events)
-    history = client.get(f"/api/v1/items/{mine}/history", headers=H).json()["changes"]
+    history = client.get(f"/api/v1/items/{mine}/history", headers=H).json()["items"]
     assert {c["actor_kind"] for c in history} == {"person"}
     assert {c["actor"] for c in history} == {"my phone"}
 
@@ -87,11 +87,11 @@ def test_only_the_servers_housekeeping_is_system(setup) -> None:
 
     client, svc, _tokens = setup
     item = asyncio.run(svc.add_item(title="Made in process", is_task=True))
-    history = client.get(f"/api/v1/items/{item.id}/history", headers=H).json()["changes"]
+    history = client.get(f"/api/v1/items/{item.id}/history", headers=H).json()["items"]
     assert [c["actor_kind"] for c in history] == ["person"]  # an unkeyed write is the owner's
     asyncio.run(svc.archive_item(item.id))
     asyncio.run(purge_items(svc, [str(item.id)]))
-    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
     purged = [e for e in events if e["op"] == "purge_item"]
     assert purged and all(e["actor_kind"] == "system" for e in purged)
 

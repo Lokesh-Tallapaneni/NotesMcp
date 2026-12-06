@@ -92,9 +92,11 @@ async def record_types(
 
 
 @search_router.get("")
-async def search_record_text(agg: _Agg, q: str = "", limit: int = 10) -> RecordSearchResponse:
+async def search_record_text(
+    agg: _Agg, q: str = "", limit: int = 10, cursor: str | None = None
+) -> RecordSearchResponse:
     """Records of every project whose text fields contain the words (for the search page)."""
-    return RecordSearchResponse(**await record_pages.search_records(agg, q, limit))
+    return RecordSearchResponse(**await record_pages.search_records(agg, q, limit, cursor))
 
 
 @types_router.get("/overview")

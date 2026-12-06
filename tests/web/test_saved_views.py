@@ -22,7 +22,7 @@ STATE = {
 
 
 def _views(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/v1/saved-views", headers=H).json()["views"]
+    return client.get("/api/v1/saved-views", headers=H).json()["items"]
 
 
 def test_no_views_exist_at_first(client: TestClient) -> None:  # noqa: F811

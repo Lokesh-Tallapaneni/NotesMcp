@@ -18,18 +18,18 @@ def test_with_total_counts_every_match_and_pages_reach_the_end(client) -> None: 
     _notes(client, 7)
     client.post("/api/v1/items", json={"title": "a task", "is_task": True}, headers=H)
     url = "/api/v1/queries/find-items?is_task=false&compact=true&limit=3&with_total=true"
-    seen, offset = [], 0
+    seen: list[str] = []
+    page = client.get(url).json()
     while True:
-        page = client.get(f"{url}&offset={offset}").json()
         assert page["total"] == 7
         seen += [i["title"] for i in page["items"]]
-        if page["next_offset"] is None:
+        if page["next_cursor"] is None:
             break
-        offset = page["next_offset"]
+        page = client.get(url, params={"cursor": page["next_cursor"]}).json()
     assert sorted(seen) == sorted(f"note {i}" for i in range(7))
 
 
 def test_without_with_total_the_total_stays_empty(client) -> None:  # noqa: F811
     _notes(client, 2)
     page = client.get("/api/v1/queries/find-items?is_task=false&limit=1").json()
-    assert page["total"] is None and page["truncated"] is True
+    assert page["total"] is None and page["next_cursor"] is not None

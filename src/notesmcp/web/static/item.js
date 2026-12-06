@@ -159,7 +159,7 @@
       $("comments").hidden = false;
       $("cm-form").hidden = !v.can.add_comment;
       $("cm-note").textContent = "Posts to " + (NM.srcName(v.source)) + " as you";
-      $("cm-src").textContent = "synced with " + NM.srcName(v.source); $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
+      $("cm-src").textContent = "synced with " + NM.srcName(v.source); $("cm-list").innerHTML = c.items.length ? c.items.map(function (m) {
         return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';
     }).catch(function (e) {
@@ -190,7 +190,7 @@
     },
     render: function (r) {
       v = r.view; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments();
-      r.history.then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {});
+      r.history.then(function (h) { changes = h.items; paintHistory(); }).catch(function () {});
     },
     failed: function (e) {
       if (e.status !== 404) { shown(); $("err").textContent = "Could not load: " + e.message; return; }

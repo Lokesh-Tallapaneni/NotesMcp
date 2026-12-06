@@ -212,7 +212,7 @@ async def test_any_write_rebuilds_the_graph(agg: AggregatorService, write: str) 
         await agg.archive_item(blocker.id)
     assert await _count_graph_reads(agg, lambda: graph_service.graph_view(agg)) == 1
     view = await graph_service.graph_view(agg)
-    by_id = {n["id"]: n for n in view["nodes"]}
+    by_id = {n["id"]: n for n in view["items"]}
     expected = {
         "add": lambda: len(by_id) == 3,
         "done": lambda: by_id[str(blocker.id)]["status"] == "done",
@@ -252,7 +252,7 @@ async def test_a_write_from_another_process_rebuilds_the_graph(tmp_path: Any) ->
         view = await graph_service.graph_view(file_agg)
     finally:
         await cache.close()
-    assert [n["status"] for n in view["nodes"]] == ["done"]
+    assert [n["status"] for n in view["items"]] == ["done"]
 
 
 async def test_the_item_page_of_an_archived_item_still_works(agg: AggregatorService) -> None:
@@ -377,13 +377,14 @@ def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClie
     for item in ids:
         client.patch(f"/api/v1/items/{item}", json={"title": "agent"}, headers=agent)
     client.patch(f"/api/v1/items/{ids[0]}", json={"title": "mine"}, headers=H)
-    assert len(client.get("/api/v1/inbox/changes").json()["changes"]) == 3
+    assert len(client.get("/api/v1/inbox/changes").json()["items"]) == 3
     done = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H)
     assert done.json() == {"accepted": 3}
     assert client.get("/api/v1/inbox/changes").json() == {
-        "count": 0,
-        "next_offset": None,
-        "changes": [],
+        "total": 0,
+        "next_cursor": None,
+        "limit": 100,
+        "items": [],
         "names": {},
     }
     assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
@@ -400,7 +401,7 @@ def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClie
         client.patch(f"/api/v1/items/{item}", json={"title": f"edit {n}"}, headers=agent)
     cache = client.app.state.service.cache
     assert asyncio.run(cache.accept_unreviewed_changes(limit=2)) == 2
-    assert client.get("/api/v1/inbox/changes").json()["count"] == 1
+    assert client.get("/api/v1/inbox/changes").json()["total"] == 1
 
 
 # ---------------------------------------------------------------- did you mean

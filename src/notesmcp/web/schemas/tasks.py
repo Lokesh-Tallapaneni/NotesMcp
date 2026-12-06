@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import RootModel
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class TaskRowResponse(WireModel):
@@ -39,15 +40,12 @@ class TabCountsResponse(WireModel):
     nodue: int
 
 
-class TasksViewResponse(WireModel):
-    tasks: list[TaskRowResponse]
+class TasksViewResponse(PageFields):
+    items: list[TaskRowResponse]
     # Rows on this page per status word, plus all, no_due and due_today.
     counts: dict[str, int]
     tab_counts: TabCountsResponse
     done_total: int
-    total: int
-    next_offset: int | None
-    truncated: bool
     now: str
 
 

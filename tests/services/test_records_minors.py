@@ -92,7 +92,7 @@ async def test_previews_and_counts_ignore_archived_referrers_but_a_delete_is_sti
     found = await record_reads.find_records(
         agg, project, "Company", record_id=company, include=["referenced_by"]
     )
-    (entry,) = found["rows"][0]["referenced_by"]
+    (entry,) = found["items"][0]["referenced_by"]
     assert (entry["count"], entry["preview"]) == (1, ["Keep"])
     await records.archive_record(agg, keep.record["id"], True)
     with pytest.raises(ConflictError):
@@ -127,7 +127,7 @@ async def test_a_list_of_references_expands_and_shows_titles_in_rows(
     found = await record_reads.find_records(
         agg, project, "Shortlist", fields=["label", "companies"], include=["companies"]
     )
-    row = found["rows"][0]
+    row = found["items"][0]
     assert row["companies"] == {"count": 2, "preview": ["A", "B"]}
     assert [c["name"] for c in row["related"]["companies"]] == ["A", "B"]
 
@@ -220,7 +220,7 @@ async def test_a_cursor_only_works_for_the_query_that_made_it(agg: AggregatorSer
     for index in range(3):
         await _write(agg, project, "Job", {"title": f"t{index}", "company": company})
     first = await record_reads.find_records(agg, project, "Job", limit=1)
-    assert first["next_cursor"] is not None and first["truncated"] is True
+    assert first["next_cursor"] is not None and first["limit"] == 1
     other = [RecordFilter("status", "eq", "applied")]
     assert await _rules(
         record_reads.find_records(agg, project, "Job", filters=other, cursor=first["next_cursor"])
@@ -228,7 +228,7 @@ async def test_a_cursor_only_works_for_the_query_that_made_it(agg: AggregatorSer
     again = await record_reads.find_records(
         agg, project, "Job", limit=1, cursor=first["next_cursor"]
     )
-    assert len(again["rows"]) == 1
+    assert len(again["items"]) == 1
 
 
 async def test_a_reference_repeated_in_a_list_is_looked_up_once(

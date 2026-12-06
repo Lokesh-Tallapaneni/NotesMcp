@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class ChangeEntryResponse(WireModel):
@@ -38,10 +39,10 @@ class InboxChangeResponse(ChangeEntryResponse):
     preview: ChangePreviewResponse | None
 
 
-class InboxChangesResponse(WireModel):
-    count: int
-    next_offset: int | None
-    changes: list[InboxChangeResponse]
+class InboxChangesResponse(PageFields):
+    """``total`` counts every change still waiting, not only this page."""
+
+    items: list[InboxChangeResponse]
     # Project and parent ids a diff mentions, to the name to show.
     names: dict[str, str]
 
@@ -55,11 +56,9 @@ class ActivityFeedEventResponse(ChangeEntryResponse):
     revertable: bool
 
 
-class ActivityFeedResponse(WireModel):
-    truncated: bool
-    next_offset: int | None
+class ActivityFeedResponse(PageFields):
     names: dict[str, str]
-    events: list[ActivityFeedEventResponse]
+    items: list[ActivityFeedEventResponse]
 
 
 class AcceptedResponse(WireModel):

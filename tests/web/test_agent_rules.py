@@ -88,7 +88,7 @@ def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noq
     _set(client, "hold_deletes", True)
     with contextlib.suppress(HeldByRuleError):
         _as_agent(client, svc.archive_item(ItemId(item)))
-    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["items"]
     assert any(
         e["op"] == "refused:archive_item:rule" and e["actor"] == "claude-desktop" for e in events
     )
@@ -205,7 +205,7 @@ def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) 
     _set(client, "hold_deletes", True)
     assert _held(client, svc.manage_tag("delete", "old")) == "hold_deletes"
     assert _held(client, svc.archive_project(project)) == "hold_deletes"
-    tags = {t["name"] for t in client.get("/api/v1/tags", headers=H).json()["tags"]}
+    tags = {t["name"] for t in client.get("/api/v1/tags", headers=H).json()["items"]}
     assert "old" in tags
 
 

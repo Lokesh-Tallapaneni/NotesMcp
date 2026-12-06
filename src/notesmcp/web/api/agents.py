@@ -26,9 +26,6 @@ from notesmcp.agents.messaging import (
     drain_inbox as msg_drain_inbox,
 )
 from notesmcp.agents.messaging import (
-    effective_list_limit as msg_effective_list_limit,
-)
-from notesmcp.agents.messaging import (
     has_unacked as msg_has_unacked,
 )
 from notesmcp.agents.messaging import (
@@ -54,7 +51,13 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
-from notesmcp.services.pagination import clip_limit
+from notesmcp.services.pagination import (
+    clip_limit,
+    keyset_page,
+    paged_window,
+    query_fingerprint,
+    read_after_cursor,
+)
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -314,18 +317,23 @@ async def agent_ack(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Discover peers: every registered agent whose key still works, most recently seen "
-        "first. Use a row's `prefix` as to_prefix in agent_send; `you` is your own prefix."
+        "first; `you` is your own prefix (skip that row). Use a row's `prefix` as to_prefix "
+        "in agent_send. Pass next_cursor back as cursor until it is null."
     ),
 )
-async def agent_list_agents(request: Request) -> AgentListResponse:
-    """List every registered agent + your own identity for self-check."""
+async def agent_list_agents(
+    request: Request, limit: int = 100, cursor: str | None = None
+) -> AgentListResponse:
+    """Registered agents, most recently seen first, and your own prefix for self-check."""
     cache, _ = get_cache_and_wake(request)
-    my_prefix = get_identity(request)
     agents = await msg_list_agents(cache)
+    page = paged_window(agents, cursor, clip_limit(limit), query_fingerprint("agents"))
     return AgentListResponse(
-        you=my_prefix,
-        agents=[AgentResponse(**asdict(a)) for a in agents],
-        peers=[AgentResponse(**asdict(a)) for a in agents if a.prefix != my_prefix],
+        you=get_identity(request),
+        items=[AgentResponse(**asdict(a)) for a in page.window],
+        next_cursor=page.next_cursor,
+        limit=page.limit,
+        total=page.total,
     )
 
 
@@ -334,36 +342,35 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
     expose_as_mcp_tool=True,
     mcp_description=(
         "Message history with one agent, both directions, newest first: recover context "
-        "from past sessions (read messages are kept 90 days). Page by passing next_cursor "
-        "as before_message_id. Without "
-        "with_prefix an admin key reads every agent's messages."
+        "from past sessions (read messages are kept 90 days). Pass next_cursor back as "
+        "cursor until it is null. Without with_prefix an admin key reads every agent's messages."
     ),
 )
 async def agent_list_messages(
     request: Request,
     with_prefix: str | None = None,
     limit: int = 50,
-    before_message_id: str | None = None,
+    cursor: str | None = None,
 ) -> AgentMessagesHistoryResponse:
     """Paged history of the (you, with_prefix) thread; without with_prefix, all agents (admin)."""
     cache, _ = get_cache_and_wake(request)
-    limit = clip_limit(limit, MAX_LIST_LIMIT)
+    size = clip_limit(limit, MAX_LIST_LIMIT)
+    me = get_identity(request)
+    query = query_fingerprint("agent_messages", me, with_prefix)
+    last = read_after_cursor(cursor, query)
+    before = None if last is None else str(last)
     if with_prefix is None:
         require_scope("admin")
-        msgs = await msg_recent_messages(cache, limit=limit, before_message_id=before_message_id)
+        msgs = await msg_recent_messages(cache, limit=size + 1, before_message_id=before)
     else:
         msgs = await msg_list_messages(
-            cache,
-            prefix=get_identity(request),
-            with_prefix=with_prefix,
-            limit=limit,
-            before_message_id=before_message_id,
+            cache, prefix=me, with_prefix=with_prefix, limit=size + 1, before_message_id=before
         )
-    # A short or empty page is the last one, so a client looping until null stops.
-    full_page = len(msgs) == msg_effective_list_limit(limit)
+    page = keyset_page(msgs, size, query, lambda m: m.id)
     return AgentMessagesHistoryResponse(
-        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
-        next_cursor=msgs[-1].id if full_page else None,
+        items=[AgentMessageResponse(**asdict(m)) for m in page.window],
+        next_cursor=page.next_cursor,
+        limit=page.limit,
     )
 
 
@@ -397,10 +404,12 @@ async def agent_drain_inbox(
 @router.get("/connected-keys")
 async def api_connected_keys(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    limit: int = 100,
+    cursor: str | None = None,
 ) -> ConnectedKeysResponse:
     """Active API keys with their scope, last use and last change (who is connected)."""
     require_scope("admin")
-    return ConnectedKeysResponse(**await service.connected_keys(agg))
+    return ConnectedKeysResponse(**await service.connected_keys(agg, limit, cursor))
 
 
 __all__ = ["router"]

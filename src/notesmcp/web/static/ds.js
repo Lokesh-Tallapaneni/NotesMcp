@@ -217,7 +217,7 @@
     function read(cursor, got) {
       return NM.server.queries.findItems(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
         if (d.statuses) NM.seedStatuses(d.statuses);
-        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.truncated ? d.next_cursor : null;
+        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.next_cursor || null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
     }
@@ -996,17 +996,14 @@
                                 load fills ``host()`` with the message and a Retry (or calls ``failed(err, retry)`` for a page with its own
                                 error display), and ``render`` gets the data.
      Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
-  /* Pages already read stay: a refresh reads up to ``want`` tasks. Once the first page says how many exist, the
-     offsets of the others are known, so they are asked for together, not one after another. */
+  /* Pages already read stay: a refresh follows next_cursor until it holds ``want`` rows. Each cursor comes
+     from the page before it, so the pages are read one after another; the caller sizes the first page to
+     what was shown, so a refresh is usually one request. */
   NM.readPages = function (want, d, pageFor) {
-    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
-    var size = d.next_offset, stop = Math.min(want, d.total), offsets = [];
-    for (var o = d.next_offset; o < stop; o += size) offsets.push(o);
-    return Promise.all(offsets.map(function (offset) { return pageFor(offset); })).then(function (pages) {
-      pages.forEach(function (p) { d.tasks = d.tasks.concat(p.tasks); });
-      var last = pages[pages.length - 1];
-      d.next_offset = last.next_offset; d.total = last.total; d.truncated = last.truncated;
-      return d;
+    if (!d.next_cursor || d.items.length >= want) return Promise.resolve(d);
+    return pageFor(d.next_cursor).then(function (p) {
+      d.items = d.items.concat(p.items); d.next_cursor = p.next_cursor; d.total = p.total;
+      return NM.readPages(want, d, pageFor);
     });
   };
 

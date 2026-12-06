@@ -71,7 +71,7 @@ def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
     query = parse_qs(urlsplit(body["link"]).query)
     token = query["key"][0]
     assert KEY_RE.fullmatch(token) and token.startswith("nmcp_" + body["key_prefix"])
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert (key["kind"], key["scope"], key["label"]) == ("person", "write", cp.PHONE_LABEL)
     fresh = TestClient(authed_client.app)
     assert (
@@ -112,7 +112,7 @@ def test_n3_only_addresses_the_server_listens_on_are_offered(
 
 
 def _phone_keys(client: TestClient) -> list[dict[str, object]]:
-    keys = client.get("/api/v1/settings/api-keys").json()["keys"]
+    keys = client.get("/api/v1/settings/api-keys").json()["items"]
     return [k for k in keys if k["label"] == cp.PHONE_LABEL and not k["revoked_at"]]
 
 

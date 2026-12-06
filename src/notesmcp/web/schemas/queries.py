@@ -9,15 +9,11 @@ from notesmcp.core.ids import TagId
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.item_queries import build_item_query
 from notesmcp.web.schemas._base import WireModel, drop_generated_titles
+from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.items import ItemResponse
 from notesmcp.web.schemas.tasks import TaskStatusResponse
 
-# Callers use `total` to render "showing 100 of 847" and `next_offset` to
-# fetch the next page without recomputing `offset + len(items)` themselves.
-# Both are optional: `None` means the handler couldn't populate it cheaply
-# (e.g. a COUNT(*) would need an extra query, or the operation is
-# consumption-based like agent_drain rather than paginated). Handlers that
-# already load the full result set to slice a window populate them for free.
+# Lists answer R3 (common.PageFields): items, next_cursor, limit and total when it is cheap.
 
 
 class TodayResponse(WireModel):
@@ -47,11 +43,8 @@ class ActivityEventResponse(WireModel):
     actor: str | None = None
 
 
-class RecentActivityResponse(WireModel):
-    events: list[ActivityEventResponse]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
+class RecentActivityResponse(PageFields):
+    items: list[ActivityEventResponse]
 
 
 class SearchedSourceResponse(WireModel):
@@ -113,13 +106,11 @@ class StatsResponse(WireModel):
     done_unreviewed: int = 0
 
 
-class ItemsListResponse(WireModel):
+class ItemsListResponse(PageFields):
+    """``next_cursor`` is a keyset cursor for a list (stable while others edit), and an offset
+    bound to the words searched for a text search."""
+
     items: list[ItemResponse]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
-    # Keyset paging: pass next_cursor back as `cursor`; truncated is exact (no guessing at limit).
-    next_cursor: str | None = None
     # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
     statuses: dict[str, TaskStatusResponse] | None = None
     # A text search (find_items text=) adds the facts below; a plain listing leaves them out.
@@ -156,7 +147,6 @@ class ItemQueryRequest(BaseModel):
     include_archived: bool = False
     ready_only: bool = False
     limit: int = 100
-    offset: int = 0
     order_by: str = "updated"
     order: str = "desc"
     source: str | None = None

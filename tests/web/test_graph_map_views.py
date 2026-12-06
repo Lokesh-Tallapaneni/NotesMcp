@@ -83,8 +83,8 @@ def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # n
 def test_the_tree_graph_is_unchanged(client) -> None:  # noqa: F811
     _seed(client)
     data = client.get("/api/v1/graph").json()
-    assert len(data["nodes"]) == 5 and "view" not in data
-    assert {"parent_id", "source", "ref", "is_task"} <= set(data["nodes"][0])
+    assert len(data["items"]) == 5 and "view" not in data
+    assert {"parent_id", "source", "ref", "is_task"} <= set(data["items"][0])
 
 
 def test_an_unknown_view_is_refused(client) -> None:  # noqa: F811

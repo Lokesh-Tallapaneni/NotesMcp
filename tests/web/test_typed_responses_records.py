@@ -47,13 +47,8 @@ def names(spec: dict[str, Any], path: str, method: str = "get") -> set[str]:
 
 def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     assert names(spec, "/record-types/overview") == {"projects"}
-    assert names(spec, "/record-search") == {"total", "truncated", "rows"}
-    assert names(spec, "/records/find", "post") == {
-        "total",
-        "truncated",
-        "next_cursor",
-        "rows",
-    }
+    assert names(spec, "/record-search") == {"items", "next_cursor", "limit", "total"}
+    assert names(spec, "/records/find", "post") == {"items", "next_cursor", "limit", "total"}
     assert names(spec, "/records/{record_id}") == {
         "id",
         "project",
@@ -68,7 +63,9 @@ def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     assert names(spec, "/records", "post") == {"record", "created", "violations"}
     hit = fields(
         spec,
-        list_item(spec, fields(spec, response_schema(spec, f"{API}/record-search", "get"))["rows"]),
+        list_item(
+            spec, fields(spec, response_schema(spec, f"{API}/record-search", "get"))["items"]
+        ),
     )
     assert set(hit) == {"id", "title", "type", "project"}
 
@@ -100,19 +97,8 @@ def test_record_types_publish_their_two_shapes(spec: dict[str, Any]) -> None:
 
 
 def test_record_history_names_its_fields(spec: dict[str, Any]) -> None:
-    assert names(spec, "/record-history/versions") == {"versions"}
-    assert names(spec, "/record-history/violations") == {
-        "total",
-        "truncated",
-        "next_offset",
-        "rows",
-    }
-    assert names(spec, "/record-history/failures") == {
-        "total",
-        "truncated",
-        "next_offset",
-        "entries",
-    }
+    for path in ("versions", "violations", "failures"):
+        assert names(spec, f"/record-history/{path}") == {"items", "next_cursor", "limit", "total"}
     assert names(spec, "/record-history/failures/{failure_id}", "delete") == set()
     assert names(spec, "/records/manage", "post") == {"ok"}
     assert names(spec, "/records/{record_id}/links", "post") == {"ok"}
@@ -132,9 +118,9 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     found = client.post(
         f"{API}/records/find", json={"project_id": project, "type_name": "Company"}, headers=H
     ).json()
-    assert found["total"] == 1 and found["rows"][0]["name"] == "Google"
+    assert found["total"] == 1 and found["items"][0]["name"] == "Google"
     hits = client.get(f"{API}/record-search?q=Goo", headers=H).json()
-    assert hits["rows"][0]["type"] == "Company"
+    assert hits["items"][0]["type"] == "Company"
     types = client.get(f"{API}/record-types?project_id={project}", headers=H).json()
     assert types["types"][0]["name"] == "Company"
     detail = client.get(
@@ -144,9 +130,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     overview = client.get(f"{API}/record-types/overview", headers=H).json()
     assert overview["projects"][0]["types"][0]["mode"]
     assert (
-        client.get(f"{API}/record-history/failures?project_id={project}", headers=H).json()[
-            "entries"
-        ]
+        client.get(f"{API}/record-history/failures?project_id={project}", headers=H).json()["items"]
         == []
     )
     assert client.post(

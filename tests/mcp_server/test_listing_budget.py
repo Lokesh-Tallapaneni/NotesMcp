@@ -17,7 +17,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 
 # Ceiling per tool: its measured size plus about 5%, rounded up to 50; unlisted tools get
 # NEW_TOOL_MAX_CHARS. Re-measured when generated schema titles were dropped (-12,000 chars), and
-# for the idempotency_key and expected_updated_at arguments API v2 added to five tools.
+# for the idempotency_key and expected_updated_at arguments API v2 added to five tools, and for
+# the paging fields (next_cursor, limit, total) four list tools gained in API v2.
 TOOL_MAX_CHARS = {
     "add_comment": 1_050,
     "add_item": 2_850,
@@ -25,8 +26,8 @@ TOOL_MAX_CHARS = {
     "agent_broadcast": 900,
     "agent_context": 4_700,
     "agent_drain_inbox": 1_350,
-    "agent_list_agents": 1_100,
-    "agent_list_messages": 1_450,
+    "agent_list_agents": 1_400,
+    "agent_list_messages": 1_600,
     "agent_recv": 1_650,
     "agent_register": 1_350,
     "agent_send": 1_300,
@@ -35,13 +36,13 @@ TOOL_MAX_CHARS = {
     "duplicate": 2_300,
     "find_items": 7_050,
     "find_records": 2_400,
-    "get_comments": 1_050,
+    "get_comments": 1_250,
     "get_item": 5_200,
     "get_item_relationships": 2_650,
     "get_project": 950,
     "health": 1_050,
     "import_remote": 2_150,
-    "item_history": 1_550,
+    "item_history": 1_800,
     "link_record": 1_000,
     "list_links": 1_750,
     "list_projects": 1_500,

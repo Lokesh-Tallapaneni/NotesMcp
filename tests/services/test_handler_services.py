@@ -32,7 +32,6 @@ def _find(agg: AggregatorService, **overrides: object):
         "include_archived": False,
         "ready_only": False,
         "limit": 100,
-        "offset": 0,
         "order_by": "updated",
         "order": "desc",
         "source": None,
@@ -59,20 +58,18 @@ async def test_paging_walks_every_item_once_with_a_cursor(agg: AggregatorService
     for _ in range(5):
         page = await _find(agg, limit=2, cursor=cursor)
         seen += [i.title for i in page.items]
-        if not page.has_more:
+        if page.next_cursor is None:
             break
-        assert page.next_cursor is not None
         cursor = page.next_cursor
     assert sorted(seen) == [f"Item {n}" for n in range(5)]
 
 
-async def test_offset_paging_reports_the_next_offset(agg: AggregatorService) -> None:
+async def test_a_cursor_from_other_filters_is_refused(agg: AggregatorService) -> None:
     for n in range(3):
         await agg.add_item(title=f"I{n}", is_task=True)
     page = await _find(agg, limit=2)
-    assert page.has_more and page.next_offset == 2 and len(page.items) == 2
-    last = await _find(agg, limit=2, offset=2)
-    assert not last.has_more and last.next_offset is None and last.next_cursor is None
+    with pytest.raises(ValidationError, match="other filters"):
+        await _find(agg, limit=2, is_task=True, cursor=page.next_cursor)
 
 
 @pytest.mark.parametrize(
@@ -293,8 +290,8 @@ async def test_a_paged_listing_knows_whether_another_page_exists(agg: Aggregator
     for n in range(3):
         await agg.add_item(title=f"P{n}", is_task=True)
     first = await _find(agg, limit=2)
-    last = await _find(agg, limit=2, offset=2)
-    assert first.has_more is True and last.has_more is False
+    last = await _find(agg, limit=2, cursor=first.next_cursor)
+    assert first.next_cursor is not None and last.next_cursor is None
 
 
 def test_a_master_key_from_the_environment_cannot_be_rotated_and_the_reason_helps() -> None:

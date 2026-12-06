@@ -60,7 +60,7 @@ def test_the_task_list_and_item_view_carry_the_priority(client: TestClient) -> N
     hot, plain = _make(client, "Hot"), _make(client, "Plain")
     _set(client, hot, "high")
     tasks = {
-        t["id"]: t["priority"] for t in client.get("/api/v1/tasks/view", headers=H).json()["tasks"]
+        t["id"]: t["priority"] for t in client.get("/api/v1/tasks/view", headers=H).json()["items"]
     }
     assert tasks == {hot: "high", plain: None}
     assert client.get(f"/api/v1/items/{hot}/view", headers=H).json()["priority"] == "high"

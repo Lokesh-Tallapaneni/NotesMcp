@@ -57,7 +57,7 @@ async def test_item_history_lists_changes_and_404s_for_unknown_items() -> None:
     await mcp_call(server, "update_item", item_id=item["id"], title="History 2")
     out = await mcp_call(server, "item_history", item_id=item["id"])
     assert out["item_id"] == item["id"]
-    assert any(c["op"] == "update_item" for c in out["changes"])
+    assert any(c["op"] == "update_item" for c in out["items"])
     with pytest.raises(McpToolError) as err:
         await mcp_call(server, "item_history", item_id="01NOSUCHITEM000000000000")
     assert err.value.code == "not_found"
@@ -176,7 +176,7 @@ async def test_manage_tag_rename_merge_delete() -> None:
     b = await add_item_via_service(svc, title="b", tags=["dup"])
 
     await mcp_call(server, "manage_tag", action="rename", name="old", new_name="new")
-    tags = {t["name"] for t in (await mcp_call(server, "list_tags"))["tags"]}
+    tags = {t["name"] for t in (await mcp_call(server, "list_tags"))["items"]}
     assert "new" in tags and "old" not in tags
 
     await mcp_call(server, "manage_tag", action="merge", name="dup", new_name="keep")
@@ -295,7 +295,14 @@ async def test_get_comments_tool_returns_an_empty_thread_for_local_items() -> No
     server = await make_server(svc)
     item = await add_item_via_service(svc, title="note")
     out = await mcp_call(server, "get_comments", item_id=item["id"])
-    assert out == {"item_id": item["id"], "source": "local", "comments": []}
+    assert out == {
+        "item_id": item["id"],
+        "source": "local",
+        "items": [],
+        "next_cursor": None,
+        "limit": 50,
+        "total": None,
+    }
     with pytest.raises(McpToolError) as err:
         await mcp_call(server, "get_comments", item_id="01NOSUCHITEM000000000000")
     assert err.value.code == "not_found"

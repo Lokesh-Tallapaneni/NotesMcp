@@ -21,7 +21,14 @@ from notesmcp.core.models import (
     normalize_tag_name,
 )
 from notesmcp.services.guards import require_source
-from notesmcp.services.pagination import clip_limit, clip_offset, decode_cursor, encode_cursor
+from notesmcp.services.pagination import (
+    clip_limit,
+    item_cursor,
+    offset_cursor,
+    query_fingerprint,
+    read_item_cursor,
+    read_offset_cursor,
+)
 from notesmcp.services.search import SearchedSource, did_you_mean, searched_sources
 from notesmcp.services.tasks import statuses_for
 from notesmcp.services.types import WriteService
@@ -32,15 +39,10 @@ class ItemPage:
     """One page of items plus how to fetch the next."""
 
     items: list[Item]
-    next_offset: int | None
     next_cursor: str | None
+    limit: int
     # Every row the filters match across all pages; None unless asked for (it costs a count).
     total: int | None = None
-
-    @property
-    def has_more(self) -> bool:
-        """Whether another page exists."""
-        return self.next_offset is not None or self.next_cursor is not None
 
 
 def validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
@@ -88,11 +90,10 @@ _LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
     "list": frozenset(),
     "ids": frozenset({"ids", "compact"}),
     "external": frozenset({"source", "external_id", "compact"}),
-    "text": frozenset({"text", "source", "limit", "offset", "compact", "remote"}),
+    "text": frozenset({"text", "source", "limit", "cursor", "compact", "remote"}),
 }
 _DEFAULTS: dict[str, object] = {
     "limit": 100,
-    "offset": 0,
     "order_by": "updated",
     "order": "desc",
     "remote": "auto",
@@ -194,7 +195,6 @@ def build_item_query(
     archived_only: bool | None = None,
     pinned: bool | None = None,
     limit: int = 100,
-    offset: int = 0,
     order_by: str = "updated",
     order: str = "desc",
 ) -> ItemQuery:
@@ -227,10 +227,13 @@ def build_item_query(
         archived_only=bool(archived_only),
         pinned=pinned,
         limit=limit,
-        offset=offset,
         order_by=validated_order_by,
         order=validated_order,
     )
+
+
+# Arguments that do not change which rows a list holds or their order.
+_NOT_IN_FINGERPRINT = frozenset({"svc", "limit", "cursor", "with_total"})
 
 
 async def find_items_page(
@@ -246,7 +249,6 @@ async def find_items_page(
     include_archived: bool,
     ready_only: bool,
     limit: int,
-    offset: int,
     order_by: str,
     order: str,
     source: str | None,
@@ -262,8 +264,13 @@ async def find_items_page(
     with_total: bool = False,
     pinned: bool | None = None,
 ) -> ItemPage:
-    """Validate the filters, run the query and work out the next page."""
-    offset = clip_offset(offset)
+    """Validate the filters, run the query and work out the next page (a keyset cursor).
+
+    The cursor is bound to the filters as sent (not as parsed, so ``due_before=now`` still pages)
+    and to the ordering, so reusing it with other filters is a 422.
+    """
+    sent = {k: v for k, v in locals().items() if k not in _NOT_IN_FINGERPRINT}
+    fingerprint = query_fingerprint("find_items", sent)
     limit = clip_limit(limit)
     if project_id and (project := as_project_id(project_id)) is not None:
         await svc.get_project(project)  # an unknown project is not_found, not an empty page
@@ -289,34 +296,21 @@ async def find_items_page(
         order_by=order_by,
         order=order,
     )
-    validated_order_by, validated_order = query.order_by, query.order
-    after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
+    after = read_item_cursor(cursor, fingerprint)
     # One extra row tells us whether another page exists.
-    query = replace(query, limit=limit + 1, offset=0 if after else offset, after=after)
+    query = replace(query, limit=limit + 1, offset=0, after=after)
     fetched = await svc.find_items(query, source=source)
-    has_more = len(fetched) > limit
     items = fetched[:limit]
     next_cursor = (
-        encode_cursor(
-            validated_order_by,
-            validated_order,
-            sort_value(items[-1], validated_order_by),
-            str(items[-1].id),
-        )
-        if has_more
+        item_cursor(sort_value(items[-1], query.order_by), str(items[-1].id), fingerprint)
+        if len(fetched) > limit
         else None
     )
     total = None
     if with_total:
         counted = replace(query, after=None, offset=0)
         total = await svc.cache.count_item_rows(source=source, **counted.row_filters())
-    return ItemPage(
-        items=items,
-        # Paging by cursor ignores offset, so an offset built from it would point at the wrong row.
-        next_offset=(offset + len(items)) if has_more and after is None else None,
-        next_cursor=next_cursor,
-        total=total,
-    )
+    return ItemPage(items=items, next_cursor=next_cursor, limit=limit, total=total)
 
 
 MAX_BATCH_IDS = 100
@@ -330,10 +324,9 @@ class ItemRows:
     """What ``find_items`` returns for every way of reading; search facts only for text."""
 
     items: list[Item]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
+    limit: int
     next_cursor: str | None = None
+    total: int | None = None
     statuses: dict[str, dict[str, Any]] | None = None
     snippets: dict[str, str] | None = None
     searched_sources: list[SearchedSource] | None = None
@@ -360,7 +353,7 @@ async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
             svc,
             text=params["text"],
             limit=params["limit"],
-            offset=params["offset"],
+            cursor=params["cursor"],
             source=params["source"],
             remote=params["remote"],
         )
@@ -371,8 +364,7 @@ async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
         statuses = await statuses_for(svc, [str(i.id) for i in page.items if i.is_task])
     return ItemRows(
         items=page.items,
-        truncated=page.has_more,
-        next_offset=page.next_offset,
+        limit=page.limit,
         next_cursor=page.next_cursor,
         total=page.total,
         statuses=statuses,
@@ -384,7 +376,7 @@ async def _read_by_ids(svc: WriteService, ids: list[str]) -> ItemRows:
     if len(ids) > MAX_BATCH_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
     items = await svc.items_by_ids([str(i) for i in as_item_ids(ids)])
-    return ItemRows(items=items, truncated=False, total=len(items))
+    return ItemRows(items=items, limit=MAX_BATCH_IDS, total=len(items))
 
 
 async def _read_by_external(svc: WriteService, source: str, external_id: str) -> ItemRows:
@@ -392,7 +384,7 @@ async def _read_by_external(svc: WriteService, source: str, external_id: str) ->
     require_source(svc, source, enabled=True)
     item = await svc.find_item_by_external(source, external_id)
     items = [] if item is None else [item]
-    return ItemRows(items=items, truncated=False, total=len(items))
+    return ItemRows(items=items, limit=1, total=len(items))
 
 
 async def _search(
@@ -400,17 +392,20 @@ async def _search(
     *,
     text: str,
     limit: int,
-    offset: int,
+    cursor: str | None,
     source: str | None,
     remote: str,
 ) -> ItemRows:
-    """Full-text search across item title and body, with highlighted snippets."""
+    """Full-text search across item title and body, with highlighted snippets.
+
+    Results are ranked, so the cursor is an offset bound to the words and source searched."""
     limit = clip_limit(limit)
-    offset = clip_offset(offset)
+    query = query_fingerprint("search", text, source)
+    offset = read_offset_cursor(cursor, query)
     # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
     hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
     window = hits[:limit]
-    truncated = len(hits) > limit
+    next_cursor = offset_cursor(offset + len(window), query) if len(hits) > limit else None
     remote_hits: list[RemoteHit] = []
     remote_status: dict[str, str] = {}
     if (
@@ -429,8 +424,8 @@ async def _search(
     )
     return ItemRows(
         items=[h.item for h in window],
-        truncated=truncated,
-        next_offset=(offset + len(window)) if truncated else None,
+        limit=limit,
+        next_cursor=next_cursor,
         snippets={str(h.item.id): h.snippet for h in window},
         searched_sources=await searched_sources(svc, source),
         remote_hits=remote_hits,

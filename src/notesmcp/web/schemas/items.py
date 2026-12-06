@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import ConfigDict, Field
 
 from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel
+from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.tasks import PlanResponse
 
 
@@ -50,10 +51,10 @@ class CommentResponse(WireModel):
     created_at: str
 
 
-class CommentsResponse(WireModel):
+class CommentsResponse(PageFields):
     item_id: str
     source: str
-    comments: list[CommentResponse]
+    items: list[CommentResponse]
 
 
 class ItemChangeResponse(WireModel):
@@ -74,9 +75,9 @@ class ItemChangeResponse(WireModel):
     actor_kind: str = "person"
 
 
-class ItemHistoryResponse(WireModel):
+class ItemHistoryResponse(PageFields):
     item_id: str
-    changes: list[ItemChangeResponse]
+    items: list[ItemChangeResponse]
 
 
 class RelationNodeResponse(WireModel):

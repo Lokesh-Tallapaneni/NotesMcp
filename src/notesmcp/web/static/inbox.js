@@ -29,10 +29,10 @@
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
   // Both lists page past their first 100 rows; a reload re-reads as many as were shown.
-  var reviewPager = NM.pager(function (offset) {
-    return NM.server.inbox.changes(offset).then(function (d) {
-      names = offset ? Object.assign(names, d.names || {}) : d.names || {};
-      return { items: d.changes, next: d.next_offset, total: d.count };
+  var reviewPager = NM.pager(function (cursor) {
+    return NM.server.inbox.changes(cursor).then(function (d) {
+      names = cursor ? Object.assign(names, d.names || {}) : d.names || {};
+      return { items: d.items, next: d.next_cursor, total: d.total };
     });
   });
   function fetchReview() {

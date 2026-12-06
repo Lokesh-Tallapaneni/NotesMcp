@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class SavedViewResponse(WireModel):
@@ -14,5 +15,5 @@ class SavedViewResponse(WireModel):
     state: dict[str, Any]
 
 
-class SavedViewsResponse(WireModel):
-    views: list[SavedViewResponse]
+class SavedViewsResponse(PageFields):
+    items: list[SavedViewResponse]

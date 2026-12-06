@@ -39,18 +39,18 @@ async def api_tasks_by_project(agg: _Agg) -> TasksByProjectResponse:
 async def api_tasks_view(
     agg: _Agg,
     include_done: bool = False,
-    offset: int = 0,
     limit: int = tasks_service.TASKS_PAGE_MAX,
+    cursor: str | None = None,
     assignee: str | None = None,
     q: str | None = None,
 ) -> TasksViewResponse:
-    """A page of tasks with status, project, dependency counts and tags (total, next_offset).
+    """A page of tasks with status, project, dependency counts and tags (total, next_cursor).
 
     ``assignee=me`` keeps tasks assigned to me; any other text matches part of the assignee.
     ``q`` searches the title, tag names, project name and assignee.
     """
     page = await tasks_service.tasks_view(
-        agg, include_done=include_done, offset=offset, limit=limit, assignee=assignee, q=q
+        agg, include_done=include_done, limit=limit, cursor=cursor, assignee=assignee, q=q
     )
     return TasksViewResponse(**page)
 

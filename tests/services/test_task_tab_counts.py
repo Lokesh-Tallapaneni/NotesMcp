@@ -22,7 +22,7 @@ async def agg() -> AsyncIterator[AggregatorService]:
 
 def _client_counts(view: dict[str, object], now: datetime) -> dict[str, int]:
     """What tasks.js counts from the loaded rows (the tab predicates)."""
-    rows = view["tasks"]
+    rows = view["items"]
     assert isinstance(rows, list)
 
     def today(t: dict[str, object]) -> bool:
@@ -80,7 +80,7 @@ async def test_tab_counts_follow_the_assignee_filter(agg: AggregatorService, ass
     for item in (mine_late, mine_today):
         await agg.cache.set_assignee(str(item.id), "Priya")
     view = await tasks_service.tasks_view(agg, assignee=assignee)
-    assert len(view["tasks"]) == 2
+    assert len(view["items"]) == 2
     assert view["tab_counts"] == _client_counts(view, agg.local_day.now())
 
 
@@ -98,7 +98,7 @@ async def test_counts_cover_every_open_task_past_the_row_cap(agg: AggregatorServ
         ],
     )
     view = await tasks_service.tasks_view(agg)
-    assert view["truncated"] and len(view["tasks"]) == TASK_ROW_CAP
+    assert view["next_cursor"] and len(view["items"]) == TASK_ROW_CAP
     assert view["tab_counts"]["all"] == total
     assert view["tab_counts"]["overdue"] == total // 10
     assert view["tab_counts"]["nodue"] == total - total // 10

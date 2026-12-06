@@ -52,15 +52,15 @@ def spec(client: TestClient) -> dict[str, Any]:
 
 def test_the_review_queue_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/v1/inbox/changes", "get")
-    assert set(fields(spec, schema)) == {"count", "next_offset", "changes", "names"}
-    change = fields(spec, list_item(spec, fields(spec, schema)["changes"]))
+    assert set(fields(spec, schema)) == {"items", "next_cursor", "limit", "total", "names"}
+    change = fields(spec, list_item(spec, fields(spec, schema)["items"]))
     assert set(change) == CHANGE | {"diff", "preview"}
 
 
 def test_the_activity_feed_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/v1/activity/feed", "get")
-    assert set(fields(spec, schema)) == {"truncated", "next_offset", "names", "events"}
-    event = fields(spec, list_item(spec, fields(spec, schema)["events"]))
+    assert set(fields(spec, schema)) == {"items", "next_cursor", "limit", "total", "names"}
+    event = fields(spec, list_item(spec, fields(spec, schema)["items"]))
     assert set(event) == CHANGE | {
         "item_exists",
         "diff",
@@ -83,10 +83,10 @@ def test_the_review_actions_name_their_answers(spec: dict[str, Any]) -> None:
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
     queue = client.get("/api/v1/inbox/changes", headers=H).json()
-    assert queue["count"] == 1 and queue["changes"][0]["item_title"] == "By the agent"
-    assert set(queue["changes"][0]) == CHANGE | {"diff", "preview"}
+    assert queue["total"] == 1 and queue["items"][0]["item_title"] == "By the agent"
+    assert set(queue["items"][0]) == CHANGE | {"diff", "preview"}
     feed = client.get("/api/v1/activity/feed", headers=H).json()
-    assert feed["events"] and set(feed["events"][0]) >= CHANGE
+    assert feed["items"] and set(feed["items"][0]) >= CHANGE
     assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
         "accepted": 1
     }

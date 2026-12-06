@@ -113,7 +113,7 @@ def _kind_selector(server: Server) -> dict[str, object]:
         out["row_kind"] = row.locator("td").nth(2).inner_text()
         out["api_kind"] = page.evaluate(
             "fetch('/api/v1/settings/api-keys').then(r => r.json())"
-            ".then(d => d.keys.find(k => k.label === 'my-phone').kind)"
+            ".then(d => d.items.find(k => k.label === 'my-phone').kind)"
         )
         browser.close()
     return out

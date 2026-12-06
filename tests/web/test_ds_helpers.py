@@ -190,8 +190,8 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
         " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
         " NM.api = (url) => { urls.push(url);"
         " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
-        " return Promise.resolve({ items: rows.slice(at, at + 2), truncated: at + 2 < rows.length,"
-        " next_cursor: String(at + 2) }); };"
+        " return Promise.resolve({ items: rows.slice(at, at + 2),"
+        " next_cursor: at + 2 < rows.length ? String(at + 2) : null }); };"
         " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"
         " return p.load().then(() => ({ ids: p.items.map((r) => r.id), next: p.next, urls })); })()"
     )
@@ -209,7 +209,7 @@ def test_long_item_lists_page_through_the_shared_pager(name: str) -> None:
 
 def test_the_tags_page_pages_through_every_tag() -> None:
     text = (DS.parent / "admin.js").read_text(encoding="utf-8")
-    assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_offset" in text
+    assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_cursor" in text
     assert "{ body: { offset: 0 } }" not in text
 
 
@@ -1386,36 +1386,36 @@ def test_no_page_script_asks_for_nav_counts_by_itself() -> None:
 _PAGES_BOOT = (
     "(function () { var pending = 0, peak = 0, urls = [];"
     " NM.api = function (u) { urls.push(u); pending += 1; peak = Math.max(peak, pending);"
-    "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=')[1];"
-    "     r({ tasks: [o, o + 1], next_offset: o + 2 < 8 ? o + 2 : null, total: 8, truncated: false }); }, 5); }); };"
-    " function urlFor(o) { return NM.api('/p?offset=' + o); }"
+    "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=c')[1];"
+    "     r({ items: [o, o + 1], next_cursor: o + 2 < 8 ? 'c' + (o + 2) : null, total: 8 }); }, 5); }); };"
+    " function urlFor(c) { return NM.api('/p?cursor=' + c); }"
 )
 
 
-def test_the_other_pages_of_a_refresh_are_read_together() -> None:
+def test_each_page_of_a_refresh_follows_the_cursor_of_the_one_before() -> None:
     out = run_ds(
         _PAGES_BOOT
-        + " return NM.readPages(8, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
-        ".then(function (d) { return { peak: peak, urls: urls, tasks: d.tasks, next: d.next_offset, total: d.total }; }); })()"
+        + " return NM.readPages(8, { items: [0, 1], next_cursor: 'c2', total: 8 }, urlFor)"
+        ".then(function (d) { return { peak: peak, urls: urls, items: d.items, next: d.next_cursor, total: d.total }; }); })()"
     )
-    assert out["peak"] == 3 and sorted(out["urls"]) == ["/p?offset=2", "/p?offset=4", "/p?offset=6"]
-    assert out["tasks"] == [0, 1, 2, 3, 4, 5, 6, 7] and out["next"] is None and out["total"] == 8
+    assert out["peak"] == 1 and out["urls"] == ["/p?cursor=c2", "/p?cursor=c4", "/p?cursor=c6"]
+    assert out["items"] == [0, 1, 2, 3, 4, 5, 6, 7] and out["next"] is None and out["total"] == 8
 
 
 def test_a_refresh_reads_no_more_pages_than_were_loaded() -> None:
     out = run_ds(
         _PAGES_BOOT
-        + " return NM.readPages(4, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
-        ".then(function (d) { return { urls: urls, tasks: d.tasks.length, next: d.next_offset }; }); })()"
+        + " return NM.readPages(4, { items: [0, 1], next_cursor: 'c2', total: 8 }, urlFor)"
+        ".then(function (d) { return { urls: urls, items: d.items.length, next: d.next_cursor }; }); })()"
     )
-    assert out == {"urls": ["/p?offset=2"], "tasks": 4, "next": 4}
+    assert out == {"urls": ["/p?cursor=c2"], "items": 4, "next": "c4"}
 
 
 @pytest.mark.parametrize(
     "first",
     [
-        "{ tasks: [0, 1, 2, 3], next_offset: null, total: 4 }",
-        "{ tasks: [0, 1], next_offset: 2, total: 8 }",
+        "{ items: [0, 1, 2, 3], next_cursor: null, total: 4 }",
+        "{ items: [0, 1], next_cursor: 'c2', total: 8 }",
     ],
 )
 def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:

@@ -36,7 +36,7 @@ async def _edited_by_agent(server: LiveServer, svc: AggregatorService) -> tuple[
     )
     item = str(made.json()["id"])
     await server.request("PATCH", f"/api/v1/items/{item}", json={"title": "agent"}, headers=headers)
-    changes = (await server.get("/api/v1/inbox/changes")).json()["changes"]
+    changes = (await server.get("/api/v1/inbox/changes")).json()["items"]
     return item, int(next(c for c in changes if c["op"] == "update_item")["id"])
 
 
@@ -51,7 +51,7 @@ async def test_two_simultaneous_reverts_apply_once(
     loser = first if first.status_code == 409 else second
     assert loser.json()["code"] == "already_reviewed"
     history: Any = (await server.get(f"/api/v1/items/{item}/history")).json()
-    rows = history.get("changes", history.get("history", history))
+    rows = history["items"]
     assert [r["op"] for r in rows].count("update_item") == 2  # the agent's edit and one revert
 
 

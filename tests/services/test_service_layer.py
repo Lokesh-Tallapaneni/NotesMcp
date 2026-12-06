@@ -208,8 +208,8 @@ async def test_project_updates_validate_and_store(agg: AggregatorService) -> Non
         agg, pid, body="  On schedule  ", health="on_track", author="web"
     )
     assert stored["body"] == "On schedule" and stored["health"] == "on_track"
-    listed, next_offset = await project_updates.list_updates(agg, pid, 10)
-    assert [u["body"] for u in listed] == ["On schedule"] and next_offset is None
+    page = await project_updates.list_updates(agg, pid, 10)
+    assert [u["body"] for u in page.window] == ["On schedule"] and page.next_cursor is None
 
 
 @pytest.mark.parametrize(
@@ -223,7 +223,8 @@ async def test_project_updates_reject_bad_input(
     with pytest.raises(ValidationError) as err:
         await project_updates.post_update(agg, pid, body=body, health=health, author="web")
     assert field in str(err.value)
-    assert await project_updates.list_updates(agg, pid, 10) == ([], None)
+    page = await project_updates.list_updates(agg, pid, 10)
+    assert (page.window, page.next_cursor) == ([], None)
 
 
 async def test_project_updates_need_a_real_project(agg: AggregatorService) -> None:
@@ -372,14 +373,10 @@ async def test_inbox_feed_clamps_its_window_and_accept_all_is_zero_when_empty(
     agg: AggregatorService,
 ) -> None:
     await _item(agg)
-    feed = await inbox.activity_feed(agg, limit=10_000, offset=-5, days=10_000)
-    assert (
-        isinstance(feed["events"], list)
-        and feed["truncated"] is False
-        and feed["next_offset"] is None
-    )
+    feed = await inbox.activity_feed(agg, limit=10_000, days=10_000)
+    assert isinstance(feed["items"], list) and feed["next_cursor"] is None
     assert await inbox.accept_all(agg) == 0
-    assert (await inbox.unreviewed_changes(agg, 10_000))["count"] == 0
+    assert (await inbox.unreviewed_changes(agg, 10_000))["total"] == 0
     with pytest.raises(ValidationError):
         await inbox.unreviewed_changes(agg, 0)
 

@@ -58,13 +58,13 @@ def test_the_projects_page_reads_per_project_figures_not_the_tasks_view() -> Non
 
 def test_past_the_row_cap_the_tabs_use_the_servers_counts() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert "state.data.truncated && state.data.tab_counts ? state.data.tab_counts[t[0]]" in js
-    assert '" · " + state.data.tasks.length + " of " + state.data.total + " loaded"' in js
+    assert "state.data.next_cursor && state.data.tab_counts ? state.data.tab_counts[t[0]]" in js
+    assert '" · " + state.data.items.length + " of " + state.data.total + " loaded"' in js
 
 
 def test_past_the_first_page_tasks_load_more_and_say_what_filters_cover() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert '"offset=" + offset' in js and "NM.server.tasks.view(" in js
+    assert '"cursor=" + encodeURIComponent(cursor)' in js and "NM.server.tasks.view(" in js
     assert "Load more (" in js and "Filters cover the " in js
     # A refresh re-reads as many pages as were already loaded.
     assert "readPages(want" in js
@@ -77,7 +77,7 @@ def test_the_tasks_list_draws_a_page_at_a_time() -> None:
 
 def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert '"&q=" + encodeURIComponent(q)' in js
+    assert 'parts.push("q=" + encodeURIComponent(q))' in js
     # The search starts after a short pause, and the list only dims while the server answers.
     assert "searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);" in js
     assert "var SEARCH_PAUSE_MS = 150" in js and 'host.classList.toggle("is-searching", on)' in js

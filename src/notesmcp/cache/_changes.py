@@ -26,14 +26,15 @@ _SYNC_STATE_PREFIX = "source_sync_state:"
 # can be reverted, so the review queue and its count leave them out.
 _NOT_TAG = "item_id NOT LIKE 'tag:%'"
 
-# The Activity log. Tags are joined on t.id itself, so each row looks its tag up by key.
+# The Activity log. Tags are joined on t.id itself, so each row looks its tag up by key; pages
+# continue below an id (keyset), so changes logged between pages never repeat a row.
 LIST_CHANGES_SQL = (
     "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
     "i.source AS item_source, i.is_task AS item_is_task, i.id IS NOT NULL AS item_exists "
     "FROM item_changes c "
     "LEFT JOIN items i ON i.id = c.item_id "
     "LEFT JOIN tags t ON c.item_id LIKE 'tag:%' AND t.id = substr(c.item_id, 5) "
-    "{where} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+    "{where} ORDER BY c.id DESC LIMIT ?"
 )
 
 
@@ -234,17 +235,19 @@ class ChangesMixin(CacheHost):
             block.on_commit(lambda: _notify(listener, event))
 
     async def list_unreviewed_changes(
-        self, *, limit: int = 100, offset: int = 0
+        self, *, limit: int = 100, before_id: int | None = None
     ) -> list[dict[str, Any]]:
-        """Changes made by agents that nobody has accepted or reverted."""
+        """Changes made by agents that nobody has accepted or reverted, newest first, below
+        ``before_id`` when given (a review between pages cannot skip a row)."""
         conn = self._require_conn()
+        below, params = ("AND c.id < ? ", [before_id]) if before_id is not None else ("", [])
         async with conn.execute(
             "SELECT c.*, i.title AS item_title, i.source AS item_source, i.is_task AS item_is_task "
             "FROM item_changes c LEFT JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
-            f"AND c.{_NOT_TAG} "
-            "ORDER BY c.id DESC LIMIT ? OFFSET ?",
-            (limit, offset),
+            f"AND c.{_NOT_TAG} {below}"
+            "ORDER BY c.id DESC LIMIT ?",
+            (*params, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 
@@ -314,16 +317,20 @@ class ChangesMixin(CacheHost):
             )
 
     async def list_changes(
-        self, *, limit: int = 50, offset: int = 0, since: datetime | None = None
+        self, *, limit: int = 50, before_id: int | None = None, since: datetime | None = None
     ) -> list[dict[str, Any]]:
         """The change log newest first, joined with item titles, for the Activity page."""
         conn = self._require_conn()
-        where, params = "", []
+        conditions: list[str] = []
+        params: list[Any] = []
         if since is not None:
-            where, params = "WHERE c.at >= ?", [since.isoformat()]
-        async with conn.execute(
-            LIST_CHANGES_SQL.format(where=where), (*params, limit, offset)
-        ) as cur:
+            conditions.append("c.at >= ?")
+            params.append(since.isoformat())
+        if before_id is not None:
+            conditions.append("c.id < ?")
+            params.append(before_id)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        async with conn.execute(LIST_CHANGES_SQL.format(where=where), (*params, limit)) as cur:
             return [dict(r) async for r in cur]
 
     async def changes_by_actor_since(self, since: datetime) -> dict[str, int]:
@@ -346,12 +353,15 @@ class ChangesMixin(CacheHost):
         ) as cur:
             return {str(r["actor_prefix"]): dict(r) async for r in cur}
 
-    async def list_item_changes(self, item_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
-        """Changes to one item, newest first."""
+    async def list_item_changes(
+        self, item_id: str, *, limit: int = 50, before_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Changes to one item, newest first; below ``before_id`` when given."""
         conn = self._require_conn()
+        below, params = ("AND id < ? ", [before_id]) if before_id is not None else ("", [])
         async with conn.execute(
-            "SELECT * FROM item_changes WHERE item_id = ? ORDER BY id DESC LIMIT ?",
-            (item_id, limit),
+            f"SELECT * FROM item_changes WHERE item_id = ? {below}ORDER BY id DESC LIMIT ?",
+            (item_id, *params, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

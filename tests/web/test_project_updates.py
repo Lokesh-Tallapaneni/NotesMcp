@@ -47,7 +47,7 @@ def test_posting_an_update_lists_it_newest_first_and_sets_reported_health(
     view = _view(client, proj)
     assert [u["body"] for u in view["updates"]] == ["Contract slipped", "Kickoff done"]
     assert view["health"] == "off_track" and view["health_reported"] is True
-    listed = client.get(f"/api/v1/projects/{proj}/updates", headers=H).json()["updates"]
+    listed = client.get(f"/api/v1/projects/{proj}/updates", headers=H).json()["items"]
     assert len(listed) == 2
 
 

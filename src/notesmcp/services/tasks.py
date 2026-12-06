@@ -18,7 +18,12 @@ from notesmcp.services._shared import (
     task_row,
     task_status,
 )
-from notesmcp.services.pagination import clip_limit
+from notesmcp.services.pagination import (
+    clip_limit,
+    item_cursor,
+    query_fingerprint,
+    read_item_cursor,
+)
 
 MAX_STATUS_IDS = 100
 MAX_QUERY_LEN = 200
@@ -30,18 +35,19 @@ async def tasks_view(
     agg: AggregatorService,
     *,
     include_done: bool = False,
-    offset: int = 0,
     limit: int = TASKS_PAGE_MAX,
+    cursor: str | None = None,
     assignee: str | None = None,
     q: str | None = None,
 ) -> dict[str, Any]:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
-    ``total`` counts every matching task and ``next_offset`` is where the next page starts (None on
-    the last page), so a client can read past the per-page cap of ``TASKS_PAGE_MAX``.
+    ``total`` counts every matching task; ``next_cursor`` continues after the last row shown (null
+    on the last page), so a task edited between pages is neither skipped nor shown twice.
     """
     limit = clip_limit(limit, TASKS_PAGE_MAX)
-    offset = max(0, offset)
+    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q)
+    after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     filters: dict[str, Any] = {
         "is_task": True,
@@ -59,16 +65,22 @@ async def tasks_view(
     elif wanted:
         narrowed["assignee"] = wanted
     filters.update(narrowed)
-    rows = await agg.cache.find_item_rows(
+    fetched = await agg.cache.find_item_rows(
         **filters,
-        limit=limit,
-        offset=offset,
+        limit=limit + 1,
+        after=after,
         projection="summary",
         order_by="due",
         order="asc",
     )
+    rows = fetched[:limit]
+    last = rows[-1] if rows else None
+    next_cursor = (
+        item_cursor(str(last["due_at"] or ""), str(last["id"]), fingerprint)
+        if last is not None and len(fetched) > limit
+        else None
+    )
     total = await agg.cache.count_item_rows(**filters)
-    next_offset = offset + len(rows) if offset + len(rows) < total else None
     graph = await agg.relationship_graph()
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
@@ -88,13 +100,13 @@ async def tasks_view(
             counts["due_today"] += 1
     done_total = await agg.cache.count_items(is_task=True, done=True, include_archived=False)
     return {
-        "tasks": items,
+        "items": items,
         "counts": dict(counts),
         "tab_counts": await _tab_counts(agg, narrowed),
         "done_total": done_total,
         "total": total,
-        "next_offset": next_offset,
-        "truncated": next_offset is not None,
+        "limit": limit,
+        "next_cursor": next_cursor,
         "now": now.astimezone(UTC).isoformat(),
     }
 

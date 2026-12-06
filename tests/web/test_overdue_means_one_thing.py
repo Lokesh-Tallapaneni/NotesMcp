@@ -28,7 +28,7 @@ def _overdue_titles(client: TestClient) -> set[str]:  # noqa: F811
 
 
 def _statuses(client: TestClient) -> dict[str, str]:  # noqa: F811
-    tasks = client.get("/api/v1/tasks/view", headers=H).json()["tasks"]
+    tasks = client.get("/api/v1/tasks/view", headers=H).json()["items"]
     return {t["title"]: t["status"] for t in tasks}
 
 

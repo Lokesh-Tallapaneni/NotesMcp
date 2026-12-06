@@ -11,6 +11,7 @@ from veloce import TestClient
 from notesmcp.aggregator.provider import SourceStatus
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import ItemQuery
+from notesmcp.services.pagination import offset_cursor, query_fingerprint
 from tests.aggregator.test_service import _NoopSource
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
@@ -60,7 +61,8 @@ def test_p29_route_does_not_overfetch_earlier_pages(
         return await real(text, limit=limit, offset=offset, source=source, filters=filters)
 
     monkeypatch.setattr(cache, "search_items_with_snippets", spy)
-    client.get("/api/v1/queries/find-items?text=x&limit=10&offset=400", headers=HEADERS)
+    cursor = offset_cursor(400, query_fingerprint("search", "x", None))
+    client.get(f"/api/v1/queries/find-items?text=x&limit=10&cursor={cursor}", headers=HEADERS)
     assert seen == [(11, 400)]
 
 

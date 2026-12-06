@@ -258,7 +258,9 @@ def test_list_reads_are_gets_with_query_strings() -> None:
         "/projects?include_archived=true&limit=500"
     )
     assert one("NM.server.projects.list({ limit: 200 })") == _req("/projects?limit=200")
-    assert one("NM.server.tags.list({ offset: 200 })") == _req("/tags?offset=200")
+    assert one("NM.server.tags.list({ cursor: 'abc' })") == _req("/tags?cursor=abc")
+    assert one("NM.server.inbox.changes('abc')") == _req("/inbox/changes?cursor=abc")
+    assert one("NM.server.inbox.changes(null)") == _req("/inbox/changes")
     assert one("NM.server.tags.list({})") == _req("/tags")
     assert one(
         "NM.server.queries.summarize({ group_by: ['tag', 'status'], is_task: true })"

@@ -9,7 +9,7 @@ from veloce import APIRouter, Body, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
-from notesmcp.services.pagination import clip_offset, paged_window
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     TagCountResponse,
@@ -27,30 +27,28 @@ _LIST_TAGS_PAGE_SIZE = 200
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Tags with item counts, most used first, 200 per page (pass next_offset while "
-        "truncated=true). Use an id in find_items(tag_ids=...) or a name in tags=..."
+        "Tags with item counts, most used first (limit up to 500; pass next_cursor back as "
+        "cursor until it is null). Use an id in find_items(tag_ids=...) or a name in tags=..."
     ),
 )
 async def list_tags(
     svc: Annotated[WriteService, Depends(get_service)],
-    offset: int = 0,
+    limit: int = _LIST_TAGS_PAGE_SIZE,
+    cursor: str | None = None,
 ) -> TagsListResponse:
-    """List tags with item counts, paginated in windows of 200."""
+    """List tags with item counts, most used first."""
+    size = clip_limit(limit)
     tags = await svc.list_tags()
-    offset = clip_offset(offset)
     counts = await tag_counts(svc, include_archived=True)
     # Rank every tag before paging, so the busiest tags are on the first page.
     ranked = sorted(tags, key=lambda t: counts.get(str(t.id), 0), reverse=True)
-    page = paged_window(ranked, offset, _LIST_TAGS_PAGE_SIZE)
+    page = paged_window(ranked, cursor, size, query_fingerprint("tags"))
     out = [
         TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
         for t in page.window
     ]
     return TagsListResponse(
-        tags=out,
-        truncated=page.truncated,
-        total=page.total,
-        next_offset=page.next_offset,
+        items=out, next_cursor=page.next_cursor, limit=page.limit, total=page.total
     )
 
 

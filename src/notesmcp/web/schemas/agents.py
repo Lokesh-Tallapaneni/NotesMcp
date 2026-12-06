@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.items import ItemResponse
 from notesmcp.web.schemas.sources import SourceCardResponse
 
@@ -88,15 +89,13 @@ class AgentDrainResponse(WireModel):
     truncated: bool
 
 
-class AgentListResponse(WireModel):
+class AgentListResponse(PageFields):
     you: str
-    agents: list[AgentResponse]
-    peers: list[AgentResponse]
+    items: list[AgentResponse]
 
 
-class AgentMessagesHistoryResponse(WireModel):
-    messages: list[AgentMessageResponse]
-    next_cursor: str | None
+class AgentMessagesHistoryResponse(PageFields):
+    items: list[AgentMessageResponse]
 
 
 class AgentRuleResponse(WireModel):
@@ -129,10 +128,10 @@ class ConnectedKeyResponse(WireModel):
     last_change: KeyLastChangeResponse | None
 
 
-class ConnectedKeysResponse(WireModel):
-    """Active API keys with their scope, last use and last change (who is connected)."""
+class ConnectedKeysResponse(PageFields):
+    """Active API keys with their scope, last use and last change; the sums cover every key."""
 
-    keys: list[ConnectedKeyResponse]
+    items: list[ConnectedKeyResponse]
     live_now: int
     toolset: str
     changes_week: int

@@ -1,5 +1,5 @@
 {
-  "attachments": [
+  "items": [
     {
       "id": "01M7B38DZMR8WCPGQ9FY0WG4AZ",
       "item_id": "01M7B38DXV6GG2ZDAS2GGTFASF",
@@ -13,5 +13,8 @@
       "inline": false,
       "url": "/api/v1/attachments/01M7B38DZMR8WCPGQ9FY0WG4AZ/file"
     }
-  ]
+  ],
+  "next_cursor": null,
+  "limit": 100,
+  "total": null
 }

@@ -586,8 +586,11 @@ async def list_agents(
 
 
 def effective_list_limit(limit: int) -> int:
-    """The page size a history read uses: ``limit``, or the default when it is out of range."""
-    return limit if 0 < limit <= MAX_LIST_LIMIT else DEFAULT_LIST_LIMIT
+    """The rows a history read fetches: ``limit`` clamped to 1..MAX_LIST_LIMIT + 1.
+
+    The one row past the largest page lets a caller tell the last page without a count.
+    """
+    return max(1, min(limit, MAX_LIST_LIMIT + 1))
 
 
 async def list_messages(

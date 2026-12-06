@@ -23,8 +23,11 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 @router.get("")
 async def list_views(agg: _Agg) -> SavedViewsResponse:
-    """Saved Tasks views, oldest first."""
-    return SavedViewsResponse.model_validate({"views": await service.list_views(agg)})
+    """Saved Tasks views, oldest first; there are never more than one page of them."""
+    views = await service.list_views(agg)
+    return SavedViewsResponse.model_validate(
+        {"items": views, "next_cursor": None, "limit": service.MAX_VIEWS, "total": len(views)}
+    )
 
 
 @router.post("", dependencies=[needs_scope("write")])

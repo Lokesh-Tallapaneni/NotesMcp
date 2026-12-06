@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.web.schemas._base import IsoDatetime, WireModel
+from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.tasks import TaskRowResponse
 
 
@@ -29,11 +30,8 @@ class ProjectRestoreResponse(ProjectResponse):
     moved_to_root: bool
 
 
-class ProjectsListResponse(WireModel):
-    projects: list[ProjectResponse]
-    truncated: bool
-    total: int | None = None
-    next_offset: int | None = None
+class ProjectsListResponse(PageFields):
+    items: list[ProjectResponse]
 
 
 class ProjectUpdateResponse(WireModel):
@@ -45,9 +43,8 @@ class ProjectUpdateResponse(WireModel):
     created_at: str
 
 
-class ProjectUpdatesResponse(WireModel):
-    updates: list[ProjectUpdateResponse]
-    next_offset: int | None
+class ProjectUpdatesResponse(PageFields):
+    items: list[ProjectUpdateResponse]
 
 
 class ProjectBriefResponse(WireModel):

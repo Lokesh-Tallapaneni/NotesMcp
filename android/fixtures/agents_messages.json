@@ -1,5 +1,5 @@
 {
-  "messages": [
+  "items": [
     {
       "id": "01M7B38E3V4DSKZAJD1Q5F6J3R",
       "from_prefix": "dBptRSll",
@@ -19,5 +19,7 @@
       "acked_at": null
     }
   ],
-  "next_cursor": "01M7B38E3PPDMKA6T3JYY9YJ2K"
+  "next_cursor": "01M7B38E3PPDMKA6T3JYY9YJ2K",
+  "limit": 50,
+  "total": null
 }

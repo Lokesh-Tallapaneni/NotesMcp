@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.web.schemas._base import LooseModel, WireModel, omit_none
+from notesmcp.web.schemas.common import PageFields
 
 
 class NamedRefResponse(WireModel):
@@ -81,10 +82,8 @@ class RecordSearchRowResponse(WireModel):
     project: NamedRefResponse
 
 
-class RecordSearchResponse(WireModel):
-    total: int
-    truncated: bool
-    rows: list[RecordSearchRowResponse]
+class RecordSearchResponse(PageFields):
+    items: list[RecordSearchRowResponse]
 
 
 class RecordErrorResponse(WireModel):
@@ -98,14 +97,11 @@ class RecordErrorResponse(WireModel):
     options: list[Any]
 
 
-class RecordFindResponse(WireModel):
+class RecordFindResponse(PageFields):
     """A page of records; each row is the record's id plus the fields asked for."""
 
-    total: int
-    truncated: bool
-    next_cursor: str | None
     # The user's own fields, so each row stays open.
-    rows: list[dict[str, Any]]
+    items: list[dict[str, Any]]
 
 
 class RecordPageTypeResponse(WireModel):
@@ -176,8 +172,8 @@ class RecordVersionResponse(WireModel):
     created_at: str
 
 
-class RecordVersionsResponse(WireModel):
-    versions: list[RecordVersionResponse]
+class RecordVersionsResponse(PageFields):
+    items: list[RecordVersionResponse]
 
 
 class RecordViolationRowResponse(WireModel):
@@ -189,11 +185,8 @@ class RecordViolationRowResponse(WireModel):
     summary: dict[str, Any]
 
 
-class RecordViolationsResponse(WireModel):
-    total: int
-    truncated: bool
-    next_offset: int | None
-    rows: list[RecordViolationRowResponse]
+class RecordViolationsResponse(PageFields):
+    items: list[RecordViolationRowResponse]
 
 
 class RecordFailurePayloadResponse(WireModel):
@@ -222,10 +215,7 @@ class RecordFailureResponse(WireModel):
     last_at: str
 
 
-class RecordFailuresResponse(WireModel):
+class RecordFailuresResponse(PageFields):
     """Recent rejected writes with their input; the same mistake is one entry with a count."""
 
-    total: int
-    truncated: bool
-    next_offset: int | None
-    entries: list[RecordFailureResponse]
+    items: list[RecordFailureResponse]

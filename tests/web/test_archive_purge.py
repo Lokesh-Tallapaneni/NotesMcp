@@ -106,7 +106,7 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
 def test_deleting_leaves_a_purge_entry_in_the_activity_log(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
     client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
-    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["items"]
     assert any(e["op"] == "purge_item" and e["item_id"] == item for e in events)
 
 

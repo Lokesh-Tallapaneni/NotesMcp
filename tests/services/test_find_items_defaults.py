@@ -23,5 +23,5 @@ def test_a_cursor_page_offers_the_cursor_not_an_offset(client) -> None:  # type:
     second = client.get(
         "/api/v1/queries/find-items", params={"limit": 2, "cursor": first["next_cursor"]}
     ).json()
-    assert second["truncated"] is True and second["next_cursor"]
-    assert second.get("next_offset") is None
+    assert second["next_cursor"] and second["limit"] == 2
+    assert "next_offset" not in second and "truncated" not in second

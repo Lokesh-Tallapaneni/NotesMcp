@@ -15,7 +15,7 @@ from notesmcp.security.scope import require_scope
 from notesmcp.services import project_updates
 from notesmcp.services import projects as projects_service
 from notesmcp.services.item_updates import parse_expected
-from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
     answer_created,
     expected_version,
@@ -41,26 +41,25 @@ router = APIRouter(prefix="/projects", tags=["projects"])
     "",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "List projects (include_archived=true adds archived ones). Page with limit/offset; "
-        "pass next_offset while truncated=true."
+        "List projects (include_archived=true adds archived ones). Page with limit; pass "
+        "next_cursor back as cursor until it is null."
     ),
 )
 async def list_projects(
     svc: Annotated[WriteService, Depends(get_service)],
     include_archived: bool = False,
     limit: int = 100,
-    offset: int = 0,
+    cursor: str | None = None,
 ) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
     projects = await svc.list_projects(include_archived=include_archived)
-    page = paged_window(projects, offset, limit)
+    query = query_fingerprint("projects", include_archived)
+    page = paged_window(projects, cursor, clip_limit(limit), query)
     return ProjectsListResponse(
-        projects=[serialize_project(p) for p in page.window],
-        truncated=page.truncated,
+        items=[serialize_project(p) for p in page.window],
+        next_cursor=page.next_cursor,
+        limit=page.limit,
         total=page.total,
-        next_offset=page.next_offset,
     )
 
 

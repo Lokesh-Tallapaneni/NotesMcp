@@ -36,7 +36,7 @@ async def test_find_items_returns_shape(server_and_service) -> None:  # type: ig
     await add_item_via_service(svc, title="b")
     result = await mcp_call(server, "find_items", limit=10)
     assert "items" in result
-    assert "truncated" in result
+    assert result["next_cursor"] is None and result["limit"] == 10
     assert len(result["items"]) == 2
 
 

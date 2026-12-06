@@ -79,7 +79,7 @@ def test_an_archived_project_is_restored_where_it_was(client) -> None:  # noqa: 
     body = r.json()
     assert body["archived"] is False and body["parent_id"] == team
     assert body["moved_to_root"] is False
-    names = [p["name"] for p in _post(client, "list").json()["projects"]]
+    names = [p["name"] for p in _post(client, "list").json()["items"]]
     assert "Payments" in names
 
 
@@ -91,9 +91,7 @@ def test_restoring_under_an_archived_parent_goes_to_the_top_level(client) -> Non
     body = _post(client, "unarchive", project_id=pid).json()
     assert body["parent_id"] is None and body["moved_to_root"] is True
     team_row = next(
-        p
-        for p in _post(client, "list", include_archived=True).json()["projects"]
-        if p["id"] == team
+        p for p in _post(client, "list", include_archived=True).json()["items"] if p["id"] == team
     )
     assert team_row["archived"] is True
 

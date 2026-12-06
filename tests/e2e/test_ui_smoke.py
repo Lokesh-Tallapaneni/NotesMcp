@@ -813,13 +813,13 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_role("button", name="Cancel").click()
         dialog.wait_for(state="hidden")
         out["after_cancel"] = sorted(
-            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
         )
         page.get_by_role("button", name="Merge", exact=True).click()
         dialog.get_by_role("button", name="Merge", exact=True).click()
         page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
         out["after_merge"] = sorted(
-            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
         )
         browser.close()
     return out
@@ -1428,7 +1428,7 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         hdr = {"X-Requested-With": "NotesMCP"}
         # Local tasks count as mine once my name is set and a task carries it.
         page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
-        tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"]
+        tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["items"]
         page.request.patch(
             f"{base}/api/v1/items/{tasks[0]['id']}",
             data={"assignee": "sam lee"},
@@ -1497,7 +1497,7 @@ def _insights_pivot(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Late one", "is_task": True}, headers=hdr
         ).json()["id"]
         page.request.patch(f"{base}/api/v1/items/{made}", data={"due": past}, headers=hdr)
-        open_tasks = len(page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"])
+        open_tasks = len(page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["items"])
         page.goto(f"{base}/insights")
         page.locator("#pivot tfoot").wait_for()
         out["open_tasks"] = open_tasks
@@ -1781,7 +1781,9 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
         ]
         page.route(
             "**/api/v1/agents/messages*",
-            lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
+            lambda route: route.fulfill(
+                json={"items": msgs, "next_cursor": "01", "limit": 30, "total": None}
+            ),
         )
         page.reload()
         page.get_by_text("Agent coordination (advanced)").click()
@@ -2053,9 +2055,8 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
                 posted.append(route.request.post_data_json["body"])
                 route.fulfill(json={"ok": True})
             else:
-                route.fulfill(
-                    json={"comments": [{"author": "Priya", "body": "Hello", "created_at": ""}]}
-                )
+                comment = {"author": "Priya", "body": "Hello", "created_at": ""}
+                route.fulfill(json={"items": [comment], "next_cursor": None, "limit": 100})
 
         page.route(f"**/api/v1/items/{made}/view", as_github)
         page.route(f"**/api/v1/items/{made}/comments", comments)

@@ -256,7 +256,7 @@ def test_the_idempotency_key_header_works_like_the_body_field(client: TestClient
     first = client.post(f"{API}/saved-views", json={"name": "A", "state": {}}, headers=headers)
     second = client.post(f"{API}/saved-views", json={"name": "A", "state": {}}, headers=headers)
     assert first.json()["id"] == second.json()["id"]
-    assert len(client.get(f"{API}/saved-views", headers=H).json()["views"]) == 1
+    assert len(client.get(f"{API}/saved-views", headers=H).json()["items"]) == 1
 
 
 def test_a_header_and_body_key_that_differ_are_refused(client: TestClient) -> None:
@@ -282,7 +282,7 @@ def test_a_retried_upload_stores_one_file(client: TestClient) -> None:
     first = client.post(url, json=body, headers=H).json()
     second = client.post(url, json=body, headers=H).json()
     assert first["id"] == second["id"]
-    assert len(client.get(url, headers=H).json()["attachments"]) == 1
+    assert len(client.get(url, headers=H).json()["items"]) == 1
 
 
 def test_a_retried_project_update_posts_once(client: TestClient) -> None:
@@ -293,7 +293,7 @@ def test_a_retried_project_update_posts_once(client: TestClient) -> None:
         client.post(url, json=body, headers=H).json()
         == client.post(url, json=body, headers=H).json()
     )
-    assert len(client.get(url, headers=H).json()["updates"]) == 1
+    assert len(client.get(url, headers=H).json()["items"]) == 1
 
 
 def test_a_retried_agent_message_is_sent_once(client: TestClient) -> None:

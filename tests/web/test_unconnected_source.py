@@ -47,4 +47,4 @@ def test_local_items_still_have_an_empty_thread() -> None:
     note = asyncio.run(svc.add_item(title="mine"))
     client = TestClient(create_app(service=svc))
     r = client.get(f"/api/v1/items/{note.id}/comments", headers=H)
-    assert r.status_code == 200 and r.json()["comments"] == []
+    assert r.status_code == 200 and r.json()["items"] == []

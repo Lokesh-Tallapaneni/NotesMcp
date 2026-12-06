@@ -50,7 +50,7 @@
   }
   function paintWho(d) {
     var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
-    d.events.forEach(function (e) {
+    d.items.forEach(function (e) {
       if (e.refused || new Date(e.at).getTime() < since) return;
       if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
     });

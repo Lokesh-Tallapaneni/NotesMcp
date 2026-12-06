@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class GraphNodeResponse(WireModel):
@@ -21,8 +22,10 @@ class GraphNodeResponse(WireModel):
     project_id: str | None
 
 
-class GraphViewResponse(WireModel):
-    nodes: list[GraphNodeResponse]
+class GraphViewResponse(PageFields):
+    """Items by id, a page at a time; ``blocks`` are the edges whose blocker is on this page."""
+
+    items: list[GraphNodeResponse]
     # Each edge is [blocker id, blocked id].
     blocks: list[list[str]]
 
@@ -88,12 +91,10 @@ class TreeNodeResponse(WireModel):
     holds_up_count: int
 
 
-class TreeLevelResponse(WireModel):
+class TreeLevelResponse(PageFields):
     """One level of the parent/child tree, a page at a time."""
 
     parent_id: str | None
     loose: bool
-    total: int
-    next_offset: int | None
     loose_total: int | None
-    nodes: list[TreeNodeResponse]
+    items: list[TreeNodeResponse]

@@ -17,7 +17,7 @@ async def test_list_tags_returns_known_tags() -> None:
     server = await make_server(svc)
     await add_item_via_service(svc, title="t", tags=["alpha", "beta"])
     out = await mcp_call(server, "list_tags")
-    names = {t["name"] for t in out["tags"]}
+    names = {t["name"] for t in out["items"]}
     assert {"alpha", "beta"}.issubset(names)
 
 
@@ -64,11 +64,11 @@ async def test_backend_info_for_local_source() -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_tags_includes_truncated_flag() -> None:
+async def test_list_tags_says_when_it_is_the_last_page() -> None:
     svc = await make_service()
     server = await make_server(svc)
     out = await mcp_call(server, "list_tags")
-    assert out["truncated"] is False
+    assert out["next_cursor"] is None and out["limit"] > 0
 
 
 @pytest.mark.asyncio

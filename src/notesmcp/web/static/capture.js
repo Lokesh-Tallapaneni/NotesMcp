@@ -108,7 +108,7 @@
     function fillProjects() {
       var pick = form.elements.project;
       if (!pick) return;
-      projectsLoaded = projectsLoaded || NM.server.projects.all({}).then(function (r) { return r.projects; });
+      projectsLoaded = projectsLoaded || NM.server.projects.all({}).then(function (r) { return r.items; });
       projectsLoaded.then(function (list) {
         pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
       }).catch(function () { projectsLoaded = null; });

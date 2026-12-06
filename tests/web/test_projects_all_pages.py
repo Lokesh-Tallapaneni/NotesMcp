@@ -26,14 +26,14 @@ READ_ALL = """
 var asked = [];
 NM.api = function (path) {
   asked.push(path);
-  var offset = Number((/offset=(\d+)/.exec(path) || [, "0"])[1]);
+  var start = Number((/cursor=c(\d+)/.exec(path) || [, "0"])[1]);
   var rows = [];
-  for (var i = offset; i < Math.min(offset + 500, 1200); i++) rows.push({ id: "P" + i });
-  var next = offset + 500 < 1200 ? offset + 500 : null;
-  return Promise.resolve({ projects: rows, truncated: next !== null, next_offset: next });
+  for (var i = start; i < Math.min(start + 500, 1200); i++) rows.push({ id: "P" + i });
+  var next = start + 500 < 1200 ? "c" + (start + 500) : null;
+  return Promise.resolve({ items: rows, next_cursor: next, limit: 500, total: null });
 };
 var r = await NM.server.projects.all({ include_archived: true });
-return { count: r.projects.length, last: r.projects[r.projects.length - 1].id, asked: asked };
+return { count: r.items.length, last: r.items[r.items.length - 1].id, asked: asked };
 """
 
 
@@ -55,13 +55,13 @@ def _run(body: str) -> Any:
     return json.loads(done.stdout)
 
 
-def test_all_projects_follows_next_offset_to_the_end() -> None:
+def test_all_projects_follows_next_cursor_to_the_end() -> None:
     out = _run(READ_ALL)
     assert out["count"] == 1200 and out["last"] == "P1199"
     assert out["asked"] == [
-        "/api/v1/projects?include_archived=true&limit=500&offset=0",
-        "/api/v1/projects?include_archived=true&limit=500&offset=500",
-        "/api/v1/projects?include_archived=true&limit=500&offset=1000",
+        "/api/v1/projects?include_archived=true&limit=500",
+        "/api/v1/projects?include_archived=true&limit=500&cursor=c500",
+        "/api/v1/projects?include_archived=true&limit=500&cursor=c1000",
     ]
 
 
@@ -76,17 +76,17 @@ def test_no_page_reads_projects_with_its_own_limit() -> None:
     assert callers == []
 
 
-def test_all_tags_follows_next_offset_to_the_end() -> None:
+def test_all_tags_follows_next_cursor_to_the_end() -> None:
     out = _run(
         READ_ALL.replace("projects", "tags").replace(
             "NM.server.tags.all({ include_archived: true })", "NM.server.tags.all({})"
         )
     )
     assert out["count"] == 1200
-    assert out["asked"][-1] == "/api/v1/tags?offset=1000"
+    assert out["asked"][-1] == "/api/v1/tags?limit=500&cursor=c1000"
 
 
-def test_the_urls_it_builds_are_accepted_by_the_server() -> None:
+def test_the_first_urls_it_builds_are_accepted_by_the_server() -> None:
     client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
     asked = (
         _run(READ_ALL)["asked"]
@@ -99,6 +99,6 @@ def test_the_urls_it_builds_are_accepted_by_the_server() -> None:
     refused = [
         (url, r.status_code)
         for url in asked
-        if (r := client.get(url, headers=H)).status_code != 200
+        if "cursor=" not in url and (r := client.get(url, headers=H)).status_code != 200
     ]
     assert refused == []

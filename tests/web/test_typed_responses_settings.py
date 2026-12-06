@@ -55,7 +55,7 @@ CASES: list[tuple[str, str, set[str]]] = [
     ),
     ("/me", "get", {"name"}),
     ("/me", "put", {"name"}),
-    ("/api-keys", "get", {"keys"}),
+    ("/api-keys", "get", {"items", "next_cursor", "limit", "total"}),
     ("/api-keys", "post", {"prefix", "label", "token", "kind"}),
     ("/api-keys/{prefix}", "delete", set()),
     ("/sessions", "delete", set()),
@@ -94,7 +94,7 @@ def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
     field = fields(spec, list_item(spec, fields(spec, card)["fields"]))
     assert set(field) == {"key", "label", "kind", "required", "help", "env_var", "state"}
     keys = response_schema(spec, f"{API}/api-keys", "get")
-    key = fields(spec, list_item(spec, fields(spec, keys)["keys"]))
+    key = fields(spec, list_item(spec, fields(spec, keys)["items"]))
     assert set(key) == {
         "prefix",
         "label",
@@ -123,7 +123,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         f"{API}/api-keys", json={"label": "t", "scope": "read", "kind": "agent"}, headers=H
     ).json()
     assert set(minted) == {"prefix", "label", "token", "kind"}
-    listed = client.get(f"{API}/api-keys", headers=H).json()["keys"]
+    listed = client.get(f"{API}/api-keys", headers=H).json()["items"]
     assert any(k["prefix"] == minted["prefix"] for k in listed)
     assert client.delete(f"{API}/api-keys/{minted['prefix']}", headers=H).status_code == 204
     assert "sources" in client.get(f"{API}/sources", headers=H).json()

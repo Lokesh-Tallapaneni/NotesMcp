@@ -146,7 +146,7 @@ async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
         )
         today = await today_service.today_view(svc)  # must not raise TypeError on naive timestamps
         tasks = await tasks_service.tasks_view(svc, include_done=True)
-        assert len(tasks["tasks"]) + tasks["done_total"] >= 0
+        assert len(tasks["items"]) + tasks["done_total"] >= 0
         assert today["week"]["open"] >= 0
         assert len(today["recent"]) >= 1
     finally:

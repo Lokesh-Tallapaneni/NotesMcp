@@ -24,6 +24,7 @@ from notesmcp.services import api_keys as key_service
 from notesmcp.services import connect, connect_phone
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.services.settings import (
     build_security_settings,
     check_new_password,
@@ -351,9 +352,17 @@ async def settings_me_put(svc: _Agg, name: Annotated[str, Body(embed=True)]) -> 
 
 
 @router.get("/api-keys")
-async def settings_keys_list(svc: _Agg) -> ApiKeysResponse:
+async def settings_keys_list(
+    svc: _Agg, limit: int = 100, cursor: str | None = None
+) -> ApiKeysResponse:
+    """Every key minted on this server, revoked and expired ones included."""
+    keys = await key_service.list_keys(svc)
+    page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("api_keys"))
     return ApiKeysResponse(
-        keys=[
+        next_cursor=page.next_cursor,
+        limit=page.limit,
+        total=page.total,
+        items=[
             ApiKeyRowResponse(
                 prefix=k.prefix,
                 label=k.label,
@@ -365,8 +374,8 @@ async def settings_keys_list(svc: _Agg) -> ApiKeysResponse:
                 revoked_at=k.revoked_at,
                 expired=k.is_expired,
             )
-            for k in await key_service.list_keys(svc)
-        ]
+            for k in page.window
+        ],
     )
 
 

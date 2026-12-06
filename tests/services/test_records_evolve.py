@@ -73,9 +73,8 @@ async def test_a_report_mode_write_records_its_violations_and_a_fix_clears_them(
     project, _ = await _setup(agg)
     bad = await _write(agg, project, {"n": -1})
     listed = await record_history.list_violations(agg, project, "Loose")
-    assert listed["total"] == 1 and listed["truncated"] is False
-    assert listed["next_offset"] is None and "shown" not in listed
-    (row,) = listed["rows"]
+    assert listed["total"] == 1 and listed["next_cursor"] is None and "shown" not in listed
+    (row,) = listed["items"]
     assert row["id"] == bad.record["id"] and row["errors"][0]["rule"] == "minimum"
     assert row["summary"]["id"] == bad.record["id"]
     await _write(agg, project, {"n": 3}, record_id=bad.record["id"])
@@ -94,8 +93,8 @@ async def test_editing_a_type_recomputes_the_violation_list_and_stamps_the_versi
     await record_types.edit_type(agg, row["id"], edited, author=AUTHOR, confirm_breaking=True)
     listed = await record_history.list_violations(agg, project, "Loose")
     assert listed["total"] == 2
-    assert {r["id"] for r in listed["rows"]} == {first.record["id"], second.record["id"]}
-    assert {r["errors"][0]["rule"] for r in listed["rows"]} == {"required"}
+    assert {r["id"] for r in listed["items"]} == {first.record["id"], second.record["id"]}
+    assert {r["errors"][0]["rule"] for r in listed["items"]} == {"required"}
     stored = await agg.cache.get_record(first.record["id"])
     assert stored is not None and stored["validated_version"] == 2
 
@@ -139,7 +138,7 @@ async def test_version_history_lists_each_save_with_its_sentence(agg: Aggregator
     project, row = await _setup(agg)
     edited = replace(_loose(), fields=(*_loose().fields, FieldDef("note", FieldKind.TEXT)))
     await record_types.edit_type(agg, row["id"], edited, author="alice")
-    versions = await record_history.list_versions(agg, project, "Loose")
+    versions = (await record_history.list_versions(agg, project, "Loose")).window
     assert [v["version"] for v in versions] == [2, 1]
     assert versions[0]["summary"] == "Added field note" and versions[0]["author"] == "alice"
     assert versions[1]["summary"] == "Created" and versions[1]["created_at"]
@@ -157,8 +156,8 @@ async def test_a_rejected_write_is_logged_with_its_payload_and_errors(
     with pytest.raises(RecordValidationError):
         await _write(agg, project, {"n": -5})
     log = await record_history.list_failures(agg, project)
-    assert log["total"] == 1 and log["truncated"] is False and "shown" not in log
-    (entry,) = log["entries"]
+    assert log["total"] == 1 and log["next_cursor"] is None and "shown" not in log
+    (entry,) = log["items"]
     assert entry["type_name"] == "Loose" and entry["count"] == 1 and entry["author"] == AUTHOR
     assert entry["payload"]["values"] == {"n": -5}
     assert entry["errors"][0]["rule"] == "minimum"
@@ -175,7 +174,7 @@ async def test_repeated_identical_failures_collapse_into_one_entry_with_a_count(
         await _write(agg, project, {"n": "x"})
     log = await record_history.list_failures(agg, project)
     assert log["total"] == 2
-    assert sorted(e["count"] for e in log["entries"]) == [1, 3]
+    assert sorted(e["count"] for e in log["items"]) == [1, 3]
 
 
 async def test_only_validation_failures_are_logged(agg: AggregatorService) -> None:
@@ -194,7 +193,7 @@ async def test_old_failures_age_out_when_a_new_one_is_logged(agg: AggregatorServ
     with pytest.raises(RecordValidationError):
         await _write(agg, project, {"n": "x"})
     log = await record_history.list_failures(agg, project)
-    assert log["total"] == 1 and log["entries"][0]["payload"]["values"] == {"n": "x"}
+    assert log["total"] == 1 and log["items"][0]["payload"]["values"] == {"n": "x"}
 
 
 async def test_the_log_keeps_only_the_newest_entries(
@@ -208,14 +207,14 @@ async def test_the_log_keeps_only_the_newest_entries(
             await _write(agg, project, values)
     kept = await record_history.list_failures(agg, project)
     assert kept["total"] == 3
-    assert [e["payload"]["values"] for e in kept["entries"]] == [{"yyy": 1}, {"zzz": 1}, {"tag": 5}]
+    assert [e["payload"]["values"] for e in kept["items"]] == [{"yyy": 1}, {"zzz": 1}, {"tag": 5}]
 
 
 async def test_a_huge_rejected_payload_is_kept_only_in_outline(agg: AggregatorService) -> None:
     project = await _enforced(agg)
     with pytest.raises(RecordValidationError):
         await _write(agg, project, {"tag": "x" * 70_000})
-    (entry,) = (await record_history.list_failures(agg, project))["entries"]
+    (entry,) = (await record_history.list_failures(agg, project))["items"]
     assert entry["payload"]["values"] is None and entry["payload"]["clipped"] is True
     assert json.dumps(entry)[:1] == "{"
 
@@ -224,7 +223,7 @@ async def test_a_failure_can_be_dismissed_and_filtered_by_type(agg: AggregatorSe
     project = await _enforced(agg)
     with pytest.raises(RecordValidationError):
         await _write(agg, project, {"n": -5})
-    (entry,) = (await record_history.list_failures(agg, project, "Loose"))["entries"]
+    (entry,) = (await record_history.list_failures(agg, project, "Loose"))["items"]
     assert (await record_history.list_failures(agg, project, "Other"))["total"] == 0
     await record_history.dismiss_failure(agg, entry["id"])
     assert (await record_history.list_failures(agg, project))["total"] == 0
@@ -236,7 +235,7 @@ async def test_a_logged_failure_can_be_fixed_and_resubmitted(agg: AggregatorServ
     project = await _enforced(agg)
     with pytest.raises(RecordValidationError):
         await _write(agg, project, {"n": -5})
-    (entry,) = (await record_history.list_failures(agg, project))["entries"]
+    (entry,) = (await record_history.list_failures(agg, project))["items"]
     fixed = {**entry["payload"]["values"], "n": 5}
     made = await _write(agg, project, fixed)
     assert made.created is True

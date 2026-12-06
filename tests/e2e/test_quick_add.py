@@ -110,7 +110,7 @@ def _s01_s06_s12(seeded: Seeded) -> dict[str, Any]:
             out["sam_due"] = item["due_at"] is not None
             out["sam_task"] = item["is_task"]
             out["sam_view"] = _json(page, f"/api/v1/items/{item['id']}/view")
-            events = _json(page, "/api/v1/activity/feed?limit=50")["events"]
+            events = _json(page, "/api/v1/activity/feed?limit=50")["items"]
             out["sam_ops"] = [e["op"] for e in events if e["item_id"] == item["id"]]
         out["writes"] = [r for r in requests if r.startswith(("POST /items", "PATCH"))]
     finally:

@@ -22,7 +22,7 @@ async def agg() -> AsyncIterator[AggregatorService]:
 
 async def _titles(agg: AggregatorService, q: str, **kw: object) -> list[str]:
     page = await tasks_service.tasks_view(agg, q=q, **kw)  # type: ignore[arg-type]
-    return sorted(t["title"] for t in page["tasks"])
+    return sorted(t["title"] for t in page["items"])
 
 
 async def _seed(agg: AggregatorService) -> None:
@@ -61,7 +61,7 @@ async def test_search_pages_and_counts_only_the_matches(agg: AggregatorService) 
         await agg.add_item(title=f"Match {i}", is_task=True)
     await agg.add_item(title="Other", is_task=True)
     page = await tasks_service.tasks_view(agg, q="match", limit=2)
-    assert page["total"] == 5 and page["next_offset"] == 2
+    assert page["total"] == 5 and page["next_cursor"] is not None and len(page["items"]) == 2
     assert page["tab_counts"]["all"] == 5 and page["tab_counts"]["nodue"] == 5
 
 

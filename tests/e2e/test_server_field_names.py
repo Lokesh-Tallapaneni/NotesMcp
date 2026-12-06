@@ -126,7 +126,12 @@ def _activity_paging(seeded: Seeded) -> dict[str, Any]:
                 status=200,
                 content_type="application/json",
                 body=json.dumps(
-                    {"events": [], "names": {}, "truncated": len(seen) == 1, "next_offset": 50}
+                    {
+                        "items": [],
+                        "names": {},
+                        "limit": 50,
+                        "next_cursor": "c50" if len(seen) == 1 else None,
+                    }
                 ),
             )
 
@@ -138,7 +143,9 @@ def _activity_paging(seeded: Seeded) -> dict[str, Any]:
     return out
 
 
-async def test_the_activity_feed_offers_more_when_the_server_says_truncated(seeded: Seeded) -> None:
+async def test_the_activity_feed_offers_more_while_the_server_sends_a_cursor(
+    seeded: Seeded,
+) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity_paging(seeded))
     assert out["visible"]
 

@@ -50,7 +50,7 @@
     if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
     if (d.records && d.records.length) chips.push(["records", "Records", d.records.length]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
-    $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state.replace("_", " "); }).join(", ") + ", so results may be incomplete" : "");
+    $("sub").textContent = d.items.length + (d.next_cursor ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state.replace("_", " "); }).join(", ") + ", so results may be incomplete" : "");
     var head = '<div class="s-a38e67e"><div class="tabs s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
       return '<button type="button" class="tab" role="tab" data-search-in="' + ch[0] + '" aria-selected="' + (searchIn === ch[0]) + '">' + ch[1] + '<span class="count">' + ch[2] + "</span></button>";
     }).join("") + '</div><label class="meta s-5b2be1d">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div class="s-a2f6666">' + freshness(d.searched_sources) + "</div>";
@@ -92,7 +92,7 @@
     ]).then(function (both) {
       if (mine !== newest) return;
       var d = both[0];
-      d.records = both[1].rows; d.records_total = both[1].total;
+      d.records = both[1].items; d.records_total = both[1].total;
       d.query = q; found = d; searchIn = "all"; renderSearch();
       var ids = d.items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; });
       if (ids.length) NM.statuses(ids).then(function (infos) { if (found === d) { d.statuses = infos; renderSearch(); } });

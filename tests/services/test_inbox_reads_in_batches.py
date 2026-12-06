@@ -33,7 +33,7 @@ async def _count(n: int) -> int:
             page.update(await unreviewed_changes(agg, 100))
 
         seen = await _statements(agg, read)
-        assert len(page["changes"]) == n  # type: ignore[arg-type]
+        assert len(page["items"]) == n  # type: ignore[arg-type]
         return len(seen)
     finally:
         await agg.cache.close()

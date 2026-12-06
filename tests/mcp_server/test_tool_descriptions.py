@@ -10,7 +10,7 @@ from notesmcp.agents.mcp_instructions import INSTRUCTIONS
 from tests.mcp_server._helpers import make_server, make_service
 
 MUST_MENTION: dict[str, tuple[str, ...]] = {
-    "find_items": ("truncated=true", "cursor=next_cursor", "archived and snoozed", "422"),
+    "find_items": ("cursor=next_cursor", "next_cursor is null", "archived and snoozed", "422"),
     "update_item": ('"" clears', '"none" clears', "force=true", "409"),
     "add_item": ("idempotency_key", "409"),
     "add_comment": ("idempotency_key", "409", "read_only"),
@@ -18,9 +18,9 @@ MUST_MENTION: dict[str, tuple[str, ...]] = {
     "manage_dependency": ("cycles", "409"),
     "manage_tag": ("removes the tag from every item", "refused"),
     "bulk_apply": ("1000", "query.limit", "skipped"),
-    "list_projects": ("next_offset", "truncated"),
-    "list_tags": ("next_offset", "truncated"),
-    "list_links": ("next_offsets",),
+    "list_projects": ("next_cursor", "until it is null"),
+    "list_tags": ("next_cursor", "until it is null"),
+    "list_links": ("next_cursor",),
     "sync": ("running", "wait=false"),
     "sources": ("admin key",),
     "agent_ack": ("backpressure",),
@@ -30,7 +30,7 @@ MUST_MENTION: dict[str, tuple[str, ...]] = {
 }
 
 INSTRUCTIONS_MUST_MENTION = (
-    "truncated=true",
+    "cursor=next_cursor",
     "time zone",
     "idempotency_key",
     "expected_updated_at",

@@ -16,7 +16,7 @@ async def _server():  # type: ignore[no-untyped-def]
 
 async def test_list_tags_returns_ids_that_find_items_accepts() -> None:
     server = await _server()
-    tags = (await mcp_call(server, "list_tags"))["tags"]
+    tags = (await mcp_call(server, "list_tags"))["items"]
     work = next(t for t in tags if t["name"] == "work")
     out = await mcp_call(server, "find_items", tag_ids=[work["id"]])
     assert [i["title"] for i in out["items"]] == ["tagged"]
@@ -57,7 +57,7 @@ async def test_a_limit_below_one_is_a_validation_error(limit: int) -> None:
 async def test_a_limit_of_one_returns_one_item() -> None:
     server = await _server()
     out = await mcp_call(server, "find_items", limit=1)
-    assert len(out["items"]) == 1 and out["truncated"] is True
+    assert len(out["items"]) == 1 and out["next_cursor"] is not None and out["limit"] == 1
 
 
 async def test_due_before_today_matches_the_today_overdue_bucket() -> None:

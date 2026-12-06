@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
 from typing import Any
 
@@ -13,15 +14,30 @@ from notesmcp.services._shared import (
     project_path,
     task_status,
 )
-from notesmcp.services.pagination import clip_limit
+from notesmcp.services.pagination import (
+    clip_limit,
+    item_cursor,
+    paged_window,
+    query_fingerprint,
+    read_item_cursor,
+)
+
+GRAPH_PAGE_MAX = 2_000
 
 
-async def graph_view(agg: AggregatorService) -> dict[str, Any]:
-    """Every live item with its parent and status, plus dependency edges (Tree and Map pages)."""
+async def graph_view(
+    agg: AggregatorService, *, limit: int = GRAPH_PAGE_MAX, cursor: str | None = None
+) -> dict[str, Any]:
+    """Live items with parent and status, by id, a page at a time.
+
+    Each page carries the dependency edges whose blocker is on it, so every edge comes once.
+    """
     now = agg.local_day.now()
     rows, edges, graph = await agg.relationship_snapshot()
+    size, fingerprint = clip_limit(limit, GRAPH_PAGE_MAX), query_fingerprint("graph")
+    page = paged_window(sorted(rows, key=lambda r: str(r["id"])), cursor, size, fingerprint)
     nodes = []
-    for r in rows:
+    for r in page.window:
         item_id = str(r["id"])
         waiting = len(open_blockers(graph, item_id))
         status = "placeholder" if r["is_placeholder"] else task_status(r, waiting, now)
@@ -40,7 +56,14 @@ async def graph_view(agg: AggregatorService) -> dict[str, Any]:
                 "project_id": r["project_id"],
             }
         )
-    return {"nodes": nodes, "blocks": [list(e) for e in edges]}
+    shown = {node["id"] for node in nodes}
+    return {
+        "items": nodes,
+        "blocks": [list(e) for e in edges if str(e[0]) in shown],
+        "next_cursor": page.next_cursor,
+        "limit": page.limit,
+        "total": page.total,
+    }
 
 
 # Above this many map items, clients show one card per project instead of a single board.
@@ -139,17 +162,19 @@ async def tree_level(
     parent_id: str | None = None,
     loose: bool = False,
     attention: bool = False,
-    offset: int = 0,
     limit: int = TREE_PAGE,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     """One level of the parent/child tree, a page at a time, with roll-ups for each row.
 
     Top level (no ``parent_id``): items with no parent, split into those with children and the
     "loose" ones without. ``attention`` keeps items that are overdue or waiting, or have such an
-    item below them. Rows are ordered by title, then id.
+    item below them. Rows are ordered by title, then id; the cursor resumes after the last pair
+    shown, so an item added or renamed between pages is neither skipped nor repeated.
     """
     limit = clip_limit(limit, TREE_PAGE_MAX)
-    offset = max(0, offset)
+    fingerprint = query_fingerprint("tree", parent_id, loose, attention)
+    after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     rows, _edges, graph = await agg.relationship_snapshot()
     by_id = {str(r["id"]): r for r in rows}
@@ -193,8 +218,13 @@ async def tree_level(
     else:
         roots = [i for i in kids.get(None, []) if kept(i)]
         level = [i for i in roots if bool(kids.get(i)) != loose]
-    level.sort(key=lambda i: (str(by_id[i]["title"]).casefold(), i))
-    page = level[offset : offset + limit]
+
+    def order(item_id: str) -> tuple[str, str]:
+        return str(by_id[item_id]["title"]).casefold(), item_id
+
+    level.sort(key=order)
+    start = 0 if after is None else bisect_right([order(i) for i in level], after)
+    page = level[start : start + limit]
 
     def brief(ids: list[str]) -> list[dict[str, str]]:
         open_ids = [i for i in ids if i in by_id and not by_id[i]["done"]]
@@ -228,12 +258,13 @@ async def tree_level(
     loose_total = None
     if parent_id is None and not loose:
         loose_total = sum(1 for i in kids.get(None, []) if kept(i) and not kids.get(i))
-    end = offset + len(page)
+    more = start + len(page) < len(level)
     return {
         "parent_id": parent_id,
         "loose": loose if parent_id is None else False,
         "total": len(level),
-        "next_offset": end if end < len(level) else None,
+        "limit": limit,
+        "next_cursor": item_cursor(*order(page[-1]), fingerprint) if more and page else None,
         "loose_total": loose_total,
-        "nodes": nodes,
+        "items": nodes,
     }

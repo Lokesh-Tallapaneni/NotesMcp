@@ -103,7 +103,7 @@ def test_no_mcp_tool_declares_route_dependencies() -> None:
 
 async def _history_ops(server: LiveServer, item_id: str) -> list[str]:
     body = (await server.get(f"/api/v1/items/{item_id}/history")).json()
-    return [str(c["op"]) for c in body.get("history", body.get("changes", []))]
+    return [str(c["op"]) for c in body["items"]]
 
 
 async def _new_item(server: LiveServer) -> str:

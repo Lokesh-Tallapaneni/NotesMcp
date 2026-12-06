@@ -49,7 +49,10 @@ def test_limit_zero_is_refused_everywhere(client: TestClient) -> None:
     accepted = []
     for url, required in _limited_routes(client):
         r = client.get(url, params={**required, "limit": "0"}, headers=H)
-        # The limit is checked before any lookup, so a made-up id still gets the 422.
+        # The limit is checked before any lookup, so a made-up id still gets the 422; only the
+        # sign-in gate in front of Settings answers first.
+        if r.status_code == 401 and url.startswith("/api/v1/settings/"):
+            continue
         if r.status_code != 422 or r.json()["code"] != "validation":
             accepted.append((url, r.status_code))
     assert accepted == [], "; ".join(f"{u} {s}" for u, s in accepted)

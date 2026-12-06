@@ -19,7 +19,7 @@ def _make(client: TestClient, title: str, *, task: bool = True) -> str:  # noqa:
 
 def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
     body = client.get(f"{P}/items/{item}/history", headers=H).json()
-    return [str(c["op"]) for c in body.get("history", body.get("changes", []))]
+    return [str(c["op"]) for c in body["items"]]
 
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
@@ -37,7 +37,7 @@ def test_links_of_an_unknown_item_are_not_found(client: TestClient) -> None:  # 
 def test_links_of_a_known_item_are_listed(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Has links")
     r = client.get(f"{P}/items/{item}/links", headers=H)
-    assert r.status_code == 200 and r.json()["outgoing"] == []
+    assert r.status_code == 200 and r.json()["items"] == []
 
 
 # --- no-op dependency edits leave no history ---------------------------------------------
@@ -146,7 +146,7 @@ def test_bulk_move_with_an_empty_project_matches_null(client: TestClient) -> Non
 
 def _activity_ops(client: TestClient) -> list[str]:  # noqa: F811
     r = client.get(f"{P}/activity/feed", headers=H)
-    return [str(e["op"]) for e in r.json()["events"]]
+    return [str(e["op"]) for e in r.json()["items"]]
 
 
 def test_renaming_a_tag_logs_one_activity_entry(client: TestClient) -> None:  # noqa: F811
@@ -261,7 +261,7 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
         await cache.remove_items_by_external_id(source="github", external_ids={"o/r#1"})
 
     asyncio.run(go())
-    events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
+    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
     titles = [e["item_title"] for e in events if e["item_id"] == "01GONE00000000000000000001"]
     assert titles == ["(deleted item)"]
 
@@ -269,7 +269,7 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
 def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Still here")
     client.patch(f"{P}/items/{item}", json={"done": True}, headers=H)
-    events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
+    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
     assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
 
 
@@ -286,6 +286,6 @@ def test_activity_marks_an_item_that_is_gone_as_not_openable(client: TestClient)
         await conn.commit()
 
     asyncio.run(drop())
-    events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
+    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
     assert {e["item_exists"] for e in events if e["item_id"] == gone} == {False}
     assert {e["item_exists"] for e in events if e["item_id"] == kept} == {True}

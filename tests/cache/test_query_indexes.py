@@ -45,8 +45,8 @@ async def test_the_activity_log_looks_tags_up_by_key(tmp_path: Path) -> None:
     await cache.open()
     try:
         await cache.migrate()
-        sql = LIST_CHANGES_SQL.format(where="")
-        async with cache._require_conn().execute(f"EXPLAIN QUERY PLAN {sql}", (50, 0)) as cur:
+        sql = LIST_CHANGES_SQL.format(where="WHERE c.id < ?")
+        async with cache._require_conn().execute(f"EXPLAIN QUERY PLAN {sql}", (900, 50)) as cur:
             plan = [str(row["detail"]) async for row in cur]
     finally:
         await cache.close()

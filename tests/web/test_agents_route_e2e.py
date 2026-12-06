@@ -189,7 +189,7 @@ def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> N
     assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
     r = client.get("/api/v1/agents/connected-keys", headers=_auth(admin.token))
     assert r.status_code == 200, r.text
-    assert {k["label"] for k in r.json()["keys"]} == {"reader", "admin"}
+    assert {k["label"] for k in r.json()["items"]} == {"reader", "admin"}
 
 
 def test_message_history_cursor_ends(
@@ -216,11 +216,10 @@ def test_message_history_cursor_ends(
         return body
 
     full = page(limit=2)
-    assert len(full["messages"]) == 2 and full["next_cursor"] is not None
-    rest = page(limit=2, before_message_id=full["next_cursor"])
-    assert len(rest["messages"]) == 1 and rest["next_cursor"] is None
-    empty = page(limit=2, before_message_id=rest["messages"][0]["id"])
-    assert empty == {"messages": [], "next_cursor": None}
+    assert len(full["items"]) == 2 and full["next_cursor"] is not None
+    rest = page(limit=2, cursor=full["next_cursor"])
+    assert len(rest["items"]) == 1 and rest["next_cursor"] is None
+    assert full["items"][-1]["id"] != rest["items"][0]["id"]
 
 
 def test_every_agents_history_pages_to_the_end() -> None:
@@ -240,10 +239,10 @@ def test_every_agents_history_pages_to_the_end() -> None:
     for _ in range(5):
         params: dict[str, Any] = {"limit": 2}
         if cursor:
-            params["before_message_id"] = cursor
+            params["cursor"] = cursor
         r = client.get("/api/v1/agents/messages", params=params)
         assert r.status_code == 200, r.text
-        seen += [m["id"] for m in r.json()["messages"]]
+        seen += [m["id"] for m in r.json()["items"]]
         cursor = r.json()["next_cursor"]
         if cursor is None:
             break

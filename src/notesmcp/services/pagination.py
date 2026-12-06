@@ -1,21 +1,19 @@
-"""Shared pagination limits for list-style read endpoints.
+"""The one paging contract every list follows (API v2 R3).
 
-Every dashboard and enumeration op honours ``MAX_LIMIT`` so a hostile or
-accidental huge result set can't grow the JSON payload past a few MB.
-Operator-supplied ``limit`` values above ``MAX_LIMIT`` are clipped and
-reported via each endpoint's ``truncated`` flag.
-
-Context-specific page sizes that don't share the operator-facing default
-(``_LINKS_PAGE_SIZE`` per direction, ``_LIST_TAGS_PAGE_SIZE``,
-``_CONSOLE_PAGE_SIZE``, ``_CONSOLE_TRUNCATION_HINT``) stay in their own
-route modules — they mean different things and shouldn't move together.
+A list takes ``limit`` and an opaque ``cursor`` and answers ``next_cursor`` (null on the last
+page) with ``limit`` (the size it used) and, when cheap, ``total``. A limit above the list's
+maximum is clamped; below 1 is a 422. A cursor is bound to the query it was issued for, so
+reusing it with other filters is a 422 instead of a page that skips or repeats rows.
+Offset cursors page a list that is read whole or by OFFSET; keyset cursors (``after``) page an
+append-only log by id, so rows that arrive between pages are never repeated.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, Generic, TypeVar
 
@@ -35,63 +33,149 @@ def clip_limit(limit: int, maximum: int = MAX_LIMIT) -> int:
     return min(limit, maximum)
 
 
-def clip_offset(offset: int) -> int:
-    """Clamp an operator-supplied offset to ``[0, ∞)``."""
-    return max(0, offset)
+def query_fingerprint(*parts: object) -> str:
+    """A short digest of the query a cursor belongs to (list name and every filter)."""
+    raw = json.dumps(parts, sort_keys=True, default=str).encode()
+    return hashlib.sha1(raw, usedforsecurity=False).hexdigest()[:12]
+
+
+def _pack(kind: str, position: int | str | list[str], query: str) -> str:
+    raw = json.dumps([kind, position, query]).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _unpack(cursor: str, kind: str, query: str) -> object:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        label, position, issued_for = json.loads(base64.urlsafe_b64decode(padded))
+    except (ValueError, TypeError) as exc:
+        raise ValidationError(field="cursor", reason="not a valid cursor") from exc
+    if label != kind or isinstance(position, bool):
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    if issued_for != query:
+        raise ValidationError(field="cursor", reason="was issued for another list or other filters")
+    return position
+
+
+def offset_cursor(offset: int, query: str) -> str:
+    """A cursor that resumes an OFFSET read at ``offset``."""
+    return _pack("o", offset, query)
+
+
+def read_offset_cursor(cursor: str | None, query: str) -> int:
+    """The offset a cursor resumes at (0 without one)."""
+    if cursor is None:
+        return 0
+    offset = _unpack(cursor, "o", query)
+    if not isinstance(offset, int) or offset < 0:
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    return offset
+
+
+def after_cursor(last: int | str, query: str) -> str:
+    """A keyset cursor: the next page starts after the row whose key is ``last``."""
+    return _pack("k", last, query)
+
+
+def read_after_cursor(cursor: str | None, query: str) -> int | str | None:
+    """The key a keyset cursor resumes after (None without one)."""
+    if cursor is None:
+        return None
+    last = _unpack(cursor, "k", query)
+    if not isinstance(last, int | str):
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    return last
+
+
+def read_after_id(cursor: str | None, query: str) -> int | None:
+    """``read_after_cursor`` for lists keyed by an integer id."""
+    last = read_after_cursor(cursor, query)
+    if last is not None and not isinstance(last, int):
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    return last
 
 
 @dataclass(frozen=True, slots=True)
 class Page(Generic[T]):
-    """One window of an already-loaded list, with the fields every paged response reports."""
+    """One window of a list, with the fields every paged response reports."""
 
     window: list[T]
-    truncated: bool
-    next_offset: int | None
-    total: int
+    next_cursor: str | None
+    limit: int
+    total: int | None = None
 
 
-def paged_window(rows: Sequence[T], offset: int, limit: int) -> Page[T]:
-    """The ``[offset, offset + limit)`` slice of ``rows`` plus truncation and the next offset."""
+def paged_window(rows: Sequence[T], cursor: str | None, limit: int, query: str) -> Page[T]:
+    """The page of already-loaded ``rows`` that ``cursor`` starts, and the cursor after it."""
+    offset = read_offset_cursor(cursor, query)
     window = list(rows[offset : offset + limit])
-    truncated = len(rows) > offset + limit
+    more = len(rows) > offset + limit
     return Page(
         window=window,
-        truncated=truncated,
-        next_offset=(offset + len(window)) if truncated else None,
+        next_cursor=offset_cursor(offset + len(window), query) if more else None,
         total=len(rows),
+        limit=limit,
     )
 
 
-def encode_cursor(order_by: str, order: str, sort_value: str, item_id: str) -> str:
-    """Opaque keyset cursor bound to the ordering it was issued for."""
-    raw = json.dumps([order_by, order, sort_value, item_id]).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+def offset_page(rows: Sequence[T], cursor: str | None, limit: int, query: str) -> Page[T]:
+    """The page ``cursor`` starts from rows read up to ``offset + limit + 1`` (no total known)."""
+    offset = read_offset_cursor(cursor, query)
+    window = list(rows[offset : offset + limit])
+    more = len(rows) > offset + limit
+    return Page(
+        window=window,
+        next_cursor=offset_cursor(offset + len(window), query) if more else None,
+        limit=limit,
+    )
 
 
-def decode_cursor(cursor: str, order_by: str, order: str) -> tuple[str, str]:
-    """``(sort_value, id)`` from a cursor, or a ValidationError if it is malformed or was issued
-    for a different ordering (continuing across orderings would skip or repeat rows)."""
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        kind, direction, sort_value, item_id = json.loads(base64.urlsafe_b64decode(padded))
-        if not (isinstance(sort_value, str) and isinstance(item_id, str)):
-            raise ValueError("bad cursor fields")
-    except (ValueError, TypeError) as exc:
-        raise ValidationError(field="cursor", reason="not a valid cursor") from exc
-    if (kind, direction) != (order_by, order):
-        raise ValidationError(
-            field="cursor", reason=f"was issued for order_by={kind} order={direction}"
-        )
-    return sort_value, item_id
+def keyset_page(
+    rows: Sequence[T], limit: int, query: str, key: Callable[[T], int | str]
+) -> Page[T]:
+    """A page from ``limit + 1`` rows read after a keyset cursor; the extra row only says more."""
+    window = list(rows[:limit])
+    more = len(rows) > limit
+    return Page(
+        window=window,
+        next_cursor=after_cursor(key(window[-1]), query) if more and window else None,
+        limit=limit,
+    )
+
+
+def item_cursor(sort_value: str, item_id: str, query: str) -> str:
+    """A keyset cursor over items: the next page starts after ``(sort_value, item_id)``."""
+    return _pack("i", [sort_value, item_id], query)
+
+
+def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
+    """The ``(sort_value, item_id)`` an item cursor resumes after (None without one)."""
+    if cursor is None:
+        return None
+    position = _unpack(cursor, "i", query)
+    if not (
+        isinstance(position, list)
+        and len(position) == 2
+        and all(isinstance(part, str) for part in position)
+    ):
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    return position[0], position[1]
 
 
 __all__ = [
     "DEFAULT_LIMIT",
     "MAX_LIMIT",
     "Page",
+    "after_cursor",
     "clip_limit",
-    "clip_offset",
-    "decode_cursor",
-    "encode_cursor",
+    "item_cursor",
+    "keyset_page",
+    "offset_cursor",
+    "offset_page",
     "paged_window",
+    "query_fingerprint",
+    "read_after_cursor",
+    "read_after_id",
+    "read_item_cursor",
+    "read_offset_cursor",
 ]

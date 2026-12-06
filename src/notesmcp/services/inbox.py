@@ -9,7 +9,7 @@ from typing import Any
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
-from notesmcp.services.pagination import clip_limit, clip_offset
+from notesmcp.services.pagination import clip_limit, keyset_page, query_fingerprint, read_after_id
 
 MAX_REVIEW_ROWS = limits.MAX_REVIEW_ROWS
 MAX_FEED_ROWS = limits.MAX_FEED_ROWS
@@ -90,18 +90,26 @@ async def _previews(
     return previews
 
 
-async def unreviewed_changes(agg: AggregatorService, limit: int, offset: int = 0) -> dict[str, Any]:
-    """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names."""
-    size, start = clip_limit(limit, MAX_REVIEW_ROWS), clip_offset(offset)
-    rows = await agg.cache.list_unreviewed_changes(limit=size + 1, offset=start)
-    more = len(rows) > size
-    rows = rows[:size]
+async def unreviewed_changes(
+    agg: AggregatorService, limit: int, cursor: str | None = None
+) -> dict[str, Any]:
+    """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names.
+
+    ``total`` counts every change still waiting; the cursor continues below the last id shown,
+    so accepting changes between pages cannot skip one."""
+    size = clip_limit(limit, MAX_REVIEW_ROWS)
+    query = query_fingerprint("inbox_changes")
+    before = read_after_id(cursor, query)
+    found = await agg.cache.list_unreviewed_changes(limit=size + 1, before_id=before)
+    page = keyset_page(found, size, query, lambda r: int(r["id"]))
+    rows = page.window
     diffs = [json.loads(r["diff"]) for r in rows]
     previews = await _previews(agg, rows)
     return {
-        "count": await agg.cache.count_unreviewed_changes(),
-        "next_offset": start + size if more else None,
-        "changes": [
+        "total": await agg.cache.count_unreviewed_changes(),
+        "next_cursor": page.next_cursor,
+        "limit": page.limit,
+        "items": [
             {
                 **_change_row(r),
                 "diff": diff,
@@ -120,19 +128,22 @@ def _refused_scope(op: str) -> str | None:
 
 
 async def activity_feed(
-    agg: AggregatorService, *, limit: int, offset: int, days: int
+    agg: AggregatorService, *, limit: int, days: int, cursor: str | None = None
 ) -> dict[str, Any]:
     """Every logged change (who, what, when, diff, review state), newest first."""
     limit = clip_limit(limit, MAX_FEED_ROWS)
-    since = agg.local_day.now() - timedelta(days=max(1, min(days, 365)))
-    rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
-    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows[:limit]])
-    truncated = len(rows) > limit
+    window = max(1, min(days, 365))
+    since = agg.local_day.now() - timedelta(days=window)
+    query = query_fingerprint("activity_feed", window)
+    before = read_after_id(cursor, query)
+    found = await agg.cache.list_changes(limit=limit + 1, before_id=before, since=since)
+    rows = keyset_page(found, limit, query, lambda r: int(r["id"]))
+    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows.window])
     return {
-        "truncated": truncated,
-        "next_offset": max(0, offset) + limit if truncated else None,
+        "next_cursor": rows.next_cursor,
+        "limit": rows.limit,
         "names": names,
-        "events": [
+        "items": [
             {
                 **_change_row(r),
                 "item_exists": bool(r["item_exists"]),
@@ -145,7 +156,7 @@ async def activity_feed(
                 and bool(r["by_agent"])
                 and not str(r["item_id"]).startswith("tag:"),
             }
-            for r in rows[:limit]
+            for r in rows.window
         ],
     }
 

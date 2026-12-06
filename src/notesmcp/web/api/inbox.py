@@ -24,18 +24,20 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("/changes")
-async def list_changes(agg: _Agg, limit: int = 100, offset: int = 0) -> InboxChangesResponse:
+async def list_changes(
+    agg: _Agg, limit: int = 100, cursor: str | None = None
+) -> InboxChangesResponse:
     """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
-    return InboxChangesResponse(**await service.unreviewed_changes(agg, limit, offset))
+    return InboxChangesResponse(**await service.unreviewed_changes(agg, limit, cursor))
 
 
 @activity_router.get("/feed")
 async def activity_feed(
-    agg: _Agg, limit: int = 50, offset: int = 0, days: int = 30
+    agg: _Agg, limit: int = 50, cursor: str | None = None, days: int = 30
 ) -> ActivityFeedResponse:
     """Every logged change (who, what, when, diff, review state), newest first."""
     return ActivityFeedResponse(
-        **await service.activity_feed(agg, limit=limit, offset=offset, days=days)
+        **await service.activity_feed(agg, limit=limit, cursor=cursor, days=days)
     )
 
 

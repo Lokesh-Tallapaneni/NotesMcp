@@ -85,48 +85,62 @@
   },
   "GET /api/v1/activity/feed": {
    "params": [
+    "query:cursor",
     "query:days",
-    "query:limit",
-    "query:offset"
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "events",
+    "items",
+    "limit",
     "names",
-    "next_offset",
-    "truncated"
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/agents/connected-keys": {
-   "params": [],
+   "params": [
+    "query:cursor",
+    "query:limit"
+   ],
    "body": [],
    "response": [
     "changes_week",
-    "keys",
+    "items",
+    "limit",
     "live_now",
+    "next_cursor",
     "pending_review",
-    "toolset"
+    "toolset",
+    "total"
    ]
   },
   "GET /api/v1/agents/list": {
-   "params": [],
+   "params": [
+    "query:cursor",
+    "query:limit"
+   ],
    "body": [],
    "response": [
-    "agents",
-    "peers",
+    "items",
+    "limit",
+    "next_cursor",
+    "total",
     "you"
    ]
   },
   "GET /api/v1/agents/messages": {
    "params": [
-    "query:before_message_id",
+    "query:cursor",
     "query:limit",
     "query:with_prefix"
    ],
    "body": [],
    "response": [
-    "messages",
-    "next_cursor"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/agents/rules": {
@@ -178,6 +192,8 @@
   "GET /api/v1/graph": {
    "params": [
     "query:clusters",
+    "query:cursor",
+    "query:limit",
     "query:project_id",
     "query:view"
    ],
@@ -198,15 +214,16 @@
   },
   "GET /api/v1/inbox/changes": {
    "params": [
-    "query:limit",
-    "query:offset"
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "changes",
-    "count",
+    "items",
+    "limit",
     "names",
-    "next_offset"
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/items/{item_id}": {
@@ -226,11 +243,16 @@
   },
   "GET /api/v1/items/{item_id}/attachments": {
    "params": [
-    "path:item_id*"
+    "path:item_id*",
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "attachments"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/items/{item_id}/comments": {
@@ -240,35 +262,41 @@
    ],
    "body": [],
    "response": [
-    "comments",
     "item_id",
-    "source"
+    "items",
+    "limit",
+    "next_cursor",
+    "source",
+    "total"
    ]
   },
   "GET /api/v1/items/{item_id}/history": {
    "params": [
     "path:item_id*",
+    "query:cursor",
     "query:limit"
    ],
    "body": [],
    "response": [
-    "changes",
-    "item_id"
+    "item_id",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/items/{item_id}/links": {
    "params": [
     "path:item_id*",
-    "query:offset_incoming",
-    "query:offset_outgoing"
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "incoming",
-    "next_offsets",
-    "outgoing",
-    "totals",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/items/{item_id}/relationships": {
@@ -360,16 +388,16 @@
   },
   "GET /api/v1/projects": {
    "params": [
+    "query:cursor",
     "query:include_archived",
-    "query:limit",
-    "query:offset"
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "next_offset",
-    "projects",
-    "total",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/projects/{project_id}": {
@@ -389,13 +417,15 @@
   "GET /api/v1/projects/{project_id}/updates": {
    "params": [
     "path:project_id*",
-    "query:limit",
-    "query:offset"
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "next_offset",
-    "updates"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/projects/{project_id}/view": {
@@ -464,7 +494,6 @@
     "query:is_task",
     "query:limit",
     "query:no_project",
-    "query:offset",
     "query:order",
     "query:order_by",
     "query:pinned",
@@ -484,27 +513,26 @@
     "did_you_mean",
     "did_you_mean_count",
     "items",
+    "limit",
     "next_cursor",
-    "next_offset",
     "remote_hits",
     "remote_status",
     "searched_sources",
     "statuses",
-    "total",
-    "truncated"
+    "total"
    ]
   },
   "GET /api/v1/queries/recent-activity": {
    "params": [
-    "query:limit",
-    "query:offset"
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "events",
-    "next_offset",
-    "total",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/queries/review": {
@@ -565,33 +593,38 @@
   },
   "GET /api/v1/record-history/failures": {
    "params": [
+    "query:cursor",
     "query:limit",
-    "query:offset",
     "query:project_id*",
     "query:type_name"
    ],
    "body": [],
    "response": [
-    "entries",
-    "next_offset",
-    "total",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/record-history/versions": {
    "params": [
+    "query:cursor",
+    "query:limit",
     "query:project_id*",
     "query:type_name*"
    ],
    "body": [],
    "response": [
-    "versions"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/record-history/violations": {
    "params": [
+    "query:cursor",
     "query:limit",
-    "query:offset",
     "query:path",
     "query:project_id*",
     "query:rule",
@@ -599,22 +632,24 @@
    ],
    "body": [],
    "response": [
-    "next_offset",
-    "rows",
-    "total",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/record-search": {
    "params": [
+    "query:cursor",
     "query:limit",
     "query:q"
    ],
    "body": [],
    "response": [
-    "rows",
-    "total",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/record-types": {
@@ -653,14 +688,23 @@
    "params": [],
    "body": [],
    "response": [
-    "views"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/settings/api-keys": {
-   "params": [],
+   "params": [
+    "query:cursor",
+    "query:limit"
+   ],
    "body": [],
    "response": [
-    "keys"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/settings/connect-ai": {
@@ -764,14 +808,15 @@
   },
   "GET /api/v1/tags": {
    "params": [
-    "query:offset"
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [
-    "next_offset",
-    "tags",
-    "total",
-    "truncated"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/tasks/by-project": {
@@ -792,21 +837,21 @@
   "GET /api/v1/tasks/view": {
    "params": [
     "query:assignee",
+    "query:cursor",
     "query:include_done",
     "query:limit",
-    "query:offset",
     "query:q"
    ],
    "body": [],
    "response": [
     "counts",
     "done_total",
-    "next_offset",
+    "items",
+    "limit",
+    "next_cursor",
     "now",
     "tab_counts",
-    "tasks",
-    "total",
-    "truncated"
+    "total"
    ]
   },
   "GET /api/v1/today/close": {
@@ -843,17 +888,18 @@
   "GET /api/v1/tree": {
    "params": [
     "query:attention",
+    "query:cursor",
     "query:limit",
     "query:loose",
-    "query:offset",
     "query:parent_id"
    ],
    "body": [],
    "response": [
+    "items",
+    "limit",
     "loose",
     "loose_total",
-    "next_offset",
-    "nodes",
+    "next_cursor",
     "parent_id",
     "total"
    ]
@@ -1226,7 +1272,6 @@
     "is_task",
     "limit",
     "no_project",
-    "offset",
     "order",
     "order_by",
     "pinned",
@@ -1565,10 +1610,10 @@
     "type_name*"
    ],
    "response": [
+    "items",
+    "limit",
     "next_cursor",
-    "rows",
-    "total",
-    "truncated"
+    "total"
    ]
   },
   "POST /api/v1/records/manage": {

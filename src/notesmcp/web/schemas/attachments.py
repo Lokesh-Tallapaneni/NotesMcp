@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class AttachmentResponse(WireModel):
@@ -21,5 +22,5 @@ class AttachmentResponse(WireModel):
     url: str
 
 
-class AttachmentsListResponse(WireModel):
-    attachments: list[AttachmentResponse]
+class AttachmentsListResponse(PageFields):
+    items: list[AttachmentResponse]

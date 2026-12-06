@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -11,8 +9,19 @@ from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, PageTooLargeError, RecordValidationError
+from notesmcp.core.errors import (
+    NotFoundError,
+    PageTooLargeError,
+    RecordValidationError,
+    ValidationError,
+)
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.services.pagination import (
+    clip_limit,
+    offset_cursor,
+    query_fingerprint,
+    read_offset_cursor,
+)
 from notesmcp.services.record_types import TypeHandle, require_type
 
 CLIP_CHARS = 200
@@ -207,32 +216,17 @@ def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _fingerprint(*parts: Any) -> str:
-    """A short digest of the query a cursor belongs to."""
-    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:12]
-
-
-def _decode_cursor(cursor: str | None, fingerprint: str) -> int:
-    if cursor is None:
-        return 0
+def _page_start(cursor: str | None, query: str, limit: int) -> tuple[int, int]:
+    """Where a page starts and its size, refused in the record error shape (rule + expected)."""
+    if limit < 1:
+        raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
     try:
-        label, offset_text, query = base64.urlsafe_b64decode(cursor.encode()).decode().split(":")
-        offset = int(offset_text)
-    except (ValueError, UnicodeError) as exc:
-        raise _bad_cursor() from exc
-    if label != "o" or offset < 0 or query != fingerprint:
-        raise _bad_cursor()
-    return offset
-
-
-def _bad_cursor() -> RecordValidationError:
-    return RecordValidationError.single(
-        "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
-    )
-
-
-def _encode_cursor(offset: int, fingerprint: str) -> str:
-    return base64.urlsafe_b64encode(f"o:{offset}:{fingerprint}".encode()).decode()
+        offset = read_offset_cursor(cursor, query)
+    except ValidationError as exc:
+        raise RecordValidationError.single(
+            "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
+        ) from exc
+    return offset, clip_limit(limit, limits.RECORD_MAX_LIMIT)
 
 
 def _names(definition: RecordTypeDef) -> list[str]:
@@ -309,7 +303,7 @@ async def _one(
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
-    return {"total": 1, "truncated": False, "next_cursor": None, "rows": [row]}
+    return {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
 
 
 async def find_records(
@@ -339,19 +333,16 @@ async def find_records(
     if record_id is not None:
         response = await _one(reader, handle, record_id, include)
     else:
-        if limit < 1:
-            raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
         _check_names(definition, [sort] if sort else [], "sort")
         _check_names(definition, fields or [], "fields")
         conditions = _check_filters(definition, filters)
         words = (q or "").strip()
         text_fields = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
-        query = _fingerprint(
-            handle.row["id"], conditions, sort, descending, include_archived, words
+        query = query_fingerprint(
+            "find_records", handle.row["id"], conditions, sort, descending, include_archived, words
         )
 
-        offset = _decode_cursor(cursor, query)
-        size = min(limit, limits.RECORD_MAX_LIMIT)
+        offset, size = _page_start(cursor, query, limit)
         stored, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
@@ -370,9 +361,9 @@ async def find_records(
         more = offset + len(stored) < total
         response = {
             "total": total,
-            "truncated": more,
-            "next_cursor": _encode_cursor(offset + len(stored), query) if more else None,
-            "rows": rows,
+            "limit": size,
+            "next_cursor": offset_cursor(offset + len(stored), query) if more else None,
+            "items": rows,
         }
     cap = agg.settings.records_max_response_chars
     # A record read by id is already bounded by the record size limit, so only pages are capped.

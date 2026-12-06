@@ -15,8 +15,8 @@ def _make(client: TestClient, title: str, *, body: str = "", task: bool = True) 
 
 
 def _outgoing(client: TestClient, item: str) -> list[str]:  # noqa: F811
-    links = client.get(f"/api/v1/items/{item}/links", headers=H).json()["outgoing"]
-    return [link["item_id"] for link in links]
+    links = client.get(f"/api/v1/items/{item}/links", headers=H).json()["items"]
+    return [link["item_id"] for link in links if link["direction"] == "outgoing"]
 
 
 def _link(client: TestClient, source: str, target: str):  # noqa: F811

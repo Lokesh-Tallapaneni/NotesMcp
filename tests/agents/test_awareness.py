@@ -100,8 +100,8 @@ def test_list_agents_response_includes_you_field() -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["you"] == "__local__"
-    assert "peers" in body
-    assert "agents" in body
+    assert [a["prefix"] for a in body["items"]] == ["__local__"]
+    assert body["next_cursor"] is None
 
 
 # Pattern 2 — instructions injection ------------------------------------------

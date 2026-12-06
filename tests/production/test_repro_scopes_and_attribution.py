@@ -198,7 +198,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
 def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
     client.post("/api/v1/items", json={"title": "from the laptop"}, headers=_bearer(token))
-    events = client.get("/api/v1/queries/recent-activity").json()["events"]
+    events = client.get("/api/v1/queries/recent-activity").json()["items"]
     mine = [e for e in events if e["item_title"] == "from the laptop"]
     assert mine and mine[0]["actor"] == "claude-laptop"
 
@@ -266,7 +266,7 @@ def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: T
     _mint(client, "idle-phone", scope="read")
     client.post("/api/v1/items", json={"title": "shared note"}, headers=_bearer(writer))
     assert client.get("/agents").status_code == 200
-    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["keys"]}
+    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["items"]}
     assert keys["claude-laptop"]["scope"] == "write"
     assert keys["claude-laptop"]["last_change"]["op"] == "add_item"
     assert keys["idle-phone"]["scope"] == "read" and keys["idle-phone"]["last_used_at"] is None

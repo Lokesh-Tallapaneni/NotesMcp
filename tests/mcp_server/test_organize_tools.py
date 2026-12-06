@@ -71,7 +71,7 @@ async def test_list_projects(server_and_service) -> None:  # type: ignore[no-unt
     await mcp_call(server, "manage_project", action="create", name="A")
     await mcp_call(server, "manage_project", action="create", name="B")
     out = await mcp_call(server, "list_projects")
-    assert {p["name"] for p in out["projects"]} == {"A", "B"}
+    assert {p["name"] for p in out["items"]} == {"A", "B"}
 
 
 async def test_remove_dependency(server_and_service) -> None:  # type: ignore[no-untyped-def]

@@ -47,7 +47,8 @@ def test_project_routes_name_their_fields(spec: dict[str, Any]) -> None:
         "tasks",
         "notes",
     }
-    assert names(spec, "/projects/{project_id}/updates") == {"updates", "next_offset"}
+    page = {"items", "next_cursor", "limit", "total"}
+    assert names(spec, "/projects/{project_id}/updates") == page
     update = {"id", "project_id", "author", "body", "health", "created_at"}
     assert names(spec, "/projects/{project_id}/updates", "post") == update
 
@@ -59,14 +60,17 @@ def test_agent_routes_name_their_fields(spec: dict[str, Any]) -> None:
     rule = fields(spec, list_item(spec, fields(spec, listing)["rules"]))
     assert set(rule) == {"rule", "label", "enabled"}
     assert names(spec, "/agents/connected-keys") == {
-        "keys",
+        "items",
+        "next_cursor",
+        "limit",
+        "total",
         "live_now",
         "toolset",
         "changes_week",
         "pending_review",
     }
     keys = response_schema(spec, f"{API}/agents/connected-keys", "get")
-    key = fields(spec, list_item(spec, fields(spec, keys)["keys"]))
+    key = fields(spec, list_item(spec, fields(spec, keys)["items"]))
     assert set(key) == {
         "changes_today",
         "changes_week",
@@ -82,7 +86,7 @@ def test_agent_routes_name_their_fields(spec: dict[str, Any]) -> None:
 
 
 def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, Any]) -> None:
-    assert names(spec, "/saved-views") == {"views"}
+    assert names(spec, "/saved-views") == {"items", "next_cursor", "limit", "total"}
     assert names(spec, "/saved-views", "post") == {"id", "name", "state"}
     assert names(spec, "/saved-views/{view_id}", "delete") == set()
     assert names(spec, "/archive", "delete") == {"deleted", "skipped"}
@@ -113,14 +117,14 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     ).json()
     assert set(posted) == {"id", "project_id", "author", "body", "health", "created_at"}
     listed = client.get(f"{API}/projects/{project}/updates", headers=H).json()
-    assert [u["id"] for u in listed["updates"]] == [posted["id"]]
+    assert [u["id"] for u in listed["items"]] == [posted["id"]]
     rules = client.get(f"{API}/agents/rules", headers=H).json()
     assert {r["rule"] for r in rules["rules"]} >= {"hold_deletes"}
     saved = client.post(
         f"{API}/saved-views", json={"name": "V", "state": {"q": "x"}}, headers=H
     ).json()
     assert saved["name"] == "V" and saved["state"] == {"q": "x"}
-    assert client.get(f"{API}/saved-views", headers=H).json()["views"][0]["id"] == saved["id"]
+    assert client.get(f"{API}/saved-views", headers=H).json()["items"][0]["id"] == saved["id"]
     assert set(client.get(f"{API}/sources/sync-rules", headers=H).json()) == {
         "interval_secs",
         "background_sync",
@@ -134,4 +138,4 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     parsed = client.get(f"{API}/dates/parse?text=2030-01-02", headers=H).json()
     assert set(parsed) == {"date", "iso", "days_from_today"}
     connected = client.get(f"{API}/agents/connected-keys", headers=H).json()
-    assert connected["keys"] == [] and connected["pending_review"] == 0
+    assert connected["items"] == [] and connected["pending_review"] == 0

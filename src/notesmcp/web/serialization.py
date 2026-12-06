@@ -135,10 +135,9 @@ async def serialize_item_rows(
     searched = rows.searched_sources
     return ItemsListResponse(
         items=responses,
-        truncated=rows.truncated,
-        total=rows.total,
-        next_offset=rows.next_offset,
         next_cursor=rows.next_cursor,
+        limit=rows.limit,
+        total=rows.total,
         statuses=None
         if rows.statuses is None
         else {k: TaskStatusResponse.model_validate(v) for k, v in rows.statuses.items()},

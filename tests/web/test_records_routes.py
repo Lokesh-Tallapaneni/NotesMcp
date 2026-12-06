@@ -58,7 +58,7 @@ def test_define_type_then_write_then_find_round_trips(client: TestClient) -> Non
     )
     assert job.status_code == 201 and job.json()["record"]["status"] == "applied"
     found = _find(client, project, "Job", include=["company"]).json()
-    row = found["rows"][0]
+    row = found["items"][0]
     assert (found["total"], row["title"], row["company"]) == (1, "Backend Engineer", "Google")
     assert row["related"]["company"][0]["name"] == "Google"
 

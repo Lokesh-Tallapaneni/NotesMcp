@@ -42,11 +42,12 @@ def test_the_tree_level_names_its_fields(spec: dict[str, Any]) -> None:
         "parent_id",
         "loose",
         "total",
-        "next_offset",
+        "limit",
+        "next_cursor",
         "loose_total",
-        "nodes",
+        "items",
     }
-    node = fields(spec, list_item(spec, fields(spec, schema)["nodes"]))
+    node = fields(spec, list_item(spec, fields(spec, schema)["items"]))
     assert set(node) == {
         "id",
         "title",
@@ -70,7 +71,7 @@ def test_the_graph_publishes_its_three_shapes(spec: dict[str, Any]) -> None:
     op = spec["paths"][f"{API}/graph"]["get"]["responses"]["200"]
     schema = op["content"]["application/json"]["schema"]
     shapes = [set(fields(spec, resolve(spec, s))) for s in schema["oneOf"]]
-    assert {"nodes", "blocks"} in shapes
+    assert {"items", "blocks", "next_cursor", "limit", "total"} in shapes
     assert {"view", "nodes", "blocks", "total"} in shapes
     assert {"view", "total", "threshold", "clusters"} in shapes
 
@@ -84,13 +85,14 @@ def test_the_palette_names_its_fields(spec: dict[str, Any]) -> None:
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
     graph = client.get(f"{API}/graph", headers=H).json()
-    assert set(graph) == {"nodes", "blocks"} and len(graph["blocks"]) == 1
+    assert set(graph) == {"items", "blocks", "next_cursor", "limit", "total"}
+    assert len(graph["blocks"]) == 1
     mapped = client.get(f"{API}/graph?view=map", headers=H).json()
     assert set(mapped) == {"view", "nodes", "blocks", "total"} and mapped["total"] == 2
     clusters = client.get(f"{API}/graph?clusters=1", headers=H).json()
     assert set(clusters) == {"view", "total", "threshold", "clusters"}
     tree = client.get(f"{API}/tree?loose=true", headers=H).json()
-    assert [n["title"] for n in tree["nodes"]] == ["Blocked", "Blocker"]
+    assert [n["title"] for n in tree["items"]] == ["Blocked", "Blocker"]
     items = client.get(f"{API}/palette?q=Block", headers=H).json()["items"]
     assert any(i["kind"] == "item" and "id" in i for i in items)
     assert all(set(i) <= {"kind", "label", "sub", "href", "id", "action", "group"} for i in items)

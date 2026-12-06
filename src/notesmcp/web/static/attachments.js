@@ -24,7 +24,7 @@
   }
 
   function load() {
-    return NM.server.attachments.forItem(itemId).then(function (d) { list = d.attachments; render(); }).catch(function (e) {
+    return NM.server.attachments.forItem(itemId).then(function (d) { list = d.items; render(); }).catch(function (e) {
       $("att-list").innerHTML = '<p class="due-over" role="alert">Could not load attachments: ' + NM.esc(e.message) + "</p>";
     });
   }

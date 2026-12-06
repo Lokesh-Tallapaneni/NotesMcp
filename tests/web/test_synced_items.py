@@ -134,7 +134,7 @@ def test_an_attachment_on_a_synced_item_is_listed_for_it(
     r = client.post(f"{P}/items/{item}/attachments", json=body, headers=H)
     assert r.status_code == 201
     listed = client.get(f"{P}/items/{item}/attachments", headers=H).json()
-    assert [a["file_name"] for a in listed["attachments"]] == ["note.txt"]
+    assert [a["file_name"] for a in listed["items"]] == ["note.txt"]
 
 
 def test_an_attachment_with_bad_base64_is_refused(client: TestClient, tmp_path: Path) -> None:

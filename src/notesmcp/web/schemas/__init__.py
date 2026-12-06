@@ -50,6 +50,7 @@ from notesmcp.web.schemas.common import (
     ErrorResponse,
     OkDetailResponse,
     OkResponse,
+    PageFields,
 )
 from notesmcp.web.schemas.dates import DateParseResponse
 from notesmcp.web.schemas.graph import (
@@ -306,6 +307,7 @@ __all__ = [
     "NextDueResponse",
     "OkDetailResponse",
     "OkResponse",
+    "PageFields",
     "PaletteEntryResponse",
     "PaletteResponse",
     "PasswordStateResponse",

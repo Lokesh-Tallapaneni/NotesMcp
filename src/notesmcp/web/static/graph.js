@@ -41,33 +41,33 @@
       if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
     });
   }
-  function treeQuery(extra) { return "limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra; }
+  function treeQuery(extra, cursor) { return "limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""); }
   function addPage(slot, d) {
-    if (!slot) return { nodes: d.nodes, next: d.next_offset, total: d.total, loose_total: d.loose_total };
-    slot.nodes = slot.nodes.concat(d.nodes); slot.next = d.next_offset; slot.total = d.total;
+    if (!slot) return { nodes: d.items, next: d.next_cursor, total: d.total, loose_total: d.loose_total };
+    slot.nodes = slot.nodes.concat(d.items); slot.next = d.next_cursor; slot.total = d.total;
     return slot;
   }
   function fetchKids(id, more) {
     if (tree.loading[id]) return Promise.resolve();
     tree.loading[id] = true;
-    var have = tree.kids[id], offset = more && have ? have.next : 0;
-    return NM.server.graph.tree(treeQuery("&parent_id=" + encodeURIComponent(id) + "&offset=" + offset)).then(function (d) {
+    var have = tree.kids[id], cursor = more && have ? have.next : null;
+    return NM.server.graph.tree(treeQuery("&parent_id=" + encodeURIComponent(id), cursor)).then(function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
-      openSmall(d.nodes);
+      openSmall(d.items);
     }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading[id] = false; render(); });
   }
   function fetchLoose(more) {
     if (tree.loading.__loose) return Promise.resolve();
     tree.loading.__loose = true;
-    var offset = more && tree.loose ? tree.loose.next : 0;
-    return NM.server.graph.tree(treeQuery("&loose=true&offset=" + offset)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
+    var cursor = more && tree.loose ? tree.loose.next : null;
+    return NM.server.graph.tree(treeQuery("&loose=true", cursor)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
       .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading.__loose = false; render(); });
   }
   function fetchTree(more) {
-    var offset = more && tree.top ? tree.top.next : 0, first = !tree.top;
-    return NM.server.graph.tree(treeQuery("&offset=" + offset)).then(function (d) { return { d: d, more: more, first: first }; });
+    var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
+    return NM.server.graph.tree(treeQuery("", cursor)).then(function (d) { return { d: d, more: more, first: first }; });
   }
   function paintTree(r) {
     var d = r.d, more = r.more, first = r.first;
@@ -76,7 +76,7 @@
       if (first && d.total <= TREE_OPEN_ALL) {
         tree.autoOpen = TREE_OPEN_ALL;
         if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
-        d.nodes.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
+        d.items.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
       }
       // A refresh re-reads what was open, so the rows a person opened stay open.
       tree.kids = {}; tree.loose = null;
@@ -303,7 +303,7 @@
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
     NM.server.projects.all({ include_archived: false }).then(function (r) {
       var sel = document.getElementById("map-project");
-      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.projects);
+      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.items);
     }).catch(function () {});
   }
   /* Map zoom and pan: buttons, Ctrl+wheel, + - 0 keys on the focused map, and dragging to move around.

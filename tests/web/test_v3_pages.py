@@ -54,7 +54,7 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     )
 
     data = client.get("/api/v1/tasks/view").json()
-    by_title = {t["title"]: t for t in data["tasks"]}
+    by_title = {t["title"]: t for t in data["items"]}
     assert by_title["Blocker"]["status"] == "overdue"
     assert by_title["Blocker"]["days_overdue"] == 3
     assert by_title["Blocker"]["holds_up"] == 1
@@ -72,13 +72,13 @@ def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noq
     client.patch(f"/api/v1/items/{gone}", json={"archived": True})
     client.post("/api/v1/items", json={"title": "A note", "is_task": False})
     data = client.get("/api/v1/tasks/view").json()
-    assert data["tasks"] == []
+    assert data["items"] == []
     assert data["done_total"] == 1
 
 
 def test_tasks_view_is_empty_for_a_fresh_workspace(client) -> None:  # noqa: F811
     data = client.get("/api/v1/tasks/view").json()
-    assert data["tasks"] == [] and data["counts"] == {} and data["truncated"] is False
+    assert data["items"] == [] and data["counts"] == {} and data["next_cursor"] is None
 
 
 # --- /api/v1/today/view ------------------------------------------------------------------------
@@ -197,12 +197,12 @@ def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F
         "/api/v1/projects/manage",
         json={"action": "rename", "project_id": created["id"], "name": "Beta"},
     )
-    names = [p["name"] for p in client.get("/api/v1/projects").json()["projects"]]
+    names = [p["name"] for p in client.get("/api/v1/projects").json()["items"]]
     assert names == ["Beta"]
     client.post("/api/v1/projects/manage", json={"action": "archive", "project_id": created["id"]})
-    assert client.get("/api/v1/projects").json()["projects"] == []
+    assert client.get("/api/v1/projects").json()["items"] == []
     everything = client.get("/api/v1/projects?include_archived=true").json()
-    assert everything["projects"][0]["archived"] is True
+    assert everything["items"][0]["archived"] is True
 
 
 def test_project_create_rejects_an_empty_name(client) -> None:  # noqa: F811
@@ -226,7 +226,7 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
         client.post("/api/v1/tags/manage", json={"action": "delete", "name": "uno"}).status_code
         == 200
     )
-    names = {t["name"] for t in client.get("/api/v1/tags").json()["tags"]}
+    names = {t["name"] for t in client.get("/api/v1/tags").json()["items"]}
     assert names == {"two"}
 
 
@@ -234,9 +234,11 @@ def test_recent_activity_pages_and_reports_truncation(client) -> None:  # noqa: 
     for n in range(7):
         client.post("/api/v1/items", json={"title": f"item {n}"})
     first = client.get("/api/v1/queries/recent-activity?limit=5").json()
-    assert len(first["events"]) == 5 and first["truncated"] is True
-    rest = client.get("/api/v1/queries/recent-activity?limit=5&offset=5").json()
-    assert len(rest["events"]) == 2 and rest["truncated"] is False
+    assert len(first["items"]) == 5 and first["next_cursor"] is not None
+    rest = client.get(
+        "/api/v1/queries/recent-activity", params={"limit": 5, "cursor": first["next_cursor"]}
+    ).json()
+    assert len(rest["items"]) == 2 and rest["next_cursor"] is None
 
 
 # --- Search, Inbox, Agents -------------------------------------------------------------------
@@ -268,7 +270,7 @@ def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
     from notesmcp.security import api_keys as ak
 
     asyncio.run(ak.mint(client.app.state.service.cache, label="idle", scope="read"))
-    keys = client.get("/api/v1/agents/connected-keys").json()["keys"]
+    keys = client.get("/api/v1/agents/connected-keys").json()["items"]
     assert [(k["label"], k["scope"], k["last_used_at"]) for k in keys] == [("idle", "read", None)]
 
 

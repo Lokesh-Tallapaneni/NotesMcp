@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class LinkedItemResponse(WireModel):
     """One row of the links listing; the other item's title and source are null when it is gone."""
 
+    direction: Literal["outgoing", "incoming"]
     item_id: str
     link_type: str
     created_at: str
@@ -15,12 +19,10 @@ class LinkedItemResponse(WireModel):
     item_source: str | None
 
 
-class LinksListResponse(WireModel):
-    outgoing: list[LinkedItemResponse]
-    incoming: list[LinkedItemResponse]
-    truncated: dict[str, bool]
-    totals: dict[str, int] | None = None
-    next_offsets: dict[str, int] | None = None
+class LinksListResponse(PageFields):
+    """Outgoing links first, then incoming; each row says which way it points."""
+
+    items: list[LinkedItemResponse]
 
 
 class LinkOkResponse(WireModel):

@@ -43,7 +43,7 @@ def test_upload_lists_and_serves_an_image_inline(client: TestClient) -> None:  #
     assert (
         att["mime_type"] == "image/png" and att["inline"] is True and att["size_bytes"] == len(PNG)
     )
-    listed = client.get(f"/api/v1/items/{item}/attachments", headers=HEADERS).json()["attachments"]
+    listed = client.get(f"/api/v1/items/{item}/attachments", headers=HEADERS).json()["items"]
     assert [a["id"] for a in listed] == [att["id"]]
     served = client.get(att["url"], headers=HEADERS)
     assert served.status_code == 200 and served.body == PNG
@@ -145,7 +145,7 @@ def test_delete_removes_the_row_and_the_stored_file(
     item = _item(client)
     att = _upload(client, item, "a.png", PNG).json()
     assert client.delete(f"/api/v1/attachments/{att['id']}", headers=HEADERS).status_code == 204
-    assert client.get(f"/api/v1/items/{item}/attachments").json()["attachments"] == []
+    assert client.get(f"/api/v1/items/{item}/attachments").json()["items"] == []
     assert list(_attachments_in_tmp.iterdir()) == []
     assert client.get(att["url"], headers=HEADERS).status_code == 404
 

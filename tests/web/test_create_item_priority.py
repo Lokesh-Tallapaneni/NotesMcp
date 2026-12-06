@@ -20,7 +20,7 @@ def _priority_of(client: TestClient, item_id: str) -> str | None:  # noqa: F811
 
 
 def _ops_for(client: TestClient, item_id: str) -> list[str]:  # noqa: F811
-    events = client.get(f"{P}/activity/feed?limit=50", headers=H).json()["events"]
+    events = client.get(f"{P}/activity/feed?limit=50", headers=H).json()["items"]
     return [e["op"] for e in events if e["item_id"] == item_id]
 
 

@@ -65,7 +65,7 @@
   var refresh = NM.page({
     host: function () { return $("error"); },
     load: function () {
-      NM.server.projects.all({ include_archived: true }).then(function (r) { place(r.projects); }).catch(function () {});
+      NM.server.projects.all({ include_archived: true }).then(function (r) { place(r.items); }).catch(function () {});
       return NM.server.projects.view(pid);
     },
     render: function (d) { $("error").hidden = true; render(d); },

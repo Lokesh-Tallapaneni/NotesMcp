@@ -11,7 +11,7 @@
     return Promise.all([NM.navCounts(), NM.server.agents.connectedKeys()]);
   }
   function paintWelcome(r) {
-    var n = r[0], keys = r[1].keys;
+    var n = r[0], keys = r[1].items;
     var items = n.tasks + n.notes;
     var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
     var steps = [

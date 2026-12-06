@@ -21,9 +21,8 @@ def _view(client: TestClient, item: str) -> dict:  # noqa: F811
 
 
 def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
-    rows = client.get(f"/api/v1/items/{item}/history", headers=H).json()
-    changes = rows.get("changes", rows.get("history", rows))
-    return [c["op"] for c in changes]
+    rows = client.get(f"/api/v1/items/{item}/history", headers=H).json()["items"]
+    return [c["op"] for c in rows]
 
 
 def test_completing_a_done_task_again_keeps_the_first_done_time(client: TestClient) -> None:  # noqa: F811

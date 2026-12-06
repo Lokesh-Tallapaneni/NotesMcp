@@ -131,13 +131,13 @@ async def test_violations_and_failures_keep_their_wire_format(world: World) -> N
     raw = await record_history.list_violations(world.agg, world.project, "Job")
     query = f"project_id={world.project}&type_name=Job"
     answer = (await world.http.get(f"{API}/record-history/violations?{query}", headers=H)).json()
-    assert raw["rows"] and answer == _json(raw)
+    assert raw["items"] and answer == _json(raw)
     _same_wire(RecordViolationsResponse, raw)
     for values in ({"name": 5}, {"name": "x" * 70_000}):
         with pytest.raises(RecordValidationError):
             await records.write_record(world.agg, world.strict, "Company", values, author="a")
     failures = await record_history.list_failures(world.agg, world.strict)
-    assert {e["payload"]["clipped"] for e in failures["entries"]} == {True, False}
+    assert {e["payload"]["clipped"] for e in failures["items"]} == {True, False}
     path = f"{API}/record-history/failures?project_id={world.strict}"
     assert (await world.http.get(path, headers=H)).json() == _json(failures)
     _same_wire(RecordFailuresResponse, failures)
@@ -172,9 +172,9 @@ async def test_links_keep_their_wire_format_and_allow_a_missing_other_item(world
     await world.http.post(f"{API}/links/manage", json=body, headers=H)
     raw = await world.agg.list_links(world.ids["note"])
     answer = (await world.http.get(f"{API}/items/{world.ids['note']}/links")).json()
-    assert answer["outgoing"] == _json(raw["outgoing"])
+    assert answer["items"] == [{**row, "direction": "outgoing"} for row in _json(raw["outgoing"])]
     _same_wire(LinksListResponse, answer)
-    gone = {**raw["outgoing"][0], "item_title": None, "item_source": None}
+    gone = {**raw["outgoing"][0], "direction": "outgoing", "item_title": None, "item_source": None}
     _same_wire(LinkedItemResponse, gone)
 
 

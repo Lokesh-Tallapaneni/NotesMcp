@@ -58,27 +58,27 @@ def test_a_search_finds_records_in_any_project_by_their_text(client: TestClient)
     world = _world(client)
     found = _search(client, "GOOGLE")
     assert found["total"] == 1
-    row = found["rows"][0]
+    row = found["items"][0]
     assert row == {
         "id": world["google"],
         "title": "Google",
         "type": "Company",
         "project": {"id": world["jobs"], "name": "Jobs"},
     }
-    assert _search(client, "dune")["rows"][0]["project"]["name"] == "Books"
-    assert _search(client, "mountain")["rows"][0]["title"] == "Google"
+    assert _search(client, "dune")["items"][0]["project"]["name"] == "Books"
+    assert _search(client, "mountain")["items"][0]["title"] == "Google"
 
 
 def test_a_search_is_limited_and_says_how_many_matched(client: TestClient) -> None:  # noqa: F811
     _world(client)
     found = _search(client, "e", limit=2)
-    assert len(found["rows"]) == 2 and found["total"] > 2 and found["truncated"] is True
+    assert len(found["items"]) == 2 and found["total"] > 2 and found["next_cursor"] is not None
 
 
 def test_a_blank_or_unmatched_search_returns_nothing(client: TestClient) -> None:  # noqa: F811
     _world(client)
-    assert _search(client, "zebra") == {"total": 0, "truncated": False, "rows": []}
-    assert _search(client, "%20%20")["rows"] == []
+    assert _search(client, "zebra") == {"total": 0, "limit": 10, "next_cursor": None, "items": []}
+    assert _search(client, "%20%20")["items"] == []
 
 
 def test_an_archived_record_does_not_turn_up(client: TestClient) -> None:  # noqa: F811
@@ -88,7 +88,7 @@ def test_an_archived_record_does_not_turn_up(client: TestClient) -> None:  # noq
         json={"action": "archive", "record_id": f"{world['dune']}"},
         headers=H,
     )
-    assert _search(client, "dune")["rows"] == []
+    assert _search(client, "dune")["items"] == []
 
 
 def test_a_record_in_a_type_with_no_text_fields_is_never_a_result(client: TestClient) -> None:  # noqa: F811
@@ -104,4 +104,4 @@ def test_a_record_in_a_type_with_no_text_fields_is_never_a_result(client: TestCl
         json={"project_id": project, "type_name": "Count", "values": {"n": 5}},
         headers=H,
     )
-    assert _search(client, "5")["rows"] == []
+    assert _search(client, "5")["items"] == []

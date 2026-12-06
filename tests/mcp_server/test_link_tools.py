@@ -64,7 +64,10 @@ async def test_list_links_tool_response_shape() -> None:
         link_type="references",
     )
     res = await mcp_call(server, "list_links", item_id=a["id"])
-    assert "outgoing" in res and "incoming" in res
-    assert len(res["outgoing"]) == 1
-    assert res["outgoing"][0]["item_id"] == b["id"]
-    assert res["outgoing"][0]["link_type"] == "references"
+    (link,) = res["items"]
+    assert (link["direction"], link["item_id"], link["link_type"]) == (
+        "outgoing",
+        b["id"],
+        "references",
+    )
+    assert res["next_cursor"] is None

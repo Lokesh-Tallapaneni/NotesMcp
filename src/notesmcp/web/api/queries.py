@@ -18,8 +18,9 @@ from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
     MAX_LIMIT,
     clip_limit,
-    clip_offset,
-    paged_window,
+    offset_page,
+    query_fingerprint,
+    read_offset_cursor,
 )
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
@@ -127,22 +128,24 @@ async def review(
 @router.get(
     "/recent-activity",
     expose_as_mcp_tool=True,
-    mcp_description="Workspace change feed, newest first; page with limit/offset.",
+    mcp_description=(
+        "Workspace change feed, newest first; pass next_cursor back as cursor until it is null."
+    ),
 )
 async def recent_activity(
     svc: Annotated[WriteService, Depends(get_service)],
     limit: int = 10,
-    offset: int = 0,
+    cursor: str | None = None,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
     limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    events = await svc.recent_activity(limit=offset + limit + 1)
-    page = paged_window(events, offset, limit)
+    query = query_fingerprint("recent_activity")
+    events = await svc.recent_activity(limit=read_offset_cursor(cursor, query) + limit + 1)
+    page = offset_page(events, cursor, limit, query)
     window = page.window
     latest = await latest_changes(svc, [str(e.item_id) for e in window])
     return RecentActivityResponse(
-        events=[
+        items=[
             ActivityEventResponse(
                 kind=e.kind,
                 item_id=str(e.item_id),
@@ -154,8 +157,8 @@ async def recent_activity(
             )
             for e in window
         ],
-        truncated=page.truncated,
-        next_offset=page.next_offset,
+        next_cursor=page.next_cursor,
+        limit=page.limit,
     )
 
 
@@ -165,9 +168,9 @@ async def recent_activity(
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "List or search items; use it for any list read. Archived and snoozed items are hidden "
-        "by default. Paging: while truncated=true, call again with the same filters and "
-        "order and cursor=next_cursor (stable while others edit; offset can skip or repeat "
-        "rows). no_project=true is the inbox; tag_ids are ids from list_tags, tags are names; "
+        "by default. Paging: call again with the same filters and cursor=next_cursor until "
+        "next_cursor is null (stable while others edit). no_project=true is the inbox; "
+        "tag_ids are ids from list_tags, tags are names; "
         "an unknown tag or project is not_found. compact=true returns short body previews. "
         "with_total=true adds `total`; with_status=true adds each task's status.\n"
         "Three other modes, each used alone (mixing with other filters is a 422):\n"
@@ -191,7 +194,6 @@ async def find_items(
     include_archived: bool = False,
     ready_only: bool = False,
     limit: int = 100,
-    offset: int = 0,
     order_by: str = "updated",
     order: str = "desc",
     source: str | None = None,

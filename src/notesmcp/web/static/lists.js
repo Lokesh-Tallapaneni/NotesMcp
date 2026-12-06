@@ -91,13 +91,13 @@
 
   function fetchList() {
     var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
-    var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
+    var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
     return Promise.all([pager.load(), feed, rules]);
   }
   function paint(r) {
     archivedBy = {};
     retentionDays = r[2].archive_retention_days;
-    r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
+    r[1].items.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
     state.items = r[0].items; render();
   }
   var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint });

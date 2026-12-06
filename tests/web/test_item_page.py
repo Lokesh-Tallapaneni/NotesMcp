@@ -86,13 +86,19 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
         "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": a, "blocked_id": b}
     )
     data = client.get("/api/v1/graph").json()
-    nodes = {n["title"]: n for n in data["nodes"]}
+    nodes = {n["title"]: n for n in data["items"]}
     assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
     assert [a, b] in data["blocks"]
 
 
 def test_graph_view_is_empty_for_a_fresh_workspace(client: TestClient) -> None:  # noqa: F811
-    assert client.get("/api/v1/graph").json() == {"nodes": [], "blocks": []}
+    assert client.get("/api/v1/graph").json() == {
+        "items": [],
+        "blocks": [],
+        "next_cursor": None,
+        "limit": 2000,
+        "total": 0,
+    }
 
 
 def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestClient) -> None:  # noqa: F811
@@ -119,7 +125,7 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
 def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Do it", "is_task": True})
     client.post("/api/v1/items", json={"title": "Write it", "is_task": False})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["nodes"]}
+    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
     assert nodes["Do it"]["is_task"] is True and nodes["Write it"]["is_task"] is False
 
 
@@ -131,7 +137,7 @@ def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # no
         "/api/v1/items", json={"title": "In", "is_task": True, "project_id": proj}
     ).json()["id"]
     client.post("/api/v1/items", json={"title": "Out", "is_task": True})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["nodes"]}
+    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
     assert nodes["In"]["project_id"] == proj and nodes["In"]["id"] == inside
     assert nodes["Out"]["project_id"] is None
 
@@ -209,7 +215,7 @@ def test_item_history_says_whether_a_person_or_an_agent_made_each_change(
         json={"title": "t"},
         headers={"Authorization": f"Bearer {key.token}", "X-Requested-With": "NotesMCP"},
     ).json()
-    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["changes"]
+    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["items"]
     assert change["actor"] == "phone" and change["is_agent"] is is_agent
 
 

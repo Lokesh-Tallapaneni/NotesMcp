@@ -26,4 +26,6 @@ async def test_a_unique_title_links_without_a_warning() -> None:
     out = await mcp_call(server, "add_item", title="n", body="see [[Plan]]")
     assert out["warnings"] == []
     links = await mcp_call(server, "list_links", item_id=out["id"])
-    assert [link["item_title"] for link in links["outgoing"]] == ["Plan"]
+    assert [(link["direction"], link["item_title"]) for link in links["items"]] == [
+        ("outgoing", "Plan")
+    ]
