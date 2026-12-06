@@ -156,7 +156,7 @@ class AggregatorService:
         return self._sources[name]
 
     async def close_adapter(self) -> None:
-        """Close every registered source provider that exposes ``close``."""
+        """Close every registered source provider."""
         for src in self._sources.values():
             await safe_close(src)
 

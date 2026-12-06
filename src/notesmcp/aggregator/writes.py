@@ -175,9 +175,7 @@ def _provider_title(source_name: str) -> str:
 
 def _declares(source_name: str, op: str) -> bool:
     """True when the provider registered as ``source_name`` declares the capability for ``op``."""
-    return registry.is_registered(source_name) and _VERB_CAPABILITY[op] in registry.capabilities(
-        source_name
-    )
+    return registry.has_capability(source_name, _VERB_CAPABILITY[op])
 
 
 def _cannot(source_name: str, item_id: str, op: str) -> ReadOnlyError:

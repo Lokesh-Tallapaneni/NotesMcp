@@ -286,9 +286,7 @@ class SyncCollaborator:
                     extra={"source": name, "duration_ms": duration_ms},
                 )
                 # Without this the source's own status says "no error" and its card stays green.
-                note = getattr(source, "note_sync_failure", None)
-                if callable(note):
-                    note(f"{type(exc).__name__}: {exc}")
+                source.note_sync_failure(f"{type(exc).__name__}: {exc}")
                 await self._persist_state(name)
                 return SyncResult(
                     items_upserted=0,
@@ -317,12 +315,11 @@ class SyncCollaborator:
             await self._restore_state(name)
 
     async def _restore_state(self, name: str) -> None:
-        restore = getattr(self._sources[name], "restore_sync_state", None)
-        if not callable(restore) or not self.is_configured(name):
+        if not self.is_configured(name):
             return
         last_sync_at, last_error = await self._cache.get_source_sync_state(name)
         if last_sync_at is not None or last_error is not None:
-            restore(last_sync_at=last_sync_at, last_error=last_error)
+            self._sources[name].restore_sync_state(last_sync_at=last_sync_at, last_error=last_error)
 
     async def _persist_state(self, name: str) -> None:
         status = await self._sources[name].sync_status()
@@ -395,12 +392,9 @@ def below_ratelimit_floor(status: SourceStatus, floor: int, *, now: datetime) ->
     return resets_at is None or now < resets_at
 
 
-async def safe_close(source: object) -> None:
-    close = getattr(source, "close", None)
-    if close is None:
-        return
+async def safe_close(source: SourceProvider) -> None:
     try:
-        await close()
+        await source.close()
     except Exception:
         logger.exception("error closing source during rebuild")
 

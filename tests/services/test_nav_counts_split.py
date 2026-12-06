@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,8 +16,10 @@ AGENT = Actor(prefix="nmk_x", label="claude-laptop", scope="write")
 
 
 @pytest.fixture
-async def agg() -> AggregatorService:
-    return await _build_aggregator()
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
 
 
 async def test_s01_a_plain_captured_task_is_unsorted(agg: AggregatorService) -> None:

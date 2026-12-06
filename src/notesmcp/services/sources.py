@@ -256,9 +256,7 @@ async def fetch_attachment(
     same-origin SVG with inline script is an XSS vector for anyone who can write a remote item.
     """
     agg.require_source(name)
-    if not lookup.is_registered(name) or Capability.FETCH_ATTACHMENT not in lookup.capabilities(
-        name
-    ):
+    if not lookup.has_capability(name, Capability.FETCH_ATTACHMENT):
         raise AttachmentsUnsupported(f"{name} has no attachments to fetch")
     checker = cast(AttachmentIdChecker, lookup.load_source_class(name))
     reason = checker.check_attachment_id(attachment_id)

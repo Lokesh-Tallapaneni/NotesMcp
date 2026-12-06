@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 
 import pytest
 
@@ -17,8 +18,10 @@ AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
 
 
 @pytest.fixture
-async def agg() -> AggregatorService:
-    return await _build_aggregator()
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
 
 
 async def _open_titled(agg: AggregatorService, title: str) -> list[dict[str, object]]:

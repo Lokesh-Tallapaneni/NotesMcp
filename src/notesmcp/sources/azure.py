@@ -256,14 +256,6 @@ class AzureSource(BaseSource):
     def identity(self) -> str:
         return self._upn
 
-    def identity_matches(self, value: str) -> bool:
-        """Azure UPN comparison is canonically case-insensitive — must mirror
-        the sync-side rule so set_assignee's immediate ``assigned_to_me`` flip
-        agrees with the next full sync's flag."""
-        if not value or not self._upn:
-            return False
-        return value.casefold() == self._upn.casefold()
-
     async def backend_info(self) -> dict[str, object]:
         return {
             "backend": self.name,

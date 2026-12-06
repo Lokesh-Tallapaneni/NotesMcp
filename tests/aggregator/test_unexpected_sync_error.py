@@ -60,12 +60,3 @@ async def test_a_good_sync_leaves_no_error(tmp_path) -> None:  # type: ignore[no
     assert result.outcome == "ok"
     assert (await source.sync_status()).last_error is None
     await cache.close()
-
-
-async def test_a_source_that_cannot_record_errors_still_reports_the_failure(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    class Plain(_Source):
-        note_sync_failure = None  # type: ignore[assignment]
-
-    svc, cache = await _make_service(tmp_path, {"todoist": Plain("todoist", explode=True)})
-    assert (await svc.sync_source("todoist")).outcome == "failed"
-    await cache.close()

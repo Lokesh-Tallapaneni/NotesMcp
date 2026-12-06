@@ -74,6 +74,12 @@ def capabilities(name: str) -> frozenset[Capability]:
     return get(name).capabilities
 
 
+def has_capability(name: str, capability: Capability) -> bool:
+    """True when ``name`` is registered and its spec declares ``capability``."""
+    spec = _SPECS.get(name)
+    return spec is not None and capability in spec.capabilities
+
+
 def family(name: str) -> str:
     """The shared cache and stale-setting group: the family when set, else the name itself."""
     spec = get(name)
@@ -122,6 +128,7 @@ __all__ = [
     "check_source_class",
     "family",
     "get",
+    "has_capability",
     "is_registered",
     "load_source_class",
     "names",

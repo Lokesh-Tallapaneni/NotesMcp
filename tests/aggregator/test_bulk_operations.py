@@ -17,9 +17,10 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     identity = ""
 
     def __init__(self, name: str, *, is_remote: bool = True) -> None:

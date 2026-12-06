@@ -28,7 +28,7 @@ class RepeatOwner(Protocol):
 
 def repeat_owner(source: str) -> RepeatOwner | None:
     """The provider class that keeps ``source``'s repeats, or None when this server keeps them."""
-    if not lookup.is_registered(source) or Capability.SET_REPEAT not in lookup.capabilities(source):
+    if not lookup.has_capability(source, Capability.SET_REPEAT):
         return None
     return cast(RepeatOwner, lookup.load_source_class(source))
 

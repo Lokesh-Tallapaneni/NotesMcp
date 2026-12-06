@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import date, timedelta
 
 import pytest
@@ -15,8 +16,10 @@ TODAY = date(2026, 11, 25)
 
 
 @pytest.fixture
-async def agg() -> AggregatorService:
-    return await _build_aggregator()
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
 
 
 @pytest.mark.parametrize(

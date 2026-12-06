@@ -21,6 +21,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError, NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 from notesmcp.web.api.backends import HANDLERS
 
 azure_sync, azure_sync_status = HANDLERS["azure"]
@@ -32,7 +33,7 @@ todoist_sync, todoist_sync_status = HANDLERS["todoist"]
 pytestmark = pytest.mark.asyncio
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     """SourceProvider test double for sync routing tests."""
 
     identity = ""

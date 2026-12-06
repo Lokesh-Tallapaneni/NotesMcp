@@ -623,6 +623,8 @@ def _extract_task_metadata(task: dict[str, Any]) -> dict[str, Any]:
     due = task.get("due")
     if isinstance(due, dict) and due.get("string"):
         meta["due_string"] = due["string"]
+        # The shape repeat_label reads, so a repeat still shows after a sync.
+        meta["due"] = {"string": due["string"], "is_recurring": bool(due.get("is_recurring"))}
     return meta
 
 
