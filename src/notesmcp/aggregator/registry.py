@@ -13,12 +13,16 @@ carrying the error; only the local source failing stops startup.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.core.clock import Clock, load_zone, utc_now
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.resolver import is_source_configured, resolve_all
+from notesmcp.providers.context import ProviderContext, provider_logger
 from notesmcp.providers.contract import SourceProvider
 
 logger = logging.getLogger(__name__)
@@ -29,12 +33,52 @@ if TYPE_CHECKING:
     from notesmcp.credentials.store import CredentialStore
 
 
+def provider_context(
+    name: str,
+    cls: type[SourceProvider],
+    *,
+    cache: UnifiedCache,
+    settings: Settings,
+    creds: Mapping[str, str | None],
+    clock: Clock = utc_now,
+) -> ProviderContext:
+    """What provider ``name`` is given: its own rows, settings and credentials, and nothing else."""
+    return ProviderContext(
+        name=name,
+        store=cache.get_source_store(name),
+        settings=settings.provider(name),
+        creds=MappingProxyType(dict(creds)),
+        clock=clock,
+        zone=load_zone(settings.timezone),
+        logger=provider_logger(cls.__module__, name),
+    )
+
+
+async def build_provider(
+    name: str,
+    cls: type[SourceProvider],
+    *,
+    cache: UnifiedCache,
+    settings: Settings,
+    creds: dict[str, str | None],
+    clock: Clock = utc_now,
+) -> SourceProvider:
+    """Construct provider ``name`` from its context."""
+    if hasattr(cls, "from_context"):
+        ctx = provider_context(name, cls, cache=cache, settings=settings, creds=creds, clock=clock)
+        built: SourceProvider = await cls.from_context(ctx)
+        return built
+    # Providers not yet moved to a context (M3 step 1, one per commit).
+    return await cls.from_credentials(cache=cache, creds=creds, settings=settings)
+
+
 async def build_sources(
     *,
     names: list[str],
     cache: UnifiedCache,
     settings: Settings,
     credential_store: CredentialStore,
+    clock: Clock = utc_now,
 ) -> dict[str, SourceProvider]:
     """Build a dict of configured ``SourceProvider`` instances by registered name.
 
@@ -62,8 +106,8 @@ async def build_sources(
             creds = await resolve_all(
                 schema.fields, source=name, store=credential_store, configured=configured
             )
-            out[name] = await entry.cls.from_credentials(
-                cache=cache, creds=creds, settings=settings
+            out[name] = await build_provider(
+                name, entry.cls, cache=cache, settings=settings, creds=creds, clock=clock
             )
             continue
         try:
@@ -71,8 +115,8 @@ async def build_sources(
                 schema.fields, source=name, store=credential_store, configured=configured
             )
             await warm_tls_context()
-            out[name] = await entry.cls.from_credentials(
-                cache=cache, creds=creds, settings=settings
+            out[name] = await build_provider(
+                name, entry.cls, cache=cache, settings=settings, creds=creds, clock=clock
             )
         except Exception as exc:
             # One bad remote credential must not keep the server and the other sources down.
@@ -81,4 +125,4 @@ async def build_sources(
     return out
 
 
-__all__ = ["build_sources"]
+__all__ = ["build_provider", "build_sources", "provider_context"]

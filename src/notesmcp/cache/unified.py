@@ -35,6 +35,7 @@ from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._record_history import RecordHistoryMixin
 from notesmcp.cache._records import RecordsMixin
@@ -374,6 +375,10 @@ class UnifiedCache(
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
+
+    def get_source_store(self, name: str) -> SourceStore:
+        """This cache narrowed to one source's rows: what a provider is given."""
+        return SourceStore(self, name)
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()

@@ -203,6 +203,7 @@ class SyncCollaborator:
                 cache=self._cache,
                 settings=self._settings,
                 credential_store=self._credential_store,
+                clock=self._clock,
             )
             old = self._sources[name]
             await self._cache.clear_sync_checkpoints(name)

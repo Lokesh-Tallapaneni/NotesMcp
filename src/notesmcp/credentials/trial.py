@@ -34,6 +34,7 @@ async def _build_trial_source(
     name: str, creds: dict[str, str | None], *, cache: UnifiedCache, settings: Settings
 ) -> SourceProvider:
     # Imported here: the source modules import the aggregator, so a top-level import cycles.
+    from notesmcp.aggregator.registry import build_provider
     from notesmcp.sources._registry import get_source
 
     # `is_local` accepts legacy aliases for the local source.
@@ -42,10 +43,7 @@ async def _build_trial_source(
     if entry is None:
         raise ConfigError(f"unknown source: {name!r}")
     entry.cls.CREDENTIAL_SCHEMA.validate_values(creds)
-    source: SourceProvider = await entry.cls.from_credentials(
-        cache=cache, creds=creds, settings=settings
-    )
-    return source
+    return await build_provider(key, entry.cls, cache=cache, settings=settings, creds=creds)
 
 
 __all__ = ["trial_health_check"]

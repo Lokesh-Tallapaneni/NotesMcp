@@ -4,7 +4,6 @@ import logging
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -12,6 +11,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
 from pydantic import (
+    BaseModel,
     Field,
     PrivateAttr,
     SecretStr,
@@ -31,6 +31,7 @@ from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.master_key import default_config_dir
+from notesmcp.providers.context import ProviderSettings
 from notesmcp.registry import lookup
 
 logger = logging.getLogger(__name__)
@@ -118,23 +119,6 @@ def _read_toml(path: Path) -> dict[str, Any]:
         return tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"{path} could not be read as TOML: {e}") from e
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderSettings:
-    """One remote provider's settings, read from the flat ``<name>_*`` / ``<family>_*`` fields."""
-
-    name: str
-    request_timeout: float
-    stale_secs: int
-    ratelimit_floor: int
-    cache_path: Path
-    # Credential key -> value set outside the saved store (environment, .env, config.toml).
-    credentials: Mapping[str, str | None] = field(repr=False)
-
-    @property
-    def token(self) -> str | None:
-        return self.credentials.get("token")
 
 
 def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]:
@@ -404,10 +388,8 @@ class Settings(BaseSettings):
         return policy
 
     def provider(self, name: str) -> ProviderSettings:
-        """A read-only view of a remote provider's settings; the flat fields stay the storage."""
+        """A read-only view of a provider's settings; the flat fields stay the storage."""
         spec = lookup.get(name)
-        if name == LOCAL_SOURCE:
-            raise ConfigError("local storage has no provider settings")
         family = lookup.family(name)
         fields = type(self).model_fields
         credentials = {
@@ -425,8 +407,28 @@ class Settings(BaseSettings):
             cache_path=Path(getattr(self, cache_field))
             if cache_field in fields
             else _default_cache_path(family),
+            sync_max_items_per_run=self.sync_max_items_per_run,
+            sync_deadline_secs=float(self.sync_deadline_secs),
             credentials=MappingProxyType(credentials),
+            own=self._own_settings(name, spec.settings),
         )
+
+    def _own_settings(self, name: str, model: type[BaseModel] | None) -> BaseModel | None:
+        """The spec's own settings: a built-in's flat ``<name>_<field>``, else its env var."""
+        if model is None:
+            return None
+        fields = type(self).model_fields
+        values: dict[str, Any] = {}
+        for key in model.model_fields:
+            flat = f"{name}_{key}"
+            if flat in fields:
+                values[key] = getattr(self, flat)
+            elif (env := os.environ.get(f"NOTESMCP_{flat}".upper())) is not None:
+                values[key] = env
+        try:
+            return model.model_validate(values)
+        except ValidationError as e:
+            raise ConfigError(f"{name} settings are not valid: {e}") from e
 
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.

@@ -11,9 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.config import ProviderSettings, Settings
+from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.doctor import _redact, secret_fields
+from notesmcp.providers.context import ProviderSettings
 from notesmcp.registry import lookup
 
 REMOTE = [name for name in lookup.names() if name != "local"]
@@ -95,10 +96,20 @@ def test_a_config_toml_value_reaches_the_view(
     assert view.credentials["org"] == "contoso"
 
 
-@pytest.mark.parametrize("name", ["local", "blob", "nope"])
-def test_a_name_without_provider_settings_fails_loud(name: str) -> None:
+@pytest.mark.parametrize("name", ["blob", "nope"])
+def test_a_name_that_is_not_a_provider_fails_loud(name: str) -> None:
     with pytest.raises(ConfigError):
         _settings().provider(name)
+
+
+def test_local_storage_has_settings_too_since_every_provider_gets_a_context() -> None:
+    view = _settings().provider("local")
+    assert (view.name, view.stale_secs, dict(view.credentials), view.own) == ("local", 0, {}, None)
+
+
+def test_the_view_carries_the_sync_budget() -> None:
+    view = _settings(sync_max_items_per_run=7, sync_deadline_secs=9).provider("github")
+    assert (view.sync_max_items_per_run, view.sync_deadline_secs) == (7, 9.0)
 
 
 def test_the_view_is_read_only() -> None:

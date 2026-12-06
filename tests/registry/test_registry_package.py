@@ -40,12 +40,15 @@ sys.exit(1 if heavy else 0)
 
 
 def _module_level_imports(tree: ast.Module) -> set[str]:
-    """Imports outside any function body (module, class and conditional blocks count)."""
+    """Imports run at import time: outside function bodies and ``if TYPE_CHECKING:`` blocks."""
     modules: set[str] = set()
     stack: list[ast.AST] = [tree]
     while stack:
         node = stack.pop()
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            continue
+        if isinstance(node, ast.If) and _is_type_checking(node.test):
+            stack.extend(node.orelse)
             continue
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
@@ -53,6 +56,12 @@ def _module_level_imports(tree: ast.Module) -> set[str]:
             modules.add(node.module)
         stack.extend(ast.iter_child_nodes(node))
     return modules
+
+
+def _is_type_checking(test: ast.expr) -> bool:
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
 
 
 def _is_allowed(module: str) -> bool:
@@ -96,8 +105,10 @@ def test_the_guard_ignores_function_body_imports_only() -> None:
         "if True:\n    import httpx\n"
         "class C:\n    import yaml\n"
         "def load():\n    from notesmcp.sources.local.source import LocalSource\n"
+        "if TYPE_CHECKING:\n    import pydantic\nelse:\n    import attrs\n"
+        "if typing.TYPE_CHECKING:\n    import msgspec\n"
     )
-    assert _module_level_imports(tree) == {"json", "httpx", "yaml"}
+    assert _module_level_imports(tree) == {"json", "httpx", "yaml", "attrs"}
 
 
 def test_loaders_are_typed_imports_not_module_path_strings() -> None:

@@ -7,10 +7,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import ClassVar, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.schema import CredentialSchema
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,23}$")
 SHORT_CODE_PATTERN = re.compile(r"^[A-Z0-9]{2}$")
@@ -147,6 +150,8 @@ class ProviderSpec:
     family: str | None = None
     # Display order (lower first, then by name); a provider without one sorts after the built-ins.
     order: int = 1000
+    # The provider's own non-credential settings (``Settings.provider(name).own``), if any.
+    settings: type[BaseModel] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _check_name(self.name)
