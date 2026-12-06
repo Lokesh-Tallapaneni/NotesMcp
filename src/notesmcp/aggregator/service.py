@@ -23,7 +23,6 @@ from notesmcp.aggregator.provider import (
     Comment,
     CommentReadableSource,
     HealthCheck,
-    HealthLight,
     SourceCard,
     SourceProvider,
     SourceStatus,
@@ -249,6 +248,7 @@ class AggregatorService:
             if with_counts
             else {}
         )
+        now = self._clock()
         for name, source in self._sources.items():
             status = await source.sync_status()
             identity = self._identity_for(name)
@@ -264,7 +264,7 @@ class AggregatorService:
                     assigned_to_me=assigned.get(name, 0),
                     last_sync_at=status.last_sync_at,
                     last_sync_age_secs=self._age_secs(status.last_sync_at),
-                    health="amber" if unconfigured else self._health_light(status),
+                    state=self._sync.source_state(name, source, status, now=now),
                     error=status.last_error,
                     unconfigured=unconfigured,
                     warnings=status.warnings,
@@ -288,13 +288,6 @@ class AggregatorService:
         if last is None:
             return None
         return int((self._clock() - last).total_seconds())
-
-    def _health_light(self, status: SourceStatus) -> HealthLight:
-        if status.last_error:
-            return "red"
-        if status.last_sync_at is None:
-            return "grey"
-        return "green"
 
     # --- sync delegates -------------------------------------------------
 

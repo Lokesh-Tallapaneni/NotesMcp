@@ -18,6 +18,7 @@ from typing import (
     Protocol,
     TypedDict,
     TypeGuard,
+    get_args,
     runtime_checkable,
 )
 
@@ -33,10 +34,17 @@ if TYPE_CHECKING:
 # A registered provider name (see notesmcp.registry).
 SourceName = str
 HealthLight = Literal["green", "amber", "red", "grey"]
-# The state word each non-green light reports; every other light is "ok".
-HEALTH_STATE: dict[str, str] = {"red": "failing", "amber": "stale"}
+# A source's state, decided once by ``SyncCollaborator.source_state``; the light is derived from it.
+SourceState = Literal["ok", "stale", "failing", "never_synced", "not_configured"]
 # Every state word ``SourceCard.state`` can report; pages are told the list so none is shown as ok.
-SOURCE_STATES: tuple[str, ...] = ("ok", "stale", "failing", "never_synced", "not_configured")
+SOURCE_STATES: tuple[str, ...] = get_args(SourceState)
+_LIGHT: dict[str, HealthLight] = {
+    "ok": "green",
+    "stale": "amber",
+    "failing": "red",
+    "never_synced": "grey",
+    "not_configured": "amber",
+}
 # "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
 SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "not_configured"]
 
@@ -81,19 +89,15 @@ class SourceCard:
     assigned_to_me: int
     last_sync_at: datetime | None
     last_sync_age_secs: int | None
-    health: HealthLight
+    state: SourceState
     error: str | None
     unconfigured: bool = False
     warnings: tuple[str, ...] = ()
 
     @property
-    def state(self) -> str:
-        """The state word every route reports (ok, stale, failing, never_synced, not_configured)."""
-        if self.unconfigured:
-            return "not_configured"
-        if self.is_remote and self.health == "grey":
-            return "never_synced"
-        return HEALTH_STATE.get(self.health, "ok")
+    def health(self) -> HealthLight:
+        """The traffic light for this state (the agent briefing counts sources by it)."""
+        return _LIGHT[self.state]
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,7 +262,6 @@ class WebhookAcceptingSource(Protocol):
 
 
 __all__ = [
-    "HEALTH_STATE",
     "LOCAL_SOURCE",
     "SOURCE_STATES",
     "Comment",
@@ -271,6 +274,7 @@ __all__ = [
     "SourceCard",
     "SourceName",
     "SourceProvider",
+    "SourceState",
     "SourceStatus",
     "SyncOutcome",
     "SyncResult",

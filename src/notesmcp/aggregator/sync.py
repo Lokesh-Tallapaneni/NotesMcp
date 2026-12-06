@@ -13,6 +13,7 @@ from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
     SourceProvider,
+    SourceState,
     SourceStatus,
     SyncResult,
     WebhookAcceptingSource,
@@ -37,6 +38,8 @@ MAX_PARALLEL_SYNCS = 4
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
 # from queuing redundant syncs behind the per-source lock.
 ON_ACCESS_KICK_THROTTLE_SECS = 10
+# A source reads stale once it has missed this many stale budgets in a row.
+_MISSED_CYCLES = 2
 
 
 class SyncCollaborator:
@@ -172,6 +175,28 @@ class SyncCollaborator:
         if last is None:
             return True
         return (now - last).total_seconds() >= stale_secs
+
+    def source_state(
+        self, name: str, source: SourceProvider, status: SourceStatus, *, now: datetime
+    ) -> SourceState:
+        """The one definition of a source's state, read by cards, readiness, metrics and agents.
+
+        Stale means a whole sync cycle was missed (older than twice the budget): between timer
+        ticks a healthy source is routinely a little past its budget.
+        """
+        if is_unconfigured(source):
+            return "not_configured"
+        if status.last_error:
+            return "failing"
+        if not source.is_remote:
+            return "ok"
+        last = status.last_sync_at
+        if last is None:
+            return "never_synced"
+        budget = self.stale_secs_for(name)
+        if budget > 0 and (now - last).total_seconds() >= _MISSED_CYCLES * budget:
+            return "stale"
+        return "ok"
 
     async def kick_stale_syncs(self) -> list[str]:
         """Schedule fire-and-forget syncs for every stale remote source.

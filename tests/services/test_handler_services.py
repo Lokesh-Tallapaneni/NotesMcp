@@ -246,16 +246,6 @@ def test_an_empty_ip_list_never_locks_anyone_out() -> None:
 # ---------------------------------------------------------------- shared helpers
 
 
-@pytest.mark.parametrize(
-    ("health", "state"),
-    [("green", "ok"), ("amber", "stale"), ("red", "failing"), ("anything-else", "ok")],
-)
-def test_source_state_maps_every_health_light(health: str, state: str) -> None:
-    from notesmcp.services.sources import source_state
-
-    assert source_state(health) == state
-
-
 async def test_require_item_and_project_return_the_row_or_say_not_found(
     agg: AggregatorService,
 ) -> None:

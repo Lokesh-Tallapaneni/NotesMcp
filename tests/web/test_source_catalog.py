@@ -52,23 +52,14 @@ def _card(**over: Any) -> SourceCard:
         "assigned_to_me": 0,
         "last_sync_at": None,
         "last_sync_age_secs": None,
-        "health": "green",
+        "state": "ok",
         "error": None,
     }
     return SourceCard(**{**fields, **over})
 
 
-@pytest.mark.parametrize(
-    "card",
-    [
-        _card(),
-        _card(health="amber"),
-        _card(health="red"),
-        _card(health="grey"),
-        _card(health="grey", is_remote=False),
-        _card(unconfigured=True),
-    ],
-)
-def test_every_state_a_source_reports_is_in_the_catalog(card: SourceCard) -> None:
-    assert card.state in SOURCE_STATES
+@pytest.mark.parametrize("state", SOURCE_STATES)
+def test_every_state_a_source_reports_is_in_the_catalog_and_has_a_light(state: str) -> None:
+    card = _card(state=state)
+    assert card.health in {"green", "amber", "red", "grey"}
     assert source_catalog()["states"] == list(SOURCE_STATES)

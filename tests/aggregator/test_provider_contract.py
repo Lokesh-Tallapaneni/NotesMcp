@@ -20,7 +20,7 @@ def test_dataclasses_have_required_fields() -> None:
         assigned_to_me=5,
         last_sync_at=None,
         last_sync_age_secs=None,
-        health="green",
+        state="ok",
         error=None,
     )
     assert sc.name == "github"

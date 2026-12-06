@@ -58,7 +58,7 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         assigned_to_me=2,
         last_sync_at=when,
         last_sync_age_secs=30,
-        health="green",
+        state="ok",
         error=None,
     )
     out = serialize_source_card(card).model_dump(mode="json")
@@ -88,7 +88,7 @@ def test_serialize_source_card_none_last_sync_at_emits_null() -> None:
         assigned_to_me=0,
         last_sync_at=None,
         last_sync_age_secs=None,
-        health="grey",
+        state="never_synced",
         error="not_configured",
     )
     out = serialize_source_card(card).model_dump(mode="json")

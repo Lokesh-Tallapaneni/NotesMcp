@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Protocol, cast
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
+from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
     CredentialValidationError,
@@ -67,11 +67,6 @@ def require_known_source(agg: AggregatorService, name: str) -> None:
     if not lookup.is_registered(name):
         raise NotFoundError(f"no source called {name!r}")
     agg.require_source(name)
-
-
-def source_state(health: str) -> str:
-    """Map a source card's health light to the state word the UI and API use."""
-    return HEALTH_STATE.get(health, "ok")
 
 
 async def instance_id(agg: AggregatorService) -> str:
