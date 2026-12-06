@@ -20,7 +20,7 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
@@ -103,7 +103,7 @@ class WriteBase(WriteGate):
     _idempotency_ttl: timedelta
     _project_names: asyncio.Lock
     _review_lock: asyncio.Lock
-    _spawn_locks: LockRegistry
+    _spawn_locks: KeyedLocks
 
     if TYPE_CHECKING:  # from LinkWrites: a body edit records its [[wikilinks]]
 

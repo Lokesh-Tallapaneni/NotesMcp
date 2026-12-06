@@ -1,9 +1,10 @@
-"""Per-source write locks, created on first use."""
+"""Per-source write locks, created on first use, and per-key locks dropped when idle."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager
 
 
 class LockRegistry:
@@ -29,4 +30,31 @@ class LockRegistry:
         return len(self._locks)
 
 
-__all__ = ["LockRegistry"]
+class KeyedLocks:
+    """One lock per key (a repeating task's id) that lives only while someone holds or awaits it.
+
+    The keys are unbounded, so an idle lock is dropped; always take one with ``holding``.
+    """
+
+    def __init__(self) -> None:
+        self._locks: dict[str, tuple[asyncio.Lock, int]] = {}
+
+    @asynccontextmanager
+    async def holding(self, key: str) -> AsyncIterator[None]:
+        lock, users = self._locks.get(key, (asyncio.Lock(), 0))
+        self._locks[key] = (lock, users + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            lock, users = self._locks[key]
+            if users == 1:
+                del self._locks[key]
+            else:
+                self._locks[key] = (lock, users - 1)
+
+    def __len__(self) -> int:
+        return len(self._locks)
+
+
+__all__ = ["KeyedLocks", "LockRegistry"]

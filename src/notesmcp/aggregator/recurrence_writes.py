@@ -12,7 +12,7 @@ from notesmcp.core.models import Item
 from notesmcp.core.recurrence import next_due, parse_rule
 
 if TYPE_CHECKING:
-    from notesmcp.aggregator.locks import LockRegistry
+    from notesmcp.aggregator.locks import KeyedLocks
     from notesmcp.cache.unified import UnifiedCache
 
 
@@ -25,7 +25,7 @@ class RecurrenceWrites:
     _cache: UnifiedCache
     _clock: Callable[[], datetime]
     _zone: tzinfo
-    _spawn_locks: LockRegistry
+    _spawn_locks: KeyedLocks
 
     if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
@@ -60,7 +60,7 @@ class RecurrenceWrites:
 
     async def _spawn_follow_up(self, done: Item) -> None:
         key = str(done.id)
-        async with self._spawn_locks[key]:
+        async with self._spawn_locks.holding(key):
             rule_text = (await self._cache.get_recurrences([key])).get(key)
             if rule_text is None or await self._cache.get_spawn(key) is not None:
                 return

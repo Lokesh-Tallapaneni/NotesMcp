@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest_asyncio
 
-from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -77,3 +77,31 @@ async def test_the_service_serialises_writes_for_a_source_added_after_startup(
     assert "late" not in svc._locks
     async with svc._locks["late"]:
         assert svc._locks["late"].locked()
+
+
+async def test_a_keyed_lock_is_dropped_once_nobody_holds_or_awaits_it() -> None:
+    locks = KeyedLocks()
+    async with locks.holding("task-1"):
+        assert len(locks) == 1
+    assert len(locks) == 0
+
+
+async def test_a_keyed_lock_excludes_and_survives_while_someone_waits() -> None:
+    locks = KeyedLocks()
+    order: list[str] = []
+    entered = asyncio.Event()
+
+    async def first() -> None:
+        async with locks.holding("k"):
+            entered.set()
+            await asyncio.sleep(0.01)
+            order.append("first")
+
+    async def second() -> None:
+        await entered.wait()
+        async with locks.holding("k"):
+            order.append("second")
+
+    await asyncio.gather(first(), second())
+    assert order == ["first", "second"]
+    assert len(locks) == 0

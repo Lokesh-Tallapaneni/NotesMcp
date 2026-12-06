@@ -13,7 +13,7 @@ from notesmcp.aggregator._change_log import (
 )
 from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
-from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
 from notesmcp.aggregator.overlay_writes import OverlayWrites
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
@@ -71,7 +71,7 @@ class WritesCollaborator(
         self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
         # Checking for a follow-up and creating it must not interleave with another completion.
-        self._spawn_locks = LockRegistry()
+        self._spawn_locks = KeyedLocks()
 
 
 __all__ = ["WritesCollaborator"]
