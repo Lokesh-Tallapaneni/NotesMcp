@@ -207,9 +207,11 @@
     }
   },
   "notesmcp.security.errors.SecurityError": {
-    "status": 500,
+    "status": 403,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "security_error",
+      "message": "refused",
+      "details": {}
     }
   },
   "notesmcp.security.errors.SessionExpired": {

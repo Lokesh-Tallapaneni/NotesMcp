@@ -57,20 +57,14 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(NotesMCPError)
     async def _domain_error(request: Request, exc: NotesMCPError) -> JSONResponse:
         cls = type(exc)
-        if not hasattr(cls, "status"):
-            logger.exception("domain_error_without_status")
-            return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
         if cls.status >= 500:
-            logger.error("domain_error", extra={"code": cls.code, **exc.details()})
+            logger.error("domain_error", extra={"code": cls.code, "details": exc.details()})
         return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
         await _log_refusal(request, exc)
-        return JSONResponse(
-            _payload("insufficient_scope", str(exc), exc.details()),
-            status_code=403,
-        )
+        return JSONResponse(_payload(exc.code, str(exc), exc.details()), status_code=exc.status)
 
     @app.exception_handler(Forbidden)
     async def _fb(request: Request, exc: Forbidden) -> Response:

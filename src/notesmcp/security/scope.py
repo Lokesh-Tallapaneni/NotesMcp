@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Final, Literal, TypeVar
+from typing import Any, ClassVar, Final, Literal, TypeVar
 
 from notesmcp.core.errors import NotesMCPError
 
@@ -41,6 +41,9 @@ KINDS: Final[tuple[str, ...]] = ("agent", "person")
 
 class ScopeError(NotesMCPError):
     """The API key in use is not allowed to do this."""
+
+    code: ClassVar[str] = "insufficient_scope"
+    status: ClassVar[int] = 403
 
     def __init__(self, *, needed: str, actual: str, actor: Actor | None = None) -> None:
         self.needed = needed

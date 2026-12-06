@@ -355,6 +355,24 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
 | `invalid_api_key` | 401 | unknown, revoked or expired key |
 | `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
+| `config_error` | 503 | a setting is missing or invalid, or a provider refused the configured credentials or names |
+| `credentials_locked` | 503 | there is no master key, so saved source credentials cannot be read or written |
+| `credentials_unreadable` | 503 | a saved credential cannot be decrypted with the current master key |
+| `credential_validation` | 422 | a source credential is missing or malformed; `details.field` and `details.source` name it |
+| `ratelimit_floor` | 503 | a manual sync was skipped because the provider's remaining rate limit is at the floor; `details.remaining` and `details.floor` |
+
+The webhook receiver and the Azure attachment proxy answer `{"code", "message"}` with any extra
+keys at the top level instead of `details`:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `webhook_rejected` | 400 | the source refused the delivery (for example a bad signature) |
+| `webhook_too_large` | 413 | the body is over the limit; `limit` is the size in bytes |
+| `source_unconfigured` | 503 | the webhook names a source that is not configured |
+| `webhook_secret_required` | 503 | the source declares a webhook secret and none is set; `details.source` |
+| `invalid_attachment_id` | 400 | the attachment id is not a UUID |
+| `azure_unconfigured` | 503 | the Azure source is not configured |
+| `attachment_fetch_failed` | 502 | Azure refused or failed the attachment download |
 
 ## Working with item IDs
 
