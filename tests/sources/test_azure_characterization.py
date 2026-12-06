@@ -153,6 +153,23 @@ async def test_a_later_sync_asks_only_for_items_changed_since_the_last_one(
     assert "[System.ChangedDate] >= '2026-06-02T00:00:00Z'" in queries[2]
 
 
+@pytest.mark.asyncio
+async def test_a_changed_since_query_asks_azure_to_compare_times_not_dates(
+    cache: UnifiedCache,
+) -> None:
+    """Without timePrecision Azure compares ChangedDate by day, so a resume re-reads the day."""
+    src = _azure(cache)
+    with _upstream([_item()]) as mock:
+        await src.sync(since=None, identity=None)
+        await src.sync(since=None, identity=None)
+        calls = mock.routes["wiql"].calls
+        queries = [json.loads(c.request.content)["query"] for c in calls]
+        params = [dict(c.request.url.params) for c in calls]
+    timed = [p for q, p in zip(queries, params, strict=True) if "ChangedDate] >=" in q]
+    assert timed and all(p.get("timePrecision") == "true" for p in timed)
+    assert "timePrecision" not in params[0]
+
+
 # --- Projects (legacy test_sync area tests, test_create_conflict) ------------------------------
 
 

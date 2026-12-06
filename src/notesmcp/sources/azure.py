@@ -207,7 +207,9 @@ class AzureSource(BaseSource):
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()
             query = self._build_wiql(resume_from)
-            ids = await self._client.wiql(query, top=budget.max_items)
+            ids = await self._client.wiql(
+                query, top=budget.max_items, time_precision=resume_from is not None
+            )
             # A full result means the project has more changes beyond this run's cap.
             more = len(ids) >= budget.max_items
             fetched = 0

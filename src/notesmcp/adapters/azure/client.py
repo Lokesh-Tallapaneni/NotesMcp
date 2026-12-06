@@ -198,19 +198,27 @@ class _AzureClient(HttpClientBase):
             content_type="application/json-patch+json",
         )
 
-    async def wiql(self, query: str, *, top: int | None = None) -> list[int]:
+    async def wiql(
+        self, query: str, *, top: int | None = None, time_precision: bool = False
+    ) -> list[int]:
         """Run a WIQL query, return work-item IDs (at most ``top`` when given).
 
         Azure rejects queries that match more than 20,000 items, so callers bound the result with
-        ``$top`` and walk the project in ChangedDate order instead.
+        ``$top`` and walk the project in ChangedDate order instead. ``time_precision`` makes a
+        date-time comparison use the time too; without it Azure compares the day only.
         """
+        params: dict[str, Any] = {}
+        if top is not None:
+            params["$top"] = top
+        if time_precision:
+            params["timePrecision"] = "true"
         body = await self._json(
             "POST",
             "/wit/wiql",
             what="the WIQL query",
             json={"query": query},
             content_type="application/json",
-            params={"$top": top} if top is not None else None,
+            params=params or None,
             idempotent=True,  # a query only reads
         )
         return [int(w["id"]) for w in body.get("workItems", [])]
