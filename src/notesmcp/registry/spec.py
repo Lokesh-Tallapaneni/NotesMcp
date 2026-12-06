@@ -130,6 +130,8 @@ class ProviderSpec:
     webhook: WebhookSpec | None = None
     # Providers that share one cache and stale setting (dropbox, s3, gdrive -> "blob").
     family: str | None = None
+    # Display order (lower first, then by name); a provider without one sorts after the built-ins.
+    order: int = 1000
 
     def __post_init__(self) -> None:
         _check_name(self.name)

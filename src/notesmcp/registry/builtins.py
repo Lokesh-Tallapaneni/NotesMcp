@@ -83,6 +83,7 @@ _REMOTE_EDITS = frozenset(
 )
 
 LOCAL_SPEC = ProviderSpec(
+    order=0,
     name="local",
     title="Local notes",
     display=Display(short_code="MD"),
@@ -92,6 +93,7 @@ LOCAL_SPEC = ProviderSpec(
 )
 
 GITHUB_SPEC = ProviderSpec(
+    order=10,
     name="github",
     title="GitHub",
     display=Display(short_code="GH"),
@@ -143,6 +145,7 @@ GITHUB_SPEC = ProviderSpec(
 )
 
 NOTION_SPEC = ProviderSpec(
+    order=20,
     name="notion",
     title="Notion",
     display=Display(short_code="NT", hide_ref=True),
@@ -182,6 +185,7 @@ NOTION_SPEC = ProviderSpec(
 )
 
 AZURE_SPEC = ProviderSpec(
+    order=30,
     name="azure",
     title="Azure DevOps",
     display=Display(short_code="AZ"),
@@ -226,6 +230,7 @@ AZURE_SPEC = ProviderSpec(
 )
 
 TODOIST_SPEC = ProviderSpec(
+    order=40,
     name="todoist",
     title="Todoist",
     display=Display(short_code="TD", hide_ref=True),
@@ -255,6 +260,7 @@ TODOIST_SPEC = ProviderSpec(
 )
 
 DROPBOX_SPEC = ProviderSpec(
+    order=50,
     name="dropbox",
     title="Dropbox",
     display=Display(short_code="DB"),
@@ -317,6 +323,7 @@ def check_s3_region(value: str) -> None:
 
 
 S3_SPEC = ProviderSpec(
+    order=60,
     name="s3",
     title="Amazon S3",
     display=Display(short_code="S3"),
@@ -377,6 +384,7 @@ S3_SPEC = ProviderSpec(
 )
 
 GDRIVE_SPEC = ProviderSpec(
+    order=70,
     name="gdrive",
     title="Google Drive",
     display=Display(short_code="GD"),
@@ -419,7 +427,7 @@ GDRIVE_SPEC = ProviderSpec(
     family="blob",
 )
 
-# Registration order is display order; a new provider adds one line here.
+# In display order (each spec's ``order``); discovery must find the same specs (test_discovery.py).
 BUILTINS: tuple[ProviderSpec, ...] = (
     LOCAL_SPEC,
     GITHUB_SPEC,
