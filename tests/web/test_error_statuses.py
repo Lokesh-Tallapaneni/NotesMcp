@@ -23,10 +23,8 @@ SERVICE_EXCEPTIONS = frozenset(
         "notesmcp.services.webhooks.WebhookRefused",
     }
 )
-# Outside the hierarchy on purpose: a transport error shape and a private rule-check signal.
-OUTSIDE_BY_DESIGN = frozenset(
-    {"notesmcp.core.errors.ToolError", "notesmcp.core.record_model._RuleError"}
-)
+# Outside the hierarchy on purpose: a private rule-check signal.
+OUTSIDE_BY_DESIGN = frozenset({"notesmcp.core.record_model._RuleError"})
 
 
 def _qualname(cls: type) -> str:

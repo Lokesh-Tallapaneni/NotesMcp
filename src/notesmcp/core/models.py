@@ -1,7 +1,7 @@
 """Frozen domain value objects and query parameter container."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
@@ -272,26 +272,7 @@ class ItemLink:
     created_at: datetime
 
 
-_FILTER_FIELDS = (
-    "is_task",
-    "done",
-    "no_project",
-    "assigned_to_me",
-    "ready_only",
-    "updated_before",
-    "project_name",
-    "tags",
-    "blocked",
-    "assignee",
-    "mine_name",
-    "item_type",
-    "state",
-    "overdue_before",
-    "due_from",
-    "due_until",
-    "no_due",
-    "snoozed_after",
-)
+_PAGING_FIELDS = frozenset({"after", "limit", "offset", "order_by", "order"})
 
 
 @dataclass(slots=True, frozen=True)
@@ -348,14 +329,18 @@ class ItemQuery:
         if other is None:
             return self
         merged: dict[str, Any] = {}
-        for name in _FILTER_FIELDS:
-            mine, theirs = getattr(self, name), getattr(other, name)
-            if name == "tags":
-                merged[name] = tuple(dict.fromkeys((*mine, *theirs)))
-            elif isinstance(mine, bool):
-                merged[name] = mine or theirs
+        for spec in fields(self):
+            if spec.name in _PAGING_FIELDS:
+                continue
+            mine, theirs = getattr(self, spec.name), getattr(other, spec.name)
+            if spec.name == "tags":
+                merged[spec.name] = tuple(dict.fromkeys((*mine, *theirs)))
+            elif spec.name == "tag_ids":
+                merged[spec.name] = mine | theirs
+            elif spec.default is False:
+                merged[spec.name] = mine or theirs  # a plain flag: either side turns it on
             else:
-                merged[name] = theirs if theirs is not None else mine
+                merged[spec.name] = theirs if theirs is not None else mine
         return replace(self, **merged)
 
     def row_filters(self) -> dict[str, Any]:

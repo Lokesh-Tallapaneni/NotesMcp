@@ -102,6 +102,7 @@ class AggregatorService:
             local_day=self._local_day,
             sync=self._sync,
             list_sources=self.list_sources,
+            source_names=lambda: self._sources.keys(),
         )
         self._bulk = BulkCollaborator(
             clock=clock,

@@ -30,16 +30,6 @@ class NotesMCPError(Exception):
         return {}
 
 
-class ToolError(Exception):
-    """Stable {code, message, details} shape used across MCP and HTTP transports."""
-
-    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
-        self.code = code
-        self.message = message
-        self.details = details or {}
-        super().__init__(message)
-
-
 class NotFoundError(NotesMCPError):
     """Requested entity does not exist."""
 
@@ -175,8 +165,8 @@ class AdapterError(NotesMCPError):
 class HeldByRuleError(NotesMCPError):
     """An agent's change was stopped by one of the owner's agent rules."""
 
-    code = "held_by_rule"
-    status = 403
+    code: ClassVar[str] = "held_by_rule"
+    status: ClassVar[int] = 403
 
     def __init__(self, rule: str, message: str) -> None:
         self.rule = rule
@@ -189,8 +179,8 @@ class HeldByRuleError(NotesMCPError):
 class ReviewNotAllowedError(NotesMCPError):
     """The caller may not accept or revert this change (for example, its own)."""
 
-    code = "review_not_allowed"
-    status = 403
+    code: ClassVar[str] = "review_not_allowed"
+    status: ClassVar[int] = 403
 
 
 class ConfigError(NotesMCPError):
@@ -301,20 +291,23 @@ class NotConfiguredError(NotesMCPError):
 
 __all__ = [
     "AdapterError",
+    "AlreadyReviewedError",
     "BlockedByDependenciesError",
     "ConfigError",
     "ConfirmRequiredError",
     "ConflictError",
     "CredentialValidationError",
     "CredentialsLockedError",
+    "CredentialsUnreadableError",
     "CycleError",
+    "HeldByRuleError",
     "NotConfiguredError",
     "NotFoundError",
     "NotesMCPError",
     "RateLimitFloorReached",
     "ReadOnlyError",
+    "RecordValidationError",
     "ReviewNotAllowedError",
     "StaleWriteError",
-    "ToolError",
     "ValidationError",
 ]

@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.core.errors import ToolError
 from tests.mcp_server._helpers import (
     McpToolError,
     add_item_via_service,
@@ -68,8 +67,3 @@ async def test_set_due_clear() -> None:
     assert due["due_at"] is not None
     cleared = await mcp_call(server, "update_item", item_id=task["id"], due="")
     assert cleared["due_at"] is None
-
-
-def test_tool_error_lives_in_core_errors() -> None:
-    """ToolError now lives in core.errors as the canonical {code, message, details} shape."""
-    assert issubclass(ToolError, Exception)

@@ -78,6 +78,8 @@ def _is_texts(value: Any) -> bool:
 def _check_field_json(data: Any) -> None:
     _need(isinstance(data, Mapping), "a field", "an object")
     _need(isinstance(data.get("name"), str), "name", "text")
+    kinds = sorted(kind.value for kind in FieldKind)
+    _need(data.get("kind") in kinds, "kind", f"one of {', '.join(kinds)}")
     for key in ("required", "long", "many"):
         _need(key not in data or isinstance(data[key], bool), key, "true or false")
     for key in _OPTIONAL_ATTRIBUTES:
@@ -294,7 +296,7 @@ def _default_problem(field: FieldDef) -> str | None:
 
 
 def _check_name(name: str, path: str, errors: list[RecordError]) -> None:
-    if not _NAME_RE.match(name) or name in _RESERVED_NAMES:
+    if not _NAME_RE.fullmatch(name) or name in _RESERVED_NAMES:
         errors.append(_error(path, "invalid_field_name", _NAME_PATTERN, name))
 
 

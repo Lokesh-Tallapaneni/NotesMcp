@@ -87,7 +87,26 @@ def parse_rule(text: str) -> Rule:
 def _rule(interval: int, unit: Unit) -> Rule:
     if not 1 <= interval <= MAX_INTERVAL:
         raise ValidationError(field="repeat", reason=f"must repeat every 1 to {MAX_INTERVAL}")
+    if unit == "weekdays" and interval != 1:
+        raise ValidationError(
+            field="repeat", reason="every weekday has no interval; use weekdays:1"
+        )
     return Rule(interval, unit)
+
+
+def _steps_to_skip(rule: Rule, wall: datetime, after_wall: datetime) -> int:
+    """Whole periods surely before ``after_wall``; one is kept back for DST and month ends."""
+    if after_wall <= wall:
+        return 0
+    if rule.unit in ("months", "years"):
+        months = (after_wall.year - wall.year) * 12 + after_wall.month - wall.month
+        per = rule.interval * (12 if rule.unit == "years" else 1)
+        return max(0, months // per - 1)
+    days = (after_wall - wall).days
+    if rule.unit == "weekdays":
+        return max(0, days - 3)
+    per = rule.interval * (7 if rule.unit == "weeks" else 1)
+    return max(0, days // per - 1)
 
 
 def _add_months(moment: datetime, months: int) -> datetime:
@@ -107,7 +126,8 @@ def next_due(rule: Rule, due: datetime, *, after: datetime, zone: tzinfo = UTC) 
     Saturday and Sunday. The result is an aware UTC instant.
     """
     wall = due.astimezone(zone).replace(tzinfo=None)
-    step = 0
+    # Jump close to ``after`` first, so a due date years back is not walked one period at a time.
+    step = _steps_to_skip(rule, wall, after.astimezone(zone).replace(tzinfo=None))
     while True:
         step += 1
         if rule.unit == "days":

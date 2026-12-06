@@ -120,7 +120,7 @@ async def review(
     return ReviewResponse(
         **shown,
         truncated={name: totals[name] > len(shown[name]) for name in buckets},
-        totals=totals,
+        totals=dict(totals),
     )
 
 

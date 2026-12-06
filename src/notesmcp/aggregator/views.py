@@ -29,7 +29,7 @@ from notesmcp.core.relationships import (
     Progress,
     item_relationships,
 )
-from notesmcp.core.search_query import parse_search_query
+from notesmcp.core.search_query import choices_hint, parse_search_query
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -103,12 +103,14 @@ class ViewsCollaborator:
         local_day: LocalDay,
         sync: SyncCollaborator,
         list_sources: Callable[[], Awaitable[list[SourceCard]]],
+        source_names: Callable[[], Iterable[str]] = lambda: (),
     ) -> None:
         self._cache = cache
         self._day = local_day
         self._clock = local_day.clock
         self._sync = sync
         self._list_sources = list_sources
+        self._source_names = source_names
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
 
     async def find_items(
@@ -285,6 +287,15 @@ class ViewsCollaborator:
         rows = await self._cache.list_tag_rows()
         return [row_to_tag(r) for r in rows]
 
+    def _check_source(self, name: str) -> None:
+        """``source:x`` must name an enabled source, so a typo is an error and not zero results."""
+        known = frozenset(self._source_names())
+        if name not in known:
+            raise ValidationError(
+                field="query",
+                reason=f"source:{name} is not an enabled source. {choices_hint(name, known)}",
+            )
+
     def _resolve_search(
         self, text: str, source: str | None, filters: ItemQuery | None
     ) -> tuple[str, str | None, ItemQuery | None]:
@@ -294,6 +305,8 @@ class ViewsCollaborator:
         query returns the same items everywhere.
         """
         parsed = parse_search_query(text)
+        if parsed.source is not None:
+            self._check_source(parsed.source)
         if not parsed.has_filters:
             return text, source, filters
         syntax = parsed.to_filters(self._day, stale_days=_STALE_DAYS)
