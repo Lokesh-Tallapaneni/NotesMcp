@@ -12,11 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 REGISTRY_DIR = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "registry"
 ALLOWED_FIRST_PARTY = ("notesmcp.credentials.schema", "notesmcp.core.errors", "notesmcp.registry")
-PHASE_1 = pytest.mark.xfail(strict=True, reason="flips in phase 1: the registry package lands")
 
 _IMPORT_PROBE = """
 import sys
@@ -47,12 +44,10 @@ def _is_allowed(module: str) -> bool:
     return any(module == ok or module.startswith(ok + ".") for ok in ALLOWED_FIRST_PARTY)
 
 
-@PHASE_1
 def test_the_registry_package_exists() -> None:
     importlib.import_module("notesmcp.registry")
 
 
-@PHASE_1
 def test_specs_import_light() -> None:
     probe = subprocess.run(
         [sys.executable, "-c", _IMPORT_PROBE], capture_output=True, text=True, check=False
@@ -60,7 +55,6 @@ def test_specs_import_light() -> None:
     assert probe.returncode == 0, probe.stdout + probe.stderr
 
 
-@PHASE_1
 def test_registry_imports_only_stdlib_schema_and_errors() -> None:
     files = sorted(REGISTRY_DIR.glob("*.py"))
     assert files, "src/notesmcp/registry has no modules"

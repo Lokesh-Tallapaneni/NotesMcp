@@ -1,0 +1,377 @@
+"""The built-in provider specs, as data.
+
+Each credential ``key`` and ``env_var`` is permanent: saved credentials are stored and encrypted
+under them (``tests/registry/credential_schema_baseline.json`` pins them). Loaders import the
+provider class only when called, so reading a spec loads no provider code or HTTP client.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable
+
+from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.registry.spec import (
+    Capability,
+    Display,
+    ProviderClass,
+    ProviderSpec,
+    SyncPolicy,
+    WebhookSpec,
+)
+
+
+def _loader(module: str, attr: str) -> Callable[[], type[ProviderClass]]:
+    def load() -> type[ProviderClass]:
+        loaded: type[ProviderClass] = getattr(importlib.import_module(module), attr)
+        return loaded
+
+    load.__qualname__ = f"load_{attr}"
+    return load
+
+
+_REMOTE_EDITS = frozenset(
+    {
+        Capability.MARK_DONE,
+        Capability.SET_DUE,
+        Capability.SET_ASSIGNEE,
+        Capability.SET_STATUS,
+        Capability.LABELS,
+        Capability.COMMENT_WRITE,
+        Capability.COMMENT_READ,
+        Capability.REMOTE_SEARCH,
+    }
+)
+
+LOCAL_SPEC = ProviderSpec(
+    name="local",
+    title="Local",
+    display=Display(short_code="MD"),
+    credentials=CredentialSchema(source="local", title="Local", fields=()),
+    load_source=_loader("notesmcp.sources.local", "LocalSource"),
+    sync=SyncPolicy(stale_secs=0, ratelimit_floor=0),
+)
+
+GITHUB_SPEC = ProviderSpec(
+    name="github",
+    title="GitHub",
+    display=Display(short_code="GH"),
+    credentials=CredentialSchema(
+        source="github",
+        title="GitHub",
+        fields=(
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_GITHUB_TOKEN",
+                label="Personal Access Token",
+                kind="secret",
+                required=True,
+                help_text="A classic or fine-grained PAT with read access to issues and PRs.",
+            ),
+            CredentialField(
+                key="login",
+                env_var="NOTESMCP_GITHUB_LOGIN",
+                label="GitHub username",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="owners",
+                env_var="NOTESMCP_GITHUB_OWNERS",
+                label="Owners/orgs (comma list)",
+                kind="list",
+                required=True,
+                help_text="Comma-separated list of users/orgs to scan for assigned issues.",
+            ),
+            # Opt-in: deliveries to /webhooks/github are HMAC-SHA256 verified against it.
+            CredentialField(
+                key="webhook_secret",
+                env_var="NOTESMCP_GITHUB_WEBHOOK_SECRET",
+                label="Webhook secret",
+                kind="secret",
+                required=False,
+                help_text=(
+                    "Optional. Configure the same value in GitHub's webhook UI "
+                    "to enable push notifications for assigned-to-me deltas."
+                ),
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.github", "GitHubSource"),
+    capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK},
+    sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
+    webhook=WebhookSpec(delivery_header="x-github-delivery"),
+)
+
+NOTION_SPEC = ProviderSpec(
+    name="notion",
+    title="Notion",
+    display=Display(short_code="NT", hide_ref=True),
+    credentials=CredentialSchema(
+        source="notion",
+        title="Notion",
+        fields=(
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_NOTION_TOKEN",
+                label="Integration token",
+                kind="secret",
+                required=True,
+                help_text="Internal integration token from notion.so/my-integrations.",
+            ),
+            CredentialField(
+                key="database_id",
+                env_var="NOTESMCP_NOTION_DATABASE_ID",
+                label="Database ID",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="user_id",
+                env_var="NOTESMCP_NOTION_USER_ID",
+                label="Your Notion user ID",
+                kind="text",
+                required=True,
+                help_text="Used to filter rows assigned to you.",
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.notion", "NotionSource"),
+    capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY},
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
+)
+
+AZURE_SPEC = ProviderSpec(
+    name="azure",
+    title="Azure DevOps",
+    display=Display(short_code="AZ"),
+    credentials=CredentialSchema(
+        source="azure",
+        title="Azure DevOps",
+        fields=(
+            CredentialField(
+                key="org",
+                env_var="NOTESMCP_AZURE_ORG",
+                label="Azure DevOps org",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="project",
+                env_var="NOTESMCP_AZURE_PROJECT",
+                label="Project name",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_AZURE_TOKEN",
+                label="Personal Access Token",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="upn",
+                env_var="NOTESMCP_AZURE_UPN",
+                label="Your UPN (user@org)",
+                kind="text",
+                required=True,
+                help_text="Used to filter work items assigned to you.",
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.azure", "AzureSource"),
+    capabilities=_REMOTE_EDITS,
+    sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
+)
+
+TODOIST_SPEC = ProviderSpec(
+    name="todoist",
+    title="Todoist",
+    display=Display(short_code="TD", hide_ref=True),
+    credentials=CredentialSchema(
+        source="todoist",
+        title="Todoist",
+        fields=(
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_TODOIST_TOKEN",
+                label="API token",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="user_id",
+                env_var="NOTESMCP_TODOIST_USER_ID",
+                label="Your Todoist user ID",
+                kind="text",
+                required=True,
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.todoist", "TodoistSource"),
+    capabilities=_REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT},
+    sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
+)
+
+DROPBOX_SPEC = ProviderSpec(
+    name="dropbox",
+    title="Dropbox",
+    display=Display(short_code="DB"),
+    credentials=CredentialSchema(
+        source="dropbox",
+        title="Dropbox",
+        fields=(
+            CredentialField(
+                key="app_key",
+                env_var="NOTESMCP_DROPBOX_APP_KEY",
+                label="App key",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="app_secret",
+                env_var="NOTESMCP_DROPBOX_APP_SECRET",
+                label="App secret",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="refresh_token",
+                env_var="NOTESMCP_DROPBOX_REFRESH_TOKEN",
+                label="OAuth refresh token",
+                kind="secret",
+                required=True,
+                help_text="From the offline OAuth flow (token_access_type=offline) of your app",
+            ),
+            CredentialField(
+                key="path",
+                env_var="NOTESMCP_DROPBOX_PATH",
+                label="File path",
+                kind="text",
+                required=False,
+                help_text="Defaults to /notesmcp.json",
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.blob", "DropboxSource"),
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
+    family="blob",
+)
+
+S3_SPEC = ProviderSpec(
+    name="s3",
+    title="Amazon S3",
+    display=Display(short_code="S3"),
+    credentials=CredentialSchema(
+        source="s3",
+        title="Amazon S3",
+        fields=(
+            CredentialField(
+                key="bucket",
+                env_var="NOTESMCP_S3_BUCKET",
+                label="Bucket name",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="region",
+                env_var="NOTESMCP_S3_REGION",
+                label="Region",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="access_key_id",
+                env_var="NOTESMCP_S3_ACCESS_KEY_ID",
+                label="Access key ID",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="secret_access_key",
+                env_var="NOTESMCP_S3_SECRET_ACCESS_KEY",
+                label="Secret access key",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="key",
+                env_var="NOTESMCP_S3_KEY",
+                label="Object key (path)",
+                kind="text",
+                required=False,
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.blob", "S3Source"),
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
+    family="blob",
+)
+
+GDRIVE_SPEC = ProviderSpec(
+    name="gdrive",
+    title="Google Drive",
+    display=Display(short_code="GD"),
+    credentials=CredentialSchema(
+        source="gdrive",
+        title="Google Drive",
+        fields=(
+            CredentialField(
+                key="client_id",
+                env_var="NOTESMCP_GDRIVE_CLIENT_ID",
+                label="OAuth client ID",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="client_secret",
+                env_var="NOTESMCP_GDRIVE_CLIENT_SECRET",
+                label="OAuth client secret",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="refresh_token",
+                env_var="NOTESMCP_GDRIVE_REFRESH_TOKEN",
+                label="OAuth refresh token",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="file_id",
+                env_var="NOTESMCP_GDRIVE_FILE_ID",
+                label="File ID",
+                kind="text",
+                required=True,
+            ),
+        ),
+    ),
+    load_source=_loader("notesmcp.sources.blob", "GDriveSource"),
+    sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
+    family="blob",
+)
+
+# Registration order is display order; a new provider adds one line here.
+BUILTINS: tuple[ProviderSpec, ...] = (
+    LOCAL_SPEC,
+    GITHUB_SPEC,
+    NOTION_SPEC,
+    AZURE_SPEC,
+    TODOIST_SPEC,
+    DROPBOX_SPEC,
+    S3_SPEC,
+    GDRIVE_SPEC,
+)
+
+__all__ = [
+    "AZURE_SPEC",
+    "BUILTINS",
+    "DROPBOX_SPEC",
+    "GDRIVE_SPEC",
+    "GITHUB_SPEC",
+    "LOCAL_SPEC",
+    "NOTION_SPEC",
+    "S3_SPEC",
+    "TODOIST_SPEC",
+]

@@ -14,17 +14,14 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry.builtins import LOCAL_SPEC
 from notesmcp.sources.base import BaseSource
 
 
 class LocalSource(BaseSource):
     name = SourceName.LOCAL.value
     is_remote = False
-    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
-        source="local",
-        title="Local",
-        fields=(),
-    )
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = LOCAL_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache) -> None:
         self._cache = cache

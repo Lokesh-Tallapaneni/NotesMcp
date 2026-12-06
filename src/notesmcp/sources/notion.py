@@ -38,7 +38,8 @@ from notesmcp.aggregator.provider import (
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.models import SourceName
-from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry.builtins import NOTION_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
@@ -96,35 +97,7 @@ class NotionSource(BaseSource):
     name = SourceName.NOTION.value
     is_remote = True
 
-    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
-        source="notion",
-        title="Notion",
-        fields=(
-            CredentialField(
-                key="token",
-                env_var="NOTESMCP_NOTION_TOKEN",
-                label="Integration token",
-                kind="secret",
-                required=True,
-                help_text="Internal integration token from notion.so/my-integrations.",
-            ),
-            CredentialField(
-                key="database_id",
-                env_var="NOTESMCP_NOTION_DATABASE_ID",
-                label="Database ID",
-                kind="text",
-                required=True,
-            ),
-            CredentialField(
-                key="user_id",
-                env_var="NOTESMCP_NOTION_USER_ID",
-                label="Your Notion user ID",
-                kind="text",
-                required=True,
-                help_text="Used to filter rows assigned to you.",
-            ),
-        ),
-    )
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = NOTION_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache

@@ -24,7 +24,8 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.limits import MAX_BLOB_BYTES
-from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry.builtins import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
 from notesmcp.sources._helpers import remove_deleted_upstream, resolve_or_mint, sync_tags
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
@@ -40,119 +41,11 @@ _BACKEND = "blob"
 _DOC_VERSION = 1
 _DEFAULT_REQUEST_TIMEOUT = 30.0
 
-DROPBOX_CREDENTIAL_SCHEMA = CredentialSchema(
-    source="dropbox",
-    title="Dropbox",
-    fields=(
-        CredentialField(
-            key="app_key",
-            env_var="NOTESMCP_DROPBOX_APP_KEY",
-            label="App key",
-            kind="text",
-            required=True,
-        ),
-        CredentialField(
-            key="app_secret",
-            env_var="NOTESMCP_DROPBOX_APP_SECRET",
-            label="App secret",
-            kind="secret",
-            required=True,
-        ),
-        CredentialField(
-            key="refresh_token",
-            env_var="NOTESMCP_DROPBOX_REFRESH_TOKEN",
-            label="OAuth refresh token",
-            kind="secret",
-            required=True,
-            help_text="From the offline OAuth flow (token_access_type=offline) of your app",
-        ),
-        CredentialField(
-            key="path",
-            env_var="NOTESMCP_DROPBOX_PATH",
-            label="File path",
-            kind="text",
-            required=False,
-            help_text="Defaults to /notesmcp.json",
-        ),
-    ),
-)
+DROPBOX_CREDENTIAL_SCHEMA = DROPBOX_SPEC.credentials
 
-S3_CREDENTIAL_SCHEMA = CredentialSchema(
-    source="s3",
-    title="Amazon S3",
-    fields=(
-        CredentialField(
-            key="bucket",
-            env_var="NOTESMCP_S3_BUCKET",
-            label="Bucket name",
-            kind="text",
-            required=True,
-        ),
-        CredentialField(
-            key="region",
-            env_var="NOTESMCP_S3_REGION",
-            label="Region",
-            kind="text",
-            required=True,
-        ),
-        CredentialField(
-            key="access_key_id",
-            env_var="NOTESMCP_S3_ACCESS_KEY_ID",
-            label="Access key ID",
-            kind="secret",
-            required=True,
-        ),
-        CredentialField(
-            key="secret_access_key",
-            env_var="NOTESMCP_S3_SECRET_ACCESS_KEY",
-            label="Secret access key",
-            kind="secret",
-            required=True,
-        ),
-        CredentialField(
-            key="key",
-            env_var="NOTESMCP_S3_KEY",
-            label="Object key (path)",
-            kind="text",
-            required=False,
-        ),
-    ),
-)
+S3_CREDENTIAL_SCHEMA = S3_SPEC.credentials
 
-GDRIVE_CREDENTIAL_SCHEMA = CredentialSchema(
-    source="gdrive",
-    title="Google Drive",
-    fields=(
-        CredentialField(
-            key="client_id",
-            env_var="NOTESMCP_GDRIVE_CLIENT_ID",
-            label="OAuth client ID",
-            kind="text",
-            required=True,
-        ),
-        CredentialField(
-            key="client_secret",
-            env_var="NOTESMCP_GDRIVE_CLIENT_SECRET",
-            label="OAuth client secret",
-            kind="secret",
-            required=True,
-        ),
-        CredentialField(
-            key="refresh_token",
-            env_var="NOTESMCP_GDRIVE_REFRESH_TOKEN",
-            label="OAuth refresh token",
-            kind="secret",
-            required=True,
-        ),
-        CredentialField(
-            key="file_id",
-            env_var="NOTESMCP_GDRIVE_FILE_ID",
-            label="File ID",
-            kind="text",
-            required=True,
-        ),
-    ),
-)
+GDRIVE_CREDENTIAL_SCHEMA = GDRIVE_SPEC.credentials
 
 
 class BlobSource(BaseSource):

@@ -3,7 +3,10 @@ from __future__ import annotations
 import logging
 import os
 import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 from zoneinfo import ZoneInfoNotFoundError
 
@@ -27,6 +30,7 @@ from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.master_key import default_config_dir
+from notesmcp.registry import lookup
 
 logger = logging.getLogger(__name__)
 
@@ -72,10 +76,31 @@ def detect_local_zone() -> str | None:
         return None
 
 
+def _settings_field(env_var: str) -> str:
+    """The flat Settings field a ``NOTESMCP_*`` variable sets."""
+    return env_var.removeprefix("NOTESMCP_").lower()
+
+
 def _credential_value(env_var: str, loaded: Any) -> Any:
     """A credential set via the environment or any Settings source (``.env``, ``config.toml``)."""
-    field = env_var.removeprefix("NOTESMCP_").lower()
-    return os.environ.get(env_var) or getattr(loaded, field, None)
+    return os.environ.get(env_var) or getattr(loaded, _settings_field(env_var), None)
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderSettings:
+    """One remote provider's settings, read from the flat ``<name>_*`` / ``<family>_*`` fields."""
+
+    name: str
+    request_timeout: float
+    stale_secs: int
+    ratelimit_floor: int
+    cache_path: Path
+    # Credential key -> value, for the credential fields that have a flat Settings field.
+    credentials: Mapping[str, str | None] = field(repr=False)
+
+    @property
+    def token(self) -> str | None:
+        return self.credentials.get("token")
 
 
 def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]:
@@ -294,6 +319,27 @@ class Settings(BaseSettings):
             self, f"{source}_ratelimit_floor"
         )
         return int(value or 0)
+
+    def provider(self, name: str) -> ProviderSettings:
+        """A read-only view of a remote provider's settings; the flat fields stay the storage."""
+        spec = lookup.get(name)
+        if name == SourceName.LOCAL.value:
+            raise ConfigError("local storage has no provider settings")
+        family = lookup.family(name)
+        fields = type(self).model_fields
+        credentials = {
+            f.key: getattr(self, _settings_field(f.env_var))
+            for f in spec.credentials.fields
+            if _settings_field(f.env_var) in fields
+        }
+        return ProviderSettings(
+            name=name,
+            request_timeout=float(getattr(self, f"{family}_request_timeout")),
+            stale_secs=int(getattr(self, f"{family}_stale_secs")),
+            ratelimit_floor=self.ratelimit_floor(name),
+            cache_path=Path(getattr(self, f"{family}_cache_path")),
+            credentials=MappingProxyType(credentials),
+        )
 
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.

@@ -1,4 +1,4 @@
-"""Entry checks on today's static registry (sources/_registry.py).
+"""Entry checks on sources/_registry.py, the view over ``notesmcp.registry``.
 
 ``SourceProvider`` is not ``runtime_checkable``, so a class is checked against the verbs the
 Protocol declares instead of with ``isinstance``.
@@ -7,6 +7,8 @@ Protocol declares instead of with ``isinstance``.
 from __future__ import annotations
 
 import inspect
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -14,7 +16,8 @@ import pytest
 from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.sources._registry import _ENTRIES, SourceProviderEntry, all_sources
+from notesmcp.registry import lookup
+from notesmcp.sources._registry import SourceProviderEntry, all_sources, get_source
 
 # Blob classes have no class-level name; from_credentials returns a BlobSource named per backend.
 BLOB_FAMILY = frozenset({"dropbox", "s3", "gdrive"})
@@ -40,8 +43,35 @@ def _fake_creds(entry: SourceProviderEntry) -> dict[str, str | None]:
 
 
 def test_registry_names_are_unique() -> None:
-    names = [name for name, _cls, _title in _ENTRIES]
+    names = [entry.name for entry in all_sources()]
     assert len(names) == len(set(names))
+
+
+def test_the_view_follows_the_registry() -> None:
+    assert tuple(IDS) == lookup.names()
+    for entry in ENTRIES:
+        assert entry.cls is lookup.load_source_class(entry.name)
+        assert entry.title == lookup.get(entry.name).title
+
+
+def test_get_source_returns_the_entry_or_none() -> None:
+    entry = get_source("github")
+    assert entry is not None
+    assert entry.cls is lookup.load_source_class("github")
+    assert get_source("nope") is None
+
+
+def test_importing_the_view_loads_no_provider_module() -> None:
+    probe = (
+        "import sys\n"
+        "import notesmcp.sources._registry\n"
+        "loaded = [m for m in sys.modules if m.startswith('notesmcp.sources.') "
+        "and m != 'notesmcp.sources._registry']\n"
+        "print(loaded)\n"
+        "sys.exit(1 if loaded else 0)\n"
+    )
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_source_name_enum_matches_the_registry() -> None:
