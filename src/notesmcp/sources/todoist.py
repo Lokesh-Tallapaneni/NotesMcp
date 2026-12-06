@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -38,6 +39,7 @@ from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
+from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import TODOIST_SPEC
 from notesmcp.sources._helpers import (
@@ -305,6 +307,22 @@ class TodoistSource(BaseSource):
             payload = {"due_date": None, "due_datetime": None, "due_string": None}
         resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}", json=payload)
         self._client.require_ok(resp, "todoist task update")
+
+    @staticmethod
+    def format_repeat(rule: Rule) -> str:
+        """The text Todoist reads as the same repeat ("every 2 weeks", "every weekday")."""
+        if rule.unit == "weekdays":
+            return "every weekday"
+        singular = {"days": "day", "weeks": "week", "months": "month", "years": "year"}[rule.unit]
+        return f"every {singular}" if rule.interval == 1 else f"every {rule.interval} {rule.unit}"
+
+    @staticmethod
+    def repeat_label(payload: Mapping[str, Any]) -> str | None:
+        """What Todoist says the task repeats as, from its stored ``due``; None when it does not."""
+        due = payload.get("due")
+        if isinstance(due, Mapping) and due.get("is_recurring") and due.get("string"):
+            return str(due["string"])
+        return None
 
     async def set_repeat(
         self, *, external_id: str, external_url: str | None, phrase: str | None

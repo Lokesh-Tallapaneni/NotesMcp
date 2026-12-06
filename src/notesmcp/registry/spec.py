@@ -46,7 +46,7 @@ CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
         Capability.SET_DUE: ("set_due",),
         Capability.SET_ASSIGNEE: ("set_assignee",),
         Capability.SET_STATUS: ("set_remote_status",),
-        Capability.SET_REPEAT: ("set_repeat",),
+        Capability.SET_REPEAT: ("set_repeat", "format_repeat", "repeat_label"),
         Capability.LABELS: ("add_remote_label", "remove_remote_label"),
         Capability.COMMENT_WRITE: ("add_comment",),
         Capability.COMMENT_READ: ("list_comments",),
@@ -54,6 +54,10 @@ CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
         Capability.WEBHOOK: ("handle_webhook",),
     }
 )
+
+# Pure hooks read without I/O, on the class, so they work while the source is unconfigured;
+# every other verb is awaited.
+SYNC_HOOKS: frozenset[str] = frozenset({"format_repeat", "repeat_label"})
 
 
 class ProviderClass(Protocol):
@@ -185,6 +189,7 @@ __all__ = [
     "NAME_PATTERN",
     "RESERVED_NAMES",
     "SHORT_CODE_PATTERN",
+    "SYNC_HOOKS",
     "Capability",
     "Display",
     "ProviderClass",

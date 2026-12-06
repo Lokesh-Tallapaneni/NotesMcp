@@ -13,6 +13,7 @@ from notesmcp.services._shared import (
 )
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind
+from notesmcp.services.recurrence import remote_repeat
 from notesmcp.services.types import WriteService
 
 
@@ -111,11 +112,8 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     author = (await svc.cache.creators([item_id])).get(item_id)
     out["created_by"] = author
     out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
-    if not repeat and out["source"] == "todoist":
-        # Todoist repeats a task itself (completing it moves the date), so show what it says.
-        due = (out.get("meta") or {}).get("due") or {}
-        if due.get("is_recurring") and due.get("string"):
-            out["repeat"] = {"rule": None, "label": str(due["string"]), "managed_by": "todoist"}
+    if not repeat:
+        out["repeat"] = remote_repeat(out["source"], out.get("meta") or {})
     out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["rendered_body"] = render_markdown(item.body, wikilinks)
     out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
