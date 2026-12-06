@@ -313,8 +313,7 @@
     e.preventDefault();
     var input = e.target.elements.name, name = input.value.trim();
     if (!name) { fail(new Error("Type a tag name first.")); return; }
-    var existed = !!tagId(name.toLowerCase());
-    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(existed ? "#" + r.name + " already exists" : "Created #" + r.name); return loadTags(); }).catch(fail);
+    NM.server.tags.create(name).then(function (a) { input.value = ""; NM.toast(a.status === 200 ? "#" + a.data.name + " already exists" : "Created #" + a.data.name); return loadTags(); }).catch(fail);
   });
   document.addEventListener("submit", function (e) {
     var f = e.target;

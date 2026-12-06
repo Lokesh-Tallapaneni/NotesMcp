@@ -171,7 +171,8 @@
     tags: {
       list: function (params) { return withQuery("/tags", params); },
       all: function (params) { return allPages("/tags", params, 500); },
-      create: function (name) { return post("/tags", { name: name }); },
+      // Resolves {status, data}: 201 made the tag, 200 means one by that name already existed.
+      create: function (name) { return NM.api(P + "/tags", { body: { name: name }, withStatus: true }); },
       rename: function (tagId, name) { return send("PATCH", "/tags/" + enc(tagId), { name: name }); },
       merge: function (tagId, intoId) { return post("/tags/" + enc(tagId) + "/merge", { into_id: intoId }); },
       remove: function (tagId) { return send("DELETE", "/tags/" + enc(tagId)); }

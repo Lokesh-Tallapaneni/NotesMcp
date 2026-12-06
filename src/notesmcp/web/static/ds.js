@@ -175,7 +175,8 @@
           e.details = data && data.details;
           throw e;
         }
-        return data;
+        // opts.withStatus: when the status is part of the answer (a create that found an existing row says 200, not 201).
+        return opts.withStatus ? { status: r.status, data: data } : data;
       });
     }, function (e) { guard.done(); throw e; });
   };
