@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
@@ -97,6 +99,7 @@ class TodoistSource(BaseSource):
             request_timeout=settings.todoist_request_timeout,
         )
         self._opened = False
+        self._people: dict[str, str] | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         # Map Todoist project id → internal project id, refreshed every sync.
@@ -483,7 +486,7 @@ class TodoistSource(BaseSource):
             id=item_id,
             source=self.name,
             external_id=external_id,
-            external_url=f"https://todoist.com/showTask?id={external_id}",
+            external_url=task_url(external_id),
             title=str(task.get("content") or ""),
             body=str(task.get("description") or ""),
             is_task=True,
@@ -504,24 +507,56 @@ class TodoistSource(BaseSource):
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
     ) -> list[Comment]:
-        """Task comments (``GET /api/v1/comments?task_id=``), oldest first."""
+        """The newest ``limit`` task comments, oldest first, authors by name.
+
+        ``GET /api/v1/comments?task_id=`` lists oldest first by cursor, so the thread is paged
+        (200 a page) and only its tail kept.
+        """
         await self._ensure_open()
-        resp = await self._client.request(
-            "GET", "/api/v1/comments", params={"task_id": external_id, "limit": limit}
-        )
-        body = self._client.parse_json(
-            resp,
-            what="comments",
-            status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
-        )
+        limit = max(1, min(limit, 100))
+        tail: deque[dict[str, Any]] = deque(maxlen=limit)
+        cursor: str | None = None
+        while True:
+            params: dict[str, Any] = {"task_id": external_id, "limit": _COMMENT_PAGE}
+            if cursor:
+                params["cursor"] = cursor
+            resp = await self._client.request("GET", "/api/v1/comments", params=params)
+            body = self._client.parse_json(
+                resp,
+                what="comments",
+                status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
+            )
+            tail.extend(
+                c
+                for c in body.get("results", [])
+                if isinstance(c, dict) and not c.get("is_deleted")
+            )
+            cursor = body.get("next_cursor") or None
+            if not cursor:
+                break
+        people = await self._people_names()
         return [
             Comment(
-                author=str(c.get("posted_by_id") or c.get("user_id") or "unknown"),
+                author=people.get(
+                    str(c.get("posted_uid") or ""), str(c.get("posted_uid") or "unknown")
+                ),
                 body=str(c.get("content") or ""),
                 created_at=str(c.get("posted_at") or ""),
             )
-            for c in body.get("results", [])[:limit]
+            for c in tail
         ]
+
+    async def _people_names(self) -> dict[str, str]:
+        """User id → full name for this account and its collaborators, read once."""
+        if self._people is None:
+            resp = await self._client.sync(sync_token="*", resource_types=["user", "collaborators"])
+            people = [resp.get("user") or {}, *(resp.get("collaborators") or [])]
+            self._people = {
+                str(p["id"]): str(p["full_name"])
+                for p in people
+                if isinstance(p, dict) and p.get("id") and p.get("full_name")
+            }
+        return self._people
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live keyword search with the filter ``search: <words>`` (``GET /api/v1/tasks/filter``).
@@ -532,7 +567,9 @@ class TodoistSource(BaseSource):
         """
         await self._ensure_open()
         resp = await self._client.request(
-            "GET", "/api/v1/tasks/filter", params={"query": f"search: {text}", "limit": limit}
+            "GET",
+            "/api/v1/tasks/filter",
+            params={"query": f"search: {_filter_literal(text)}", "limit": max(1, min(limit, 200))},
         )
         body = self._client.parse_json(resp, what="task search")
         return [
@@ -540,7 +577,7 @@ class TodoistSource(BaseSource):
                 source=self.name,
                 external_id=str(task["id"]),
                 title=str(task.get("content") or ""),
-                url=f"https://todoist.com/showTask?id={task['id']}",
+                url=task_url(str(task["id"])),
             )
             for task in body.get("results", [])[:limit]
         ]
@@ -667,7 +704,7 @@ def _extract_relations(task: dict[str, Any]) -> RelationRefs:
         parent=ItemRef(
             external_id=parent_id,
             title=f"Todoist task {parent_id}",
-            url=f"https://todoist.com/showTask?id={parent_id}",
+            url=task_url(str(parent_id)),
         )
     )
 
@@ -677,6 +714,21 @@ def _assigned_to_identity(task: dict[str, Any], identity: str | None) -> bool:
         return False
     uid = task.get("responsible_uid")
     return is_assigned_to_me(identity, [uid if isinstance(uid, str) else None])
+
+
+_COMMENT_PAGE = 200  # Todoist's largest page
+# Filter operators, and the backslash that escapes them.
+_FILTER_SYMBOLS = re.compile(r"([\\&|!(),])")
+
+
+def task_url(task_id: str) -> str:
+    """The web link of a task (Todoist API v1 task URL format)."""
+    return f"https://app.todoist.com/app/task/{task_id}"
+
+
+def _filter_literal(text: str) -> str:
+    """``text`` as plain words in Todoist's filter syntax: its operators are escaped."""
+    return _FILTER_SYMBOLS.sub(r"\\\1", text)
 
 
 __all__ = ["TodoistSource"]

@@ -13,6 +13,7 @@ category, falling back to the legacy hardcoded set when the probe fails.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
@@ -539,11 +540,15 @@ class AzureSource(BaseSource):
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
     ) -> list[Comment]:
-        """Discussion comments (Comments API 7.1-preview.4), oldest first."""
+        """The newest ``limit`` discussion comments (Comments API 7.1-preview.4), oldest first."""
         await self._ensure_open()
         resp = await self._client.get(
             f"/wit/workItems/{external_id}/comments",
-            params={"api-version": "7.1-preview.4", "$top": limit, "order": "asc"},
+            params={
+                "api-version": "7.1-preview.4",
+                "$top": max(1, min(limit, 100)),
+                "order": "desc",
+            },
         )
         body = self._client.parse_json(
             resp,
@@ -553,10 +558,10 @@ class AzureSource(BaseSource):
         return [
             Comment(
                 author=str((c.get("createdBy") or {}).get("displayName") or "unknown"),
-                body=re.sub(r"<[^>]+>", "", str(c.get("text") or "")).strip(),
+                body=_comment_text(str(c.get("text") or "")),
                 created_at=str(c.get("createdDate") or ""),
             )
-            for c in body.get("comments", [])[:limit]
+            for c in reversed(body.get("comments", [])[:limit])
         ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
@@ -766,6 +771,16 @@ def _assigned_to_identity(fields: dict[str, Any], identity: str | None) -> bool:
         return False
     unique = assigned.get("uniqueName")
     return is_assigned_to_me(identity, [unique if isinstance(unique, str) else None])
+
+
+_BLOCK_END = re.compile(r"<br\s*/?>|</(?:p|div|li|h[1-6]|tr)>", re.IGNORECASE)
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _comment_text(raw: str) -> str:
+    """A comment's HTML as plain text: one line a block, entities decoded."""
+    text = html.unescape(_TAG.sub("", _BLOCK_END.sub("\n", raw)))
+    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
 __all__ = ["AzureSource"]

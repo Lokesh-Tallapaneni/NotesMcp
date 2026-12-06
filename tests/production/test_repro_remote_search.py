@@ -329,7 +329,7 @@ def test_p31_todoist_task_search_uses_the_filter_endpoint_and_imports() -> None:
         assert [(h.source, h.external_id, h.title) for h in found.hits] == [
             ("todoist", "task-9", "Renew passport")
         ]
-        assert found.hits[0].url == "https://todoist.com/showTask?id=task-9"
+        assert found.hits[0].url == "https://app.todoist.com/app/task/task-9"
 
         mock.get("/api/v1/tasks/task-9").mock(
             return_value=Response(

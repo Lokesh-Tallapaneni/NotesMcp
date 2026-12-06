@@ -75,7 +75,7 @@ async def test_todoist_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert rows[0]["assigned_to_me"] == 1
     assert rows[0]["title"] == "Hello"
     assert rows[0]["body"] == "World"
-    assert rows[0]["external_url"] == "https://todoist.com/showTask?id=task-42"
+    assert rows[0]["external_url"] == "https://app.todoist.com/app/task/task-42"
     assert rows[0]["is_task"] == 1
     assert rows[0]["done"] == 0
 
@@ -250,3 +250,18 @@ async def test_todoist_due_with_an_unknown_zone_fails_the_sync(cache: UnifiedCac
         result = await src.sync(since=None, identity="user-uuid-1")
     assert result.outcome == "failed"
     assert await cache.find_item_rows(source="todoist") == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "sent"),
+    [
+        ("milk", "milk"),
+        ("R&D | ops", r"R\&D \| ops"),
+        ("!urgent (soon), later", r"\!urgent \(soon\)\, later"),
+        ("back\\slash", r"back\\slash"),
+    ],
+)
+def test_search_words_are_escaped_in_the_filter(typed: str, sent: str) -> None:
+    from notesmcp.sources.todoist import _filter_literal
+
+    assert _filter_literal(typed) == sent
