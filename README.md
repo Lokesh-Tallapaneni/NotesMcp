@@ -361,18 +361,19 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `credential_validation` | 422 | a source credential is missing or malformed; `details.field` and `details.source` name it |
 | `ratelimit_floor` | 503 | a manual sync was skipped because the provider's remaining rate limit is at the floor; `details.remaining` and `details.floor` |
 
-The webhook receiver and the Azure attachment proxy answer `{"code", "message"}` with any extra
+The webhook receiver and the attachment proxies (`/sources/{name}/attachment/{id}` and the Azure-named alias) answer `{"code", "message"}` with any extra
 keys at the top level instead of `details`:
 
 | Code | HTTP | Meaning |
 |---|---|---|
 | `webhook_rejected` | 400 | the source refused the delivery (for example a bad signature) |
 | `webhook_too_large` | 413 | the body is over the limit; `limit` is the size in bytes |
-| `source_unconfigured` | 503 | the webhook names a source that is not configured |
+| `source_unconfigured` | 503 | the webhook or attachment request names a source that is not configured |
 | `webhook_secret_required` | 503 | the source declares a webhook secret and none is set; `details.source` |
-| `invalid_attachment_id` | 400 | the attachment id is not a UUID |
-| `azure_unconfigured` | 503 | the Azure source is not configured |
-| `attachment_fetch_failed` | 502 | Azure refused or failed the attachment download |
+| `invalid_attachment_id` | 400 | the attachment id is not one the source accepts (Azure: a UUID) |
+| `attachments_unsupported` | 404 | the source does not serve attachment downloads |
+| `azure_unconfigured` | 503 | the Azure source is not configured (the Azure-named route) |
+| `attachment_fetch_failed` | 502 | the source refused or failed the attachment download |
 
 ## Working with item IDs
 

@@ -154,11 +154,17 @@ async def test_ready_filter_looks_up_dependencies_by_blocked_item(cache: Unified
 
 
 async def test_the_tasks_text_search_reads_titles_from_the_index(cache: UnifiedCache) -> None:
-    """A search matches the title in a covering index instead of reading whole item rows."""
+    """A search finds open tasks through the title index instead of scanning the items table.
+
+    Newer SQLite reads it as a covering index; 3.45 (Ubuntu's Python 3.12) adds row lookups.
+    """
     plans = await _plans_of(
         cache,
         lambda: cache.count_item_rows(
             is_task=True, done=False, include_snoozed=True, text_match="t1"
         ),
     )
-    assert "COVERING INDEX idx_items_task_title" in plans[0], plans
+    assert "USING COVERING INDEX idx_items_task_title" in plans[0] or (
+        "USING INDEX idx_items_task_title" in plans[0]
+    ), plans
+    assert "SCAN items" not in plans[0], plans
