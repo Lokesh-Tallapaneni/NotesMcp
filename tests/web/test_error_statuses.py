@@ -80,7 +80,7 @@ def test_the_domain_errors_without_a_status_are_the_known_ones() -> None:
 
 
 def test_the_exceptions_outside_notes_mcp_error_are_the_known_ones() -> None:
-    assert _exceptions_outside_the_hierarchy() == SERVICE_EXCEPTIONS | OUTSIDE_BY_DESIGN
+    assert _exceptions_outside_the_hierarchy() == OUTSIDE_BY_DESIGN
 
 
 @PHASE_3A
@@ -93,6 +93,5 @@ def test_every_domain_error_has_a_status_and_a_code() -> None:
     assert missing == set()
 
 
-@PHASE_3A
 def test_service_exceptions_are_domain_errors() -> None:
     assert _exceptions_outside_the_hierarchy() & SERVICE_EXCEPTIONS == set()

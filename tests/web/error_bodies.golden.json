@@ -236,39 +236,81 @@
     }
   },
   "notesmcp.services.settings.PasswordRefused": {
-    "status": 500,
+    "status": 422,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "validation",
+      "message": "new_password: use at least 12 characters",
+      "details": {
+        "field": "new_password",
+        "reason": "use at least 12 characters"
+      }
     }
   },
   "notesmcp.services.settings.RotationRefused": {
-    "status": 500,
+    "status": 422,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "validation",
+      "message": "new_key: identical to the current key",
+      "details": {
+        "field": "new_key",
+        "reason": "identical to the current key"
+      }
     }
   },
   "notesmcp.services.sources.AttachmentFetchFailed": {
-    "status": 500,
+    "status": 502,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "attachment_fetch_failed",
+      "message": "upstream fetch failed",
+      "details": {}
     }
   },
   "notesmcp.services.sources.AzureUnconfigured": {
-    "status": 500,
+    "status": 503,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "azure_unconfigured",
+      "message": "azure source not configured",
+      "details": {}
     }
   },
   "notesmcp.services.sources.InvalidAttachmentId": {
-    "status": 500,
+    "status": 400,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "invalid_attachment_id",
+      "message": "expected a UUID",
+      "details": {}
     }
   },
   "notesmcp.services.webhooks.WebhookRefused": {
-    "status": 500,
+    "status": 400,
     "body": {
-      "detail": "Internal Server Error"
+      "code": "webhook_rejected",
+      "message": "bad sig",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookSecretRequired": {
+    "status": 503,
+    "body": {
+      "code": "webhook_secret_required",
+      "message": "set it",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookSourceUnconfigured": {
+    "status": 503,
+    "body": {
+      "code": "source_unconfigured",
+      "message": "source 'github' unconfigured",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookTooLarge": {
+    "status": 413,
+    "body": {
+      "code": "webhook_too_large",
+      "message": "body exceeds 5 bytes",
+      "details": {}
     }
   }
 }

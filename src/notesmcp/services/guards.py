@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from notesmcp.core.errors import NotConfiguredError
+from typing import ClassVar
+
+from notesmcp.core.errors import NotConfiguredError, NotesMCPError
 from notesmcp.services.types import WriteService
 
 
-class UnknownSourceError(Exception):
+class UnknownSourceError(NotesMCPError):
     """Raised when a route references a source name that is not registered."""
+
+    code: ClassVar[str] = "unknown_source"
+    status: ClassVar[int] = 404
 
 
 def require_source(svc: WriteService, name: str | None, *, enabled: bool = False) -> None:

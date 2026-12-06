@@ -95,13 +95,24 @@ def _service_instances() -> dict[str, Callable[[], BaseException]]:
             "new_password", "use at least 12 characters"
         ),
         "notesmcp.services.settings.RotationRefused": lambda: settings.RotationRefused("identical"),
-        "notesmcp.services.sources.InvalidAttachmentId": lambda: sources.InvalidAttachmentId("x"),
-        "notesmcp.services.sources.AzureUnconfigured": lambda: sources.AzureUnconfigured("azure"),
-        "notesmcp.services.sources.AttachmentFetchFailed": lambda: sources.AttachmentFetchFailed(
-            "x"
+        "notesmcp.services.sources.InvalidAttachmentId": lambda: sources.InvalidAttachmentId(
+            "expected a UUID"
         ),
-        "notesmcp.services.webhooks.WebhookRefused": lambda: webhooks.WebhookRefused(
-            "webhook_too_large", "body exceeds 5 bytes", 413, {"limit": 5}
+        "notesmcp.services.sources.AzureUnconfigured": lambda: sources.AzureUnconfigured(
+            "azure source not configured"
+        ),
+        "notesmcp.services.sources.AttachmentFetchFailed": lambda: sources.AttachmentFetchFailed(
+            "upstream fetch failed"
+        ),
+        "notesmcp.services.webhooks.WebhookRefused": lambda: webhooks.WebhookRefused("bad sig"),
+        "notesmcp.services.webhooks.WebhookTooLarge": lambda: webhooks.WebhookTooLarge(
+            "body exceeds 5 bytes", {"limit": 5}
+        ),
+        "notesmcp.services.webhooks.WebhookSourceUnconfigured": lambda: (
+            webhooks.WebhookSourceUnconfigured("source 'github' unconfigured")
+        ),
+        "notesmcp.services.webhooks.WebhookSecretRequired": lambda: webhooks.WebhookSecretRequired(
+            "set it", {"details": {"source": "github"}}
         ),
     }
 
@@ -189,3 +200,37 @@ def test_the_security_errors_keep_their_own_handlers(client: TestClient) -> None
     assert forbidden == {"status": 403, "body": {"error": "origin"}}
     assert expired["status"] == 303 and expired["location"].startswith("/settings/login")
     assert scope["body"]["code"] == "insufficient_scope" and scope["status"] == 403
+
+
+def test_a_refused_rotation_answers_the_same_validation_body(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.web.test_master_key_rotation_route import _authed_client
+
+    rotating, _ = _authed_client(monkeypatch, tmp_path)
+    response = rotating.post(
+        "/api/v1/settings/master-key",
+        json={"current": "WRONG", "new_key": "newpass-12345", "confirm": "newpass-12345"},
+    )
+    reason = "current master key did not match"
+    assert (response.status_code, response.json()) == (
+        422,
+        {
+            "code": "validation",
+            "message": f"current: {reason}",
+            "details": {"field": "current", "reason": reason},
+        },
+    )
+
+
+def test_a_refused_password_answers_the_same_validation_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.web.test_sign_in_password import API, _signed_in
+
+    signed_in, _ = _signed_in(monkeypatch)
+    response = signed_in.put(API, json={"new_password": "short", "confirm": "short"})
+    body = response.json()
+    assert response.status_code == 422 and body["code"] == "validation"
+    assert body["message"] == f"new_password: {body['details']['reason']}"
+    assert body["details"]["field"] == "new_password"

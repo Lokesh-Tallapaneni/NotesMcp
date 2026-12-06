@@ -12,7 +12,6 @@ from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
 from notesmcp.services import changes
-from notesmcp.services.guards import UnknownSourceError
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -93,7 +92,3 @@ def register_error_handlers(app: Veloce) -> None:
             ),
             status_code=429,
         )
-
-    @app.exception_handler(UnknownSourceError)
-    async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:
-        return JSONResponse(_payload("unknown_source", str(exc)), status_code=404)

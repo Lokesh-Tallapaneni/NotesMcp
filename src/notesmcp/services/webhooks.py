@@ -7,10 +7,11 @@ import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
+from notesmcp.core.errors import NotesMCPError
 from notesmcp.services.guards import require_source
 
 # Real issue/PR events sit well under 100 KB; 1 MiB bounds the work one sender can push through
@@ -29,17 +30,36 @@ _delivery_locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
 )
 
 
-class WebhookRefused(Exception):
-    """The delivery cannot be processed; carries the wire code, message and HTTP status."""
+class WebhookRefused(NotesMCPError):
+    """The source did not accept the delivery; ``extra`` holds top-level body keys."""
 
-    def __init__(
-        self, code: str, message: str, status: int, extra: dict[str, Any] | None = None
-    ) -> None:
+    code: ClassVar[str] = "webhook_rejected"
+    status: ClassVar[int] = 400
+
+    def __init__(self, message: str, extra: dict[str, Any] | None = None) -> None:
         super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status = status
         self.extra = extra or {}
+
+
+class WebhookTooLarge(WebhookRefused):
+    """The delivery body is over the size limit."""
+
+    code: ClassVar[str] = "webhook_too_large"
+    status: ClassVar[int] = 413
+
+
+class WebhookSourceUnconfigured(WebhookRefused):
+    """The source the delivery names is not configured."""
+
+    code: ClassVar[str] = "source_unconfigured"
+    status: ClassVar[int] = 503
+
+
+class WebhookSecretRequired(WebhookRefused):
+    """The source declares a webhook secret and none is set."""
+
+    code: ClassVar[str] = "webhook_secret_required"
+    status: ClassVar[int] = 503
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,11 +98,9 @@ async def _require_secret_when_declared(agg: AggregatorService, source: str) -> 
         f.key == "webhook_secret" for f in provider.CREDENTIAL_SCHEMA.fields
     )
     if declares and not await agg.resolve_credential(source, "webhook_secret"):
-        raise WebhookRefused(
-            "webhook_secret_required",
+        raise WebhookSecretRequired(
             f"configure NOTESMCP_{source.upper()}_WEBHOOK_SECRET to enable "
             "webhook signature verification",
-            503,
             {"details": {"source": source}},
         )
 
@@ -92,15 +110,13 @@ async def process_webhook(
 ) -> WebhookOutcome:
     """Validate a delivery and hand it to the source; raises ``WebhookRefused`` when rejected."""
     if len(body) > WEBHOOK_MAX_BODY_BYTES:
-        raise WebhookRefused(
-            "webhook_too_large",
+        raise WebhookTooLarge(
             f"body exceeds {WEBHOOK_MAX_BODY_BYTES} bytes",
-            413,
             {"limit": WEBHOOK_MAX_BODY_BYTES},
         )
     require_source(agg, source)
     if not agg.is_configured(source):
-        raise WebhookRefused("source_unconfigured", f"source {source!r} unconfigured", 503)
+        raise WebhookSourceUnconfigured(f"source {source!r} unconfigured")
     await _require_secret_when_declared(agg, source)
     delivery_id = _delivery_id(headers)
     if not delivery_id:
@@ -122,7 +138,7 @@ async def _handle(
 ) -> WebhookOutcome:
     result = await agg.handle_webhook_for(source, headers=dict(headers), body=body)
     if not result["accepted"]:
-        raise WebhookRefused("webhook_rejected", result["detail"], 400)
+        raise WebhookRefused(result["detail"])
     # Only a delivery the source accepted (signature checked) is remembered, so a forged request
     # carrying a guessed id cannot make the real delivery look like a replay.
     if delivery_id:

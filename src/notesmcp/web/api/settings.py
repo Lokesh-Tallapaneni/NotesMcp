@@ -24,9 +24,6 @@ from notesmcp.services import connect, connect_phone
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
 from notesmcp.services.settings import (
-    ENV_ROTATION_MESSAGE,
-    PasswordRefused,
-    RotationRefused,
     build_security_settings,
     check_new_password,
     rotate_master_key,
@@ -57,13 +54,6 @@ from notesmcp.web.schemas import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
-
-_ROTATION_REASONS = {
-    "current_mismatch": "current master key did not match",
-    "empty_or_unconfirmed": "empty or does not match the confirmation",
-    "identical": "identical to the current key",
-    "from_environment": ENV_ROTATION_MESSAGE,
-}
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -430,16 +420,13 @@ async def settings_password_set(
     store = app_state.settings_store(request)
     if store is None:
         raise ConfigError("Access settings are unavailable in this configuration.")
-    try:
-        encoded = check_new_password(
-            existing_hash=await store.password_hash(),
-            current=current,
-            new_password=new_password,
-            confirm=confirm,
-            master_key=resolve_master_key(request),
-        )
-    except PasswordRefused as refused:
-        raise ValidationError(field=refused.field, reason=refused.reason) from refused
+    encoded = check_new_password(
+        existing_hash=await store.password_hash(),
+        current=current,
+        new_password=new_password,
+        confirm=confirm,
+        master_key=resolve_master_key(request),
+    )
     await store.set_password_hash(encoded)
     return ReloginResponse(ok=True, relogin=True)
 
@@ -466,19 +453,14 @@ async def settings_master_key_rotate(
     store = svc.credential_store
     if store.is_locked:
         raise ConfigError("Your source credentials are locked: cannot rotate the master key.")
-    try:
-        master_key = await rotate_master_key(
-            store,
-            existing=resolve_master_key(request),
-            current=current,
-            new_key=new_key,
-            confirm=confirm,
-            source=str(getattr(app_state.master_key(request), "source", "file")),
-        )
-    except RotationRefused as refused:
-        raise ValidationError(
-            field=refused.field, reason=_ROTATION_REASONS[refused.kind]
-        ) from refused
+    master_key = await rotate_master_key(
+        store,
+        existing=resolve_master_key(request),
+        current=current,
+        new_key=new_key,
+        confirm=confirm,
+        source=str(getattr(app_state.master_key(request), "source", "file")),
+    )
     app_state.set_master_key(request, master_key)
     return ReloginResponse(ok=True, relogin=True)
 

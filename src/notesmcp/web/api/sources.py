@@ -95,19 +95,14 @@ async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
     """
     try:
         content, content_type = await service.fetch_azure_attachment(agg, attachment_id)
-    except service.InvalidAttachmentId:
+    except (
+        service.InvalidAttachmentId,
+        service.AzureUnconfigured,
+        service.AttachmentFetchFailed,
+    ) as refused:
+        # This route's error body has never carried ``details``.
         return JSONResponse(
-            {"code": "invalid_attachment_id", "message": "expected a UUID"}, status_code=400
-        )
-    except service.AzureUnconfigured:
-        return JSONResponse(
-            {"code": "azure_unconfigured", "message": "azure source not configured"},
-            status_code=503,
-        )
-    except service.AttachmentFetchFailed:
-        return JSONResponse(
-            {"code": "attachment_fetch_failed", "message": "upstream fetch failed"},
-            status_code=502,
+            {"code": refused.code, "message": str(refused)}, status_code=refused.status
         )
     # CSP `sandbox` neutralises any script that gets through; nosniff stops the browser
     # re-sniffing into something more permissive; `private` because the bytes are tied to the PAT.

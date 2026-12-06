@@ -7,10 +7,11 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import ClassVar
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
@@ -22,16 +23,25 @@ _AZURE_ATTACHMENT_ID = re.compile(
 )
 
 
-class InvalidAttachmentId(ValueError):
+class InvalidAttachmentId(NotesMCPError):
     """The attachment id is not a UUID."""
 
+    code: ClassVar[str] = "invalid_attachment_id"
+    status: ClassVar[int] = 400
 
-class AzureUnconfigured(RuntimeError):
+
+class AzureUnconfigured(NotesMCPError):
     """The Azure source is not configured."""
 
+    code: ClassVar[str] = "azure_unconfigured"
+    status: ClassVar[int] = 503
 
-class AttachmentFetchFailed(RuntimeError):
+
+class AttachmentFetchFailed(NotesMCPError):
     """Azure refused or failed the attachment download."""
+
+    code: ClassVar[str] = "attachment_fetch_failed"
+    status: ClassVar[int] = 502
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,13 +230,13 @@ async def fetch_azure_attachment(agg: AggregatorService, attachment_id: str) -> 
 
     agg.require_source("azure")
     if not _AZURE_ATTACHMENT_ID.fullmatch(attachment_id):
-        raise InvalidAttachmentId(attachment_id)
+        raise InvalidAttachmentId("expected a UUID")
     source = agg.get_source("azure")
     if not isinstance(source, AzureSource):
-        raise AzureUnconfigured("azure")
+        raise AzureUnconfigured("azure source not configured")
     try:
         content, _ = await source.fetch_attachment(attachment_id)
     except Exception as exc:
         logger.exception("azure_attachment_fetch_failed")
-        raise AttachmentFetchFailed(attachment_id) from exc
+        raise AttachmentFetchFailed("upstream fetch failed") from exc
     return content, sniff_image_type(content) or "application/octet-stream"
