@@ -19,8 +19,8 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.app import create_app
+from notesmcp.web.serialization import serialize_item
 
 
 async def make_service(clock: Any = None) -> AggregatorService:

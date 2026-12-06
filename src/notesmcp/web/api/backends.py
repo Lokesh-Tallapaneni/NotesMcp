@@ -16,10 +16,10 @@ from typing import Annotated, Any
 
 from veloce import APIRouter, Depends
 
-from notesmcp.operations.serialization import serialize_source_status
 from notesmcp.security.scope import require_scope
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import BackendSyncResponse, SourceStatusResponse
+from notesmcp.web.serialization import serialize_source_status
 
 router = APIRouter(prefix="/sources", tags=["backends"])
 

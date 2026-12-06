@@ -41,12 +41,14 @@ async def item_authors(svc: WriteService, ids: list[str]) -> dict[str, dict[str,
 
 
 async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
-    """Everything the item page shows: item, rendered body, relationships, links, history."""
+    """Everything the item page shows: item, rendered body, relationships, links, history.
+
+    ``item`` and ``relationships`` are domain objects; the route shapes them for the wire.
+    """
     import json
 
     from notesmcp.core.ids import as_item_id
     from notesmcp.core.wikilinks import extract_wikilink_titles
-    from notesmcp.operations.serialization import serialize_relationships, serialize_rows
     from notesmcp.services.markdown import render_markdown
     from notesmcp.sources._remote_attachments import remote_attachments
 
@@ -54,9 +56,8 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     item = view.item
     now = svc.local_day.now()
     row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
-    [shown] = await serialize_rows(svc, [item])
     out: dict[str, Any] = {
-        "item": shown.model_dump(mode="json"),
+        "item": item,
         "project_name": view.project_name,
         "tag_names": list(view.tag_names),
         "external_url": "",
@@ -65,18 +66,6 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         "meta": {},
         "last_changed": None,
         "links": {"outgoing": [], "incoming": []},
-        "relationships": {
-            "item_id": str(item.id),
-            "ancestors": [],
-            "children": [],
-            "progress_done": 0,
-            "progress_total": 0,
-            "progress_overdue": 0,
-            "waits_on": [],
-            "holds_up": [],
-            "root_blockers": [],
-            "is_blocked": False,
-        },
         "days_overdue": days_overdue(row, now),
         "placeholder": False,
         "remote_attachments": [],
@@ -106,8 +95,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         }
     relationships = await svc.item_relationships(item.id)
     waiting = len(relationships.waits_on)
-    rels = serialize_relationships(relationships, now=now)
-    out["relationships"] = rels.model_dump(mode="json")
+    out["relationships"] = relationships
     out["links"] = await svc.list_links(item_id)
     out["external_url"] = raw.get("external_url") or ""
     out["external_id"] = raw.get("external_id") or ""

@@ -187,7 +187,7 @@ async def test_the_item_page_reads_the_items_once_and_still_reports_who_it_waits
     reads = await _count_graph_reads(agg, lambda: items_service.item_view(agg, str(blocked.id)))
     assert reads == 1
     view = await items_service.item_view(agg, str(blocked.id))
-    assert view["status"] == "waiting" and len(view["relationships"]["waits_on"]) == 1
+    assert view["status"] == "waiting" and len(view["relationships"].waits_on) == 1
 
 
 async def test_views_reuse_the_graph_until_the_database_changes(agg: AggregatorService) -> None:
@@ -259,7 +259,7 @@ async def test_the_item_page_of_an_archived_item_still_works(agg: AggregatorServ
     item = await agg.add_item(title="gone", is_task=True)
     await agg.archive_item(item.id)
     view = await items_service.item_view(agg, str(item.id))
-    assert view["relationships"]["waits_on"] == []
+    assert not view["relationships"].waits_on
 
 
 # ---------------------------------------------------------------- today shapes only listed rows

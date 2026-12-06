@@ -21,13 +21,13 @@ from notesmcp.aggregator.service import (
 )
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
-from notesmcp.operations.serialization import (
+from notesmcp.web.schemas import ItemQueryRequest
+from notesmcp.web.serialization import (
     serialize_agent_context,
     serialize_bulk_result,
     serialize_source_card,
     serialize_sync_result,
 )
-from notesmcp.web.schemas import ItemQueryRequest
 
 
 def _to_domain(payload: dict) -> tuple:
@@ -233,7 +233,7 @@ def _items(n: int):
 
 
 def test_serialize_items_page_reports_truncation_and_next_offset() -> None:
-    from notesmcp.operations.serialization import serialize_items_page
+    from notesmcp.web.serialization import serialize_items_page
 
     page = serialize_items_page(_items(25), offset=10, limit=10)
     assert [i.title for i in page.items] == [f"t{i}" for i in range(10, 20)]
@@ -241,7 +241,7 @@ def test_serialize_items_page_reports_truncation_and_next_offset() -> None:
 
 
 def test_serialize_items_page_last_page_and_past_the_end() -> None:
-    from notesmcp.operations.serialization import serialize_items_page
+    from notesmcp.web.serialization import serialize_items_page
 
     last = serialize_items_page(_items(25), offset=20, limit=10)
     assert len(last.items) == 5 and last.truncated is False and last.next_offset is None

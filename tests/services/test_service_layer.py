@@ -134,6 +134,31 @@ def _imported_modules(path: Path) -> list[str]:
     return found
 
 
+def _web_importers(root: Path) -> list[str]:
+    """Modules under ``root`` outside ``web/`` and the entry point that import the web layer."""
+    return [
+        f"{f.relative_to(root).as_posix()}:{module}"
+        for f in sorted(root.rglob("*.py"))
+        if f.relative_to(root).parts[0] != "web"
+        and f.relative_to(root).as_posix() != "entrypoint.py"
+        for module in _imported_modules(f)
+        if module == "notesmcp.web" or module.startswith("notesmcp.web.")
+    ]
+
+
+def test_only_the_entry_point_imports_the_web_layer() -> None:
+    assert _web_importers(SRC) == []
+
+
+def test_the_web_import_guard_catches_a_violation(tmp_path: Path) -> None:
+    (tmp_path / "operations").mkdir()
+    (tmp_path / "operations" / "shape.py").write_text(
+        "from notesmcp.web.schemas import ItemResponse\n", encoding="utf-8"
+    )
+    (tmp_path / "entrypoint.py").write_text("from notesmcp.web.app import create_app\n")
+    assert _web_importers(tmp_path) == ["operations/shape.py:notesmcp.web.schemas"]
+
+
 def _api_imports_of_pages(root: Path) -> list[str]:
     return [
         f"{f.name}:{module}"
