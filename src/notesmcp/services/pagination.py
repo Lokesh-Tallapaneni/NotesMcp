@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Generic, TypeVar
 
@@ -162,11 +162,38 @@ def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
     return position[0], position[1]
 
 
+_Row = TypeVar("_Row")
+
+
+@dataclass(slots=True, frozen=True)
+class CappedBuckets(Generic[_Row]):
+    """Named buckets cut to a cap: what is shown, whether each was cut, and how many there are."""
+
+    shown: dict[str, list[_Row]]
+    truncated: dict[str, bool]
+    totals: dict[str, int]
+
+
+def cap_buckets(
+    buckets: Mapping[str, Sequence[_Row]], cap: int, *, totals: Mapping[str, int] | None = None
+) -> CappedBuckets[_Row]:
+    """Show at most ``cap`` rows per bucket; ``totals`` when the bucket was already cut upstream."""
+    counts = dict(totals) if totals else {name: len(rows) for name, rows in buckets.items()}
+    shown = {name: list(rows[:cap]) for name, rows in buckets.items()}
+    return CappedBuckets(
+        shown=shown,
+        truncated={name: counts[name] > len(shown[name]) for name in buckets},
+        totals=counts,
+    )
+
+
 __all__ = [
     "DEFAULT_LIMIT",
     "MAX_LIMIT",
+    "CappedBuckets",
     "Page",
     "after_cursor",
+    "cap_buckets",
     "clip_limit",
     "item_cursor",
     "keyset_page",

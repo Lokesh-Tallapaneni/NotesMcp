@@ -231,25 +231,10 @@ async def broadcast_message(
     me = get_identity(request)
 
     async def fan_out() -> AgentBroadcastResponse:
-        sent: list[str] = []
-        skipped: dict[str, str] = {}
-        for peer in await msg_list_agents(cache):
-            if peer.prefix == me:
-                continue
-            try:
-                await msg_send(
-                    cache,
-                    wake,
-                    from_prefix=me,
-                    to_prefix=peer.prefix,
-                    body=body,
-                    publish_event=get_event_publisher(request),
-                )
-            except ValidationError as exc:
-                skipped[peer.prefix] = str(exc)
-            else:
-                sent.append(peer.prefix)
-        return AgentBroadcastResponse(sent_to=sent, skipped=skipped)
+        sent = await service.broadcast(
+            cache, wake, from_prefix=me, body=body, publish_event=get_event_publisher(request)
+        )
+        return AgentBroadcastResponse(sent_to=sent.sent_to, skipped=sent.skipped)
 
     return await create_once(
         agg,

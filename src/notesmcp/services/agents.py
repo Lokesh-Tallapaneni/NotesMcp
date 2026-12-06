@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from notesmcp.agents import messaging
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
+
+if TYPE_CHECKING:
+    from notesmcp.agents.wake_registry import WakeRegistry
+    from notesmcp.cache.unified import UnifiedCache
 
 ACTIVE_WINDOW = timedelta(minutes=5)
 
@@ -63,3 +70,41 @@ async def connected_keys(
         "changes_week": sum(week.get(str(k["prefix"]), 0) for k in keys),
         "pending_review": await agg.cache.count_unreviewed_changes(),
     }
+
+
+@dataclass(slots=True, frozen=True)
+class Broadcast:
+    """Who a broadcast reached, and why each skipped peer was skipped."""
+
+    sent_to: list[str]
+    skipped: dict[str, str]
+
+
+async def broadcast(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    *,
+    from_prefix: str,
+    body: str,
+    publish_event: messaging.EventPublisher | None,
+) -> Broadcast:
+    """Send ``body`` to every other live agent; a peer whose queue is full is skipped."""
+    sent: list[str] = []
+    skipped: dict[str, str] = {}
+    for peer in await messaging.list_agents(cache):
+        if peer.prefix == from_prefix:
+            continue
+        try:
+            await messaging.send(
+                cache,
+                wake,
+                from_prefix=from_prefix,
+                to_prefix=peer.prefix,
+                body=body,
+                publish_event=publish_event,
+            )
+        except ValidationError as exc:
+            skipped[peer.prefix] = str(exc)
+        else:
+            sent.append(peer.prefix)
+    return Broadcast(sent_to=sent, skipped=skipped)

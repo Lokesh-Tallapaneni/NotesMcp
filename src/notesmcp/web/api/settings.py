@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from veloce import APIRouter, Body, Depends, Request
@@ -18,7 +17,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.middleware import resolve_master_key
-from notesmcp.security.scope import KINDS, require_scope
+from notesmcp.security.scope import require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import connect, connect_phone
@@ -388,13 +387,7 @@ async def settings_keys_mint(
     kind: Annotated[str, Body(embed=True)] = "agent",
 ) -> MintedKeyResponse:
     """Mint a key; the token is returned once and never stored in clear."""
-    if not label.strip():
-        raise ValidationError(field="label", reason="label is required")
-    if kind not in KINDS:
-        raise ValidationError(field="kind", reason="must be agent or person")
-    if expires_days is not None and expires_days < 1:
-        raise ValidationError(field="expires_days", reason="must be at least 1")
-    expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
+    expires_at = key_service.expiry_after(expires_days)
     minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at, kind=kind)
     answer_created()
     return MintedKeyResponse(
