@@ -52,14 +52,14 @@ async def tasks_view(
     text = (q or "").strip().lstrip("#").strip()
     if len(text) > MAX_QUERY_LEN:
         raise ValidationError(field="q", reason=f"must be <= {MAX_QUERY_LEN} chars")
-    # The tab counts follow the search too, so the numbers describe the list on screen.
-    searched: dict[str, Any] = {"text_match": text} if text else {}
-    filters.update(searched)
+    # The tab counts follow the search and assignee too, so the numbers describe the list on screen.
+    narrowed: dict[str, Any] = {"text_match": text} if text else {}
     wanted = (assignee or "").strip()
     if wanted.lower() == "me":
-        filters["mine_name"] = await agg.cache.get_my_name()
+        narrowed["mine_name"] = await agg.cache.get_my_name()
     elif wanted:
-        filters["assignee"] = wanted
+        narrowed["assignee"] = wanted
+    filters.update(narrowed)
     rows = await agg.cache.find_item_rows(
         **filters,
         limit=limit,
@@ -91,7 +91,7 @@ async def tasks_view(
     return {
         "tasks": items,
         "counts": dict(counts),
-        "tab_counts": await _tab_counts(agg, searched),
+        "tab_counts": await _tab_counts(agg, narrowed),
         "done_total": done_total,
         "total": total,
         "next_offset": next_offset,
@@ -100,18 +100,18 @@ async def tasks_view(
     }
 
 
-async def _tab_counts(agg: AggregatorService, searched: dict[str, Any]) -> dict[str, int]:
+async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:
     """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
 
     Same filters as the list (snoozed tasks included) and the same precedence as a row's status:
-    an overdue task that also waits on a blocker is counted as overdue, not waiting. ``searched``
-    is the text search (if any), so the counts follow it.
+    an overdue task that also waits on a blocker is counted as overdue, not waiting. ``narrowed``
+    is the text search and assignee (if any), so the counts follow them.
     """
     day = agg.local_day
     start = day.start_of(day.today())
     tomorrow = day.start_of(day.today() + timedelta(days=1))
     count = agg.cache.count_item_rows
-    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **searched}
+    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
     blocked = await count(**base, blocked=True)
     return {
         "all": await count(**base),
