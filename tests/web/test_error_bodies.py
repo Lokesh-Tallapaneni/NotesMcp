@@ -1,0 +1,159 @@
+"""The response every domain error class produces through the real app, pinned.
+
+UPDATE_ERROR_BODIES=1 rewrites error_bodies.golden.json. A changed entry is a client-visible
+change: only the reviewed status changes may appear in its diff.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import json
+import os
+import pkgutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+import notesmcp
+from notesmcp.core.errors import NotesMCPError
+from notesmcp.web.app import create_app
+from tests.mcp_server._helpers import make_service
+
+GOLDEN = Path(__file__).with_name("error_bodies.golden.json")
+BOOM = "/api/v1/__error-golden/{name}"
+
+
+def _instances() -> dict[str, Callable[[], BaseException]]:
+    """One instance per error class, keyed by qualified name; a new class needs an entry."""
+    from notesmcp.adapters._http_base import RateLimitedError
+    from notesmcp.adapters.todoist.client import SyncTokenRejected
+    from notesmcp.core import errors as e
+    from notesmcp.security.errors import Forbidden, SecurityError, SessionExpired
+    from notesmcp.security.scope import ScopeError
+
+    table: dict[str, Callable[[], BaseException]] = {
+        "notesmcp.adapters._http_base.RateLimitedError": lambda: RateLimitedError(
+            backend="github", message="rate limit spent"
+        ),
+        "notesmcp.adapters.todoist.client.SyncTokenRejected": SyncTokenRejected,
+        "notesmcp.core.errors.AdapterError": lambda: e.AdapterError(backend="notion", message="x"),
+        "notesmcp.core.errors.AlreadyReviewedError": lambda: e.AlreadyReviewedError("done"),
+        "notesmcp.core.errors.BlockedByDependenciesError": lambda: e.BlockedByDependenciesError(
+            blocker_ids=("a", "b")
+        ),
+        "notesmcp.core.errors.ConfigError": lambda: e.ConfigError("notion auth failed"),
+        "notesmcp.core.errors.ConflictError": lambda: e.ConflictError("clash"),
+        "notesmcp.core.errors.CredentialValidationError": lambda: e.CredentialValidationError(
+            "token is required", source="github", field="token"
+        ),
+        "notesmcp.core.errors.CredentialsLockedError": lambda: e.CredentialsLockedError("locked"),
+        "notesmcp.core.errors.CredentialsUnreadableError": lambda: e.CredentialsUnreadableError(
+            "unreadable"
+        ),
+        "notesmcp.core.errors.CycleError": lambda: e.CycleError("loop"),
+        "notesmcp.core.errors.HeldByRuleError": lambda: e.HeldByRuleError("no-deletes", "held"),
+        "notesmcp.core.errors.NotConfiguredError": lambda: e.NotConfiguredError("notion"),
+        "notesmcp.core.errors.NotFoundError": lambda: e.NotFoundError("gone"),
+        "notesmcp.core.errors.RateLimitFloorReached": lambda: e.RateLimitFloorReached(
+            source="github", remaining=3, floor=10
+        ),
+        "notesmcp.core.errors.ReadOnlyError": lambda: e.ReadOnlyError(
+            source="github", item_id="i1"
+        ),
+        "notesmcp.core.errors.RecordValidationError": lambda: e.RecordValidationError(
+            [{"path": "a", "rule": "type", "expected": "int", "received": "x", "options": []}]
+        ),
+        "notesmcp.core.errors.ReviewNotAllowedError": lambda: e.ReviewNotAllowedError("own change"),
+        "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
+            item_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
+        ),
+        "notesmcp.core.errors.ValidationError": lambda: e.ValidationError(
+            field="due", reason="bad"
+        ),
+        "notesmcp.security.errors.Forbidden": lambda: Forbidden(reason="origin"),
+        "notesmcp.security.errors.SecurityError": lambda: SecurityError("refused"),
+        "notesmcp.security.errors.SessionExpired": lambda: SessionExpired(next_path="/settings"),
+        "notesmcp.security.scope.ScopeError": lambda: ScopeError(needed="write", actual="read"),
+    }
+    table.update(_service_instances())
+    return table
+
+
+def _service_instances() -> dict[str, Callable[[], BaseException]]:
+    from notesmcp.services import settings, sources, webhooks
+    from notesmcp.services.guards import UnknownSourceError
+
+    return {
+        "notesmcp.services.guards.UnknownSourceError": lambda: UnknownSourceError(
+            "no source named 'nope'"
+        ),
+        "notesmcp.services.settings.PasswordRefused": lambda: settings.PasswordRefused(
+            "new_password", "use at least 12 characters"
+        ),
+        "notesmcp.services.settings.RotationRefused": lambda: settings.RotationRefused("identical"),
+        "notesmcp.services.sources.InvalidAttachmentId": lambda: sources.InvalidAttachmentId("x"),
+        "notesmcp.services.sources.AzureUnconfigured": lambda: sources.AzureUnconfigured("azure"),
+        "notesmcp.services.sources.AttachmentFetchFailed": lambda: sources.AttachmentFetchFailed(
+            "x"
+        ),
+        "notesmcp.services.webhooks.WebhookRefused": lambda: webhooks.WebhookRefused(
+            "webhook_too_large", "body exceeds 5 bytes", 413, {"limit": 5}
+        ),
+    }
+
+
+def _qualname(cls: type) -> str:
+    return f"{cls.__module__}.{cls.__name__}"
+
+
+def _domain_errors() -> set[str]:
+    for info in pkgutil.walk_packages(notesmcp.__path__, "notesmcp."):
+        importlib.import_module(info.name)
+    found: set[type] = set()
+    stack = list(NotesMCPError.__subclasses__())
+    while stack:
+        cls = stack.pop()
+        if cls not in found:
+            found.add(cls)
+            stack.extend(cls.__subclasses__())
+    return {_qualname(c) for c in found if c.__module__.startswith("notesmcp.")}
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    svc = asyncio.run(make_service())
+    app = create_app(service=svc)
+    instances = _instances()
+
+    @app.get(BOOM, include_in_schema=False)
+    async def boom(name: str) -> dict[str, str]:
+        raise instances[name]()
+
+    yield TestClient(app)
+    asyncio.run(svc.cache.close())
+
+
+def _observed(client: TestClient, name: str) -> dict[str, Any]:
+    response = client.get(BOOM.format(name=name), follow_redirects=False)
+    if 300 <= response.status_code < 400:
+        return {"status": response.status_code, "location": response.headers.get("location")}
+    try:
+        body: Any = response.json()
+    except ValueError:
+        body = None
+    return {"status": response.status_code, "body": body}
+
+
+def test_every_domain_error_has_an_instance() -> None:
+    assert _domain_errors() <= set(_instances())
+
+
+def test_error_bodies_match_the_golden(client: TestClient) -> None:
+    observed = {name: _observed(client, name) for name in sorted(_instances())}
+    if os.environ.get("UPDATE_ERROR_BODIES") == "1":
+        GOLDEN.write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8", newline="\n")
+    assert observed == json.loads(GOLDEN.read_text(encoding="utf-8"))
