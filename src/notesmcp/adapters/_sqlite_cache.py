@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import aiosqlite
 
 from notesmcp.adapters._migrations import pending_migrations
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ConflictError
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -82,6 +82,10 @@ def _operational_errors_as_adapter_errors(
             if self._current_transaction() is not None:
                 raise
             raise AdapterError(backend=self._BACKEND, message=f"{method.__name__}: {e}") from e
+        except sqlite3.IntegrityError as e:
+            if self._current_transaction() is not None:
+                raise
+            raise ConflictError(f"{method.__name__}: {e}") from e
 
     setattr(translated, _TRANSLATED, True)
     return translated

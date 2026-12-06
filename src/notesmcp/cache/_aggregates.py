@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import aiosqlite
 
 from notesmcp.cache._types import ItemTally, instant, utc_iso
+from notesmcp.core.errors import ValidationError
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -133,7 +134,7 @@ class AggregatesMixin(CacheHost):
     ) -> dict[str, ItemTally]:
         """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted)."""
         if column not in {"source", "project_id"}:
-            raise ValueError(f"cannot tally by {column!r}")
+            raise ValidationError(field="column", reason=f"cannot tally by {column!r}")
         conn = self._require_conn()
         wheres = ["is_placeholder = 0", f"{column} IS NOT NULL"]
         params: list[Any] = []
@@ -189,7 +190,7 @@ class AggregatesMixin(CacheHost):
         Days are calendar days in IANA ``zone``.
         """
         if column not in {"created_at", "done_at"}:
-            raise ValueError(f"cannot bucket by {column!r}")
+            raise ValidationError(field="column", reason=f"cannot bucket by {column!r}")
         conn = self._require_conn()
         wheres = ["is_placeholder = 0", "archived = 0", f"{instant(column)} >= julianday(?)"]
         params: list[Any] = [zone, utc_iso(since)]
@@ -232,12 +233,12 @@ class AggregatesMixin(CacheHost):
         months are calendar weeks and months in IANA ``zone``.
         """
         if not 1 <= len(dimensions) <= 2:
-            raise ValueError("group by one or two dimensions")
+            raise ValidationError(field="group_by", reason="group by one or two dimensions")
         if len(set(dimensions)) != len(dimensions):
-            raise ValueError("dimensions must differ")
+            raise ValidationError(field="group_by", reason="dimensions must differ")
         unknown = [d for d in dimensions if d not in self.SUMMARY_DIMENSIONS]
         if unknown:
-            raise ValueError(f"unknown dimension {unknown[0]!r}")
+            raise ValidationError(field="group_by", reason=f"unknown dimension {unknown[0]!r}")
         today = utc_iso(day_start)
         blocked = (
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "

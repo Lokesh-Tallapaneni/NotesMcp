@@ -6,7 +6,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.core.errors import CycleError
+from notesmcp.core.errors import CycleError, ValidationError
 from notesmcp.core.models import LinkType
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ class RelationshipsMixin(CacheHost):
         same pair, so a later body edit that drops the ``[[wiki link]]`` does not delete it.
         """
         if from_item_id == to_item_id:
-            raise ValueError("cannot link an item to itself")
+            raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
         conn = self._require_conn()
         await conn.execute(
             "INSERT INTO item_links "

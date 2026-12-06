@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
-from notesmcp.core.errors import ConflictError
+from notesmcp.core.errors import AdapterError, ConflictError
 from notesmcp.core.ulid import new_ulid
 
 _COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
@@ -118,7 +118,10 @@ class RecordsMixin:
             raise ConflictError(f"a record type named {name!r} already exists here") from e
         await self._write_type_version(type_id, 1, schema_json, "Created", author, now)
         created = await self.get_record_type(type_id)
-        assert created is not None
+        if created is None:
+            raise AdapterError(
+                backend="sqlite", message="record vanished right after it was written"
+            )
         return created
 
     async def get_record_type(self, type_id: str) -> dict[str, Any] | None:
@@ -171,7 +174,10 @@ class RecordsMixin:
             (schema_json, json.dumps(summary_fields), json.dumps(key_fields), mode, now, type_id),
         )
         updated = await self.get_record_type(type_id)
-        assert updated is not None
+        if updated is None:
+            raise AdapterError(
+                backend="sqlite", message="record vanished right after it was written"
+            )
         await self._write_type_version(
             type_id, int(updated["version"]), schema_json, summary, author, now
         )
@@ -214,7 +220,10 @@ class RecordsMixin:
         except sqlite3.IntegrityError as e:
             raise ConflictError("a record with this key already exists") from e
         created = await self.get_record(record_id)
-        assert created is not None
+        if created is None:
+            raise AdapterError(
+                backend="sqlite", message="record vanished right after it was written"
+            )
         return created
 
     async def update_record(
@@ -229,7 +238,10 @@ class RecordsMixin:
         except sqlite3.IntegrityError as e:
             raise ConflictError("a record with this key already exists") from e
         updated = await self.get_record(record_id)
-        assert updated is not None
+        if updated is None:
+            raise AdapterError(
+                backend="sqlite", message="record vanished right after it was written"
+            )
         return updated
 
     async def get_record(self, record_id: str) -> dict[str, Any] | None:

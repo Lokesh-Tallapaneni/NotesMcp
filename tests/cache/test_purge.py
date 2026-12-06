@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import sqlite3
-
 import pytest
 
 from notesmcp.cache._purge import _DEPENDENT_TABLES
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ConflictError
 
 
 @pytest.fixture
@@ -30,7 +29,7 @@ async def test_a_purge_failing_part_way_leaves_the_item_and_its_rows(cache: Unif
             "CREATE TRIGGER fail_delete BEFORE DELETE ON items "
             "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
         )
-    with pytest.raises(sqlite3.IntegrityError, match="disk full"):
+    with pytest.raises(ConflictError, match="disk full"):
         await cache.delete_archived_items(["A"])
     assert await cache.get_item_row("A") is not None
     assert (await cache.get_tag_names_for_items(["A"])).get("A") == ["t"]

@@ -17,6 +17,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import nav, tasks, today
@@ -280,7 +281,7 @@ async def test_daily_counts_honour_the_since_boundary_as_an_instant(make: Any) -
 
 async def test_daily_counts_reject_an_unknown_column(make: Any) -> None:
     agg = await make("UTC", AFTER_IST_MIDNIGHT)
-    with pytest.raises(ValueError, match="cannot bucket"):
+    with pytest.raises(ValidationError, match="cannot bucket"):
         await agg.cache.daily_counts(
             "due_at", since=AFTER_IST_MIDNIGHT - timedelta(days=1), zone="UTC"
         )

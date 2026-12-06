@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._search import reindex_tag_items
 from notesmcp.cache._types import chunks, utc_iso
-from notesmcp.core.errors import AdapterError, ConflictError
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -253,7 +253,7 @@ class CatalogMixin(CacheHost):
                 async with conn.execute("SELECT source FROM items WHERE id = ?", (item_id,)) as cur:
                     row = await cur.fetchone()
                 if row is None:
-                    raise KeyError(f"unknown item: {item_id}")
+                    raise NotFoundError(f"unknown item: {item_id}")
                 origin = str(row["source"])
                 async with conn.execute(
                     "SELECT tag_id, origin FROM item_tags WHERE item_id = ?", (item_id,)

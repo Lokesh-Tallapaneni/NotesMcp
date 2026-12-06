@@ -42,6 +42,7 @@ from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, utc_iso
+from notesmcp.core.errors import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -272,7 +273,7 @@ class UnifiedCache(
         raw_payload: str | None = None,
     ) -> None:
         if not source:
-            raise ValueError("UnifiedCache.upsert_item requires a non-empty source")
+            raise ValidationError(field="source", reason="must not be empty")
         conn = self._require_conn()
         now = datetime.now(UTC)
         # Local-source rows use id as external_id so (source, external_id) is

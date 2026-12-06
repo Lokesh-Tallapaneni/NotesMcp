@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import LinkType
 
 
@@ -45,7 +46,7 @@ async def test_add_link_persists(cache: UnifiedCache) -> None:
 @pytest.mark.asyncio
 async def test_add_link_self_raises(cache: UnifiedCache) -> None:
     await _seed_item(cache, id="A")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         await cache.add_link(
             from_item_id="A",
             to_item_id="A",

@@ -138,16 +138,13 @@ class ViewsCollaborator:
         self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
     ) -> list[dict[str, Any]]:
         day = self._day
-        try:
-            return await self._cache.summarize(
-                dimensions,
-                day_start=day.start_of(day.today()),
-                zone=day.zone_name,
-                source=source,
-                is_task=is_task,
-            )
-        except ValueError as exc:
-            raise ValidationError(field="group_by", reason=str(exc)) from exc
+        return await self._cache.summarize(
+            dimensions,
+            day_start=day.start_of(day.today()),
+            zone=day.zone_name,
+            source=source,
+            is_task=is_task,
+        )
 
     async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
         """The local item for a provider id (``acme/web#501``, a Notion page id, ...)."""
