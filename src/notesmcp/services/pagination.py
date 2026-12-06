@@ -19,12 +19,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final, Generic, TypeVar
 
+from notesmcp.core import limits
 from notesmcp.core.errors import ValidationError
 
 T = TypeVar("T")
 
-DEFAULT_LIMIT: Final = 100
-MAX_LIMIT: Final = 500
+DEFAULT_LIMIT: Final = limits.DEFAULT_PAGE_SIZE
+MAX_LIMIT: Final = limits.MAX_PAGE_SIZE
 
 
 def clip_limit(limit: int, maximum: int = MAX_LIMIT) -> int:

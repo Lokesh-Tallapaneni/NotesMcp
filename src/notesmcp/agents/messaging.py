@@ -52,11 +52,11 @@ MAX_WAIT_SECS: Final[int] = 60
 # Per-pair unacked cap. Modelled on NATS JetStream's MaxAckPending=1000
 # default — bounds log growth when one consumer is stuck without breaking
 # normal traffic.
-MAX_UNACKED_PER_PAIR: Final[int] = 1000
+MAX_UNACKED_PER_PAIR: Final[int] = limits.MAX_UNACKED_PER_PAIR
 # Read messages stay this long so an agent can recover context; unread ones are never dropped.
 ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
-DEFAULT_LIST_LIMIT: Final[int] = 50
-MAX_LIST_LIMIT: Final[int] = 500
+DEFAULT_LIST_LIMIT: Final[int] = limits.DEFAULT_MESSAGE_PAGE
+MAX_LIST_LIMIT: Final[int] = limits.MAX_MESSAGE_PAGE
 LOOPBACK_PREFIX: Final[str] = "__local__"
 
 

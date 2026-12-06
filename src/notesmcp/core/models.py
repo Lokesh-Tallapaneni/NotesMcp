@@ -15,7 +15,7 @@ MAX_TITLE_LEN: Final[int] = limits.MAX_TITLE_CHARS
 # Tag names and how many one write may add: a tag is a short label, and each one is a row and a
 # search-index rewrite.
 MAX_TAG_LEN: Final[int] = limits.MAX_TAG_CHARS
-MAX_TAGS_PER_CALL: Final[int] = 50
+MAX_TAGS_PER_CALL: Final[int] = limits.MAX_TAGS_PER_CALL
 # Item body length ceiling — bounds a single POST /api/v1/items or set_body call
 # so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
 # is generous (fits a longer note, pasted stack trace, or a small screenshot

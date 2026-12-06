@@ -16,8 +16,8 @@ from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.services.record_reads import compact_record
 from notesmcp.services.record_types import require_type
 
-MAX_FAILURES = 500
-MAX_PAGE = 100
+MAX_FAILURES = limits.MAX_RECORD_FAILURES
+MAX_PAGE = limits.MAX_RECORD_HISTORY_PAGE
 
 
 async def list_versions(

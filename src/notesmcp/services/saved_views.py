@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core import limits
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
 from notesmcp.core.models import require_text
 
-MAX_VIEWS = 30
-MAX_NAME = 60
+MAX_VIEWS = limits.MAX_SAVED_VIEWS
+MAX_NAME = limits.MAX_SAVED_VIEW_NAME_CHARS
 TABS = {"all", "overdue", "today", "waiting", "nodue"}
 GROUPS = {"project", "status", "due", "none"}
 ORDERS = {"default", "due", "priority", "title"}

@@ -8,10 +8,11 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
+from notesmcp.core import limits
 from notesmcp.services.pagination import clip_limit, clip_offset
 
-MAX_REVIEW_ROWS = 500
-MAX_FEED_ROWS = 200
+MAX_REVIEW_ROWS = limits.MAX_REVIEW_ROWS
+MAX_FEED_ROWS = limits.MAX_FEED_ROWS
 
 
 # The server's own housekeeping; any other unkeyed in-process write is the owner's.

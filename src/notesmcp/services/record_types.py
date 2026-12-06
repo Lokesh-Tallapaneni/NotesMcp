@@ -28,7 +28,7 @@ from notesmcp.core.records import (
 )
 from notesmcp.services._shared import require_project
 
-MAX_TYPE_NAME_CHARS = 100
+MAX_TYPE_NAME_CHARS = limits.MAX_RECORD_TYPE_NAME_CHARS
 _PAGE = 500
 _TIGHTEN_UP = ("minimum", "min_length", "min_items")
 _TIGHTEN_DOWN = ("maximum", "max_length", "max_items")

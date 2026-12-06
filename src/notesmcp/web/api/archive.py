@@ -8,6 +8,7 @@ from veloce import APIRouter, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.archive_purge import empty_archive, purge_items
+from notesmcp.core import limits
 from notesmcp.core.errors import ValidationError
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import PurgeResponse
@@ -15,7 +16,7 @@ from notesmcp.web.schemas import PurgeResponse
 router = APIRouter(prefix="/archive", tags=["archive"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-MAX_PURGE_IDS = 500
+MAX_PURGE_IDS = limits.MAX_PURGE_IDS
 CONFIRM_EMPTY = "EMPTY ARCHIVE"
 
 

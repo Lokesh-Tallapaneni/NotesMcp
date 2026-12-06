@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.core import limits
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
 # Bulk-op response shapes — see bulk_snooze / bulk_archive / bulk_tag.
 BULK_SKIPPED_REPORT_CAP = 50
-MAX_BULK_LIMIT = 1000
+MAX_BULK_LIMIT = limits.MAX_BULK_IDS
 _SKIP_REASONS: dict[type[Exception], str] = {
     ReadOnlyError: "read_only",
     BlockedByDependenciesError: "blocked",
