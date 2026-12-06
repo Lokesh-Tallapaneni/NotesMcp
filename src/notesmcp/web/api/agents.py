@@ -346,6 +346,7 @@ async def api_connected_keys(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> ConnectedKeysResponse:
     """Active API keys with their scope, last use and last change (who is connected)."""
+    require_scope("admin")
     return ConnectedKeysResponse(**await service.connected_keys(agg))
 
 

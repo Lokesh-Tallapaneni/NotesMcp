@@ -175,3 +175,16 @@ def test_truncated_drains_deliver_every_message_exactly_once(
         if not r.json()["truncated"]:
             break
     assert received == sent
+
+
+def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    svc = asyncio.run(_build_aggregator())
+    reader = asyncio.run(ak.mint(svc.cache, label="reader", scope="read"))
+    admin = asyncio.run(ak.mint(svc.cache, label="admin", scope="admin"))
+    monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
+    client = TestClient(create_app(service=svc))
+    r = client.get("/api/v1/agents/connected-keys", headers=_auth(reader.token))
+    assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
+    r = client.get("/api/v1/agents/connected-keys", headers=_auth(admin.token))
+    assert r.status_code == 200, r.text
+    assert {k["label"] for k in r.json()["keys"]} == {"reader", "admin"}
