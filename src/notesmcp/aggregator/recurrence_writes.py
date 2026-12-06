@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
 from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING
@@ -15,6 +16,9 @@ if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
 
 
+logger = logging.getLogger(__name__)
+
+
 class RecurrenceWrites:
     """Repeating-task follow-ups, mixed into ``WritesCollaborator`` (its cache, clock and zone)."""
 
@@ -25,26 +29,36 @@ class RecurrenceWrites:
 
     if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
-        async def add_item(
+        async def _add_item(
             self,
             *,
-            title: str | None = None,
-            body: str | None = None,
-            project_id: ProjectId | None = None,
-            tags: Iterable[str] = (),
-            is_task: bool = False,
-            due_at: datetime | None = None,
-            snoozed_until: datetime | None = None,
-            idempotency_key: str | None = None,
-            priority: str | None = None,
+            title: str | None,
+            body: str | None,
+            project_id: ProjectId | None,
+            tags: Iterable[str],
+            is_task: bool,
+            due_at: datetime | None,
+            snoozed_until: datetime | None,
         ) -> Item: ...
+
+        async def _ensure_priority(self, item_id: str, level: str | None) -> None: ...
 
         async def archive_item(
             self, item_id: ItemId, *, expected_updated_at: datetime | None = None
         ) -> None: ...
 
     async def _spawn_next_occurrence(self, done: Item) -> None:
-        """Completing a repeating task creates the next one, due at the next occurrence."""
+        """Completing a repeating task creates the next one, due at the next occurrence.
+
+        The completion is already stored, so a failure here is logged, not raised: the caller
+        sees the task done, and completing it again retries the follow-up (it is idempotent).
+        """
+        try:
+            await self._spawn_follow_up(done)
+        except Exception:
+            logger.exception("recurrence_spawn_failed", extra={"item_id": str(done.id)})
+
+    async def _spawn_follow_up(self, done: Item) -> None:
         key = str(done.id)
         async with self._spawn_locks[key]:
             rule_text = (await self._cache.get_recurrences([key])).get(key)
@@ -55,15 +69,17 @@ class RecurrenceWrites:
             due = next_due(rule, done.due_at or now, after=now, zone=self._zone)
             names = {str(r["id"]): str(r["name"]) for r in await self._cache.list_tag_rows()}
             priority = (await self._cache.get_priorities([key])).get(key)
-            follow_up = await self.add_item(
+            # Internal create: the person's guards already allowed the completion that asks for it.
+            follow_up = await self._add_item(
                 title=done.title,
                 body=done.body,
                 project_id=done.project_id,
                 tags=[names[str(t)] for t in done.tag_ids if str(t) in names],
                 is_task=True,
                 due_at=due,
-                priority=priority,
+                snoozed_until=None,
             )
+            await self._ensure_priority(str(follow_up.id), priority)
             await self._cache.set_recurrence(str(follow_up.id), rule.key())
             await self._cache.record_spawn(key, str(follow_up.id))
 

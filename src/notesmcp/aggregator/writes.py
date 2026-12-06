@@ -692,7 +692,11 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
                 ),
             )
         if bool(row["done"]):
-            return await self._enrich(row_to_item(row))  # already done: keep its done time
+            # Already done: keep its done time; a follow-up an earlier try could not create is
+            # created now.
+            done_item = await self._enrich(row_to_item(row))
+            await asyncio.shield(self._spawn_next_occurrence(done_item))
+            return done_item
         if not force:
             blocker_ids = await self._cache.list_blockers(item_id=str(item_id))
             blocker_rows = {

@@ -91,7 +91,7 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
     for task in (slow, quick):
         await recurrence.set_recurrence(agg, str(task.id), "weekly")
     entered, release = asyncio.Event(), asyncio.Event()
-    real_add_item = agg._writes.add_item
+    real_add_item = agg._writes._add_item
 
     async def held_add_item(**kwargs: object) -> object:
         if kwargs.get("title") == "Slow":
@@ -99,7 +99,7 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
             await release.wait()
         return await real_add_item(**kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(agg._writes, "add_item", held_add_item)
+    monkeypatch.setattr(agg._writes, "_add_item", held_add_item)
     slow_done = asyncio.create_task(agg.mark_done(slow.id))
     await asyncio.wait_for(entered.wait(), 5)
     quick_done = asyncio.create_task(agg.mark_done(quick.id))

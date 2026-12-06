@@ -20,7 +20,7 @@ from notesmcp.aggregator.provider import (
     is_local,
 )
 from notesmcp.core.clock import Clock
-from notesmcp.core.errors import RateLimitFloorReached
+from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
 from notesmcp.registry import lookup
 
 if TYPE_CHECKING:
@@ -96,7 +96,7 @@ class SyncCollaborator:
         always runs its own, so it sees changes made upstream since the earlier one began.
         """
         if name not in self._sources:
-            raise KeyError(f"unknown source: {name!r}")
+            raise NotConfiguredError(name)
         return await self._run_sync(name, join_running=join_running)
 
     async def sync_all(self) -> dict[str, SyncResult]:
@@ -122,10 +122,9 @@ class SyncCollaborator:
     async def rebuild_source(self, name: str) -> None:
         """Rebuild one source in place: drain in-flight syncs, close old, swap new."""
         from notesmcp.aggregator.registry import build_sources
-        from notesmcp.core.errors import ConfigError
 
         if name not in self._sources:
-            raise ConfigError(f"unknown source: {name!r}")
+            raise NotConfiguredError(name)
         async with self._locks[name]:
             new = await build_sources(
                 names=[name],

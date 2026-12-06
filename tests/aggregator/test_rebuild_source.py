@@ -10,7 +10,7 @@ import pytest_asyncio
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local import LocalSource
 
@@ -42,9 +42,14 @@ async def test_rebuild_swaps_instance(svc: AggregatorService) -> None:
     assert after.name == "local"
 
 
-async def test_rebuild_unknown_raises(svc: AggregatorService) -> None:
-    with pytest.raises(ConfigError):
-        await svc.rebuild_source("nope")
+@pytest.mark.parametrize(
+    "call", ["rebuild_source", "sync_source", "source_status", "source_health_check"]
+)
+async def test_an_unknown_source_is_refused_the_same_way_everywhere(
+    svc: AggregatorService, call: str
+) -> None:
+    with pytest.raises(NotConfiguredError):
+        await getattr(svc, call)("nope")
 
 
 async def test_rebuild_blocks_behind_inflight_sync(svc: AggregatorService) -> None:

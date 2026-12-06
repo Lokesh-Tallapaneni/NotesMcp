@@ -259,14 +259,10 @@ class AggregatorService:
         return cards
 
     async def source_status(self, name: str) -> SourceStatus:
-        if name not in self._sources:
-            raise KeyError(f"unknown source: {name!r}")
-        return await self._sources[name].sync_status()
+        return await self.require_source(name).sync_status()
 
     async def source_health_check(self, name: str) -> HealthCheck:
-        if name not in self._sources:
-            raise KeyError(f"unknown source: {name!r}")
-        return await self._sources[name].health_check()
+        return await self.require_source(name).health_check()
 
     def _identity_for(self, name: str) -> str:
         source = self._sources.get(name)

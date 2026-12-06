@@ -154,3 +154,36 @@ async def test_a_follow_up_keeps_the_local_day_across_the_clock_change(
     (follow_up,) = await _open_tasks(agg, "Weekly report")
     shown = datetime.fromisoformat(str(follow_up["due_at"])).astimezone(new_york)
     assert shown.strftime("%a %d %b %H:%M") == expected
+
+
+async def test_a_follow_up_that_fails_does_not_fail_the_completion_and_a_retry_creates_it(
+    agg: AggregatorService,
+) -> None:
+    task = await agg.add_item(title="Water plants", is_task=True)
+    await agg.cache.set_recurrence(str(task.id), "not a rule")
+    done = await agg.mark_done(task.id)
+    assert done.done is True, "the completion stands even though the follow-up failed"
+    assert await _open_tasks(agg, "Water plants") == []
+
+    await agg.cache.set_recurrence(str(task.id), "days:1")
+    again = await agg.mark_done(task.id)
+    assert again.done is True
+    (follow_up,) = await _open_tasks(agg, "Water plants")
+    assert await agg.cache.get_spawn(str(task.id)) == str(follow_up["id"])
+
+
+async def test_the_follow_up_is_created_even_when_agents_may_not_create_items(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.aggregator import writes
+
+    task = await agg.add_item(title="Stand-up", is_task=True)
+    await recurrence.set_recurrence(agg, str(task.id), "daily")
+
+    async def refuse(*_args: object, **kwargs: object) -> None:
+        if _args[1:2] == ("add_item",):
+            raise ValidationError(field="rule", reason="held")
+
+    monkeypatch.setattr(writes, "guard", refuse)
+    await agg.mark_done(task.id)
+    assert len(await _open_tasks(agg, "Stand-up")) == 1
