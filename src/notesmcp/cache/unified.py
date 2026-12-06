@@ -28,6 +28,7 @@ from notesmcp.cache._assignees import AssigneesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
+from notesmcp.cache._idempotency import IdempotencyMixin
 from notesmcp.cache._item_rows import LOCAL_ASSIGNEE, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
@@ -82,6 +83,7 @@ class UnifiedCache(
     SavedViewsMixin,
     CatalogMixin,
     ChangesMixin,
+    IdempotencyMixin,
     RelationshipsMixin,
     SearchMixin,
     SnapshotMixin,

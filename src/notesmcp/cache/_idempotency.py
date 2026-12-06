@@ -1,0 +1,91 @@
+"""Idempotency keys for retried writes and the webhook delivery ids already accepted."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from notesmcp.cache._types import IdempotencyRecord
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
+
+
+class IdempotencyMixin(CacheHost):
+    """SQL for ``idempotency_keys`` and ``webhook_deliveries``."""
+
+    async def get_idempotency_record(
+        self, *, kind: str, key: str, not_before: datetime
+    ) -> IdempotencyRecord | None:
+        """The record for ``key`` of this ``kind``, unless created before ``not_before``."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT target_id, request_hash FROM idempotency_keys "
+            "WHERE kind = ? AND key = ? AND created_at >= ?",
+            (kind, key, not_before.isoformat()),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        request_hash = row["request_hash"]
+        return IdempotencyRecord(
+            target_id=str(row["target_id"]),
+            request_hash=str(request_hash) if request_hash is not None else None,
+        )
+
+    async def record_idempotency_key(
+        self,
+        *,
+        kind: str,
+        key: str,
+        target_id: str,
+        request_hash: str,
+        now: datetime,
+        expire_before: datetime,
+    ) -> None:
+        """Remember ``key`` -> ``target_id``, replacing an expired row, and purge expired keys."""
+        await self.purge_idempotency_keys(before=expire_before)
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT INTO idempotency_keys (kind, key, target_id, request_hash, created_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET "
+            "target_id = excluded.target_id, request_hash = excluded.request_hash, "
+            "created_at = excluded.created_at",
+            (kind, key, target_id, request_hash, now.isoformat()),
+        )
+
+    async def webhook_delivery_seen(
+        self, *, source: str, delivery_id: str, not_before: datetime
+    ) -> bool:
+        """Whether ``source`` already delivered ``delivery_id`` at or after ``not_before``."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT 1 FROM webhook_deliveries "
+            "WHERE source = ? AND delivery_id = ? AND seen_at >= ?",
+            (source, delivery_id, not_before.isoformat()),
+        ) as cur:
+            return await cur.fetchone() is not None
+
+    async def record_webhook_delivery(
+        self, *, source: str, delivery_id: str, now: datetime, expire_before: datetime
+    ) -> None:
+        """Remember an accepted delivery id and drop the ones older than ``expire_before``."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM webhook_deliveries WHERE seen_at < ?", (expire_before.isoformat(),)
+        )
+        await conn.execute(
+            "INSERT INTO webhook_deliveries (source, delivery_id, seen_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(source, delivery_id) DO UPDATE SET seen_at = excluded.seen_at",
+            (source, delivery_id, now.isoformat()),
+        )
+
+    async def purge_idempotency_keys(self, *, before: datetime) -> int:
+        """Delete keys created before ``before``; returns how many."""
+        conn = self._require_conn()
+        cur = await conn.execute(
+            "DELETE FROM idempotency_keys WHERE created_at < ?", (before.isoformat(),)
+        )
+        return cur.rowcount
