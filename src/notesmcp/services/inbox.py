@@ -10,7 +10,13 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
-from notesmcp.services.pagination import clip_limit, keyset_page, query_fingerprint, read_after_id
+from notesmcp.services.pagination import (
+    PageFields,
+    clip_limit,
+    keyset_page,
+    query_fingerprint,
+    read_after_id,
+)
 
 MAX_REVIEW_ROWS = limits.MAX_REVIEW_ROWS
 MAX_FEED_ROWS = limits.MAX_FEED_ROWS
@@ -93,9 +99,20 @@ async def _previews(
     return previews
 
 
+class UnreviewedChanges(PageFields):
+    items: list[dict[str, Any]]
+    names: dict[str, str]
+    total: int
+
+
+class ActivityFeed(PageFields):
+    items: list[dict[str, Any]]
+    names: dict[str, str]
+
+
 async def unreviewed_changes(
     agg: AggregatorService, limit: int, cursor: str | None = None
-) -> dict[str, Any]:
+) -> UnreviewedChanges:
     """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names.
 
     ``total`` counts every change still waiting; the cursor continues below the last id shown,
@@ -132,7 +149,7 @@ def _refused_scope(op: str) -> str | None:
 
 async def activity_feed(
     agg: AggregatorService, *, limit: int, days: int, cursor: str | None = None
-) -> dict[str, Any]:
+) -> ActivityFeed:
     """Every logged change (who, what, when, diff, review state), newest first."""
     limit = clip_limit(limit, MAX_FEED_ROWS)
     window = max(1, min(days, 365))

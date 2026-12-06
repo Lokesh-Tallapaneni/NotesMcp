@@ -3,14 +3,27 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
 from notesmcp.services.catalog import source_display
 
 
-async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
+class NavCounts(TypedDict):
+    inbox: int
+    review: int
+    unsorted: int
+    tasks: int
+    notes: int
+    today: int
+    sources: list[dict[str, Any]]
+    sources_attention: int
+    timezone: str
+    timezone_source: str
+
+
+async def nav_counts(agg: AggregatorService) -> NavCounts:
     """Sidebar badges: open tasks, notes, items due today, live agents and source states.
 
     ``timezone`` names the zone whose calendar day "today" means.

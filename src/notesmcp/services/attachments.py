@@ -13,7 +13,7 @@ import binascii
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
@@ -72,7 +72,21 @@ def detect_mime(data: bytes) -> str:
     return sniff_image_type(data) or "application/octet-stream"
 
 
-def public_view(row: dict[str, Any]) -> dict[str, Any]:
+class AttachmentView(TypedDict):
+    id: str
+    item_id: str
+    file_name: str
+    mime_type: str
+    size_bytes: int
+    source: str | None
+    upstream_url: str | None
+    added_by: str | None
+    created_at: str
+    inline: bool
+    url: str
+
+
+def public_view(row: dict[str, Any]) -> AttachmentView:
     """The attachment as the API shows it, with the URL it is served from."""
     return {
         "id": row["id"],
@@ -89,7 +103,7 @@ def public_view(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def list_for_item(agg: AggregatorService, item_id: str) -> list[dict[str, Any]]:
+async def list_for_item(agg: AggregatorService, item_id: str) -> list[AttachmentView]:
     """The files attached to an item."""
     await require_item(agg, item_id)
     return [public_view(r) for r in await agg.cache.list_attachments(item_id)]
@@ -97,7 +111,7 @@ async def list_for_item(agg: AggregatorService, item_id: str) -> list[dict[str, 
 
 async def store(
     agg: AggregatorService, item_id: str, *, file_name: str, content_base64: str, added_by: str
-) -> dict[str, Any]:
+) -> AttachmentView:
     """Validate and save an uploaded file, then record it."""
     await require_item(agg, item_id)
     name = clean_file_name(file_name)

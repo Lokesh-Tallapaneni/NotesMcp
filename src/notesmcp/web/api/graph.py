@@ -23,7 +23,9 @@ async def api_graph_view(
     cursor: str | None = None,
 ) -> GraphViewResponse:
     """Items, parents and dependency edges, a page at a time (``limit`` + ``cursor``)."""
-    return GraphViewResponse(**await graph_service.graph_view(agg, limit=limit, cursor=cursor))
+    return GraphViewResponse.model_validate(
+        await graph_service.graph_view(agg, limit=limit, cursor=cursor)
+    )
 
 
 map_router = APIRouter(prefix="/map", tags=["graph"])
@@ -32,13 +34,13 @@ map_router = APIRouter(prefix="/map", tags=["graph"])
 @map_router.get("")
 async def api_map_view(agg: Agg, project_id: str | None = None) -> MapViewResponse:
     """The Map: items with dependencies, compact; ``project_id`` narrows it (``none``: loose)."""
-    return MapViewResponse(**await graph_service.map_view(agg, project_id=project_id))
+    return MapViewResponse.model_validate(await graph_service.map_view(agg, project_id=project_id))
 
 
 @map_router.get("/clusters")
 async def api_map_clusters(agg: Agg) -> MapClustersResponse:
     """One entry per project instead of nodes, for a graph too large to draw."""
-    return MapClustersResponse(**await graph_service.map_clusters(agg))
+    return MapClustersResponse.model_validate(await graph_service.map_clusters(agg))
 
 
 tree_router = APIRouter(prefix="/tree", tags=["graph"])
@@ -57,7 +59,7 @@ async def api_tree_level(
     level = await graph_service.tree_level(
         agg, parent_id=parent_id, loose=loose, attention=attention, limit=limit, cursor=cursor
     )
-    return TreeLevelResponse(**level)
+    return TreeLevelResponse.model_validate(level)
 
 
 routers = (router,)

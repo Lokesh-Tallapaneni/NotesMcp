@@ -23,7 +23,7 @@ async def list_changes(
     agg: Agg, limit: int = 100, cursor: str | None = None
 ) -> InboxChangesResponse:
     """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
-    return InboxChangesResponse(**await service.unreviewed_changes(agg, limit, cursor))
+    return InboxChangesResponse.model_validate(await service.unreviewed_changes(agg, limit, cursor))
 
 
 @activity_router.get("/feed")
@@ -31,8 +31,8 @@ async def activity_feed(
     agg: Agg, limit: int = 50, cursor: str | None = None, days: int = 30
 ) -> ActivityFeedResponse:
     """Every logged change (who, what, when, diff, review state), newest first."""
-    return ActivityFeedResponse(
-        **await service.activity_feed(agg, limit=limit, cursor=cursor, days=days)
+    return ActivityFeedResponse.model_validate(
+        await service.activity_feed(agg, limit=limit, cursor=cursor, days=days)
     )
 
 

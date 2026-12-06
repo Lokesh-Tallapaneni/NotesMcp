@@ -402,7 +402,7 @@ async def api_connected_keys(
 ) -> ConnectedKeysResponse:
     """Active API keys with their scope, last use and last change (who is connected)."""
     require_scope("admin")
-    return ConnectedKeysResponse(**await service.connected_keys(agg, limit, cursor))
+    return ConnectedKeysResponse.model_validate(await service.connected_keys(agg, limit, cursor))
 
 
 __all__ = ["router"]

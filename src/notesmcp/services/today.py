@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.relationships import longest_waiting_chain
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
+    TaskRow,
     parse_time,
     project_path,
     tag_names,
@@ -23,7 +24,46 @@ ACT_NOW_OVERDUE_SHOWN = 100
 # How project pickers join a project path (NM.projectTree).
 
 
-async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
+class DayEntry(TypedDict):
+    id: str
+    title: str
+    due_at: str | None
+
+
+class DayClose(TypedDict):
+    date: str
+    done: list[DayEntry]
+    slipped: list[dict[str, Any]]
+    tomorrow: list[DayEntry]
+
+
+class TodayWeek(TypedDict):
+    done: int
+    done_last_week: int
+    done_unreviewed: int
+    overdue: int
+    open: int
+
+
+class TodayView(TypedDict):
+    date: str
+    act_now: list[TaskRow]
+    overdue_total: int
+    overdue_hidden: int
+    planned: list[dict[str, Any]]
+    planned_evening: list[dict[str, Any]]
+    holding_up: list[dict[str, Any]]
+    rest_of_week: list[TaskRow]
+    week: TodayWeek
+    by_project: list[dict[str, Any]]
+    created_per_day: dict[str, int]
+    done_per_day: dict[str, int]
+    recent: list[dict[str, Any]]
+    back_from_snooze: list[dict[str, Any]]
+    pinned_notes: list[dict[str, Any]]
+
+
+async def close_the_day(agg: AggregatorService) -> DayClose:
     """What the day came to: finished today, still open from today, and what is set for tomorrow."""
     day = agg.local_day
     today = day.today()
@@ -55,7 +95,7 @@ async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
     ]
     open_rows = sorted([*due_soon, *planned_rows], key=_due_order)
 
-    def brief(row: dict[str, Any]) -> dict[str, Any]:
+    def brief(row: dict[str, Any]) -> DayEntry:
         return {"id": str(row["id"]), "title": row["title"], "due_at": row["due_at"]}
 
     def due_in(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
@@ -98,7 +138,7 @@ def _snoozed(row: dict[str, Any], now: datetime) -> bool:
     return until is not None and until > now
 
 
-async def today_view(agg: AggregatorService) -> dict[str, Any]:
+async def today_view(agg: AggregatorService) -> TodayView:
     """Everything the Today page shows, in one call."""
     day = agg.local_day
     now = day.now()
@@ -131,13 +171,13 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     tags = await tag_names(agg, listed_ids)
     priorities = await agg.cache.get_priorities(listed_ids)
 
-    def shape(row: dict[str, Any]) -> dict[str, Any]:
+    def shape(row: dict[str, Any]) -> TaskRow:
         return task_row(
             row, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities
         )
 
     act_now = [shape(rows[i]) for i in act_ids if i in rows]
-    planned = [
+    planned: list[dict[str, Any]] = [
         {**shape(rows[i]), "plan": plans[i]} for i in planned_ids if i in rows and i in plans
     ]
     # A plan that slipped to a later day rolls over as an ordinary planned task, never as late.

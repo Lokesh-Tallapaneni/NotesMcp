@@ -190,7 +190,7 @@ async def restore_project(
 @ui_router.get("/{project_id}/view")
 async def api_project_view(agg: Agg, project_id: str) -> ProjectViewResponse:
     """One project's counts, blockers, next due items, open tasks and notes."""
-    return ProjectViewResponse(**await projects_service.project_view(agg, project_id))
+    return ProjectViewResponse.model_validate(await projects_service.project_view(agg, project_id))
 
 
 __all__ = ["router", "routers", "ui_router", "ui_routers"]

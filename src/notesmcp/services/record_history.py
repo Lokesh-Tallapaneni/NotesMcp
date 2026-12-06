@@ -14,6 +14,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor
 from notesmcp.services.pagination import (
     Page,
+    PageFields,
     clip_limit,
     offset_cursor,
     paged_window,
@@ -43,6 +44,16 @@ async def list_versions(
     return paged_window(versions, cursor, size, query)
 
 
+class RecordViolations(PageFields):
+    items: list[dict[str, Any]]
+    total: int
+
+
+class RecordFailures(PageFields):
+    items: list[dict[str, Any]]
+    total: int
+
+
 async def list_violations(
     agg: AggregatorService,
     project_id: str,
@@ -52,7 +63,7 @@ async def list_violations(
     path: str | None = None,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
     cursor: str | None = None,
-) -> dict[str, Any]:
+) -> RecordViolations:
     """Records that break the type's current rules, with what each one breaks."""
     size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
@@ -150,7 +161,7 @@ async def list_failures(
     *,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
     cursor: str | None = None,
-) -> dict[str, Any]:
+) -> RecordFailures:
     """Recent rejected writes, newest first; the same mistake is one entry with a count."""
     size = clip_limit(limit, MAX_PAGE)
     query = query_fingerprint("record_failures", project_id, type_name)

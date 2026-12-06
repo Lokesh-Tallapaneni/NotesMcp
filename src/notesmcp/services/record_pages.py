@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.records import FieldKind, RecordTypeDef
 from notesmcp.services.pagination import (
+    PageFields,
     clip_limit,
     offset_cursor,
     query_fingerprint,
@@ -19,7 +20,28 @@ from notesmcp.services.record_types import describe_types
 REFERRERS_SHOWN = 10
 
 
-async def overview(agg: AggregatorService) -> dict[str, Any]:
+class RecordOverview(TypedDict):
+    projects: list[dict[str, Any]]
+
+
+class RecordSearch(PageFields):
+    items: list[dict[str, Any]]
+    total: int
+
+
+class RecordPage(TypedDict):
+    id: str
+    project: dict[str, str]
+    type: dict[str, Any]
+    title: str
+    record: dict[str, Any]
+    references: dict[str, list[dict[str, Any]]]
+    referenced_by: list[dict[str, Any]]
+    links: list[dict[str, Any]]
+    violations: list[dict[str, Any]]
+
+
+async def overview(agg: AggregatorService) -> RecordOverview:
     """Each project that has record types, with its types in the short form and their mode."""
     projects: list[dict[str, Any]] = []
     for project_id in await agg.cache.list_record_type_projects():
@@ -36,7 +58,7 @@ async def overview(agg: AggregatorService) -> dict[str, Any]:
 
 async def search_records(
     agg: AggregatorService, text: str, limit: int = 10, cursor: str | None = None
-) -> dict[str, Any]:
+) -> RecordSearch:
     """Records of every project whose text fields contain the words, type by type."""
     size = clip_limit(limit, 50)
     words = text.strip()
@@ -86,7 +108,7 @@ async def search_records(
     }
 
 
-async def record_page(agg: AggregatorService, record_id: str) -> dict[str, Any]:
+async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
     """One record with its type, resolved references, what points at it, links and violations."""
     record = await agg.cache.get_record(record_id)
     type_row = await agg.cache.get_record_type(record["type_id"]) if record else None

@@ -55,7 +55,7 @@ async def record_violations(
     found = await record_history.list_violations(
         agg, project_id, type_name, rule=rule, path=path, limit=limit, cursor=cursor
     )
-    return RecordViolationsResponse(**found)
+    return RecordViolationsResponse.model_validate(found)
 
 
 @router.get("/failures")
@@ -70,7 +70,7 @@ async def record_failures(
     found = await record_history.list_failures(
         agg, project_id, type_name, limit=limit, cursor=cursor
     )
-    return RecordFailuresResponse(**found)
+    return RecordFailuresResponse.model_validate(found)
 
 
 @router.delete("/failures/{failure_id}", dependencies=[needs_scope("write")], status_code=204)

@@ -106,13 +106,15 @@ async def search_record_text(
     agg: Agg, q: str = "", limit: int = 10, cursor: str | None = None
 ) -> RecordSearchResponse:
     """Records of every project whose text fields contain the words (for the search page)."""
-    return RecordSearchResponse(**await record_pages.search_records(agg, q, limit, cursor))
+    return RecordSearchResponse.model_validate(
+        await record_pages.search_records(agg, q, limit, cursor)
+    )
 
 
 @ui_types_router.get("/overview")
 async def record_types_overview(agg: Agg) -> RecordOverviewResponse:
     """Every project that has record types, with each type in the short form."""
-    return RecordOverviewResponse(**await record_pages.overview(agg))
+    return RecordOverviewResponse.model_validate(await record_pages.overview(agg))
 
 
 @types_router.post("", dependencies=[needs_scope("write")])
@@ -260,7 +262,7 @@ async def get_record(agg: Agg, record_id: str) -> RecordPageResponse:
     """One record with its type, resolved references, what points at it, links and violations."""
     page = await record_pages.record_page(agg, record_id)
     send_etag(str(page["record"]["updated_at"]))
-    return RecordPageResponse(**page)
+    return RecordPageResponse.model_validate(page)
 
 
 @router.post(

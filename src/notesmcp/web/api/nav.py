@@ -14,7 +14,7 @@ router = APIRouter(prefix="/nav", tags=["nav"])
 @router.get("/counts")
 async def api_nav_counts(agg: Agg) -> NavCountsResponse:
     """Sidebar badges and the per-source status list."""
-    return NavCountsResponse(**await nav_service.nav_counts(agg))
+    return NavCountsResponse.model_validate(await nav_service.nav_counts(agg))
 
 
 @router.get("/about")

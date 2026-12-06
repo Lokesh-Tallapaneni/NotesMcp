@@ -10,7 +10,7 @@ from notesmcp.agents import messaging
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
+from notesmcp.services.pagination import PageFields, clip_limit, paged_window, query_fingerprint
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -34,9 +34,18 @@ def _last_change(row: dict[str, Any] | None) -> dict[str, str] | None:
     return None if row is None else {"op": str(row["op"]), "at": str(row["at"])}
 
 
+class ConnectedKeys(PageFields):
+    items: list[dict[str, Any]]
+    total: int | None
+    live_now: int
+    toolset: str
+    changes_week: int
+    pending_review: int
+
+
 async def connected_keys(
     agg: AggregatorService, limit: int = 100, cursor: str | None = None
-) -> dict[str, Any]:
+) -> ConnectedKeys:
     """Active API keys with their scope, last use and last change; the sums cover every key."""
     changes = await agg.cache.get_last_change_by_actor()
     day = agg.local_day

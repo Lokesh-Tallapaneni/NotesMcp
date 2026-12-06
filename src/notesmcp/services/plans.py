@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
@@ -50,9 +50,13 @@ async def check_plan(
     return resolve_day(day, agg.local_day.today())
 
 
+class PlanSet(TypedDict):
+    plan: dict[str, Any] | None
+
+
 async def set_plan(
     agg: AggregatorService, item_id: str, day: str | None, *, evening: bool = False
-) -> dict[str, Any]:
+) -> PlanSet:
     """Plan an open task for a day (``None`` clears it) and return what is now stored."""
     chosen = await check_plan(agg, item_id, day)
     if chosen is None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import defaultdict
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError
@@ -15,6 +15,7 @@ from notesmcp.services._shared import (
     task_status,
 )
 from notesmcp.services.pagination import (
+    PageFields,
     clip_limit,
     item_cursor,
     paged_window,
@@ -25,9 +26,37 @@ from notesmcp.services.pagination import (
 GRAPH_PAGE_MAX = 2_000
 
 
+class GraphView(PageFields):
+    items: list[dict[str, Any]]
+    blocks: list[list[str]]
+    total: int | None
+
+
+class MapView(TypedDict):
+    view: str
+    nodes: list[dict[str, Any]]
+    blocks: list[list[str]]
+    total: int
+
+
+class MapClusters(TypedDict):
+    view: str
+    total: int
+    threshold: int
+    clusters: list[dict[str, Any]]
+
+
+class TreeLevel(PageFields):
+    parent_id: str | None
+    loose: bool
+    loose_total: int | None
+    items: list[dict[str, Any]]
+    total: int
+
+
 async def graph_view(
     agg: AggregatorService, *, limit: int = GRAPH_PAGE_MAX, cursor: str | None = None
-) -> dict[str, Any]:
+) -> GraphView:
     """Live items with parent and status, by id, a page at a time.
 
     Each page carries the dependency edges whose blocker is on it, so every edge comes once.
@@ -71,7 +100,7 @@ MAP_CLUSTER_THRESHOLD = 120
 NO_PROJECT = "none"
 
 
-async def map_view(agg: AggregatorService, *, project_id: str | None = None) -> dict[str, Any]:
+async def map_view(agg: AggregatorService, *, project_id: str | None = None) -> MapView:
     """Only items with a dependency edge, compact, plus the edges between them (the Map).
 
     ``project_id`` keeps one project's items (``"none"`` for items without a project) plus the
@@ -91,7 +120,7 @@ async def map_view(agg: AggregatorService, *, project_id: str | None = None) -> 
     return {"view": "map", "nodes": nodes, "blocks": blocks, "total": total}
 
 
-async def map_clusters(agg: AggregatorService) -> dict[str, Any]:
+async def map_clusters(agg: AggregatorService) -> MapClusters:
     """One entry per project for the Map's items, for graphs too big to draw as one board."""
     nodes, _ = await _map_nodes(agg)
     projects = {str(p["id"]): p for p in await agg.cache.list_project_rows()}
@@ -164,7 +193,7 @@ async def tree_level(
     attention: bool = False,
     limit: int = TREE_PAGE,
     cursor: str | None = None,
-) -> dict[str, Any]:
+) -> TreeLevel:
     """One level of the parent/child tree, a page at a time, with roll-ups for each row.
 
     Top level (no ``parent_id``): items with no parent, split into those with children and the

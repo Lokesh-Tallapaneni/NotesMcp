@@ -16,7 +16,7 @@ router = APIRouter(prefix="/agents", tags=["agents"])
 @router.get("/rules")
 async def list_rules(agg: Agg) -> AgentRulesResponse:
     """Each rule with its label and whether it is on."""
-    return AgentRulesResponse(**await service.rule_listing(agg))
+    return AgentRulesResponse.model_validate(await service.rule_listing(agg))
 
 
 @router.post("/rules", dependencies=[needs_scope("admin")])
@@ -26,7 +26,7 @@ async def set_rule(
     enabled: Annotated[bool, Body(embed=True)],
 ) -> AgentRulesResponse:
     """Switch one rule on or off (admin only)."""
-    return AgentRulesResponse(**await service.set_rule(agg, rule, enabled))
+    return AgentRulesResponse.model_validate(await service.set_rule(agg, rule, enabled))
 
 
 __all__ = ["router"]

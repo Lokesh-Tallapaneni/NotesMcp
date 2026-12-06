@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
@@ -14,6 +14,7 @@ from notesmcp.core.models import Project
 from notesmcp.services import project_updates
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
+    TaskRow,
     parse_time,
     require_project,
     tag_names,
@@ -78,7 +79,22 @@ async def update_project(
     return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
 
 
-async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any]:
+class ProjectView(TypedDict):
+    project: dict[str, Any]
+    counts: dict[str, int]
+    target_at: str | None
+    days_to_target: int | None
+    health: str
+    health_reported: bool
+    updates: list[dict[str, Any]]
+    burnup: list[dict[str, Any]]
+    blocking: list[TaskRow]
+    next_due: list[TaskRow]
+    tasks: list[TaskRow]
+    notes: list[dict[str, Any]]
+
+
+async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     """One project's counts, the tasks holding it up, what is due next and its notes."""
     project = await require_project(agg, project_id)
     now = agg.local_day.now()

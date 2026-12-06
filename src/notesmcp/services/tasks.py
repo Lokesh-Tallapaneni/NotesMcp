@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
+    TaskRow,
     days_overdue,
     parse_time,
     tag_names,
@@ -18,6 +19,7 @@ from notesmcp.services._shared import (
     task_status,
 )
 from notesmcp.services.pagination import (
+    PageFields,
     clip_limit,
     item_cursor,
     query_fingerprint,
@@ -30,6 +32,20 @@ MAX_QUERY_LEN = 200
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
 
+class TasksView(PageFields):
+    items: list[TaskRow]
+    total: int
+    counts: dict[str, int]
+    tab_counts: dict[str, int]
+    done_total: int
+    now: str
+
+
+class TasksByProject(TypedDict):
+    open_tasks: int
+    projects: dict[str, dict[str, Any]]
+
+
 async def tasks_view(
     agg: AggregatorService,
     *,
@@ -38,7 +54,7 @@ async def tasks_view(
     cursor: str | None = None,
     assignee: str | None = None,
     q: str | None = None,
-) -> dict[str, Any]:
+) -> TasksView:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
     ``total`` counts every matching task; ``next_cursor`` continues after the last row shown (null
@@ -132,7 +148,7 @@ async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[
     }
 
 
-async def tasks_by_project(agg: AggregatorService) -> dict[str, Any]:
+async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
     """Open-task figures per project for the Projects page, over every open task (no row cap).
 
     Per project: open, overdue, waiting and dated counts, the next task due, and the source most

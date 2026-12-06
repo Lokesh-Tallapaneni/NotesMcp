@@ -30,7 +30,7 @@ async def api_task_statuses(agg: Agg, ids: str = "") -> TaskStatusesResponse:
 @router.get("/by-project")
 async def api_tasks_by_project(agg: Agg) -> TasksByProjectResponse:
     """Open, overdue, waiting and dated task counts and the next due task, per project."""
-    return TasksByProjectResponse(**await tasks_service.tasks_by_project(agg))
+    return TasksByProjectResponse.model_validate(await tasks_service.tasks_by_project(agg))
 
 
 @ui_router.get("/view")
@@ -50,7 +50,7 @@ async def api_tasks_view(
     page = await tasks_service.tasks_view(
         agg, include_done=include_done, limit=limit, cursor=cursor, assignee=assignee, q=q
     )
-    return TasksViewResponse(**page)
+    return TasksViewResponse.model_validate(page)
 
 
 __all__ = ["router", "routers", "ui_router", "ui_routers"]

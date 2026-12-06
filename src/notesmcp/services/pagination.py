@@ -15,7 +15,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Generic, TypeVar
+from typing import Final, Generic, TypedDict, TypeVar
 
 from notesmcp.core import limits
 from notesmcp.core.errors import ValidationError
@@ -24,6 +24,13 @@ T = TypeVar("T")
 
 DEFAULT_LIMIT: Final = limits.DEFAULT_PAGE_SIZE
 MAX_LIMIT: Final = limits.MAX_PAGE_SIZE
+
+
+class PageFields(TypedDict):
+    """What every paged list answers beside its rows (``total`` is added where it is cheap)."""
+
+    limit: int
+    next_cursor: str | None
 
 
 def clip_limit(limit: int, maximum: int = MAX_LIMIT) -> int:
@@ -192,6 +199,7 @@ __all__ = [
     "MAX_LIMIT",
     "CappedBuckets",
     "Page",
+    "PageFields",
     "after_cursor",
     "cap_buckets",
     "clip_limit",

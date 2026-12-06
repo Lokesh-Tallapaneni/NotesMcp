@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator.source_card import SOURCE_STATES
 from notesmcp.core.models import is_local
@@ -38,7 +38,18 @@ def item_can(source: str) -> dict[str, bool]:
     return can
 
 
-def source_display(name: str) -> dict[str, Any]:
+class SourceDisplay(TypedDict):
+    title: str
+    short_code: str
+    hide_ref: bool
+
+
+class SourceCatalog(TypedDict):
+    providers: list[dict[str, Any]]
+    states: list[str]
+
+
+def source_display(name: str) -> SourceDisplay:
     """How a client shows the source ``name``; an unregistered name stands for itself."""
     if not lookup.is_registered(name):
         return {"title": name, "short_code": name[:2].upper(), "hide_ref": False}
@@ -50,7 +61,7 @@ def source_display(name: str) -> dict[str, Any]:
     }
 
 
-def source_catalog() -> dict[str, Any]:
+def source_catalog() -> SourceCatalog:
     """Every registered provider as pages show it, and every state a source can report."""
     return {
         "providers": [

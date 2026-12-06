@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import RULES, rule_values
 from notesmcp.core.errors import ValidationError
 
 
-async def rule_listing(agg: AggregatorService) -> dict[str, Any]:
+class AgentRule(TypedDict):
+    rule: str
+    label: str
+    enabled: bool
+
+
+class AgentRules(TypedDict):
+    rules: list[AgentRule]
+
+
+async def rule_listing(agg: AggregatorService) -> AgentRules:
     """Each rule with its label and whether it is on."""
     values = await rule_values(agg.cache)
     return {
@@ -20,7 +30,7 @@ async def rule_listing(agg: AggregatorService) -> dict[str, Any]:
     }
 
 
-async def set_rule(agg: AggregatorService, rule: str, enabled: bool) -> dict[str, Any]:
+async def set_rule(agg: AggregatorService, rule: str, enabled: bool) -> AgentRules:
     """Switch one rule on or off and return the new listing."""
     if rule not in RULES:
         raise ValidationError(
