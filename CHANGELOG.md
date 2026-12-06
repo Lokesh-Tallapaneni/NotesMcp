@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- The Activity log looks each tag event's tag up by its key instead of scanning the tags table for every row (CACHE-015).
 - Settings and the Connect wizard show what a credential save reported: the provider's warnings (for example a missing column or scope) and any field an environment variable overrides (UI-007).
 - Web: pin, due date, note save and project target toasts name the item or project, deleting a tag says how many items carry it, and two script-built labels use the size tokens instead of literal pixel sizes (UI-014).
 - Web: the Tasks list keeps its clipping class (a second `class` attribute was dropped), the Connect wizard no longer emits a stray closing tag, and Insights no longer fetches the project list it never used (UI-015).

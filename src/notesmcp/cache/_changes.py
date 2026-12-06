@@ -25,6 +25,16 @@ _SYNC_STATE_PREFIX = "source_sync_state:"
 # can be reverted, so the review queue and its count leave them out.
 _NOT_TAG = "item_id NOT LIKE 'tag:%'"
 
+# The Activity log. Tags are joined on t.id itself, so each row looks its tag up by key.
+LIST_CHANGES_SQL = (
+    "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
+    "i.source AS item_source, i.is_task AS item_is_task, i.id IS NOT NULL AS item_exists "
+    "FROM item_changes c "
+    "LEFT JOIN items i ON i.id = c.item_id "
+    "LEFT JOIN tags t ON c.item_id LIKE 'tag:%' AND t.id = substr(c.item_id, 5) "
+    "{where} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+)
+
 
 def _notify(listener: Callable[[dict[str, Any]], None], event: dict[str, Any]) -> None:
     """Hand ``event`` to the live-update listener; its failure must not fail the write."""
@@ -303,13 +313,7 @@ class ChangesMixin(CacheHost):
         if since is not None:
             where, params = "WHERE c.at >= ?", [since.isoformat()]
         async with conn.execute(
-            "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
-            "i.source AS item_source, i.is_task AS item_is_task, i.id IS NOT NULL AS item_exists "
-            "FROM item_changes c "
-            "LEFT JOIN items i ON i.id = c.item_id "
-            f"LEFT JOIN tags t ON c.item_id = 'tag:' || t.id {where} "
-            "ORDER BY c.id DESC LIMIT ? OFFSET ?",
-            (*params, limit, offset),
+            LIST_CHANGES_SQL.format(where=where), (*params, limit, offset)
         ) as cur:
             return [dict(r) async for r in cur]
 

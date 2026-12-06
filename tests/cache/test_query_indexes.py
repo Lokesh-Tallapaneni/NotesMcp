@@ -35,3 +35,20 @@ async def test_query_searches_an_index(tmp_path: Path, sql: str, params: tuple[s
         await cache.close()
     assert any(step.startswith("SEARCH") and "INDEX" in step for step in plan), plan
     assert not any(step.startswith("SCAN") for step in plan), plan
+
+
+async def test_the_activity_log_looks_tags_up_by_key(tmp_path: Path) -> None:
+    """Tag events (item_id 'tag:<id>') join tags by primary key, never a scan per row."""
+    from notesmcp.cache._changes import LIST_CHANGES_SQL
+
+    cache = UnifiedCache(path=str(tmp_path / "notes.db"))
+    await cache.open()
+    try:
+        await cache.migrate()
+        sql = LIST_CHANGES_SQL.format(where="")
+        async with cache._require_conn().execute(f"EXPLAIN QUERY PLAN {sql}", (50, 0)) as cur:
+            plan = [str(row["detail"]) async for row in cur]
+    finally:
+        await cache.close()
+    assert not any(step.startswith("SCAN t") for step in plan), plan
+    assert any(step.startswith("SEARCH t USING") for step in plan), plan
