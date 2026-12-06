@@ -37,7 +37,8 @@ def _flow(base: str) -> dict[str, Any]:
         complete = page.get_by_role("button", name="Complete")
         expect(complete).to_be_disabled()  # S01
         out["why"] = complete.get_attribute("title")
-        out["snooze_disabled"] = page.get_by_role("button", name="Snooze").is_disabled()
+        # Snoozing is kept on this server for local items only, so a provider item has no Snooze.
+        out["snooze_shown"] = page.get_by_role("button", name="Snooze").count()
         expect(page.locator("#cm-list")).to_contain_text("Connect GitHub")  # S02
         out["comments"] = page.locator("#cm-list").inner_text()
         out["form_hidden"] = page.locator("#cm-form").is_hidden()
@@ -49,5 +50,5 @@ def _flow(base: str) -> dict[str, Any]:
 async def test_s01_s02_actions_are_off_with_a_reason_and_comments_say_connect(server: str) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(server))
     assert out["why"] == "Connect GitHub to change this."
-    assert out["snooze_disabled"] is True and out["form_hidden"] is True and out["no_raw"] is True
+    assert out["snooze_shown"] == 0 and out["form_hidden"] is True and out["no_raw"] is True
     assert "Connect GitHub" in out["comments"] and "credentials" not in out["comments"]
