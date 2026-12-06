@@ -64,6 +64,15 @@ class Checkpoint:
         self._cache = cache
         self._key = key
 
+    @classmethod
+    def for_source(cls, cache: UnifiedCache, source: str, scope: str) -> Checkpoint:
+        """The checkpoint of one ``scope`` (a database, a project, a repo) of ``source``.
+
+        The key starts with the source name, which is how ``clear_sync_checkpoints`` finds it,
+        and names the scope, so pointing a source at another database starts that one afresh.
+        """
+        return cls(cache, f"{source}:{scope}")
+
     async def get(self) -> str | None:
         return await self._cache.get_sync_checkpoint(self._key)
 

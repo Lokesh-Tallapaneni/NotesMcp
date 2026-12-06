@@ -324,6 +324,11 @@ class SyncCollaborator:
             await self._persist_state(name)
             if result.outcome == "ok":
                 await self._emit_assigned_delta(name, prior_assigned)
+                # Only a complete run has rewritten every edge, so only then is "unreferenced" true.
+                if orphans := await self._cache.remove_orphan_placeholders(source=name):
+                    logger.info(
+                        "orphan_placeholders_removed", extra={"source": name, "count": len(orphans)}
+                    )
             return result
 
     async def restore_sync_states(self) -> None:

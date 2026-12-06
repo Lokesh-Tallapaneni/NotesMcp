@@ -50,6 +50,9 @@ class _Cache:
     async def set_source_sync_state(self, _name: str, **_state: Any) -> None:
         return None
 
+    async def remove_orphan_placeholders(self, *, source: str) -> list[str]:
+        return []
+
 
 class _Settings:
     github_ratelimit_floor = 100

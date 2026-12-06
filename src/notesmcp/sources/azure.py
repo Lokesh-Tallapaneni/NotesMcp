@@ -203,7 +203,7 @@ class AzureSource(BaseSource):
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
-        checkpoint = Checkpoint(self._cache, self.name)
+        checkpoint = Checkpoint.for_source(self._cache, self.name, f"{self._org}/{self._project}")
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()

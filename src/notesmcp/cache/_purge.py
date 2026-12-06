@@ -143,3 +143,28 @@ class PurgeMixin(CacheHost):
         for item_id in gone:
             files.extend(await self._remove_item(item_id))
         return gone, files
+
+    async def remove_orphan_placeholders(self, *, source: str) -> list[str]:
+        """Drop ``source``'s placeholder rows that no item, edge, link or user data points at.
+
+        A placeholder stands in for an upstream item named by a reference ("fixes #9") that has
+        not synced; once nothing references it any more it is noise in the cache.
+        """
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT p.id FROM items p WHERE p.source = ? AND p.is_placeholder = 1"
+            " AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM dependencies d"
+            "   WHERE d.blocker_id = p.id OR d.blocked_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM item_links l"
+            "   WHERE l.from_item_id = p.id OR l.to_item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM record_item_links r WHERE r.item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM pinned_items x WHERE x.item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM item_plans x WHERE x.item_id = p.id)",
+            (source,),
+        ) as cur:
+            orphans = [str(r["id"]) for r in await cur.fetchall()]
+        for item_id in orphans:
+            await self._remove_item(item_id)
+        return orphans

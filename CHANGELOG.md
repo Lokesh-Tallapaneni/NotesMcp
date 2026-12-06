@@ -74,6 +74,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Pointing Notion or Azure at another database or project starts it afresh**: sync progress is now kept per Notion database and per Azure org/project, so the new one's older items are imported instead of being skipped by the previous one's high-water mark. After upgrading, the first Notion and Azure sync reads everything once.
+- **Stand-in items for unsynced references are cleaned up**: a "fixes other/repo#3" into a repository this server does not read stays text instead of creating a hidden placeholder, and after each complete sync the placeholders nothing references any more (no parent, dependency, link, record link, attachment, pin or plan) are removed.
 - **"Assigned to me" is decided the same way on sync and on write**: an assignee typed with different case or spacing no longer flips after the next sync, and a Notion user id matches with or without dashes.
 - **A synced item imported at the same moment as a sync keeps one id**: the cache returns the id a provider item is stored under and sources attach labels, parents and links to that id, so a race can no longer leave edges on an id no row has.
 - **A column renamed or added in Notion is picked up by the next sync** (one schema read a sync) instead of after a restart.

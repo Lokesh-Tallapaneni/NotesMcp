@@ -550,7 +550,7 @@ class GitHubSource(BaseSource):
         """
         owner, repo = repo_full.split("/", 1)
         path = f"/repos/{owner}/{repo}/issues"
-        checkpoint = Checkpoint(self._cache, f"github:{repo_full}")
+        checkpoint = Checkpoint.for_source(self._cache, "github", repo_full)
         resume_from = since.isoformat() if since is not None else await checkpoint.get()
         cursor = resume_from
         page_no = 1
@@ -772,9 +772,11 @@ class GitHubSource(BaseSource):
                 if summary.get("blocking")
                 else frozenset()
             )
+        # A reference into a repository this server does not read stays text in the body.
         links = frozenset(
             (ref, LinkType.IMPLEMENTS)
             for ref in _closing_refs(str(issue.get("body") or ""), repo_full)
+            if self._repo_is_configured(ref.external_id.rsplit("#", 1)[0])
         )
         return RelationRefs(
             parent=_parent_ref(issue.get("parent_issue_url")),

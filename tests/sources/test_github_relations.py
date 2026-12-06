@@ -150,3 +150,25 @@ async def test_cross_repo_dependency_creates_placeholder(cache: UnifiedCache) ->
     assert ghost is not None and ghost["is_placeholder"] == 1
     assert ghost["title"] == "Dep 9"
     assert ghost["external_url"] == "https://github.com/other/lib/issues/9"
+
+
+async def test_a_closing_reference_outside_the_configured_repos_makes_no_placeholder(
+    cache: UnifiedCache,
+) -> None:
+    await _sync(cache, [_issue(2, body="Fixes stranger/elsewhere#3 and closes #7")])
+    assert (
+        await cache.get_item_by_external(source="github", external_id="stranger/elsewhere#3")
+        is None
+    )
+    inside = await cache.get_item_by_external(source="github", external_id="owner/repo#7")
+    assert inside is not None and inside["is_placeholder"] == 1
+
+
+async def test_a_placeholder_nothing_references_is_removed(cache: UnifiedCache) -> None:
+    await _sync(cache, [_issue(2, body="closes #7")])
+    assert await cache.remove_orphan_placeholders(source="github") == []
+    await _sync(cache, [_issue(2, body="no references any more")])
+    gone = await cache.remove_orphan_placeholders(source="github")
+    assert len(gone) == 1
+    assert await cache.get_item_by_external(source="github", external_id="owner/repo#7") is None
+    assert await cache.get_item_by_external(source="github", external_id="owner/repo#2") is not None

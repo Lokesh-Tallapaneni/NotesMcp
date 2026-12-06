@@ -120,7 +120,7 @@ async def test_an_explicit_since_filters_the_query_and_leaves_the_checkpoint(
     since = datetime(2026, 6, 1, tzinfo=UTC)
     _, bodies = await _sync(_source(cache), _listing([_page()]), since=since)
     assert bodies[0]["filter"]["last_edited_time"] == {"on_or_after": since.isoformat()}
-    assert await cache.get_sync_checkpoint("notion") is None
+    assert await cache.get_sync_checkpoint("notion:db-123") is None
 
 
 @pytest.mark.asyncio
@@ -202,3 +202,13 @@ async def test_sync_status_before_any_sync_is_empty_and_calls_nothing(cache: Uni
     assert status.name == "notion"
     assert status.items_cached == 0
     assert status.last_sync_at is None
+
+
+async def test_the_checkpoint_belongs_to_the_database_it_was_read_from(cache: UnifiedCache) -> None:
+    await cache.set_sync_checkpoint("notion:db-OTHER", "2026-12-01T00:00:00.000Z")
+    _, bodies = await _sync(_source(cache), _listing([_page()]))
+    assert "filter" not in bodies[0] or bodies[0]["filter"] is None
+    assert await cache.get_sync_checkpoint("notion:db-123") == "2026-06-02T00:00:00.000Z"
+    await cache.clear_sync_checkpoints("notion")
+    assert await cache.get_sync_checkpoint("notion:db-123") is None
+    assert await cache.get_sync_checkpoint("notion:db-OTHER") is None

@@ -185,7 +185,7 @@ class NotionSource(BaseSource):
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
-        checkpoint = Checkpoint(self._cache, self.name)
+        checkpoint = Checkpoint.for_source(self._cache, self.name, self._database_id)
         async with track_sync(self.name, logger) as state:
             self._opened = False  # one GET a run, so a renamed or added column is seen
             await self._ensure_open()
