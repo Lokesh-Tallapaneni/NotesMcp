@@ -75,5 +75,9 @@ async def _purge(
     base = agg.settings.attachments_path
     if base is not None:
         for name in files:
-            await asyncio.to_thread((base / name).unlink, missing_ok=True)
+            # The rows are gone; a file that cannot be removed now is logged, not fatal.
+            try:
+                await asyncio.to_thread((base / name).unlink, missing_ok=True)
+            except OSError:
+                logger.exception("attachment_unlink_failed", extra={"stored_name": name})
     return PurgeResult(deleted=deleted, skipped=skipped)

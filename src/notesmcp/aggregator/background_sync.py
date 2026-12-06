@@ -66,7 +66,11 @@ class BackgroundSync:
 
     async def _tick(self) -> None:
         now = datetime.now(UTC)
-        await purge_expired(self._service, now=now)
+        # Maintenance must not block syncs: a failed purge is logged and the sources still run.
+        try:
+            await purge_expired(self._service, now=now)
+        except Exception:
+            logger.exception("archive_purge_failed")
         due: list[str] = []
         for name, source in list(self._service.sources.items()):
             if is_local(name):

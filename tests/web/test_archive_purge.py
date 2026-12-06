@@ -136,3 +136,38 @@ def test_retention_of_zero_days_keeps_everything(client: TestClient) -> None:  #
     object.__setattr__(svc.settings, "archive_retention_days", 0)
     assert asyncio.run(purge_expired(svc, now=datetime.now(UTC) + timedelta(days=999))) == 0
     assert not _gone(client, item)
+
+
+def test_one_file_that_cannot_be_removed_does_not_stop_the_others(
+    client: TestClient,  # noqa: F811
+    tmp_path,  # type: ignore[no-untyped-def]
+    monkeypatch,  # type: ignore[no-untyped-def]
+    caplog,  # type: ignore[no-untyped-def]
+) -> None:
+    import base64
+    from pathlib import Path
+
+    files = tmp_path / "files"
+    client.app.state.service.settings.attachments_path = files
+    item = client.post("/api/v1/items", json={"title": "Two files"}, headers=H).json()["id"]
+    for name in ("a.txt", "b.txt"):
+        body = {"file_name": name, "content_base64": base64.b64encode(name.encode()).decode()}
+        assert (
+            client.post(f"/api/v1/items/{item}/attachments", json=body, headers=H).status_code < 300
+        )
+    stored = sorted(files.iterdir())
+    assert len(stored) == 2
+    locked = stored[0]
+    real_unlink = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self == locked:
+            raise PermissionError("in use")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
+    r = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    assert r.status_code == 200 and r.json()["deleted"] == [item]
+    assert sorted(files.iterdir()) == [locked]
+    assert "attachment_unlink_failed" in caplog.text
