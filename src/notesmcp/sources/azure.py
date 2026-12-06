@@ -33,6 +33,7 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
+from notesmcp.core.ids import new_item_id
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.core.paths import API_PREFIX
@@ -43,7 +44,6 @@ from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
     remove_deleted_upstream,
-    resolve_or_mint,
     sync_tags,
 )
 from notesmcp.sources._html import html_to_markdown
@@ -485,14 +485,16 @@ class AzureSource(BaseSource):
         return query
 
     async def _upsert_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
+        # One transaction a work item, so a crash never leaves it without its tags or relations.
+        async with self._cache.transaction():
+            await self._store_workitem(wi, identity)
+
+    async def _store_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
         az_id = int(wi["id"])
         external_id = str(az_id)
         existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        item_id = (
-            str(existing["id"])
-            if existing
-            else await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
-        )
+        # upsert_item answers the stored id, so a fresh id is only a proposal.
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         fields = wi.get("fields", {}) or {}
         state = str(fields.get("System.State") or "")
         done = state in self._done_states

@@ -23,7 +23,7 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, tzinfo
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from zoneinfo import ZoneInfo
 
@@ -38,16 +38,17 @@ from notesmcp.aggregator.provider import (
     SyncResult,
 )
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
+from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry.builtins import NOTION_SPEC
-from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
     remove_deleted_upstream,
-    resolve_or_mint,
     sync_tags,
 )
 from notesmcp.sources._item_meta import ItemMeta, Person
@@ -63,6 +64,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BACKEND = SourceName.NOTION.value
+# How often an incremental run lists every page id to notice deleted ones.
+_LISTING_EVERY = timedelta(hours=6)
 _HEX32 = re.compile(r"[0-9a-f]{32}")
 _DONE_CHECKBOX_NAMES = ("done", "complete", "completed")
 _DONE_HINT = (
@@ -125,9 +128,10 @@ class NotionSource(BaseSource):
                     )
         return out
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
+    def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
         self._cache = cache
         self._settings = settings
+        self._clock = clock
         self._token = settings.notion_token or ""
         self._user_id = settings.notion_user_id or ""
         self._database_id = settings.notion_database_id or ""
@@ -197,11 +201,13 @@ class NotionSource(BaseSource):
             )
             # Oldest edit first, so the checkpoint only ever moves forward over stored pages.
             sorts = [{"timestamp": "last_edited_time", "direction": "ascending"}]
+            seen: set[str] = set()
             async for page_set in self._client.iter_database_pages(
                 self._database_id, filter=flt, sorts=sorts
             ):
                 for page in page_set:
                     await self._upsert_page(page, identity)
+                    seen.add(str(page["id"]))
                     state.upserted += 1
                 last_edited = str(page_set[-1]["last_edited_time"]) if page_set else None
                 if last_edited is not None and since is None:
@@ -212,7 +218,11 @@ class NotionSource(BaseSource):
                     state.partial = True
                     break
             if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing
-                state.deleted += await self._remove_deleted_pages()
+                # An unfiltered run has just seen every live page; others list ids now and then.
+                if flt is None:
+                    state.deleted += await self._remove_unlisted(seen)
+                elif await self._listing_due():
+                    state.deleted += await self._remove_deleted_pages()
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
@@ -519,18 +529,34 @@ class NotionSource(BaseSource):
         listed: set[str] = set()
         async for page_set in self._client.iter_database_pages(self._database_id):
             listed.update(str(page["id"]) for page in page_set)
-        return await remove_deleted_upstream(
+        return await self._remove_unlisted(listed)
+
+    async def _remove_unlisted(self, listed: set[str]) -> int:
+        """Remove cached pages missing from a complete listing and note when it was taken."""
+        removed = await remove_deleted_upstream(
             self._cache, source=self.name, present_external_ids=listed
         )
+        await self._cache.set_sync_checkpoint(self._listed_at_key, self._clock().isoformat())
+        return removed
+
+    @property
+    def _listed_at_key(self) -> str:
+        return f"{self.name}:{self._database_id}:listed_at"
+
+    async def _listing_due(self) -> bool:
+        last = await self._cache.get_sync_checkpoint(self._listed_at_key)
+        return last is None or self._clock() - checkpoint_instant(last) >= _LISTING_EVERY
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
+        # One transaction a page, so a crash never leaves it without its labels or relations.
+        async with self._cache.transaction():
+            await self._store_page(page, identity)
+
+    async def _store_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])
         existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        item_id = (
-            str(existing["id"])
-            if existing
-            else await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
-        )
+        # upsert_item answers the stored id, so a fresh id is only a proposal.
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         props = page.get("properties", {}) or {}
         title = _plain_title(props.get(self._title_prop, {}))
         body = _plain_rich_text(props.get(self._body_prop, {}))

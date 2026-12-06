@@ -285,3 +285,18 @@ async def test_an_issue_stored_meanwhile_keeps_its_id_and_gets_the_labels(
     await src._upsert_issue(labelled, "me", repo_full="acme/r")
     names = await cache.get_tag_names_for_items([str(stored["id"])])
     assert names.get(str(stored["id"])) == ["urgent"]
+
+
+async def test_an_issue_is_stored_whole_or_not_at_all(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.sources import github
+
+    async def fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("crash while linking relations")
+
+    monkeypatch.setattr(github, "apply_relations", fail)
+    src = _source(cache, "acme/r")
+    with pytest.raises(RuntimeError):
+        await src._upsert_issue(_issue("acme/r", 4), "me", repo_full="acme/r")
+    assert await _external_ids(cache) == set()

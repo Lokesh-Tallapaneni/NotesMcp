@@ -57,6 +57,12 @@ class TransactionBlock:
         """Run ``callback`` once the block has committed; it is dropped if the block rolls back."""
         self._on_commit.append(callback)
 
+    def callback_mark(self) -> int:
+        return len(self._on_commit)
+
+    def drop_callbacks_after(self, mark: int) -> None:
+        del self._on_commit[mark:]
+
     def run_commit_callbacks(self) -> None:
         callbacks, self._on_commit = self._on_commit, []
         for callback in callbacks:
@@ -181,7 +187,15 @@ class SqliteCacheBase(CacheHost):
         outlive it: once the block ends it falls back to the shared connection. Callbacks given to
         ``on_commit`` of the active block run after COMMIT and never after a rollback.
         ``:memory:`` has one connection only, so it does not isolate other tasks' writes.
+
+        A block opened inside another in the same task is a SAVEPOINT of the outer one: its
+        rollback undoes only its own statements, and nothing lands before the outer COMMIT.
         """
+        outer = self._current_transaction()
+        if outer is not None:
+            async with self._savepoint(outer, commit=commit) as conn:
+                yield conn
+            return
         async with self._tx_lock:
             conn = self._writer or self._require_conn()
             block = TransactionBlock(self, conn)
@@ -200,6 +214,25 @@ class SqliteCacheBase(CacheHost):
                 _active_transaction.reset(token)
             if commit:
                 block.run_commit_callbacks()
+
+    @asynccontextmanager
+    async def _savepoint(
+        self, block: TransactionBlock, *, commit: bool
+    ) -> AsyncIterator[aiosqlite.Connection]:
+        conn = block.conn
+        mark = block.callback_mark()
+        await self._run_to_completion(conn, "SAVEPOINT nested")
+        try:
+            yield conn
+        except BaseException:
+            await self._run_to_completion(conn, "ROLLBACK TO nested")
+            await self._run_to_completion(conn, "RELEASE nested")
+            block.drop_callbacks_after(mark)
+            raise
+        if not commit:
+            await self._run_to_completion(conn, "ROLLBACK TO nested")
+            block.drop_callbacks_after(mark)
+        await self._run_to_completion(conn, "RELEASE nested")
 
     @staticmethod
     async def _run_to_completion(conn: aiosqlite.Connection, statement: str) -> None:

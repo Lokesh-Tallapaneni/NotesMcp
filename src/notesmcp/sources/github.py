@@ -618,6 +618,20 @@ class GitHubSource(BaseSource):
                 message="cannot derive owner/repo for issue upsert",
             )
         external_id = f"{repo_full}#{issue['number']}"
+        # Relations may need requests; read them before the write transaction opens.
+        refs = await self._issue_relations(issue, repo_full, with_dependencies)
+        # One transaction an issue, so a crash never leaves it without its labels or relations.
+        async with self._cache.transaction():
+            await self._store_issue(issue, identity, repo_full, external_id, refs)
+
+    async def _store_issue(
+        self,
+        issue: dict[str, Any],
+        identity: str | None,
+        repo_full: str,
+        external_id: str,
+        refs: RelationRefs,
+    ) -> None:
         item_id = await resolve_or_mint(self._cache, source="github", external_id=external_id)
         assignees = issue.get("assignees") or []
         assigned = is_assigned_to_me(identity, [a.get("login") for a in assignees])
@@ -641,12 +655,7 @@ class GitHubSource(BaseSource):
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_issue_labels(item_id, issue.get("labels") or [])
-        await apply_relations(
-            self._cache,
-            source="github",
-            item_id=item_id,
-            refs=await self._issue_relations(issue, repo_full, with_dependencies),
-        )
+        await apply_relations(self._cache, source="github", item_id=item_id, refs=refs)
 
     async def _done_at(self, issue: dict[str, Any], external_id: str) -> datetime | None:
         """GitHub's ``closed_at``; without one, the completion time already stored is kept."""

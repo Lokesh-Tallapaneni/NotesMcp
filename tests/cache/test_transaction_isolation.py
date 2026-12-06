@@ -280,3 +280,38 @@ async def test_sequential_transactions_reuse_one_writer_connection(
         assert connects == 0
     finally:
         await cache.close()
+
+
+async def test_a_nested_block_joins_the_outer_one_and_rolls_back_alone(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    committed: list[str] = []
+    try:
+        async with asyncio.timeout(5), cache.transaction() as conn:
+            await cache.upsert_item(id="outer", source="local", external_id=None, title="a")
+            with pytest.raises(RuntimeError):
+                async with cache.transaction():
+                    await cache.upsert_item(id="inner", source="local", external_id=None, title="b")
+                    cache._current_transaction().on_commit(lambda: committed.append("inner"))  # type: ignore[union-attr]
+                    raise RuntimeError("one row failed")
+            async with cache.transaction():
+                await cache.upsert_item(id="kept", source="local", external_id=None, title="c")
+                cache._current_transaction().on_commit(lambda: committed.append("kept"))  # type: ignore[union-attr]
+            assert conn.in_transaction
+            assert committed == [], "nothing runs before the outer COMMIT"
+        assert await _item_ids(cache) == {"outer", "kept"}
+        assert committed == ["kept"]
+    finally:
+        await cache.close()
+
+
+async def test_an_outer_rollback_undoes_a_released_nested_block(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        with pytest.raises(RuntimeError):
+            async with asyncio.timeout(5), cache.transaction():
+                async with cache.transaction():
+                    await cache.upsert_item(id="inner", source="local", external_id=None, title="b")
+                raise RuntimeError("the page failed later")
+        assert await _item_ids(cache) == set()
+    finally:
+        await cache.close()

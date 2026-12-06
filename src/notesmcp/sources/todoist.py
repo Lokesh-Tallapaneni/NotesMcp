@@ -460,6 +460,11 @@ class TodoistSource(BaseSource):
         self._opened = True
 
     async def _upsert_task(self, task: dict[str, Any], identity: str | None) -> None:
+        # One transaction a task, so a crash never leaves it without its labels or relations.
+        async with self._cache.transaction():
+            await self._store_task(task, identity)
+
+    async def _store_task(self, task: dict[str, Any], identity: str | None) -> None:
         external_id = str(task["id"])
         item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
         assigned = _assigned_to_identity(task, identity)
