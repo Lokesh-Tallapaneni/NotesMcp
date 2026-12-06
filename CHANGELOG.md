@@ -69,6 +69,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **A live-update subscriber that fails no longer fails the write that triggered it**: the change listener's error is logged and the change stays saved. The insights summary binds its SQL parameters by name, so adding a grouping cannot shift them, and the day summary reads only the plans up to tomorrow instead of every plan.
 - **A sync that finds nothing new writes nothing.** Every re-synced item was rewritten even when unchanged, which rebuilt its search entry and moved the graph version, so the relationship graph reloaded every item after each sync. The upsert now updates only when a column differs (or the row was a placeholder).
 - **The change log is pruned at startup too, and keeps who created each item.** The 90-day prune ran only on every 200th change in one process, so a short-lived stdio server rarely pruned; it now also runs when the cache opens. Old `add_item` entries are kept, since "created by" is read from them.
 - **Read agent messages are dropped after 90 days.** The message table had no retention at all; a send now removes acknowledged messages older than 90 days (unread ones are never removed), with an index so the delete does not scan the table.

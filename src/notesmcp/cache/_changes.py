@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -25,10 +26,19 @@ _SYNC_STATE_PREFIX = "source_sync_state:"
 _NOT_TAG = "item_id NOT LIKE 'tag:%'"
 
 
+def _notify(listener: Callable[[dict[str, Any]], None], event: dict[str, Any]) -> None:
+    """Hand ``event`` to the live-update listener; its failure must not fail the write."""
+    try:
+        listener(event)
+    except Exception:
+        logger.exception("change_listener_failed", extra={"item_id": event.get("item_id")})
+
+
 class ChangesMixin(CacheHost):
     """Sync checkpoints, the item change log with its review queue, and idempotency keys."""
 
     _change_writes: int
+    _change_listener: Callable[[dict[str, Any]], None] | None
 
     async def get_sync_checkpoint(self, key: str) -> str | None:
         """How far a source has ingested, or None before its first run completes a page."""
@@ -191,7 +201,7 @@ class ChangesMixin(CacheHost):
 
         Inside a transaction the event waits for COMMIT and is dropped on rollback.
         """
-        listener = getattr(self, "_change_listener", None)
+        listener = self._change_listener
         if listener is None or op.startswith("refused:"):
             return
         event = {
@@ -203,9 +213,9 @@ class ChangesMixin(CacheHost):
         }
         block = self._current_transaction()
         if block is None:
-            listener(event)
+            _notify(listener, event)
         else:
-            block.on_commit(lambda: listener(event))
+            block.on_commit(lambda: _notify(listener, event))
 
     async def list_unreviewed_changes(
         self, *, limit: int = 100, offset: int = 0

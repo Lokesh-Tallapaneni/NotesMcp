@@ -246,7 +246,7 @@ class AggregatesMixin(CacheHost):
         )
         status = (
             "CASE WHEN i.done = 1 THEN 'done' WHEN i.due_at IS NOT NULL "
-            f"AND {instant('i.due_at')} < julianday(?) "
+            f"AND {instant('i.due_at')} < julianday(:today) "
             f"THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
         )
         assignee = (
@@ -260,43 +260,37 @@ class AggregatesMixin(CacheHost):
             "status": status,
             "assignee": assignee,
             "tag": "COALESCE(tg.name, 'No tag')",
-            "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', ?), 'No due date')",
-            "created_month": "local_strftime(i.created_at, '%Y-%m', ?)",
-            "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', ?), 'Not done')",
+            "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', :zone), 'No due date')",
+            "created_month": "local_strftime(i.created_at, '%Y-%m', :zone)",
+            "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', :zone), 'Not done')",
         }
         joins = ["LEFT JOIN projects p ON p.id = i.project_id"]
         if "tag" in dimensions:
             joins.append(
                 "LEFT JOIN item_tags it ON it.item_id = i.id LEFT JOIN tags tg ON tg.id = it.tag_id"
             )
-        label_params = [
-            today if dim == "status" else zone
-            for dim in dimensions
-            if dim in {"status", "due_week", "created_month", "done_week"}
-        ]
         labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
-        params: list[Any] = []
+        params: dict[str, Any] = {"today": today, "zone": zone}
         wheres = ["i.is_placeholder = 0", "i.archived = 0"]
         if source is not None:
-            wheres.append("i.source = ?")
-            params.append(source)
+            wheres.append("i.source = :source")
+            params["source"] = source
         if is_task is not None:
-            wheres.append("i.is_task = ?")
-            params.append(int(is_task))
+            wheres.append("i.is_task = :is_task")
+            params["is_task"] = int(is_task)
         group = ", ".join(f"g{n}" for n in range(len(dimensions)))
         sql = (
             f"SELECT {', '.join(labels)}, COUNT(DISTINCT i.id) AS count, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
             "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.due_at IS NOT NULL "
-            f"AND {instant('i.due_at')} < julianday(?) THEN i.id END) AS overdue, "
+            f"AND {instant('i.due_at')} < julianday(:today) THEN i.id END) AS overdue, "
             f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {blocked} THEN i.id END) AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
             f"GROUP BY {group} ORDER BY count DESC, {group}"
         )
         conn = self._require_conn()
-        # Placeholders appear in this order: group labels, overdue column, WHERE clause.
-        async with conn.execute(sql, [*label_params, today, *params]) as cur:
+        async with conn.execute(sql, params) as cur:
             rows = [dict(r) async for r in cur]
         return [
             {

@@ -42,7 +42,8 @@ async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
     open_rows = await agg.cache.find_item_rows(
         is_task=True, done=False, limit=NO_LIMIT, projection="summary", order_by="due", order="asc"
     )
-    plans = await agg.cache.get_plans()
+    # Only plans up to tomorrow matter here: rolled-over ones, today's and tomorrow's.
+    plans = await agg.cache.get_plans(up_to=(today + timedelta(days=1)).isoformat())
 
     def brief(row: dict[str, Any]) -> dict[str, Any]:
         return {"id": str(row["id"]), "title": row["title"], "due_at": row["due_at"]}
