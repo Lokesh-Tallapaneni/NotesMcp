@@ -121,7 +121,7 @@ def test_today_sections_that_may_be_empty_start_hidden(client, section: str) -> 
 
 
 def test_the_today_api_still_returns_the_rest_of_the_week(client) -> None:  # noqa: F811
-    assert "rest_of_week" in client.get("/api/v1/today/view").json()
+    assert "rest_of_week" in client.get("/api/ui/today/view").json()
 
 
 def test_nav_badges_have_words_for_screen_readers(client) -> None:  # noqa: F811

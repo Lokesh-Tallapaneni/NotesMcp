@@ -53,5 +53,5 @@ def test_item_history_has_no_second_actor_name(client: TestClient) -> None:
 
 
 def test_today_recent_uses_item_title(client: TestClient) -> None:
-    recent = client.get("/api/v1/today/view", headers=H).json()["recent"]
+    recent = client.get("/api/ui/today/view", headers=H).json()["recent"]
     assert recent and all("item_title" in e and "title" not in e for e in recent)

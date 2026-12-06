@@ -49,7 +49,7 @@ def test_a_read_while_offline_is_still_attempted() -> None:
     out = run("""
 var sent = 0; navigator = { onLine: false };
 fetch = function () { sent++; return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve('{"a":1}'); } }); };
-var data = await NM.api("/api/v1/today/view");
+var data = await NM.api("/api/ui/today/view");
 return { sent: sent, data: data };
 """)
     assert out == {"sent": 1, "data": {"a": 1}}
@@ -137,7 +137,7 @@ def test_a6_a_request_with_no_answer_is_aborted_with_a_retryable_plain_error() -
         + """
 NM.API_TIMING = { slow: 20, abort: 60 };
 fetch = hang;
-var err = await NM.api("/api/v1/today/view").then(function () { return null; }, function (e) { return e; });
+var err = await NM.api("/api/ui/today/view").then(function () { return null; }, function (e) { return e; });
 return { msg: err.message, code: err.code, retry: NM.isRetryable(err), slowShown: appended.indexOf("nm-slow") >= 0 };
 """
     )
@@ -155,7 +155,7 @@ def test_a6_a_slow_but_successful_request_shows_the_note_and_returns_the_data() 
         + """
 NM.API_TIMING = { slow: 20, abort: 500 };
 fetch = answer(80);
-var data = await NM.api("/api/v1/today/view");
+var data = await NM.api("/api/ui/today/view");
 return { data: data, slowShown: appended.indexOf("nm-slow") >= 0 };
 """
     )
@@ -168,7 +168,7 @@ def test_a6_a_fast_request_never_shows_the_note() -> None:
         + """
 NM.API_TIMING = { slow: 50, abort: 500 };
 fetch = answer(5);
-await NM.api("/api/v1/today/view");
+await NM.api("/api/ui/today/view");
 await new Promise(function (r) { setTimeout(r, 120); });
 return appended.indexOf("nm-slow") >= 0;
 """

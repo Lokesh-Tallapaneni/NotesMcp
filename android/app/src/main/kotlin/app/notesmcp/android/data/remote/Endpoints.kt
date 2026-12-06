@@ -2,19 +2,22 @@ package app.notesmcp.android.data.remote
 
 private const val API = "api/v1"
 
+/** Page read models: only the web pages and this app read them; they are not MCP tools. */
+private const val UI = "api/ui"
+
 /** Every server path the app calls, relative to the server address; a route change is one edit here. */
 internal object Endpoints {
     const val HEALTH = "healthz"
     const val API_HEALTH = "$API/health"
-    const val NAV_COUNTS = "$API/nav/counts"
-    const val TODAY = "$API/today/view"
-    const val PALETTE = "$API/palette"
+    const val NAV_COUNTS = "$UI/nav/counts"
+    const val TODAY = "$UI/today/view"
+    const val PALETTE = "$UI/palette"
     const val GRAPH = "$API/graph"
-    const val TREE = "$API/tree"
+    const val TREE = "$UI/tree"
     const val MEDIA = "$API/media"
     const val SOURCES = "$API/sources"
     const val SYNC_SOURCES = "$API/sources/sync"
-    const val TASKS = "$API/tasks/view"
+    const val TASKS = "$UI/tasks/view"
     const val TASKS_BY_PROJECT = "$API/tasks/by-project"
     const val SAVED_VIEWS = "$API/saved-views"
     const val ACTIVITY_FEED = "$API/activity/feed"
@@ -42,12 +45,12 @@ internal object Endpoints {
     const val BULK_APPLY = "$API/bulk/apply"
     const val RECORDS = "$API/records"
     const val RECORDS_FIND = "$API/records/find"
-    const val RECORD_TYPES_OVERVIEW = "$API/record-types/overview"
+    const val RECORD_TYPES_OVERVIEW = "$UI/record-types/overview"
     const val RECORD_SEARCH = "$API/record-search"
 
     fun item(id: String) = "$ITEMS/$id"
 
-    fun itemView(id: String) = "$ITEMS/$id/view"
+    fun itemView(id: String) = "$UI/items/$id/view"
 
     fun itemHistory(id: String) = "$ITEMS/$id/history"
 
@@ -59,7 +62,7 @@ internal object Endpoints {
 
     fun project(id: String) = "$PROJECTS/$id"
 
-    fun projectView(id: String) = "$PROJECTS/$id/view"
+    fun projectView(id: String) = "$UI/projects/$id/view"
 
     fun projectArchive(id: String) = "$PROJECTS/$id/archive"
 

@@ -16,7 +16,7 @@ def test_source_cards_report_state_not_a_health_light(client) -> None:  # noqa: 
 
 
 def test_nav_sources_use_the_card_names(client) -> None:  # noqa: F811
-    [source] = client.get("/api/v1/nav/counts", headers=H).json()["sources"]
+    [source] = client.get("/api/ui/nav/counts", headers=H).json()["sources"]
     assert set(source) == {
         "name",
         "state",

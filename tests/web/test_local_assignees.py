@@ -18,7 +18,7 @@ def _assign(client: TestClient, item_id: str, who: object):  # noqa: F811
 
 
 def _titles(client: TestClient, query: str) -> list[str]:  # noqa: F811
-    return sorted(t["title"] for t in client.get(f"/api/v1/tasks/view?{query}").json()["items"])
+    return sorted(t["title"] for t in client.get(f"/api/ui/tasks/view?{query}").json()["items"])
 
 
 def test_a_local_item_takes_an_assignee_and_shows_it_everywhere(client) -> None:  # noqa: F811
@@ -27,8 +27,8 @@ def test_a_local_item_takes_an_assignee_and_shows_it_everywhere(client) -> None:
     assert r.status_code == 200, r.text
     assert r.json()["assignee"] == "Priya"
     assert client.get(f"/api/v1/items/{tid}").json()["item"]["assignee"] == "Priya"
-    assert client.get(f"/api/v1/items/{tid}/view").json()["item"]["assignee"] == "Priya"
-    row = next(t for t in client.get("/api/v1/tasks/view").json()["items"] if t["id"] == tid)
+    assert client.get(f"/api/ui/items/{tid}/view").json()["item"]["assignee"] == "Priya"
+    row = next(t for t in client.get("/api/ui/tasks/view").json()["items"] if t["id"] == tid)
     assert row["assignee"] == "Priya"
     found = client.get("/api/v1/queries/find-items?is_task=true").json()["items"]
     assert next(i for i in found if i["id"] == tid)["assignee"] == "Priya"
@@ -60,7 +60,7 @@ def test_the_filter_matches_part_of_a_name_in_any_case(client) -> None:  # noqa:
     _assign(client, a, "Priya Patel")
     _assign(client, b, "Sam")
     assert _titles(client, "assignee=priya") == ["A"]
-    page = client.get("/api/v1/tasks/view?assignee=sam").json()
+    page = client.get("/api/ui/tasks/view?assignee=sam").json()
     assert page["total"] == 1 and page["tab_counts"]["all"] == 1
 
 

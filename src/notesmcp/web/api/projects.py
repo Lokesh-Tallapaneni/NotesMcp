@@ -31,6 +31,9 @@ from notesmcp.web.schemas import (
 from notesmcp.web.serialization import serialize_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+ui_router = APIRouter(prefix="/projects", tags=["projects"])
+routers = (router,)
+ui_routers = (ui_router,)
 
 
 @router.get(
@@ -185,7 +188,7 @@ async def restore_project(
     )
 
 
-@router.get("/{project_id}/view")
+@ui_router.get("/{project_id}/view")
 async def api_project_view(
     agg: Annotated[AggregatorService, Depends(get_aggregator)], project_id: str
 ) -> ProjectViewResponse:
@@ -193,4 +196,4 @@ async def api_project_view(
     return ProjectViewResponse(**await projects_service.project_view(agg, project_id))
 
 
-__all__ = ["router"]
+__all__ = ["router", "routers", "ui_router", "ui_routers"]

@@ -19,7 +19,7 @@ def _project(client: TestClient) -> str:  # noqa: F811
 
 
 def _view(client: TestClient, project: str) -> dict:  # noqa: F811
-    return client.get(f"/api/v1/projects/{project}/view", headers=H).json()
+    return client.get(f"/api/ui/projects/{project}/view", headers=H).json()
 
 
 def test_a_new_project_has_no_target_updates_or_reported_health(client: TestClient) -> None:  # noqa: F811

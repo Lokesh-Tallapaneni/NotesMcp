@@ -135,7 +135,7 @@ async def test_settings_tabs_keep_their_own_highlight(seeded: Seeded) -> None:
 def _swap_and_refresh(seeded: Seeded) -> dict[str, Any]:
     def run(page: Any) -> dict[str, Any]:
         calls: list[str] = []
-        page.on("request", lambda r: calls.append(r.url) if "/api/v1/tasks/view" in r.url else None)
+        page.on("request", lambda r: calls.append(r.url) if "/api/ui/tasks/view" in r.url else None)
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector("#tabs .tab-ink")
         page.wait_for_timeout(300)

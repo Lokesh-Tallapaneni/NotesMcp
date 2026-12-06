@@ -62,7 +62,7 @@ def spec(client: TestClient) -> dict[str, Any]:
 
 
 def test_today_view_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/today/view", "get")
+    schema = response_schema(spec, "/api/ui/today/view", "get")
     assert set(fields(spec, schema)) == TODAY_FIELDS
     assert "plan" in fields(spec, list_item(spec, fields(spec, schema)["planned"]))
     week = fields(spec, fields(spec, schema)["week"])
@@ -76,14 +76,14 @@ def test_today_view_names_its_fields(spec: dict[str, Any]) -> None:
 
 
 def test_close_the_day_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/today/close", "get")
+    schema = response_schema(spec, "/api/ui/today/close", "get")
     assert set(fields(spec, schema)) == {"date", "done", "slipped", "tomorrow"}
     slipped = fields(spec, list_item(spec, fields(spec, schema)["slipped"]))
     assert set(slipped) == {"id", "title", "due_at", "deadline"}
 
 
 def test_nav_routes_name_their_fields(spec: dict[str, Any]) -> None:
-    counts = response_schema(spec, "/api/v1/nav/counts", "get")
+    counts = response_schema(spec, "/api/ui/nav/counts", "get")
     assert set(fields(spec, counts)) == NAV_FIELDS
     source = fields(spec, list_item(spec, fields(spec, counts)["sources"]))
     assert set(source) == {
@@ -95,17 +95,17 @@ def test_nav_routes_name_their_fields(spec: dict[str, Any]) -> None:
         "short_code",
         "hide_ref",
     }
-    about = response_schema(spec, "/api/v1/nav/about", "get")
+    about = response_schema(spec, "/api/ui/nav/about", "get")
     assert set(fields(spec, about)) == {"release", "notes"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
-    today = client.get("/api/v1/today/view", headers=H).json()
+    today = client.get("/api/ui/today/view", headers=H).json()
     assert set(today) == TODAY_FIELDS
     assert [t["title"] for t in today["act_now"]] == ["Late"]
     assert [n["title"] for n in today["pinned_notes"]] == ["Note"]
-    assert set(client.get("/api/v1/nav/counts", headers=H).json()) == NAV_FIELDS
-    close = client.get("/api/v1/today/close", headers=H).json()
+    assert set(client.get("/api/ui/nav/counts", headers=H).json()) == NAV_FIELDS
+    close = client.get("/api/ui/today/close", headers=H).json()
     assert set(close) == {"date", "done", "slipped", "tomorrow"}
     assert [s["title"] for s in close["slipped"]] == ["Late"]
-    assert set(client.get("/api/v1/nav/about", headers=H).json()) == {"release", "notes"}
+    assert set(client.get("/api/ui/nav/about", headers=H).json()) == {"release", "notes"}

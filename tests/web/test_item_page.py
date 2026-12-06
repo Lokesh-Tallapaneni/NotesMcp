@@ -12,7 +12,7 @@ def test_item_page_is_a_shell_and_the_view_api_renders_the_body() -> None:
     page = c.get(f"/item/{item.id}")
     assert page.status_code == 200
     assert "/static/item.js?v=" in page.text and "secret-body-text" not in page.text
-    view = c.get(f"/api/v1/items/{item.id}/view").json()
+    view = c.get(f"/api/ui/items/{item.id}/view").json()
     assert "<h2>heading</h2>" in view["rendered_body"]
     assert view["item"]["title"] == "title"
 
@@ -21,13 +21,13 @@ def test_view_api_exposes_the_raw_markdown_for_editing() -> None:
     svc, c = aggregator_app()
     raw = "## Heading\n\n- [ ] task\n- item"
     item = asyncio.run(svc.add_item(title="t", body=raw))
-    assert c.get(f"/api/v1/items/{item.id}/view").json()["item"]["body"] == raw
+    assert c.get(f"/api/ui/items/{item.id}/view").json()["item"]["body"] == raw
 
 
 def test_rendered_checkboxes_carry_their_source_line() -> None:
     svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [x] two"))
-    html = c.get(f"/api/v1/items/{item.id}/view").json()["rendered_body"]
+    html = c.get(f"/api/ui/items/{item.id}/view").json()["rendered_body"]
     assert 'data-task-line="0"' in html and 'data-task-line="1"' in html
 
 
@@ -36,7 +36,7 @@ def test_a_missing_item_gets_a_readable_404_page_on_this_machine() -> None:
     page = c.get("/item/01NOSUCHITEM000000000000")
     assert page.status_code == 404
     assert "This item no longer exists" in page.text and 'href="/tasks"' in page.text
-    assert c.get("/api/v1/items/01NOSUCHITEM000000000000/view").status_code == 404
+    assert c.get("/api/ui/items/01NOSUCHITEM000000000000/view").status_code == 404
 
 
 def test_an_existing_item_still_gets_the_item_page() -> None:
@@ -115,9 +115,9 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
             "/api/v1/dependencies",
             json={"blocker_id": blocker, "blocked_id": target},
         )
-    waits = client.get(f"/api/v1/items/{target}/view").json()["relationships"]["waits_on"]
+    waits = client.get(f"/api/ui/items/{target}/view").json()["relationships"]["waits_on"]
     assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
-    assert client.get(f"/api/v1/items/{done}/view").json()["relationships"]["waits_on"] == []
+    assert client.get(f"/api/ui/items/{done}/view").json()["relationships"]["waits_on"] == []
 
 
 def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None:  # noqa: F811
@@ -164,10 +164,10 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
             ),
         )
     )
-    view = client.get("/api/v1/items/01AZURE00000000000000000A/view").json()
+    view = client.get("/api/ui/items/01AZURE00000000000000000A/view").json()
     assert [a["name"] for a in view["remote_attachments"]] == ["flow.png"]
     plain = client.post("/api/v1/items", json={"title": "Local"}).json()["id"]
-    assert client.get(f"/api/v1/items/{plain}/view").json()["remote_attachments"] == []
+    assert client.get(f"/api/ui/items/{plain}/view").json()["remote_attachments"] == []
 
 
 def _toggle(client: TestClient, item_id: str, **extra: object) -> object:  # noqa: F811

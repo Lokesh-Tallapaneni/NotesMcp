@@ -67,10 +67,10 @@ def _timed(client: TestClient, path: str) -> tuple[float, int, str]:
     "path",
     [
         "/api/v1/queries/stats",
-        "/api/v1/tasks/view",
-        "/api/v1/today/view",
+        "/api/ui/tasks/view",
+        "/api/ui/today/view",
         "/api/v1/graph",
-        "/api/v1/nav/counts",
+        "/api/ui/nav/counts",
     ],
 )
 def test_pages_render_quickly_with_thousands_of_items(loaded: TestClient, path: str) -> None:
@@ -84,8 +84,8 @@ def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
     assert stats["total"] == ITEMS
     assert ITEMS // 2 in {p["total"] for p in stats["by_project"].values()}
     assert (
-        loaded.get("/api/v1/nav/counts").json()["tasks"]
-        + loaded.get("/api/v1/nav/counts").json()["notes"]
+        loaded.get("/api/ui/nav/counts").json()["tasks"]
+        + loaded.get("/api/ui/nav/counts").json()["notes"]
         == ITEMS
     )
 
@@ -123,9 +123,9 @@ async def test_concurrent_requests_against_a_live_server_all_succeed() -> None:
     await conn.execute("COMMIT")
     paths = [
         "/api/v1/queries/stats",
-        "/api/v1/tasks/view",
-        "/api/v1/today/view",
-        "/api/v1/nav/counts",
+        "/api/ui/tasks/view",
+        "/api/ui/today/view",
+        "/api/ui/nav/counts",
         "/healthz",
         "/readyz",
     ] * 5

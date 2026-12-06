@@ -40,7 +40,7 @@ def test_root_redirects_to_today(client) -> None:  # noqa: F811
     assert r.status_code == 307 and r.headers["location"] == "/today"
 
 
-# --- /api/v1/tasks/view ------------------------------------------------------------------------
+# --- /api/ui/tasks/view ------------------------------------------------------------------------
 
 
 def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa: F811
@@ -53,7 +53,7 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
         json={"blocker_id": blocker, "blocked_id": blocked},
     )
 
-    data = client.get("/api/v1/tasks/view").json()
+    data = client.get("/api/ui/tasks/view").json()
     by_title = {t["title"]: t for t in data["items"]}
     assert by_title["Blocker"]["status"] == "overdue"
     assert by_title["Blocker"]["days_overdue"] == 3
@@ -71,17 +71,17 @@ def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noq
     gone = _make(client, "Archived")
     client.patch(f"/api/v1/items/{gone}", json={"archived": True})
     client.post("/api/v1/items", json={"title": "A note", "is_task": False})
-    data = client.get("/api/v1/tasks/view").json()
+    data = client.get("/api/ui/tasks/view").json()
     assert data["items"] == []
     assert data["done_total"] == 1
 
 
 def test_tasks_view_is_empty_for_a_fresh_workspace(client) -> None:  # noqa: F811
-    data = client.get("/api/v1/tasks/view").json()
+    data = client.get("/api/ui/tasks/view").json()
     assert data["items"] == [] and data["counts"] == {} and data["next_cursor"] is None
 
 
-# --- /api/v1/today/view ------------------------------------------------------------------------
+# --- /api/ui/today/view ------------------------------------------------------------------------
 
 
 def test_today_view_buckets(client) -> None:  # noqa: F811
@@ -89,7 +89,7 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
     _make(client, "Late", due=(now - timedelta(days=2)).isoformat())
     _make(client, "Soon", due=(now + timedelta(days=3)).isoformat())
     _make(client, "Undated")
-    data = client.get("/api/v1/today/view").json()
+    data = client.get("/api/ui/today/view").json()
     assert [t["title"] for t in data["act_now"]] == ["Late"]
     assert [t["title"] for t in data["rest_of_week"]] == ["Soon"]
     assert data["week"]["overdue"] == 1 and data["week"]["open"] == 3
@@ -101,18 +101,18 @@ def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: 
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
     client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
     client.post("/api/v1/dependencies", json={"blocker_id": b, "blocked_id": c})
-    chain = client.get("/api/v1/today/view").json()["holding_up"]
+    chain = client.get("/api/ui/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
 
-# --- /api/v1/nav/counts ------------------------------------------------------------------------
+# --- /api/ui/nav/counts ------------------------------------------------------------------------
 
 
 def test_nav_counts_match_the_data(client) -> None:  # noqa: F811
     _make(client, "t1")
     _make(client, "t2")
     client.post("/api/v1/items", json={"title": "n1", "is_task": False})
-    data = client.get("/api/v1/nav/counts").json()
+    data = client.get("/api/ui/nav/counts").json()
     assert (data["tasks"], data["notes"]) == (2, 1)
     assert data["sources"][0]["name"] == "local"
     assert data["sources_attention"] == 0
@@ -262,10 +262,10 @@ def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
 def test_welcome_page_renders_and_tracks_progress_inputs(client) -> None:  # noqa: F811
     r = client.get("/welcome")
     assert r.status_code == 200 and '<h1 class="page-title">Welcome</h1>' in r.text
-    before = client.get("/api/v1/nav/counts").json()
+    before = client.get("/api/ui/nav/counts").json()
     assert before["tasks"] + before["notes"] == 0
     client.post("/api/v1/items", json={"title": "first note"})
-    after = client.get("/api/v1/nav/counts").json()
+    after = client.get("/api/ui/nav/counts").json()
     assert after["tasks"] + after["notes"] == 1
 
 

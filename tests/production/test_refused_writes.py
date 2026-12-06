@@ -59,7 +59,7 @@ def test_a_refusal_is_not_a_pending_review(client: TestClient) -> None:  # noqa:
     item = _item(client)
     client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=_reader(client))
     assert client.get("/api/v1/inbox/changes", headers=H).json()["items"] == []
-    assert client.get("/api/v1/nav/counts", headers=H).json()["inbox"] == 0
+    assert client.get("/api/ui/nav/counts", headers=H).json()["inbox"] == 0
 
 
 def test_reads_by_the_same_key_leave_no_refusal(client: TestClient) -> None:  # noqa: F811

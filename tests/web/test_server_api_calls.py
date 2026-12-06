@@ -64,7 +64,7 @@ def test_item_reads_are_gets() -> None:
         "body": None,
     }
     assert one("NM.server.items.view('i1')") == {
-        "path": "/api/v1/items/i1/view",
+        "path": "/api/ui/items/i1/view",
         "method": None,
         "body": None,
     }
@@ -149,7 +149,7 @@ def test_find_items_takes_the_query_string() -> None:
 
 def test_a_project_path_encodes_its_id() -> None:
     assert one("NM.server.projects.view('a/b')") == {
-        "path": "/api/v1/projects/a%2Fb/view",
+        "path": "/api/ui/projects/a%2Fb/view",
         "method": None,
         "body": None,
     }

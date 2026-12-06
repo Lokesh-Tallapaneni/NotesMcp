@@ -70,7 +70,7 @@ def _agents(seeded: Seeded, busy_token: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.request.get(
-            f"{seeded.base_url}/api/v1/nav/counts",
+            f"{seeded.base_url}/api/ui/nav/counts",
             headers={"Authorization": f"Bearer {busy_token}"},
         )
         page.goto(f"{seeded.base_url}/agents")

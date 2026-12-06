@@ -120,10 +120,10 @@ def test_each_request_writes_one_access_line_through_the_configured_handler(
         access.removeHandler(stray)
     configure_logging(level="INFO", fmt="text")
     client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    client.get("/api/v1/nav/about", headers={"X-Request-ID": "probe-43"})
+    client.get("/api/ui/nav/about", headers={"X-Request-ID": "probe-43"})
     err = capsys.readouterr().err
     assert access.handlers == []
-    lines = [line for line in err.splitlines() if '"route":"/api/v1/nav/about"' in line]
+    lines = [line for line in err.splitlines() if '"route":"/api/ui/nav/about"' in line]
     assert len(lines) == 1 and "veloce.access" in lines[0] and "request_id=probe-43" in lines[0]
     assert not re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - \{", err, re.M)
 

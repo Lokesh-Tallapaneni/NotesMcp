@@ -9,6 +9,8 @@
 
   var P = "/api/v1", enc = encodeURIComponent;
   function get(path) { return NM.api(P + path); }
+  // Page read models live under /api/ui: only the pages and the phone app read them.
+  function ui(path) { return NM.api("/api/ui" + path); }
   function post(path, body) { return NM.api(P + path, { body: body }); }
   function send(method, path, body) { return NM.api(P + path, { method: method, body: body }); }
   // key=value pairs joined with &, leaving out the ones that are empty; a list repeats its key
@@ -65,7 +67,7 @@
       remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies/" + enc(blockerId) + "/" + enc(blockedId)); }
     },
     graph: {
-      tree: function (queryString) { return get("/tree?" + queryString); },
+      tree: function (queryString) { return ui("/tree?" + queryString); },
       map: function (projectId) { return get("/graph?view=map" + (projectId ? "&project_id=" + enc(projectId) : "")); },
       clusters: function () { return get("/graph?clusters=1"); }
     },
@@ -77,7 +79,7 @@
     },
     items: {
       get: function (id) { return get("/items/" + enc(id)); },
-      view: function (id) { return get("/items/" + enc(id) + "/view"); },
+      view: function (id) { return ui("/items/" + enc(id) + "/view"); },
       create: function (body) { return post("/items", body); },
       edit: editItem,
       history: function (id, limit, cursor) { return withQuery("/items/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
@@ -96,11 +98,11 @@
       remove: function (fromId, toId, linkType) { return send("DELETE", "/links/" + enc(fromId) + "/" + enc(toId) + "/" + enc(linkType)); }
     },
     nav: {
-      counts: function () { return get("/nav/counts"); },
-      about: function () { return get("/nav/about"); }
+      counts: function () { return ui("/nav/counts"); },
+      about: function () { return ui("/nav/about"); }
     },
     palette: {
-      search: function (text) { return get("/palette?q=" + enc(text)); }
+      search: function (text) { return ui("/palette?q=" + enc(text)); }
     },
     pins: {
       pin: function (id) { return editItem(id, { pinned: true }); },
@@ -113,7 +115,7 @@
       update: function (projectId, fields) { return send("PATCH", "/projects/" + enc(projectId), fields); },
       archive: function (projectId) { return post("/projects/" + enc(projectId) + "/archive", {}); },
       restore: function (projectId) { return post("/projects/" + enc(projectId) + "/restore", {}); },
-      view: function (projectId) { return get("/projects/" + enc(projectId) + "/view"); },
+      view: function (projectId) { return ui("/projects/" + enc(projectId) + "/view"); },
       setTarget: function (projectId, target) { return send("PATCH", "/projects/" + enc(projectId), { target: target }); },
       postUpdate: function (projectId, text, health) { return post("/projects/" + enc(projectId) + "/updates", { body: text, health: health }); }
     },
@@ -130,7 +132,7 @@
       violations: function (params) { return withQuery("/record-history/violations", params); }
     },
     records: {
-      overview: function () { return get("/record-types/overview"); },
+      overview: function () { return ui("/record-types/overview"); },
       types: function (projectId) { return withQuery("/record-types", { project_id: projectId }); },
       type: function (projectId, typeName) { return get("/projects/" + enc(projectId) + "/record-types/" + enc(typeName)); },
       defineType: function (projectId, definition) { return post("/record-types", { project_id: projectId, definition: definition }); },
@@ -184,11 +186,11 @@
     tasks: {
       statuses: function (ids) { return get("/tasks/statuses?ids=" + enc(ids.join(","))); },
       byProject: function () { return get("/tasks/by-project"); },
-      view: function (queryString) { return get("/tasks/view?" + queryString); }
+      view: function (queryString) { return ui("/tasks/view?" + queryString); }
     },
     today: {
-      view: function () { return get("/today/view"); },
-      close: function () { return get("/today/close"); }
+      view: function () { return ui("/today/view"); },
+      close: function () { return ui("/today/close"); }
     },
     // addresses for the browser itself (the live stream, a download link), not for fetch
     urls: {

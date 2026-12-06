@@ -26,9 +26,9 @@ H = {"X-Requested-With": "NotesMCP"}
 
 # (fixture, route): the live route that answers what the fixture recorded.
 CASES = [
-    ("today_view", "/api/v1/today/view"),
-    ("tasks_view", "/api/v1/tasks/view"),
-    ("nav_counts", "/api/v1/nav/counts"),
+    ("today_view", "/api/ui/today/view"),
+    ("tasks_view", "/api/ui/tasks/view"),
+    ("nav_counts", "/api/ui/nav/counts"),
     ("sources", "/api/v1/sources"),
     ("projects_list", "/api/v1/projects"),
     ("tags_list", "/api/v1/tags"),

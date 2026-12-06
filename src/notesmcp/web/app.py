@@ -49,7 +49,7 @@ from notesmcp.services.sources import health_report
 from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
-from notesmcp.web.api import API_PREFIX
+from notesmcp.web.api import API_PREFIX, UI_PREFIX
 from notesmcp.web.api import agents_ws as routes_agents_ws
 from notesmcp.web.api import settings as routes_settings_api
 from notesmcp.web.api.events import BG_CONCURRENCY
@@ -514,7 +514,7 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
 
     """
     register_error_handlers(app)
-    install_argument_check(app, api_prefix=API_PREFIX)
+    install_argument_check(app, api_prefixes=(API_PREFIX, UI_PREFIX))
     app.include_router(routes_main.router)
     app.include_router(routes_settings.router)
     app.include_router(routes_settings_api.router, prefix=API_PREFIX)

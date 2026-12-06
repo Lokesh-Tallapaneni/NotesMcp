@@ -143,7 +143,7 @@ def test_a_remote_source_that_has_never_synced_says_so() -> None:
     client = _client_with_stuck_source()
     cards = client.get("/api/v1/sources", headers=H).json()["sources"]
     assert [(c["name"], c["state"]) for c in cards] == [("github", "never_synced")]
-    counts = client.get("/api/v1/nav/counts", headers=H).json()
+    counts = client.get("/api/ui/nav/counts", headers=H).json()
     assert counts["sources"][0]["state"] == "never_synced"
 
 

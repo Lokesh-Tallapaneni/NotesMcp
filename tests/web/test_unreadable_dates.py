@@ -23,7 +23,7 @@ def test_a_due_edit_with_an_unreadable_date_is_refused_and_leaves_the_item_alone
     item = _task(client)
     response = client.patch(f"/api/v1/items/{item}", json={"due": "not a date"}, headers=H)
     assert response.status_code == 422
-    view = client.get(f"/api/v1/items/{item}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{item}/view", headers=H).json()
     assert view.get("item", view)["due_at"] is None
 
 

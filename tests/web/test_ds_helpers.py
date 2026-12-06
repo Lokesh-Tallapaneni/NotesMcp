@@ -333,7 +333,7 @@ def test_an_ended_session_says_so_first_then_sends_the_browser_to_sign_in_and_ba
 def test_an_ended_session_never_navigates_away_from_unsaved_text() -> None:
     out = run_ds(
         f"(() => {{ {_SESSION_ENDED} NM.unsaved = () => true;"
-        " return NM.api('/api/v1/nav/counts').catch(() => {"
+        " return NM.api('/api/ui/nav/counts').catch(() => {"
         " const toast = document.body.children[0].children[0];"
         " const before = window.assigned.slice(); toast.children[1].on_click();"
         " return [before, toast.children[1].textContent, window.assigned]; }); })()"

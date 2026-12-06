@@ -6,6 +6,8 @@ from typing import Final
 from urllib.parse import quote
 
 API_PREFIX: Final[str] = "/api/v1"
+# Page read models: only the web pages and the Android app read them; they are not MCP tools.
+UI_PREFIX: Final[str] = "/api/ui"
 
 
 def item_url(item_id: str) -> str:
@@ -28,4 +30,11 @@ def media_proxy_url(source: str) -> str:
     return f"{API_PREFIX}/media?url=" + quote(source, safe="")
 
 
-__all__ = ["API_PREFIX", "attachment_file_url", "item_url", "media_proxy_url", "record_url"]
+__all__ = [
+    "API_PREFIX",
+    "UI_PREFIX",
+    "attachment_file_url",
+    "item_url",
+    "media_proxy_url",
+    "record_url",
+]

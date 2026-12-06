@@ -44,13 +44,13 @@ def test_the_catalog_carries_each_providers_flags() -> None:
 def test_the_item_view_carries_the_items_flags() -> None:
     svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="t", is_task=True))
-    view = c.get(f"/api/v1/items/{item.id}/view", headers=H).json()
+    view = c.get(f"/api/ui/items/{item.id}/view", headers=H).json()
     assert view["can"] == item_can("local")
 
 
 def test_nav_sources_carry_their_title_and_short_code() -> None:
     _, c = aggregator_app()
-    sources = c.get("/api/v1/nav/counts", headers=H).json()["sources"]
+    sources = c.get("/api/ui/nav/counts", headers=H).json()["sources"]
     assert sources
     for s in sources:
         spec = lookup.get(s["name"])

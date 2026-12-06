@@ -66,7 +66,7 @@ def spec(client: TestClient) -> dict[str, Any]:
 
 
 def test_item_view_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/items/{item_id}/view", "get")
+    schema = response_schema(spec, "/api/ui/items/{item_id}/view", "get")
     assert set(fields(spec, schema)) == VIEW
     links = fields(spec, fields(spec, schema)["links"])
     assert set(links) == {"outgoing", "incoming"}
@@ -96,7 +96,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     made = client.post(
         "/api/v1/items", json={"title": "Viewed", "is_task": True, "tags": ["x"]}, headers=H
     ).json()["id"]
-    view = client.get(f"/api/v1/items/{made}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{made}/view", headers=H).json()
     assert set(view) == VIEW and view["item"]["title"] == "Viewed"
     assert view["relationships"]["item_id"] == made and view["links"] == {
         "outgoing": [],

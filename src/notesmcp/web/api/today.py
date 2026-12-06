@@ -28,4 +28,7 @@ async def api_close_the_day(agg: _Agg) -> CloseTheDayResponse:
     return CloseTheDayResponse(**await today_service.close_the_day(agg))
 
 
-__all__ = ["router"]
+routers = ()
+ui_routers = (router,)
+
+__all__ = ["router", "routers", "ui_routers"]

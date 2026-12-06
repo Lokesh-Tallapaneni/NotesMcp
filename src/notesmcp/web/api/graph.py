@@ -65,6 +65,7 @@ async def api_tree_level(
     return TreeLevelResponse(**level)
 
 
-routers = (router, tree_router)
+routers = (router,)
+ui_routers = (tree_router,)
 
-__all__ = ["router", "routers", "tree_router"]
+__all__ = ["router", "routers", "tree_router", "ui_routers"]

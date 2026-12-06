@@ -124,6 +124,165 @@
    "body": [],
    "response": []
   },
+  "GET /api/ui/items/{item_id}/view": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "can",
+    "created_by",
+    "days_overdue",
+    "external_id",
+    "external_url",
+    "item",
+    "last_changed",
+    "links",
+    "mentioned_in",
+    "meta",
+    "placeholder",
+    "plan",
+    "priority",
+    "project_name",
+    "relationships",
+    "remote_attachments",
+    "rendered_body",
+    "repeat",
+    "source",
+    "status",
+    "tag_names"
+   ]
+  },
+  "GET /api/ui/nav/about": {
+   "params": [],
+   "body": [],
+   "response": [
+    "notes",
+    "release"
+   ]
+  },
+  "GET /api/ui/nav/counts": {
+   "params": [],
+   "body": [],
+   "response": [
+    "inbox",
+    "notes",
+    "review",
+    "sources",
+    "sources_attention",
+    "tasks",
+    "timezone",
+    "timezone_source",
+    "today",
+    "unsorted"
+   ]
+  },
+  "GET /api/ui/palette": {
+   "params": [
+    "query:q"
+   ],
+   "body": [],
+   "response": [
+    "items"
+   ]
+  },
+  "GET /api/ui/projects/{project_id}/view": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": [
+    "blocking",
+    "burnup",
+    "counts",
+    "days_to_target",
+    "health",
+    "health_reported",
+    "next_due",
+    "notes",
+    "project",
+    "target_at",
+    "tasks",
+    "updates"
+   ]
+  },
+  "GET /api/ui/record-types/overview": {
+   "params": [],
+   "body": [],
+   "response": [
+    "projects"
+   ]
+  },
+  "GET /api/ui/tasks/view": {
+   "params": [
+    "query:assignee",
+    "query:cursor",
+    "query:include_done",
+    "query:limit",
+    "query:q"
+   ],
+   "body": [],
+   "response": [
+    "counts",
+    "done_total",
+    "items",
+    "limit",
+    "next_cursor",
+    "now",
+    "tab_counts",
+    "total"
+   ]
+  },
+  "GET /api/ui/today/close": {
+   "params": [],
+   "body": [],
+   "response": [
+    "date",
+    "done",
+    "slipped",
+    "tomorrow"
+   ]
+  },
+  "GET /api/ui/today/view": {
+   "params": [],
+   "body": [],
+   "response": [
+    "act_now",
+    "back_from_snooze",
+    "by_project",
+    "created_per_day",
+    "date",
+    "done_per_day",
+    "holding_up",
+    "overdue_hidden",
+    "overdue_total",
+    "pinned_notes",
+    "planned",
+    "planned_evening",
+    "recent",
+    "rest_of_week",
+    "week"
+   ]
+  },
+  "GET /api/ui/tree": {
+   "params": [
+    "query:attention",
+    "query:cursor",
+    "query:limit",
+    "query:loose",
+    "query:parent_id"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "loose",
+    "loose_total",
+    "next_cursor",
+    "parent_id",
+    "total"
+   ]
+  },
   "GET /api/v1/activity/feed": {
    "params": [
     "query:cursor",
@@ -358,74 +517,12 @@
     "waits_on"
    ]
   },
-  "GET /api/v1/items/{item_id}/view": {
-   "params": [
-    "path:item_id*"
-   ],
-   "body": [],
-   "response": [
-    "can",
-    "created_by",
-    "days_overdue",
-    "external_id",
-    "external_url",
-    "item",
-    "last_changed",
-    "links",
-    "mentioned_in",
-    "meta",
-    "placeholder",
-    "plan",
-    "priority",
-    "project_name",
-    "relationships",
-    "remote_attachments",
-    "rendered_body",
-    "repeat",
-    "source",
-    "status",
-    "tag_names"
-   ]
-  },
   "GET /api/v1/media": {
    "params": [
     "query:url*"
    ],
    "body": [],
    "response": []
-  },
-  "GET /api/v1/nav/about": {
-   "params": [],
-   "body": [],
-   "response": [
-    "notes",
-    "release"
-   ]
-  },
-  "GET /api/v1/nav/counts": {
-   "params": [],
-   "body": [],
-   "response": [
-    "inbox",
-    "notes",
-    "review",
-    "sources",
-    "sources_attention",
-    "tasks",
-    "timezone",
-    "timezone_source",
-    "today",
-    "unsorted"
-   ]
-  },
-  "GET /api/v1/palette": {
-   "params": [
-    "query:q"
-   ],
-   "body": [],
-   "response": [
-    "items"
-   ]
   },
   "GET /api/v1/projects": {
    "params": [
@@ -487,26 +584,6 @@
     "limit",
     "next_cursor",
     "total"
-   ]
-  },
-  "GET /api/v1/projects/{project_id}/view": {
-   "params": [
-    "path:project_id*"
-   ],
-   "body": [],
-   "response": [
-    "blocking",
-    "burnup",
-    "counts",
-    "days_to_target",
-    "health",
-    "health_reported",
-    "next_due",
-    "notes",
-    "project",
-    "target_at",
-    "tasks",
-    "updates"
    ]
   },
   "GET /api/v1/queries/agent-context": {
@@ -722,13 +799,6 @@
     "types"
    ]
   },
-  "GET /api/v1/record-types/overview": {
-   "params": [],
-   "body": [],
-   "response": [
-    "projects"
-   ]
-  },
   "GET /api/v1/records/{record_id}": {
    "params": [
     "path:record_id*"
@@ -906,76 +976,6 @@
    ],
    "body": [],
    "response": []
-  },
-  "GET /api/v1/tasks/view": {
-   "params": [
-    "query:assignee",
-    "query:cursor",
-    "query:include_done",
-    "query:limit",
-    "query:q"
-   ],
-   "body": [],
-   "response": [
-    "counts",
-    "done_total",
-    "items",
-    "limit",
-    "next_cursor",
-    "now",
-    "tab_counts",
-    "total"
-   ]
-  },
-  "GET /api/v1/today/close": {
-   "params": [],
-   "body": [],
-   "response": [
-    "date",
-    "done",
-    "slipped",
-    "tomorrow"
-   ]
-  },
-  "GET /api/v1/today/view": {
-   "params": [],
-   "body": [],
-   "response": [
-    "act_now",
-    "back_from_snooze",
-    "by_project",
-    "created_per_day",
-    "date",
-    "done_per_day",
-    "holding_up",
-    "overdue_hidden",
-    "overdue_total",
-    "pinned_notes",
-    "planned",
-    "planned_evening",
-    "recent",
-    "rest_of_week",
-    "week"
-   ]
-  },
-  "GET /api/v1/tree": {
-   "params": [
-    "query:attention",
-    "query:cursor",
-    "query:limit",
-    "query:loose",
-    "query:parent_id"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "loose",
-    "loose_total",
-    "next_cursor",
-    "parent_id",
-    "total"
-   ]
   },
   "GET /archive": {
    "params": [],

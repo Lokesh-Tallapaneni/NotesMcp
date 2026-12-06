@@ -22,4 +22,7 @@ async def api_cmdk(
     return PaletteResponse.model_validate({"items": await palette_entries(svc, q)})
 
 
-__all__ = ["router"]
+routers = ()
+ui_routers = (router,)
+
+__all__ = ["router", "routers", "ui_routers"]

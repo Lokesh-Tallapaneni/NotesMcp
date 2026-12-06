@@ -216,7 +216,7 @@ def _retry_after_a_failed_load(seeded: Seeded) -> dict[str, Any]:
             else:
                 route.continue_()
 
-        page.route("**/api/v1/tasks/view*", maybe_fail)
+        page.route("**/api/ui/tasks/view*", maybe_fail)
         page.goto(f"{seeded.base_url}/tasks")
         page.get_by_role("button", name="Retry").wait_for()
         out = {"message": page.locator(".load-failed").inner_text()}

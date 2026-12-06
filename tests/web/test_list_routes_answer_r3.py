@@ -20,7 +20,7 @@ PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
 CAPPED = {"/api/v1/items/{item_id}/comments", "/api/v1/saved-views"}
 # A ranked handful of matches for the command palette, not a list to page through.
-NOT_A_LIST = {"/api/v1/palette"}
+NOT_A_LIST = {"/api/ui/palette"}
 # Views made of capped groups; each group says ``truncated`` (R3).
 GROUPED = {"/api/v1/queries/today", "/api/v1/queries/review"}
 

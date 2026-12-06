@@ -956,8 +956,8 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
             ]
             route.fulfill(json=body)
 
-        page.route(f"**/api/v1/items/{made}/view", as_synced)
-        page.route("**/api/v1/nav/counts", counts)
+        page.route(f"**/api/ui/items/{made}/view", as_synced)
+        page.route("**/api/ui/nav/counts", counts)
         page.goto(f"{base}/item/{made}")
         if state == "ok":
             page.locator("#title").wait_for()
@@ -970,7 +970,7 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
         local = page.request.post(
             f"{base}/api/v1/items", data={"title": "Mine"}, headers=hdr
         ).json()["id"]
-        page.unroute(f"**/api/v1/items/{made}/view")
+        page.unroute(f"**/api/ui/items/{made}/view")
         page.goto(f"{base}/item/{local}")
         page.wait_for_timeout(600)
         out["local_visible"] = page.locator("#sync-note").is_visible()
@@ -1358,7 +1358,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
             )
             route.fulfill(json=body)
 
-        page.route(f"**/api/v1/items/{made}/view", as_placeholder)
+        page.route(f"**/api/ui/items/{made}/view", as_placeholder)
         page.goto(f"{base}/item/{made}")
         panel = page.locator("#no-access")
         panel.wait_for()
@@ -1370,7 +1370,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Copy access request").click()
         page.locator(".toast.show", has_text="Access request copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
-        page.unroute(f"**/api/v1/items/{made}/view")
+        page.unroute(f"**/api/ui/items/{made}/view")
         page.goto(f"{base}/item/{made}")
         page.locator("#title").wait_for()
         page.wait_for_timeout(400)
@@ -1428,7 +1428,7 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         hdr = {"X-Requested-With": "NotesMCP"}
         # Local tasks count as mine once my name is set and a task carries it.
         page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
-        tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["items"]
+        tasks = page.request.get(f"{base}/api/ui/tasks/view", headers=hdr).json()["items"]
         page.request.patch(
             f"{base}/api/v1/items/{tasks[0]['id']}",
             data={"assignee": "sam lee"},
@@ -1497,7 +1497,7 @@ def _insights_pivot(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Late one", "is_task": True}, headers=hdr
         ).json()["id"]
         page.request.patch(f"{base}/api/v1/items/{made}", data={"due": past}, headers=hdr)
-        open_tasks = len(page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["items"])
+        open_tasks = len(page.request.get(f"{base}/api/ui/tasks/view", headers=hdr).json()["items"])
         page.goto(f"{base}/insights")
         page.locator("#pivot tfoot").wait_for()
         out["open_tasks"] = open_tasks
@@ -2058,7 +2058,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
                 comment = {"author": "Priya", "body": "Hello", "created_at": ""}
                 route.fulfill(json={"items": [comment], "next_cursor": None, "limit": 100})
 
-        page.route(f"**/api/v1/items/{made}/view", as_github)
+        page.route(f"**/api/ui/items/{made}/view", as_github)
         page.route(f"**/api/v1/items/{made}/comments", comments)
         page.goto(f"{base}/item/{made}")
         page.locator("#cm-note", has_text="as you").wait_for()
@@ -2108,14 +2108,14 @@ def _remote_files(seeded: Seeded) -> dict[str, object]:
             ]
             route.fulfill(json=body)
 
-        page.route(f"**/api/v1/items/{made}/view", azure_files)
+        page.route(f"**/api/ui/items/{made}/view", azure_files)
         page.goto(f"{base}/item/{made}")
         link = page.get_by_role("link", name="wallet-flow-v3.png")
         link.wait_for()
         out["href"] = link.get_attribute("href")
         out["rel"] = link.get_attribute("rel")
         out["text"] = page.locator("#remote-att").inner_text()
-        page.unroute(f"**/api/v1/items/{made}/view")
+        page.unroute(f"**/api/ui/items/{made}/view")
         page.reload()
         page.locator("#att-list").wait_for()
         out["local_hidden"] = page.locator("#remote-att").is_hidden()
@@ -2621,12 +2621,12 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
         # The search runs on the server.
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_label("Search tasks").fill("")
         page.get_by_role("tab", name="All open").click()
         page.wait_for_timeout(150)
         out["all_rows"] = page.locator(".task[data-id]").count()
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_role("tab", name="Alpha only").click()
         page.wait_for_timeout(150)
         out["view_rows"] = page.locator(".task[data-id]").count()
@@ -2669,7 +2669,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         # The search runs on the server.
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_label("Search tasks").fill("display")
         page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")

@@ -16,7 +16,7 @@ def test_a_crash_answers_with_code_internal_and_hides_the_cause(
         raise RuntimeError("boom secret")
 
     monkeypatch.setattr(today_service, "today_view", boom)
-    r = client.get("/api/v1/today/view")
+    r = client.get("/api/ui/today/view")
     assert r.status_code == 500
     body = r.json()
     assert body["code"] == "internal" and "request_id" in body["details"]
@@ -34,4 +34,4 @@ def test_a_missing_item_keeps_its_code(client: Any) -> None:
 
 
 def test_a_wrong_method_is_not_a_500(client: Any) -> None:
-    assert client.delete("/api/v1/today/view").status_code in (404, 405)
+    assert client.delete("/api/ui/today/view").status_code in (404, 405)

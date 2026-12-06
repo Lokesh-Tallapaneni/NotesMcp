@@ -1,4 +1,4 @@
-"""GET /api/v1/tasks/view hides finished tasks unless include_done is set."""
+"""GET /api/ui/tasks/view hides finished tasks unless include_done is set."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _titles(client: TestClient, **params: str) -> set[str]:  # noqa: F811
-    data = client.get("/api/v1/tasks/view", params=params, headers=H).json()
+    data = client.get("/api/ui/tasks/view", params=params, headers=H).json()
     return {t["title"] for t in data["items"]}
 
 
@@ -30,7 +30,7 @@ def test_finished_tasks_are_hidden_by_default(client: TestClient) -> None:  # no
 
 def test_include_done_lists_them_with_the_done_status(client: TestClient) -> None:  # noqa: F811
     _seed(client)
-    data = client.get("/api/v1/tasks/view", params={"include_done": "true"}, headers=H).json()
+    data = client.get("/api/ui/tasks/view", params={"include_done": "true"}, headers=H).json()
     by_title = {t["title"]: t for t in data["items"]}
     assert set(by_title) == {"Open one", "Finished one"}
     assert by_title["Finished one"]["status"] == "done" and by_title["Finished one"]["done"] is True

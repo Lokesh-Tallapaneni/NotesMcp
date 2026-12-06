@@ -69,7 +69,7 @@ class SessionRepositoryTest {
         routes["/api/v1/agents/whoami"] = json(
             """{"prefix":"abcd1234","display_name":"Phone","registered":true,"scope":"write","kind":"person"}"""
         )
-        routes["/api/v1/nav/counts"] = json(
+        routes["/api/ui/nav/counts"] = json(
             """{"inbox":0,"tasks":0,"notes":0,"today":0,"sources_attention":0,"timezone":"Asia/Kolkata"}"""
         )
     }

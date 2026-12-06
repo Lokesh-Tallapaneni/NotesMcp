@@ -15,7 +15,7 @@ def test_task_rows_use_the_item_field_names(client) -> None:  # noqa: F811
         headers=H,
     ).json()
     item_keys = set(made)
-    [row] = client.get("/api/v1/tasks/view", headers=H).json()["items"]
+    [row] = client.get("/api/ui/tasks/view", headers=H).json()["items"]
     assert row["tag_names"] == ["bills"] and row["project_name"] == "Home"
     assert row["project_id"] == project["id"]
     assert "tags" not in row and "project" not in row

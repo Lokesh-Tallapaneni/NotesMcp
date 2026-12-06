@@ -1,4 +1,4 @@
-"""GET /api/v1/projects/{id}/view: one project's counts, blockers, next due items and notes."""
+"""GET /api/ui/projects/{id}/view: one project's counts, blockers, next due items and notes."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _item(
 
 
 def _view(client: TestClient, project: str) -> dict:  # noqa: F811
-    return client.get(f"/api/v1/projects/{project}/view", headers=H).json()
+    return client.get(f"/api/ui/projects/{project}/view", headers=H).json()
 
 
 def test_counts_cover_done_overdue_and_waiting(client: TestClient) -> None:  # noqa: F811

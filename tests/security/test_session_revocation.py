@@ -18,7 +18,7 @@ from tests.web.conftest import _build_aggregator
 
 PASSPHRASE = "test-passphrase-for-session-revocation"
 H = {"X-Requested-With": "NotesMCP"}
-API = "/api/v1/nav/counts"
+API = "/api/ui/nav/counts"
 
 
 def test_a_cookie_from_an_older_epoch_is_refused() -> None:

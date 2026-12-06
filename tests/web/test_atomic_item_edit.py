@@ -18,7 +18,7 @@ def _task(client: TestClient, title: str = "original") -> str:  # noqa: F811
 
 
 def _item(client: TestClient, item_id: str) -> dict:  # noqa: F811
-    view = client.get(f"/api/v1/items/{item_id}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{item_id}/view", headers=H).json()
     return view.get("item", view)
 
 

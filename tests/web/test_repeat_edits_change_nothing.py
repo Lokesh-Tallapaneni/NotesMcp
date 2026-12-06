@@ -16,7 +16,7 @@ def _task(client: TestClient) -> str:  # noqa: F811
 
 
 def _view(client: TestClient, item: str) -> dict:  # noqa: F811
-    view = client.get(f"/api/v1/items/{item}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{item}/view", headers=H).json()
     return view.get("item", view)
 
 
@@ -71,7 +71,7 @@ def test_a_done_task_that_woke_from_a_snooze_is_listed_as_done(client: TestClien
     until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
     client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
     client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
-    back = client.get("/api/v1/today/view", headers=H).json()["back_from_snooze"]
+    back = client.get("/api/ui/today/view", headers=H).json()["back_from_snooze"]
     row = next((r for r in back if r["id"] == item), None)
     assert row is not None and row["done"] is True
 
@@ -82,6 +82,6 @@ def test_an_open_task_that_woke_from_a_snooze_is_listed_as_not_done(client: Test
     item = _task(client)
     until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
     client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
-    back = client.get("/api/v1/today/view", headers=H).json()["back_from_snooze"]
+    back = client.get("/api/ui/today/view", headers=H).json()["back_from_snooze"]
     row = next((r for r in back if r["id"] == item), None)
     assert row is not None and row["done"] is False

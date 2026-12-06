@@ -208,7 +208,7 @@ async def test_a_sync_lands_items_that_every_read_shows(
     )
     assert [i["title"] for i in mine.json()["items"]] == ["Ship the rehearsal"]
     # The assignee filter reads the ItemMeta keys the source wrote.
-    theirs = await http.get("/api/v1/tasks/view", params={"assignee": "them@"})
+    theirs = await http.get("/api/ui/tasks/view", params={"assignee": "them@"})
     assert [t["title"] for t in theirs.json()["items"]] == ["Someone else's task"]
     server = await make_server(svc)
     via_mcp = await mcp_call(server, "find_items", source="acme")

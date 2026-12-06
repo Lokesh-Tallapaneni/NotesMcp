@@ -130,9 +130,9 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
     return table
 
 
-def install_argument_check(app: Veloce, *, api_prefix: str) -> None:
+def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> None:
     """Refuse unknown arguments: MCP tool arguments, REST JSON body keys, and the query
-    parameters of routes under ``api_prefix`` (page URLs keep theirs for the browser)."""
+    parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser)."""
     table: dict[tuple[str, str], _RouteArguments] = {}
 
     @app.before_request
@@ -147,7 +147,7 @@ def install_argument_check(app: Veloce, *, api_prefix: str) -> None:
         elif route.has_body and "json" in (request.headers.get("content-type") or ""):
             body = await request.json()
             supplied = body if isinstance(body, dict) else {}
-        elif request.path.startswith(api_prefix):
+        elif request.path.startswith(api_prefixes):
             # A misspelt filter would otherwise be ignored and return everything.
             supplied = dict.fromkeys(request.args.keys())
         else:

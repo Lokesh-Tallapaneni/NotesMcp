@@ -75,7 +75,7 @@ def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
     assert (key["kind"], key["scope"], key["label"]) == ("person", "write", cp.PHONE_LABEL)
     fresh = TestClient(authed_client.app)
     assert (
-        fresh.get("/api/v1/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
+        fresh.get("/api/ui/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
         == 200
     )
 

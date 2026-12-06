@@ -15,15 +15,15 @@ H = {"X-Requested-With": "NotesMCP"}
 
 def _page_entries(client: TestClient) -> int:  # noqa: F811
     """What the inbox page lists: agent changes + source problems + act-now + back-from-snooze."""
-    today = client.get("/api/v1/today/view", headers=H).json()
-    nav = client.get("/api/v1/nav/counts", headers=H).json()
+    today = client.get("/api/ui/today/view", headers=H).json()
+    nav = client.get("/api/ui/nav/counts", headers=H).json()
     changes = client.get("/api/v1/inbox/changes", headers=H).json()["items"]
     sources = [s for s in nav["sources"] if s["state"] in {"not_configured", "failing", "stale"}]
     return len(changes) + len(sources) + len(today["act_now"]) + len(today["back_from_snooze"])
 
 
 def _badge(client: TestClient) -> int:  # noqa: F811
-    return int(client.get("/api/v1/nav/counts", headers=H).json()["inbox"])
+    return int(client.get("/api/ui/nav/counts", headers=H).json()["inbox"])
 
 
 def _make(client: TestClient, title: str, due: str | None = None) -> str:  # noqa: F811

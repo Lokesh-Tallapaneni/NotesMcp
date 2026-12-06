@@ -36,7 +36,7 @@ def spec(client: TestClient) -> dict[str, Any]:
 
 
 def test_tasks_view_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/tasks/view", "get")
+    schema = response_schema(spec, "/api/ui/tasks/view", "get")
     assert set(fields(spec, schema)) >= {
         "items",
         "counts",
@@ -92,7 +92,7 @@ def test_task_statuses_is_a_map_of_named_entries(spec: dict[str, Any]) -> None:
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
-    view = client.get("/api/v1/tasks/view", headers=H).json()
+    view = client.get("/api/ui/tasks/view", headers=H).json()
     assert view["items"] and set(view["items"][0]) >= {"id", "title", "status", "priority"}
     assert set(view["tab_counts"]) == {"all", "overdue", "today", "waiting", "nodue"}
     by_project = client.get("/api/v1/tasks/by-project", headers=H).json()

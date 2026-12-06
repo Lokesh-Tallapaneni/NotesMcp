@@ -17,11 +17,11 @@ def _make(client: TestClient, title: str, *, task: bool = True, **extra: object)
 
 
 def _counts(client: TestClient) -> dict:  # noqa: F811
-    return client.get("/api/v1/nav/counts", headers=H).json()
+    return client.get("/api/ui/nav/counts", headers=H).json()
 
 
 def _listed_tasks(client: TestClient) -> int:  # noqa: F811
-    return len(client.get("/api/v1/tasks/view", headers=H).json()["items"])
+    return len(client.get("/api/ui/tasks/view", headers=H).json()["items"])
 
 
 def _listed_notes(client: TestClient) -> int:  # noqa: F811
@@ -66,7 +66,7 @@ def test_a_snoozed_overdue_task_stays_off_today_until_it_wakes(client: TestClien
     due = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=H)
     _snooze(client, item)
-    today = client.get("/api/v1/today/view", headers=H).json()
+    today = client.get("/api/ui/today/view", headers=H).json()
     assert _counts(client)["today"] == len(today["act_now"]) == 0
 
 
@@ -74,5 +74,5 @@ def test_an_overdue_task_that_is_not_snoozed_counts_toward_today(client: TestCli
     item = _make(client, "late")
     due = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=H)
-    today = client.get("/api/v1/today/view", headers=H).json()
+    today = client.get("/api/ui/today/view", headers=H).json()
     assert _counts(client)["today"] == len(today["act_now"]) == 1

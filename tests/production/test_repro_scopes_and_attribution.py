@@ -173,7 +173,7 @@ def test_p5_every_change_records_which_key_made_it(client: TestClient) -> None:
     detail = client.get(f"/api/v1/items/{iid}", headers=_bearer(laptop)).json()
     assert detail["last_changed"]["actor"] == "codex-desktop"
     assert detail["last_changed"]["op"] == "update_item"
-    view = client.get(f"/api/v1/items/{iid}/view").json()
+    view = client.get(f"/api/ui/items/{iid}/view").json()
     assert view["last_changed"]["actor"] == "codex-desktop"
 
 

@@ -45,7 +45,7 @@ def test_a_person_keys_writes_never_wait_for_review(setup) -> None:
     assert review["items"] and {c["item_id"] for c in review["items"]} == {agent_item}
     assert all(c["actor_kind"] == "agent" for c in review["items"])
     assert review["total"] == len(review["items"])
-    assert client.get("/api/v1/nav/counts", headers=H).json()["review"] == review["total"]
+    assert client.get("/api/ui/nav/counts", headers=H).json()["review"] == review["total"]
 
 
 def test_change_entries_say_whether_the_item_is_a_task_or_a_note(setup) -> None:
@@ -100,7 +100,7 @@ def test_only_the_servers_housekeeping_is_system(setup) -> None:
 def test_the_item_page_says_what_kind_of_actor_changed_it_last(setup, who: str) -> None:
     client, _svc, tokens = setup
     item_id = _write(client, tokens[who], "Last change")
-    for path in (f"/api/v1/items/{item_id}", f"/api/v1/items/{item_id}/view"):
+    for path in (f"/api/v1/items/{item_id}", f"/api/ui/items/{item_id}/view"):
         assert client.get(path, headers=H).json()["last_changed"]["actor_kind"] == who
 
 

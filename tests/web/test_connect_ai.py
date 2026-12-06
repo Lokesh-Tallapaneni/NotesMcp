@@ -75,7 +75,7 @@ def test_s03_the_key_in_the_text_really_opens_the_api(authed_client: TestClient)
     ]
     fresh = TestClient(authed_client.app)
     assert (
-        fresh.get("/api/v1/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
+        fresh.get("/api/ui/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
         == 200
     )
 

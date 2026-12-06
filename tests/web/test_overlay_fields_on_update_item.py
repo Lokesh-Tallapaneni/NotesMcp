@@ -50,7 +50,7 @@ def _patch(client: TestClient, item: str, **body: object):
 
 
 def _view(client: TestClient, item: str) -> dict:
-    body = client.get(f"/api/v1/items/{item}/view", headers=H).json()
+    body = client.get(f"/api/ui/items/{item}/view", headers=H).json()
     return {**body, **body["item"]}
 
 

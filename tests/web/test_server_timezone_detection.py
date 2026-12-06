@@ -61,7 +61,7 @@ def test_the_sidebar_counts_say_where_the_zone_came_from(monkeypatch: pytest.Mon
     monkeypatch.delenv("NOTESMCP_TIMEZONE", raising=False)
     monkeypatch.setattr(config, "detect_local_zone", lambda: "Asia/Tokyo")
     client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    counts = client.get("/api/v1/nav/counts").json()
+    counts = client.get("/api/ui/nav/counts").json()
     assert (counts["timezone"], counts["timezone_source"]) == ("Asia/Tokyo", "detected")
 
 

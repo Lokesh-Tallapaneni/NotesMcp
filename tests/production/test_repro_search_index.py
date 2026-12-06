@@ -192,7 +192,7 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     page = client.get("/search", params={"q": query}).text
     assert 'value="login is:open #urgent"' in page
 
-    palette = client.get("/api/v1/palette", params={"q": query}).json()["items"]
+    palette = client.get("/api/ui/palette", params={"q": query}).json()["items"]
     titles = {i["label"] for i in palette if i["kind"] == "item"}
     assert titles == {"login page task"}
 

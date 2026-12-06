@@ -34,7 +34,7 @@ def test_the_overview_lists_only_projects_that_have_record_types(client: TestCli
     _project(client, "Empty")
     _define(client, jobs, "Company", "Contact", "Job")
     _write(client, jobs, "Company", {"name": "Google"})
-    overview = client.get("/api/v1/record-types/overview", headers=H).json()
+    overview = client.get("/api/ui/record-types/overview", headers=H).json()
     assert [p["name"] for p in overview["projects"]] == ["Jobs"]
     project = overview["projects"][0]
     assert project["id"] == jobs
@@ -46,7 +46,7 @@ def test_the_overview_lists_only_projects_that_have_record_types(client: TestCli
 
 def test_the_overview_is_empty_before_any_type_exists(client: TestClient) -> None:  # noqa: F811
     _project(client, "Nothing")
-    assert client.get("/api/v1/record-types/overview", headers=H).json() == {"projects": []}
+    assert client.get("/api/ui/record-types/overview", headers=H).json() == {"projects": []}
 
 
 def _job_world(client: TestClient) -> dict[str, str]:  # noqa: F811

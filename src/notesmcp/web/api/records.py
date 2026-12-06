@@ -41,10 +41,12 @@ from notesmcp.web.schemas import (
 )
 
 types_router = APIRouter(prefix="/record-types", tags=["records"])
+ui_types_router = APIRouter(prefix="/record-types", tags=["records"])
 router = APIRouter(prefix="/records", tags=["records"])
 search_router = APIRouter(prefix="/record-search", tags=["records"])
 project_types_router = APIRouter(prefix="/projects", tags=["records"])
 routers = (types_router, router, search_router, project_types_router)
+ui_routers = (ui_types_router,)
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -110,7 +112,7 @@ async def search_record_text(
     return RecordSearchResponse(**await record_pages.search_records(agg, q, limit, cursor))
 
 
-@types_router.get("/overview")
+@ui_types_router.get("/overview")
 async def record_types_overview(agg: _Agg) -> RecordOverviewResponse:
     """Every project that has record types, with each type in the short form."""
     return RecordOverviewResponse(**await record_pages.overview(agg))
@@ -323,4 +325,4 @@ async def delete_record(agg: _Agg, record_id: str) -> None:
     await records.delete_record(agg, record_id)
 
 
-__all__ = ["router", "routers"]
+__all__ = ["router", "routers", "ui_routers"]

@@ -15,7 +15,7 @@ from tests.web.conftest import _build_aggregator
 
 PASSPHRASE = "test-passphrase-for-dashboard-session"
 H = {"X-Requested-With": "NotesMCP"}
-API = "/api/v1/nav/counts"
+API = "/api/ui/nav/counts"
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 """Links are a resource: ``POST /links`` adds one, ``DELETE /links/{from}/{to}/{type}`` removes it.
 
-The web page reads links with GET /api/v1/items/{id}/view.
+The web page reads links with GET /api/ui/items/{id}/view.
 """
 
 from __future__ import annotations
@@ -44,6 +44,6 @@ def test_item_page_renders_links_section_when_present(client: TestClient) -> Non
         json={"from_item_id": a, "to_item_id": b, "link_type": "references"},
     )
     assert client.get(f"/item/{a}").status_code == 200
-    links = client.get(f"/api/v1/items/{a}/view").json()["links"]
+    links = client.get(f"/api/ui/items/{a}/view").json()["links"]
     assert [link["item_title"] for link in links["outgoing"]] == ["B-target-title"]
     assert links["outgoing"][0]["link_type"] == "references"

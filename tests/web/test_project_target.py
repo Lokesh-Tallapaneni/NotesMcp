@@ -32,11 +32,11 @@ def test_target_sets_and_clears_the_date(client: TestClient) -> None:  # noqa: F
     day = (datetime.now(UTC) + timedelta(days=17)).date().isoformat()
     r = _target(client, project_id, day)
     assert r.status_code == 200 and r.json()["target_at"].startswith(day)
-    view = client.get(f"/api/v1/projects/{project_id}/view", headers=H).json()
+    view = client.get(f"/api/ui/projects/{project_id}/view", headers=H).json()
     assert view["days_to_target"] == 17
     cleared = _target(client, project_id, None).json()
     assert cleared["target_at"] is None and cleared["id"] == project_id
-    assert client.get(f"/api/v1/projects/{project_id}/view", headers=H).json()["target_at"] is None
+    assert client.get(f"/api/ui/projects/{project_id}/view", headers=H).json()["target_at"] is None
 
 
 def test_an_unreadable_target_and_an_unknown_project_are_refused(client: TestClient) -> None:  # noqa: F811

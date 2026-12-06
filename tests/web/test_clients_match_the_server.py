@@ -158,7 +158,10 @@ def _android_paths() -> dict[str, str]:
 
         return re.sub(r"\$(\w+)", sub, value)
 
-    paths = {name: resolve(value, set()) for name, value in constants.items() if name != "API"}
+    prefixes = {"API", "UI"}
+    paths = {
+        name: resolve(value, set()) for name, value in constants.items() if name not in prefixes
+    }
     for name, params, value in re.findall(r'fun (\w+)\(([^)]*)\) = "([^"]*)"', text):
         names = {p.split(":")[0].strip() for p in params.split(",") if p.strip()}
         paths[name + "()"] = resolve(value, names)

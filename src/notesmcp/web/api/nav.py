@@ -31,4 +31,7 @@ async def api_nav_about() -> NavAboutResponse:
     return NavAboutResponse(release=release, notes=notes)
 
 
-__all__ = ["router"]
+routers = ()
+ui_routers = (router,)
+
+__all__ = ["router", "routers", "ui_routers"]

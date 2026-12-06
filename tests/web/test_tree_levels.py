@@ -22,7 +22,7 @@ def _item(client: TestClient, title: str, parent: str | None = None, **extra: An
 
 
 def _tree(client: TestClient, query: str = "") -> dict[str, Any]:  # noqa: F811
-    r = client.get(f"/api/v1/tree?{query}", headers=H)
+    r = client.get(f"/api/ui/tree?{query}", headers=H)
     assert r.status_code == 200, r.text
     return dict(r.json())
 
@@ -81,5 +81,5 @@ def test_rows_name_what_they_wait_on_and_hold_up(client) -> None:  # noqa: F811
 
 
 def test_bad_parent_and_limit_are_refused(client) -> None:  # noqa: F811
-    assert client.get("/api/v1/tree?parent_id=nope", headers=H).status_code == 404
-    assert client.get("/api/v1/tree?limit=0", headers=H).status_code == 422
+    assert client.get("/api/ui/tree?parent_id=nope", headers=H).status_code == 404
+    assert client.get("/api/ui/tree?limit=0", headers=H).status_code == 422

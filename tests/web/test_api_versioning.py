@@ -13,10 +13,10 @@ H = {"X-Requested-With": "NotesMCP"}
 RENAMED = [
     ("get", "/api/v1/tags", "/api/list-tags"),
     ("get", "/api/v1/projects", "/api/list-projects"),
-    ("get", "/api/v1/tasks/view", "/api/tasks-view"),
-    ("get", "/api/v1/today/view", "/api/today-view"),
+    ("get", "/api/ui/tasks/view", "/api/tasks-view"),
+    ("get", "/api/ui/today/view", "/api/today-view"),
     ("get", "/api/v1/graph", "/api/graph-view"),
-    ("get", "/api/v1/nav/counts", "/api/nav-counts"),
+    ("get", "/api/ui/nav/counts", "/api/nav-counts"),
     ("get", "/api/v1/agents/connected-keys", "/api/connected-keys"),
     ("get", "/api/v1/agents/rules", "/api/agent-rules"),
     ("get", "/api/v1/sources/sync-rules", "/api/sync-rules"),
@@ -24,7 +24,7 @@ RENAMED = [
     ("get", "/api/v1/queries/find-items?text=x", "/api/search"),
     ("get", "/api/v1/activity/feed", "/api/activity-feed"),
     ("get", "/api/v1/dates/parse?text=tomorrow", "/api/parse-date?text=tomorrow"),
-    ("get", "/api/v1/palette", "/api/cmdk"),
+    ("get", "/api/ui/palette", "/api/cmdk"),
 ]
 KEPT = [
     ("get", "/api/v1/health"),
@@ -79,5 +79,5 @@ def test_the_item_subresource_routers_share_the_items_prefix(
     assert edited.json()["pinned"] is True
     assert client.get(f"/api/v1/items/{item}/links", headers=H).status_code == 200
     assert client.get(f"/api/v1/items/{item}/attachments", headers=H).status_code == 200
-    assert client.get(f"/api/v1/items/{item}/view", headers=H).status_code == 200
-    assert client.get(f"/api/v1/projects/{item}/view", headers=H).status_code in {200, 404}
+    assert client.get(f"/api/ui/items/{item}/view", headers=H).status_code == 200
+    assert client.get(f"/api/ui/projects/{item}/view", headers=H).status_code in {200, 404}

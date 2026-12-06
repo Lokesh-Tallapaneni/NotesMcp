@@ -62,11 +62,15 @@ class TreeViewModelTest {
         return TreeViewModel(TreeRepository(TreeApi(ApiClient(OkHttpClient(), connection, dispatchers))), clock)
     }
 
-    private fun page(ids: List<String>, total: Int, next: Int?, loose: Int? = null) = MockResponse().setBody(
-        """{"total":$total,"next_offset":${next ?: "null"},"loose_total":${loose ?: "null"},"nodes":[""" +
-            ids.joinToString(",") { """{"id":"$it","title":"$it","status":"open","children":2,"total_below":2}""" } +
-            "]}"
-    )
+    private fun page(ids: List<String>, total: Int, next: String?, loose: Int? = null): MockResponse {
+        val cursor = next?.let { "\"$it\"" } ?: "null"
+        val rows = ids.joinToString(",") {
+            """{"id":"$it","title":"$it","status":"open","children":2,"total_below":2}"""
+        }
+        return MockResponse().setBody(
+            """{"total":$total,"next_cursor":$cursor,"loose_total":${loose ?: "null"},"items":[$rows]}"""
+        )
+    }
 
     private fun awaitPaged(vm: TreeViewModel): TreeUiState.Paged {
         repeat(200) {
@@ -78,9 +82,9 @@ class TreeViewModelTest {
 
     @Test
     fun rootsComeFirstAndOpenOnDemandWithMoreAndNoParent() {
-        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 3, next = 2, loose = 5)
-        answers["/api/v1/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
-        answers["/api/v1/tree?offset=2&limit=200"] = page(listOf("c"), total = 3, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 3, next = "c2", loose = 5)
+        answers["/api/ui/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
+        answers["/api/ui/tree?cursor=c2&limit=200"] = page(listOf("c"), total = 3, next = null)
         val vm = viewModel()
         val first = awaitPaged(vm).lines
         assertEquals(4, first.size)
@@ -107,13 +111,13 @@ class TreeViewModelTest {
 
     @Test
     fun aServerErrorOnTheFirstLevelIsShownAndCanBeRetried() {
-        answers["/api/v1/tree?limit=200"] = MockResponse().setResponseCode(500).setBody("{\"error\":\"boom\"}")
+        answers["/api/ui/tree?limit=200"] = MockResponse().setResponseCode(500).setBody("{\"error\":\"boom\"}")
         val vm = viewModel()
         repeat(200) {
             if (vm.state.value !is TreeUiState.Failed) Thread.sleep(10)
         }
         assertTrue("got ${vm.state.value}", vm.state.value is TreeUiState.Failed)
-        answers["/api/v1/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
         vm.retry()
         assertEquals(listOf("a"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
     }
@@ -128,14 +132,14 @@ class TreeViewModelTest {
 
     @Test
     fun refreshReadsTheRootAndEveryOpenLevelAgainAndKeepsWhatIsOpen() {
-        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
-        answers["/api/v1/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        answers["/api/ui/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
         val vm = viewModel()
         awaitPaged(vm)
         vm.toggle("a")
         awaitPaged(vm)
-        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b", "z"), total = 3, next = null)
-        answers["/api/v1/tree?parent_id=a&limit=200"] = page(listOf("a1", "a2"), total = 2, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b", "z"), total = 3, next = null)
+        answers["/api/ui/tree?parent_id=a&limit=200"] = page(listOf("a1", "a2"), total = 2, next = null)
         vm.refresh()
         awaitRefreshed(vm)
         val nodes = awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>()
@@ -145,16 +149,16 @@ class TreeViewModelTest {
 
     @Test
     fun aRefreshThatFailsKeepsTheTreeOnScreenAndShowsTheError() {
-        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
         val vm = viewModel()
         awaitPaged(vm)
-        answers["/api/v1/tree?limit=200"] = MockResponse().setResponseCode(500).setBody("{\"error\":\"boom\"}")
+        answers["/api/ui/tree?limit=200"] = MockResponse().setResponseCode(500).setBody("{\"error\":\"boom\"}")
         vm.refresh()
         awaitRefreshed(vm)
         val after = awaitPaged(vm)
         assertEquals(listOf("a", "b"), after.lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
         assertTrue("the error is shown", after.error != null)
-        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b", "c"), total = 3, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b", "c"), total = 3, next = null)
         vm.refresh()
         awaitRefreshed(vm)
         val healed = awaitPaged(vm)
@@ -164,12 +168,12 @@ class TreeViewModelTest {
 
     @Test
     fun comingBackReadsTheTreeAgainOnlyWhenTheLastReadIsOld() {
-        answers["/api/v1/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
         var now = java.time.Instant.parse("2026-11-28T10:00:00Z")
         val vm = viewModel { now }
         awaitPaged(vm)
         val before = server.requestCount
-        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
         now = now.plusSeconds(10)
         vm.refreshIfStale()
         assertEquals("a young read is left alone", before, server.requestCount)

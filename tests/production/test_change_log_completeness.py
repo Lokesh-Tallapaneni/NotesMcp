@@ -26,7 +26,7 @@ def _task(client: TestClient) -> str:  # noqa: F811
 
 
 def _view(client: TestClient, item: str) -> dict:  # noqa: F811
-    view = client.get(f"/api/v1/items/{item}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{item}/view", headers=H).json()
     return view.get("item", view)
 
 
@@ -87,7 +87,7 @@ def test_a_refused_write_is_not_shown_as_the_items_last_change(client: TestClien
         client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=viewer).status_code
         == 403
     )
-    last = client.get(f"/api/v1/items/{item}/view", headers=H).json()["last_changed"]
+    last = client.get(f"/api/ui/items/{item}/view", headers=H).json()["last_changed"]
     assert last["actor"] == "editor"
     assert not last["op"].startswith("refused")
 

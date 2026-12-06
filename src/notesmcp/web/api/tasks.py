@@ -17,6 +17,9 @@ from notesmcp.web.schemas import (
 )
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
+ui_router = APIRouter(prefix="/tasks", tags=["tasks"])
+routers = (router,)
+ui_routers = (ui_router,)
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -35,7 +38,7 @@ async def api_tasks_by_project(agg: _Agg) -> TasksByProjectResponse:
     return TasksByProjectResponse(**await tasks_service.tasks_by_project(agg))
 
 
-@router.get("/view")
+@ui_router.get("/view")
 async def api_tasks_view(
     agg: _Agg,
     include_done: bool = False,
@@ -55,4 +58,4 @@ async def api_tasks_view(
     return TasksViewResponse(**page)
 
 
-__all__ = ["router"]
+__all__ = ["router", "routers", "ui_router", "ui_routers"]

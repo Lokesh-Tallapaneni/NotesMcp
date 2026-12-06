@@ -66,7 +66,7 @@ CASES: dict[str, tuple[str, str, Callable[[Any], Awaitable[None]], str]] = {
     "projects": ("/projects", "**/api/v1/tasks/by-project", _add_project, "Late project"),
     "tags": ("/tags", "**/queries/summarize*", _add_tag, "latetag"),
     "activity": ("/activity", "**/activity/feed*", _add_activity, "Late activity item"),
-    "tree": ("/tree", "**/api/v1/tree*", _add_tree_item, "Late tree task"),
+    "tree": ("/tree", "**/api/ui/tree*", _add_tree_item, "Late tree task"),
     "map": ("/map", "**/api/v1/graph*", _add_dependency, "Late blocker"),
     "insights": ("/insights", "**/queries/stats*", _add_created, ""),
     "agents": ("/agents", "**/agents/list*", _register_agent, "Late Agent"),

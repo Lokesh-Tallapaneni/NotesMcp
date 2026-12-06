@@ -39,7 +39,7 @@ def test_a_purged_items_pending_changes_leave_the_inbox_and_the_badge(
     purge = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
     assert purge.status_code == 200
     assert [c for c in _changes(client) if c["item_id"] == item] == []
-    assert client.get("/api/v1/nav/counts", headers=H).json()["inbox"] == 0
+    assert client.get("/api/ui/nav/counts", headers=H).json()["inbox"] == 0
 
 
 def test_the_activity_feed_does_not_offer_to_revert_a_purged_item(

@@ -52,6 +52,9 @@ from notesmcp.web.serialization import serialize_relationships, serialize_rows
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/items", tags=["items"])
+ui_router = APIRouter(prefix="/items", tags=["items"])
+routers = (router,)
+ui_routers = (ui_router,)
 
 
 async def _written(
@@ -416,7 +419,7 @@ async def update_item(
     return written
 
 
-@router.get("/{item_id}/view")
+@ui_router.get("/{item_id}/view")
 async def api_item_view(
     item_id: str, svc: Annotated[WriteService, Depends(get_service)]
 ) -> ItemViewResponse:
@@ -438,4 +441,4 @@ async def api_item_authors(
     return ItemAuthorsResponse.model_validate({"authors": await item_authors(svc, ids)})
 
 
-__all__ = ["router"]
+__all__ = ["router", "routers", "ui_router", "ui_routers"]

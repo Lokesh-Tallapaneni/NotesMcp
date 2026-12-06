@@ -15,7 +15,7 @@ def _make(client: TestClient, title: str, *, task: bool = True) -> str:  # noqa:
 
 
 def _done(client: TestClient, item_id: str) -> bool:  # noqa: F811
-    view = client.get(f"/api/v1/items/{item_id}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{item_id}/view", headers=H).json()
     return bool(view.get("item", view)["done"])
 
 
