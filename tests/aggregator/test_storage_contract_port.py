@@ -1,7 +1,7 @@
 """The item contract the legacy StorageAdapter conformance suite asserted, on AggregatorService.
 
 Ported from ``tests/adapters/_conformance.py`` (``ConformanceTests``) and the item half of
-``tests/adapters/test_atomic_tag_writes.py``; the sync half is in ``notesmcp.providers.testing``.
+``tests/adapters/test_atomic_tag_writes.py``; the sync half is in ``tests/sources/_conformance.py``.
 """
 
 from __future__ import annotations

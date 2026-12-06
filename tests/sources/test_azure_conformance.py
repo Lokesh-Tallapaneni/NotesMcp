@@ -11,9 +11,9 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.providers.testing import SourceConformance
 from notesmcp.sources.azure.source import AzureSource
 from tests.providers._context import source_context
+from tests.sources._conformance import SourceConformance
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 
 _WIQL = "/orgX/projectY/_apis/wit/wiql"
