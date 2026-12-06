@@ -84,7 +84,11 @@ def _azure_upstream() -> Iterator[None]:
         mock.get(f"{base}/workitemtypes/Task/states").mock(
             return_value=Response(200, json=_TASK_STATES)
         )
-        mock.post(f"{base}/wiql").mock(return_value=Response(200, json={"workItems": [{"id": 42}]}))
+        mock.post(f"{base}/wiql").mock(
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
+        )
         mock.get(f"{base}/workitems").mock(return_value=Response(200, json={"value": [_WORK_ITEM]}))
         yield
 

@@ -102,7 +102,9 @@ async def _azure_sync(cache: UnifiedCache, due: str | None) -> str | None:
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-            return_value=Response(200, json={"workItems": [{"id": 42}]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(
             return_value=Response(200, json={"value": [item]})

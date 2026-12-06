@@ -55,7 +55,9 @@ async def _azure_sync(cache: UnifiedCache, listed: list[int]):  # type: ignore[n
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post(_WIQL).mock(
-            return_value=Response(200, json={"workItems": [{"id": n} for n in listed]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": n} for n in listed]}
+            )
         )
         mock.get(_ITEMS).mock(
             return_value=Response(200, json={"value": [_work_item(n) for n in listed]})

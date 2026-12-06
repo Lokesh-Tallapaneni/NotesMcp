@@ -60,7 +60,10 @@ def _upstream(
     mock.get(_FIELDS).mock(return_value=Response(200, json={"value": []}))
     mock.get(_STATES).mock(return_value=Response(200, json=states))
     mock.post(_WIQL, name="wiql").mock(
-        return_value=Response(200, json={"workItems": [{"id": i["id"]} for i in items]})
+        return_value=Response(
+            200,
+            json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": i["id"]} for i in items]},
+        )
     )
     mock.get(_ITEMS).mock(return_value=Response(200, json={"value": items}))
     return mock

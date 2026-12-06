@@ -58,7 +58,10 @@ async def _sync(cache: UnifiedCache, work_items: list[dict[str, object]]) -> Non
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
             return_value=Response(
                 200,
-                json={"workItems": [{"id": int(w["id"])} for w in work_items]},  # type: ignore[call-overload]
+                json={
+                    "asOf": "2099-01-01T00:00:00Z",
+                    "workItems": [{"id": int(w["id"])} for w in work_items],
+                },  # type: ignore[call-overload]
             )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(

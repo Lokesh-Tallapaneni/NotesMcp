@@ -89,7 +89,9 @@ def _azure_routes(mock: respx.MockRouter) -> None:
         return_value=Response(200, json={"value": []})
     )
     mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-        return_value=Response(200, json={"workItems": [{"id": 1117}]})
+        return_value=Response(
+            200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 1117}]}
+        )
     )
     mock.get("/orgX/projectY/_apis/wit/workitems").mock(
         return_value=Response(

@@ -207,21 +207,30 @@ class AzureSource(BaseSource):
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()
             query = self._build_wiql(resume_from)
-            ids = await self._client.wiql(
+            ids, as_of = await self._client.wiql_as_of(
                 query, top=budget.max_items, time_precision=resume_from is not None
             )
+            if as_of is None:
+                raise AdapterError(backend=self.name, message="the WIQL result has no asOf")
+            queried_at = checkpoint_instant(as_of)
+            position = {wid: n for n, wid in enumerate(ids)}
             # A full result means the project has more changes beyond this run's cap.
             more = len(ids) >= budget.max_items
             fetched = 0
+            safe_position, safe_changed = -1, None
             async for batch in self._client.iter_work_items(ids):
                 for wi in batch:
                     await self._upsert_workitem(wi, identity)
                     state.upserted += 1
+                    # Unchanged since the query, its date is still its place in the query order;
+                    # an item edited since then carries a later date than the ones not yet read.
+                    changed = str(wi["fields"].get("System.ChangedDate") or "")
+                    at = position.get(int(wi["id"]), -1)
+                    if changed and at > safe_position and checkpoint_instant(changed) <= queried_at:
+                        safe_position, safe_changed = at, changed
                 fetched += len(batch)
-                changed = [str(w["fields"].get("System.ChangedDate") or "") for w in batch]
-                changed = [c for c in changed if c]
-                if since is None and changed:
-                    await checkpoint.advance(max(changed, key=checkpoint_instant))
+                if since is None and safe_changed is not None:
+                    await checkpoint.advance(safe_changed)
                 budget.spend(len(batch))
                 if budget.exhausted and fetched < len(ids):
                     more = True

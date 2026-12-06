@@ -186,6 +186,21 @@ async def test_wiql_returns_ids() -> None:
         assert ids == [10, 20, 30]
 
 
+async def test_wiql_as_of_returns_the_instant_the_order_was_taken_at() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        c = _opened_client(mock)
+        mock.post("/wit/wiql", name="wiql").mock(
+            return_value=httpx.Response(
+                200, json={"asOf": "2026-12-06T10:00:00.5Z", "workItems": [{"id": 7}]}
+            )
+        )
+        await c.open()
+        assert await c.wiql_as_of("SELECT [System.Id] FROM WorkItems") == (
+            [7],
+            "2026-12-06T10:00:00.5Z",
+        )
+
+
 # ---------------------------------------------------------------------------
 # get_work_items — batches >200 ids into two requests
 # ---------------------------------------------------------------------------

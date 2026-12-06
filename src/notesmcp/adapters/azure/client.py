@@ -207,6 +207,13 @@ class _AzureClient(HttpClientBase):
         ``$top`` and walk the project in ChangedDate order instead. ``time_precision`` makes a
         date-time comparison use the time too; without it Azure compares the day only.
         """
+        ids, _ = await self.wiql_as_of(query, top=top, time_precision=time_precision)
+        return ids
+
+    async def wiql_as_of(
+        self, query: str, *, top: int | None = None, time_precision: bool = False
+    ) -> tuple[list[int], str | None]:
+        """``wiql`` plus the response's ``asOf``: the instant the result order was taken at."""
         params: dict[str, Any] = {}
         if top is not None:
             params["$top"] = top
@@ -221,7 +228,9 @@ class _AzureClient(HttpClientBase):
             params=params or None,
             idempotent=True,  # a query only reads
         )
-        return [int(w["id"]) for w in body.get("workItems", [])]
+        as_of = body.get("asOf")
+        ids = [int(w["id"]) for w in body.get("workItems", [])]
+        return ids, as_of if isinstance(as_of, str) else None
 
     async def get_work_items(self, ids: list[int]) -> list[dict[str, Any]]:
         """Batch-fetch work items by id (chunks of 200, $expand=all), collected into one list."""

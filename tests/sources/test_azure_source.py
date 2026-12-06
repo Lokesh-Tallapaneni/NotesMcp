@@ -64,7 +64,9 @@ async def test_azure_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-            return_value=Response(200, json={"workItems": [{"id": 42}]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(
             return_value=Response(200, json={"value": [_WORK_ITEM]})
@@ -106,7 +108,9 @@ async def test_azure_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-            return_value=Response(200, json={"workItems": [{"id": 42}]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(
             return_value=Response(200, json={"value": [work_item]})
@@ -147,7 +151,9 @@ async def test_azure_sync_extracts_metadata_and_tags(cache: UnifiedCache) -> Non
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-            return_value=Response(200, json={"workItems": [{"id": 42}]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(
             return_value=Response(200, json={"value": [work_item]})
@@ -193,7 +199,9 @@ async def test_azure_sync_skips_empty_tags(cache: UnifiedCache) -> None:
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-            return_value=Response(200, json={"workItems": [{"id": 42}]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(
             return_value=Response(200, json={"value": [work_item]})

@@ -39,7 +39,13 @@ class TestAzureConformance(SourceConformance):
     def upstream(self) -> AbstractContextManager[Any]:
         mock = self._router()
         mock.post(_WIQL).mock(
-            return_value=Response(200, json={"workItems": [{"id": w["id"]} for w in _LISTED]})
+            return_value=Response(
+                200,
+                json={
+                    "asOf": "2099-01-01T00:00:00Z",
+                    "workItems": [{"id": w["id"]} for w in _LISTED],
+                },
+            )
         )
         mock.get(_ITEMS).mock(return_value=Response(200, json={"value": _LISTED}))
         return mock

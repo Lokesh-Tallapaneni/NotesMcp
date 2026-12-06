@@ -65,6 +65,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Azure DevOps sync no longer skips work items when one is edited during a capped run.** The checkpoint now advances only to the date of the last work item, in query order, that is unchanged since the query's `asOf`; it used to take the newest current date of a batch, which an edit during the run pushed past the items not yet read.
 - **GitHub sync no longer skips an issue when another one changes during the sync.** Issue pages are now read by `updated_at` (each request asks `since` the last one seen) instead of by page number, which shifted when an issue moved to the end and hid the issue behind it past the checkpoint.
 - A remote source whose saved credentials fail to build at startup (for example an invalid S3 region) no longer stops the server: it shows as needing setup with the error as its last error, and the other sources start. Only the local source failing stops startup.
 - A startup with a configuration error (an unknown source name, or both `NOTESMCP_SOURCES` and `NOTESMCP_STORAGE_BACKEND` set) now exits with the error instead of hanging: source names are checked before the database is opened, and a failure after it opens closes it.
