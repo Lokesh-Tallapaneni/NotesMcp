@@ -183,7 +183,7 @@ class ItemQueryRequest(BaseModel):
 
 
 # The MCP-visible action-dispatched handlers (bulk_apply, manage_project,
-# manage_dependency, manage_label) stay on individual `Body(embed=True)`
+# manage_dependency, manage_tag, manage_link) stay on individual `Body(embed=True)`
 # params — the MCP wire format is flat top-level arguments, and a single
 # BaseModel body would force callers to nest under `body: {...}`. Their
 # `action` params are typed as ``Literal[…]`` directly on the handler

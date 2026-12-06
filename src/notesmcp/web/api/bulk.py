@@ -28,7 +28,7 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
 # MCP `tools/call` arguments look like on the wire, and a single BaseModel
 # body would force callers to nest under `body: {...}`. Same split rule
 # for the other MCP-visible consolidated verbs (manage_project /
-# manage_dependency / manage_label): action typed as Literal for the
+# manage_dependency / manage_tag / manage_link): action typed as Literal for the
 # 422-before-dispatch win, but arguments stay flat.
 
 

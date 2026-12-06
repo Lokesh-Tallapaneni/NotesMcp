@@ -37,8 +37,9 @@ from notesmcp.web.schemas import (
 )
 from notesmcp.web.serialization import (
     serialize_agent_context,
-    serialize_item,
+    serialize_buckets,
     serialize_item_rows,
+    serialize_rows,
 )
 
 router = APIRouter(prefix="/queries", tags=["queries"])
@@ -58,12 +59,18 @@ async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResp
     """Return today's overdue / due / waking / recently-done buckets."""
     buckets = await svc.today()
     cap = MAX_LIMIT
+    rows = await serialize_buckets(
+        svc,
+        {
+            "overdue": buckets.overdue[:cap],
+            "due_today": buckets.due_today[:cap],
+            "snoozed_waking_today": buckets.snoozed_waking_today[:cap],
+            "recently_done": buckets.recently_done[:cap],
+            "planned_today": buckets.planned_today[:cap],
+        },
+    )
     return TodayResponse(
-        overdue=[serialize_item(i) for i in buckets.overdue[:cap]],
-        due_today=[serialize_item(i) for i in buckets.due_today[:cap]],
-        snoozed_waking_today=[serialize_item(i) for i in buckets.snoozed_waking_today[:cap]],
-        recently_done=[serialize_item(i) for i in buckets.recently_done[:cap]],
-        planned_today=[serialize_item(i) for i in buckets.planned_today[:cap]],
+        **rows,
         truncated={
             "overdue": len(buckets.overdue) > cap,
             "due_today": len(buckets.due_today) > cap,
@@ -107,10 +114,9 @@ async def review(
         "stale": b.stale,
     }
     totals = b.totals or {name: len(items) for name, items in buckets.items()}
-    shown = {
-        name: [serialize_item(i, compact=compact) for i in items[:cap]]
-        for name, items in buckets.items()
-    }
+    shown = await serialize_buckets(
+        svc, {name: items[:cap] for name, items in buckets.items()}, compact
+    )
     return ReviewResponse(
         **shown,
         truncated={name: totals[name] > len(shown[name]) for name in buckets},
@@ -280,7 +286,7 @@ async def import_remote(
     require_scope("write")  # before the source lookup, so a read key learns nothing about sources
     require_source(svc, source, enabled=True)
     item_id = await svc.import_remote(source, external_id)
-    return serialize_item((await svc.get_item(as_item_id(item_id))).item)
+    return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
 
 
 @router.get(
@@ -301,7 +307,7 @@ async def agent_context(
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
     ctx = await svc.agent_context(limit=None if limit is None else clip_limit(limit))
-    return serialize_agent_context(ctx, compact=compact)
+    return await serialize_agent_context(svc, ctx, compact=compact)
 
 
 __all__ = ["router"]

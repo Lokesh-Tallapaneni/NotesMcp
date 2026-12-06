@@ -55,18 +55,6 @@ def serialize_project(p: Project) -> ProjectResponse:
 COMPACT_BODY_CHARS = 280
 
 
-def serialize_items_page(items: Sequence[Item], *, offset: int, limit: int) -> ItemsListResponse:
-    """One offset page of an already-loaded list, with the exact total and next offset."""
-    window = items[offset : offset + limit]
-    truncated = len(items) > offset + limit
-    return ItemsListResponse(
-        items=[serialize_item(i) for i in window],
-        truncated=truncated,
-        total=len(items),
-        next_offset=(offset + len(window)) if truncated else None,
-    )
-
-
 def serialize_item(
     item: Item,
     *,
@@ -121,6 +109,20 @@ async def serialize_rows(
         serialize_item(i, compact=compact, tag_names=names, pinned_at=pinned.get(str(i.id)))
         for i in items
     ]
+
+
+async def serialize_buckets(
+    svc: WriteService, buckets: Mapping[str, Sequence[Item]], compact: bool = False
+) -> dict[str, list[ItemResponse]]:
+    """Several named item lists with their tag names and pins, read once for all of them."""
+    flat = [item for bucket in buckets.values() for item in bucket]
+    rows = await serialize_rows(svc, flat, compact) if flat else []
+    out: dict[str, list[ItemResponse]] = {}
+    start = 0
+    for name, bucket in buckets.items():
+        out[name] = rows[start : start + len(bucket)]
+        start += len(bucket)
+    return out
 
 
 async def serialize_item_rows(
@@ -185,19 +187,25 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
     )
 
 
-def serialize_agent_context(ctx: AgentContext, *, compact: bool = False) -> AgentContextResponse:
-    def items(bucket: tuple[Item, ...]) -> list[ItemResponse]:
-        return [serialize_item(i, compact=compact) for i in bucket]
-
+async def serialize_agent_context(
+    svc: WriteService, ctx: AgentContext, *, compact: bool = False
+) -> AgentContextResponse:
+    rows = await serialize_buckets(
+        svc,
+        {
+            "overdue": ctx.overdue,
+            "due_today": ctx.due_today,
+            "snoozed_waking_today": ctx.snoozed_waking_today,
+            "recently_done": ctx.recently_done,
+            "inbox": ctx.inbox,
+            "assigned_to_me": ctx.assigned_to_me,
+            "stale": ctx.stale,
+        },
+        compact,
+    )
     return AgentContextResponse(
         generated_at=ctx.generated_at,
-        overdue=items(ctx.overdue),
-        due_today=items(ctx.due_today),
-        snoozed_waking_today=items(ctx.snoozed_waking_today),
-        recently_done=items(ctx.recently_done),
-        inbox=items(ctx.inbox),
-        assigned_to_me=items(ctx.assigned_to_me),
-        stale=items(ctx.stale),
+        **rows,
         sources=[serialize_source_card(c) for c in ctx.sources],
         counts=AgentContextCountsResponse(
             overdue=ctx.counts.overdue,
@@ -291,6 +299,7 @@ def serialize_relationships(rels: ItemRelationships, *, now: datetime) -> Relati
 
 __all__ = [
     "serialize_agent_context",
+    "serialize_buckets",
     "serialize_bulk_result",
     "serialize_item",
     "serialize_item_rows",

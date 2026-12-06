@@ -1,8 +1,8 @@
 """Agent-to-agent messaging operations.
 
-Six tools dual-exposed as REST routes (``/api/v1/agents/...``) and MCP tools:
-``agent_register``, ``agent_send``, ``agent_recv``, ``agent_ack``,
-``agent_list_agents``, ``agent_list_messages``.
+Nine tools dual-exposed as REST routes (``/api/v1/agents/...``) and MCP tools:
+``agent_register``, ``agent_whoami``, ``agent_send``, ``agent_broadcast``, ``agent_recv``,
+``agent_ack``, ``agent_drain_inbox``, ``agent_list_agents``, ``agent_list_messages``.
 
 Identity binding: the caller's identity (``from_prefix``) is the API-key
 prefix stamped on ``request.state.api_key_prefix`` by ``build_api_key_gate``.
