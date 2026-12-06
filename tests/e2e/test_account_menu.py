@@ -72,7 +72,7 @@ def _sign_out_from(server: Server, path: str) -> str:
     return url
 
 
-@pytest.mark.parametrize("path", ["/settings", "/settings?tab=sources", "/projects", "/tags", "/activity"])
+@pytest.mark.parametrize("path", ["/settings", "/settings?tab=sources", "/sources", "/projects", "/tags", "/activity"])
 async def test_sign_out_works_on_pages_with_their_own_forms(unlocked: Server, path: str) -> None:
     url = await asyncio.to_thread(_in_browser_thread, lambda: _sign_out_from(unlocked, path))
     assert url.endswith("/settings/login?signed_out=1")
