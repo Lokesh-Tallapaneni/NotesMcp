@@ -11,8 +11,8 @@ SRC = Path(notesmcp.__file__).resolve().parent
 # Todoist's own API also lives under /api/v1; the two text blocks describe routes to agents.
 ALLOWED = {
     "core/paths.py",
-    "adapters/todoist/client.py",
-    "sources/todoist.py",
+    "sources/todoist/client.py",
+    "sources/todoist/source.py",
     "agents/mcp_instructions.py",
     "web/api/agents.py",
 }

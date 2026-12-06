@@ -12,12 +12,6 @@ ALLOWED = (
     "notesmcp.credentials.schema",
     "notesmcp.providers",
 )
-# Type-only names the from_credentials signatures still use; M3's ProviderContext removes them.
-TYPE_ONLY = {
-    ("contract.py", "notesmcp.cache.unified"),
-    ("contract.py", "notesmcp.config"),
-    ("kit.py", "notesmcp.cache.unified"),
-}
 
 
 def _imports(tree: ast.Module) -> list[tuple[str, bool]]:
@@ -43,19 +37,16 @@ def _imports(tree: ast.Module) -> list[tuple[str, bool]]:
 
 
 def test_the_sdk_imports_nothing_a_provider_may_not() -> None:
-    wrong, type_only = [], set()
-    for path in sorted(SDK.glob("*.py")):
-        for module, is_type_only in _imports(ast.parse(path.read_text(encoding="utf-8"))):
-            if module == "notesmcp" or module.startswith(tuple(a + "." for a in ALLOWED)):
-                continue
-            if module in ALLOWED:
-                continue
-            if is_type_only:
-                type_only.add((path.name, module))
-            else:
-                wrong.append(f"{path.name}: {module}")
+    # Type-only imports count too: a provider reading the SDK's types must not need the cache.
+    wrong = [
+        f"{path.name}: {module}"
+        for path in sorted(SDK.glob("*.py"))
+        for module, _type_only in _imports(ast.parse(path.read_text(encoding="utf-8")))
+        if module != "notesmcp"
+        and module not in ALLOWED
+        and not module.startswith(tuple(a + "." for a in ALLOWED))
+    ]
     assert wrong == []
-    assert type_only == TYPE_ONLY, "update TYPE_ONLY: it may only shrink"
 
 
 def test_the_guard_sees_imports_under_type_checking_apart() -> None:

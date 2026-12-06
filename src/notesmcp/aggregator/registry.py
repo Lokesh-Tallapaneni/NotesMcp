@@ -1,9 +1,9 @@
 """Source registry — name → SourceProvider, backed by the unified registry.
 
-Source classes are listed in ``notesmcp.sources._registry``.
-``build_sources`` looks the name up there, resolves its credentials
-via the CredentialStore (env-wins), and constructs the source through its
-``from_credentials`` classmethod. Sources whose required credentials are missing
+Provider classes come from ``notesmcp.registry`` (one folder per provider under
+``notesmcp.sources``). ``build_sources`` resolves a provider's credentials via the
+CredentialStore (env-wins), builds its ``ProviderContext`` and constructs it through its
+``from_context`` classmethod. Sources whose required credentials are missing
 register as ``UnconfiguredSource`` stubs so the UI can render a "needs
 configuration" card; the real instance is swapped in by ``rebuild_source()``
 once credentials land. A remote source whose saved credentials fail to build is a stub
@@ -64,12 +64,8 @@ async def build_provider(
     clock: Clock = utc_now,
 ) -> SourceProvider:
     """Construct provider ``name`` from its context."""
-    if hasattr(cls, "from_context"):
-        ctx = provider_context(name, cls, cache=cache, settings=settings, creds=creds, clock=clock)
-        built: SourceProvider = await cls.from_context(ctx)
-        return built
-    # Providers not yet moved to a context (M3 step 1, one per commit).
-    return await cls.from_credentials(cache=cache, creds=creds, settings=settings)
+    ctx = provider_context(name, cls, cache=cache, settings=settings, creds=creds, clock=clock)
+    return await cls.from_context(ctx)
 
 
 async def build_sources(

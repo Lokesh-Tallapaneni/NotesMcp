@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
@@ -25,7 +24,7 @@ from tests.registry.fake_provider.client import BASE_URL, AcmeClient
 from tests.registry.fake_provider.spec import ACME_SPEC, NAME
 
 if TYPE_CHECKING:
-    from notesmcp.config import Settings
+    from notesmcp.providers.context import ProviderContext
 
 logger = logging.getLogger(__name__)
 
@@ -42,18 +41,16 @@ class AcmeSource(BaseSource):
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = ACME_SPEC.credentials
 
-    def __init__(self, *, cache: UnifiedCache, token: str, user: str) -> None:
-        self._store = cache.get_source_store(self.name)
-        self._user = user
-        self._client = AcmeClient(token=token)
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
+        self._user = ctx.cred("user")
+        self._client = AcmeClient(token=ctx.cred("token"))
         self._opened = False
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> AcmeSource:
-        cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        return cls(cache=cache, token=creds["token"] or "", user=creds["user"] or "")
+    async def from_context(cls, ctx: ProviderContext) -> AcmeSource:
+        cls.CREDENTIAL_SCHEMA.validate_required(ctx.creds)
+        return cls(ctx)
 
     @property
     def identity(self) -> str:

@@ -167,12 +167,12 @@ async def test_the_local_source_failing_to_build_still_stops_startup(tmp_path: P
     cache, store, settings = await _setup(tmp_path)
     from notesmcp.sources.local.source import LocalSource
 
-    async def broken(**kwargs: object) -> None:
+    async def broken(*args: object) -> None:
         raise ConfigError("local store unreadable")
 
     try:
         with (
-            patch.object(LocalSource, "from_credentials", broken),
+            patch.object(LocalSource, "from_context", broken),
             pytest.raises(ConfigError, match="unreadable"),
         ):
             await build_sources(

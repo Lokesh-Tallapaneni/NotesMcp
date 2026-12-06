@@ -1,4 +1,4 @@
-"""Every source builds through ``from_credentials(cache=, creds=, settings=)``, shared Settings."""
+"""Every provider builds through ``from_context(ctx)`` from the shared Settings, left unchanged."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import SecretStr
 
+from notesmcp.aggregator.registry import build_provider
 from notesmcp.aggregator.sync import safe_close
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -59,19 +59,17 @@ def _settings_calls(path: Path) -> list[int]:
 
 def test_no_source_constructs_settings_itself() -> None:
     found = {
-        f"{path.name}:{line}"
-        for path in sorted(SOURCES_DIR.glob("*.py"))
+        f"{path.relative_to(SOURCES_DIR).as_posix()}:{line}"
+        for path in sorted(SOURCES_DIR.rglob("*.py"))
         for line in _settings_calls(path)
     }
     assert not found
 
 
 @pytest.mark.parametrize("name", lookup.names())
-def test_every_provider_takes_cache_creds_and_settings(name: str) -> None:
+def test_every_provider_takes_only_its_context(name: str) -> None:
     cls: Any = lookup.load_source_class(name)
-    params = inspect.signature(cls.from_credentials).parameters
-    assert list(params) == ["cache", "creds", "settings"]
-    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in params.values())
+    assert list(inspect.signature(cls.from_context).parameters) == ["ctx"]
 
 
 @pytest.mark.parametrize("name", sorted(_CREDS))
@@ -85,38 +83,40 @@ async def test_the_shared_settings_reach_the_source_and_stay_unchanged(
     await cache.open()
     try:
         cls: Any = lookup.load_source_class(name)
-        source = await cls.from_credentials(cache=cache, creds=_CREDS[name], settings=shared)
+        source: Any = await build_provider(
+            name, cls, cache=cache, settings=shared, creds=_CREDS[name]
+        )
         assert shared.model_dump() == before
         if family == "blob":
-            assert source._store._timeout.read == 7.5
+            assert source._blob._timeout.read == 7.5
         else:
-            assert source._settings.model_dump()[f"{family}_request_timeout"] == 7.5
+            assert source._settings.request_timeout == 7.5
         await safe_close(source)
     finally:
         await cache.close()
 
 
 @pytest.mark.parametrize(
-    ("name", "field", "key"),
+    ("name", "attribute", "key"),
     [
-        ("github", "github_token", "token"),
-        ("github", "github_owners", "owners"),
-        ("notion", "notion_database_id", "database_id"),
-        ("azure", "azure_upn", "upn"),
-        ("todoist", "todoist_user_id", "user_id"),
+        ("github", "_token", "token"),
+        ("github", "_owners_raw", "owners"),
+        ("notion", "_database_id", "database_id"),
+        ("azure", "_upn", "upn"),
+        ("todoist", "_user_id", "user_id"),
     ],
 )
-async def test_credentials_land_on_the_sources_settings(
-    tmp_path: Path, name: str, field: str, key: str
+async def test_credentials_reach_the_source(
+    tmp_path: Path, name: str, attribute: str, key: str
 ) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     try:
         cls: Any = lookup.load_source_class(name)
-        source = await cls.from_credentials(cache=cache, creds=_CREDS[name], settings=Settings())
-        value = getattr(source._settings, field)
-        shown = value.get_secret_value() if isinstance(value, SecretStr) else value
-        assert shown == _CREDS[name][key]
+        source: Any = await build_provider(
+            name, cls, cache=cache, settings=Settings(), creds=_CREDS[name]
+        )
+        assert getattr(source, attribute) == _CREDS[name][key]
         await safe_close(source)
     finally:
         await cache.close()

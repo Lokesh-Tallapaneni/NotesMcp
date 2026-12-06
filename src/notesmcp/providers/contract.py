@@ -26,8 +26,7 @@ from notesmcp.registry import lookup
 from notesmcp.registry.spec import Capability
 
 if TYPE_CHECKING:
-    from notesmcp.cache.unified import UnifiedCache
-    from notesmcp.config import Settings
+    from notesmcp.providers.context import ProviderContext
 
 # "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
 SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "not_configured"]
@@ -86,9 +85,9 @@ class SourceProvider(Protocol):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema]
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> SourceProvider: ...
+    async def from_context(cls, ctx: ProviderContext) -> SourceProvider:
+        """Build the provider from what it is given; required credentials are checked here."""
+        ...
 
     @property
     def identity(self) -> str:

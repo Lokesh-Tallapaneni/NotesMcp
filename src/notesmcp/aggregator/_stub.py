@@ -13,7 +13,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
@@ -24,7 +23,7 @@ from notesmcp.registry.spec import CAPABILITY_VERBS
 ABSENT_ON_STUB = frozenset({"list_comments", "search_remote", "import_remote"})
 
 if TYPE_CHECKING:
-    from notesmcp.config import Settings
+    from notesmcp.providers.context import ProviderContext
 
 # Class-level placeholder so the Protocol's CREDENTIAL_SCHEMA: ClassVar slot is
 # satisfied for static analysis. Each instance overrides it with the real
@@ -47,12 +46,9 @@ class UnconfiguredSource:
         self.CREDENTIAL_SCHEMA = schema  # type: ignore[misc]
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> UnconfiguredSource:
-        # Stubs are constructed directly with their schema; never reached in
-        # practice but satisfies the SourceProvider Protocol surface.
-        raise NotConfiguredError("unknown")
+    async def from_context(cls, ctx: ProviderContext) -> UnconfiguredSource:
+        # Stubs are constructed directly with their schema; this only completes the Protocol.
+        raise NotConfiguredError(ctx.name)
 
     @property
     def identity(self) -> str:

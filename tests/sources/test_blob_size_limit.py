@@ -66,7 +66,7 @@ async def test_a_document_at_the_limit_is_still_read(
 ) -> None:
     store = FakeBlobStore(_payload([_item_row(id="A")]))
     size = len(await store.download() or b"")
-    monkeypatch.setattr("notesmcp.sources.blob.MAX_BLOB_BYTES", size)
+    monkeypatch.setattr("notesmcp.sources.blob.source.MAX_BLOB_BYTES", size)
     result = await BlobSource(source_context(cache, "dropbox"), store).sync(
         since=None, identity=None
     )

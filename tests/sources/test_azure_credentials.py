@@ -20,7 +20,7 @@ def test_azure_schema_fields() -> None:
 
 
 @pytest.mark.asyncio
-async def test_azure_from_credentials_happy(tmp_path: Path) -> None:
+async def test_azure_from_context_happy(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
@@ -44,7 +44,7 @@ async def test_azure_from_credentials_happy(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_azure_from_credentials_missing_required(tmp_path: Path) -> None:
+async def test_azure_from_context_missing_required(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any
 
@@ -96,7 +97,7 @@ async def test_a_settle_stops_at_the_run_budget_and_the_next_run_finishes_it(
     reads = _TaskReads()
     reads.limit_on_read = 0
     src: TodoistSource = _source(cache)
-    src._settings.sync_max_items_per_run = 2
+    src._settings = dataclasses.replace(src._settings, sync_max_items_per_run=2)
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(side_effect=fake)
         mock.get(url__regex=re.compile(r".*/api/v1/tasks/[^/]+$")).mock(side_effect=reads)

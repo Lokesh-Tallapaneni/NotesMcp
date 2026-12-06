@@ -13,14 +13,15 @@ from typing import Any
 
 import pytest
 
-from notesmcp.config import Settings
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.registry import lookup
 from notesmcp.sources._registry import SourceProviderEntry, all_sources, get_source
+from tests.providers._context import source_context
 
-# Blob classes have no class-level name; from_credentials returns a BlobSource named per backend.
+# Blob classes have no class-level name; each instance takes its name from its context.
 BLOB_FAMILY = frozenset({"dropbox", "s3", "gdrive"})
 ENTRIES = all_sources()
 IDS = [entry.name for entry in ENTRIES]
@@ -66,8 +67,10 @@ def test_importing_the_view_loads_no_provider_module() -> None:
     probe = (
         "import sys\n"
         "import notesmcp.sources._registry\n"
+        # Discovery reads each folder's spec; the folder packages themselves are empty.
         "loaded = [m for m in sys.modules if m.startswith('notesmcp.sources.') "
-        "and m != 'notesmcp.sources._registry']\n"
+        "and m != 'notesmcp.sources._registry' and not m.endswith('.spec') "
+        "and not hasattr(sys.modules[m], '__path__')]\n"
         "print(loaded)\n"
         "sys.exit(1 if loaded else 0)\n"
     )
@@ -107,10 +110,15 @@ def test_blob_class_has_no_class_name(entry: SourceProviderEntry) -> None:
     "entry", [e for e in ENTRIES if e.name in BLOB_FAMILY], ids=lambda e: e.name
 )
 async def test_blob_instance_is_named_after_its_entry(entry: SourceProviderEntry) -> None:
-    source: Any = await entry.cls.from_credentials(
-        settings=Settings(), cache=None, creds=_fake_creds(entry)
-    )
-    assert source.name == entry.name
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    try:
+        source: Any = await entry.cls.from_context(
+            source_context(cache, entry.name, creds=_fake_creds(entry))
+        )
+        assert source.name == entry.name
+    finally:
+        await cache.close()
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=IDS)

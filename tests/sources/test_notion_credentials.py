@@ -17,7 +17,7 @@ def test_notion_schema_fields() -> None:
     assert schema.field("token").kind == "secret"
 
 
-async def test_notion_from_credentials_happy(tmp_path: Path) -> None:
+async def test_notion_from_context_happy(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
@@ -35,7 +35,7 @@ async def test_notion_from_credentials_happy(tmp_path: Path) -> None:
         await cache.close()
 
 
-async def test_notion_from_credentials_missing_required(tmp_path: Path) -> None:
+async def test_notion_from_context_missing_required(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()

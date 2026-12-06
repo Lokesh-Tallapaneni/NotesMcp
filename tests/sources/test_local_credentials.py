@@ -16,7 +16,7 @@ def test_local_has_empty_schema() -> None:
 
 
 @pytest.mark.asyncio
-async def test_local_from_credentials(tmp_path: Path) -> None:
+async def test_local_from_context(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()

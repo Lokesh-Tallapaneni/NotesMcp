@@ -1,21 +1,11 @@
 {
-  "notesmcp.adapters._http_base.RateLimitedError": {
+  "notesmcp.adapters.http_base.RateLimitedError": {
     "status": 503,
     "body": {
       "code": "adapter_error",
       "message": "[github] rate limit spent",
       "details": {
         "backend": "github"
-      }
-    }
-  },
-  "notesmcp.adapters.todoist.client.SyncTokenRejected": {
-    "status": 503,
-    "body": {
-      "code": "adapter_error",
-      "message": "[todoist] todoist rejected the stored sync token",
-      "details": {
-        "backend": "todoist"
       }
     }
   },
@@ -370,6 +360,16 @@
       "message": "body exceeds 5 bytes",
       "details": {
         "limit": 5
+      }
+    }
+  },
+  "notesmcp.sources.todoist.client.SyncTokenRejected": {
+    "status": 503,
+    "body": {
+      "code": "adapter_error",
+      "message": "[todoist] todoist rejected the stored sync token",
+      "details": {
+        "backend": "todoist"
       }
     }
   }
