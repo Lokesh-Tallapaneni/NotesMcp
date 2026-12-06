@@ -4,7 +4,7 @@ Call ``configure_logging()`` **once, from the process entry point**
 (``notesmcp.entrypoint:main`` for the CLI, tests via a fixture). Library
 code — everything under ``notesmcp.adapters``, ``notesmcp.aggregator``,
 ``notesmcp.cache``, ``notesmcp.core``, ``notesmcp.sources``,
-``notesmcp.web``, ``notesmcp.mcp_server`` — must NOT call this. Library
+``notesmcp.web`` — must NOT call this. Library
 modules just emit via ``logging.getLogger(__name__)`` and let whoever
 booted the process decide where records go.
 

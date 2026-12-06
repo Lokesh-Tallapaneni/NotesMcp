@@ -5,7 +5,7 @@ Every tool's schema and description is loaded into every agent session, so the f
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
 * ``full``   every tool (default, unchanged).
-* ``core``   the 26 tools an agent uses day to day, including every tool the server
+* ``core``   the 20 tools an agent uses day to day, including every tool the server
              instructions name (so the primer never points at an unpublished tool).
 * ``search`` three discovery tools (``search_tools`` / ``describe_tools`` / ``run_tools``) and
              nothing else; the agent looks up the rest on demand.
@@ -22,9 +22,9 @@ from veloce import JSONResponse, Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
 from veloce.contrib.mcp.plan_bridge import build_input_schema
 
-from notesmcp.agents.ulid import new_ulid
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
+from notesmcp.core.ulid import new_ulid
 from notesmcp.security.api_keys import verify
 from notesmcp.security.errors import SecurityError
 from notesmcp.security.scope import Actor, acting_as

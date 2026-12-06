@@ -452,7 +452,7 @@ def test_ulid_burst_strictly_increasing() -> None:
     """1,000 back-to-back ids must be strictly increasing (cursor safety)."""
     from itertools import pairwise
 
-    from notesmcp.agents.ulid import new_ulid
+    from notesmcp.core.ulid import new_ulid
 
     ids = [new_ulid() for _ in range(1_000)]
     assert all(a < b for a, b in pairwise(ids)), (

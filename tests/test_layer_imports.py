@@ -77,8 +77,7 @@ def _private_imports(root: Path) -> set[str]:
 SERVICES_DENY = ["notesmcp.web", "veloce", "starlette"]
 WEB_DENY = ["notesmcp.cache", "notesmcp.adapters"]
 CORE_DENY = [
-    f"notesmcp.{p}"
-    for p in ("services", "web", "adapters", "aggregator", "sources", "cache", "mcp_server")
+    f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")
 ]
 
 

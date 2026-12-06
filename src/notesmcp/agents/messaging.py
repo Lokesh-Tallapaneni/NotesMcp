@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from notesmcp.agents.ulid import new_ulid
 from notesmcp.core import limits
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.core.ulid import new_ulid
 from notesmcp.security.scope import requires_scope
 
 if TYPE_CHECKING:
