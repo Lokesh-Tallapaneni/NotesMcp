@@ -83,7 +83,7 @@ class GitHubSource(BaseSource):
         )
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
-        self._projects = ProjectIdCache(cache=cache, source="github")
+        self._projects = ProjectIdCache(cache=cache, source=GITHUB_SPEC.name)
         self._owner_kinds: dict[str, str] = {}
         self._synced_repos: list[str] = []
         self._failed_repos: dict[str, str] = {}
@@ -140,7 +140,7 @@ class GitHubSource(BaseSource):
                     state.upserted += count
                     cut_by_budget = cut_by_budget or more
             if failed and not synced and not cut_by_budget:
-                raise AdapterError(backend="github", message=_failure_summary(failed))
+                raise AdapterError(backend=GITHUB_SPEC.name, message=_failure_summary(failed))
             state.partial = cut_by_budget or bool(failed)
             if not state.partial:
                 state.deleted += await self._remove_unconfigured_items()
@@ -158,7 +158,7 @@ class GitHubSource(BaseSource):
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        items_cached = await self._cache.count_items(source="github")
+        items_cached = await self._cache.count_items(source=GITHUB_SPEC.name)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -175,7 +175,7 @@ class GitHubSource(BaseSource):
 
     async def backend_info(self) -> dict[str, object]:
         return {
-            "backend": "github",
+            "backend": GITHUB_SPEC.name,
             "identity": {"login": self._login},
             "is_remote": True,
             "repos_synced": list(self._synced_repos),
@@ -288,7 +288,9 @@ class GitHubSource(BaseSource):
         external_id = f"{full_name}#{number}"
         action = payload.get("action") if isinstance(payload.get("action"), str) else "<unknown>"
         if event == "issues" and action in _GONE_ACTIONS:
-            await remove_reported_deleted(self._cache, source="github", external_ids=[external_id])
+            await remove_reported_deleted(
+                self._cache, source=GITHUB_SPEC.name, external_ids=[external_id]
+            )
             return WebhookResult(
                 accepted=True,
                 triggered_sync=False,
@@ -471,7 +473,7 @@ class GitHubSource(BaseSource):
                 what=f"owner lookup for {owner}",
                 status_map={
                     404: AdapterError(
-                        backend="github",
+                        backend=GITHUB_SPEC.name,
                         message=f"owner {owner} not found or not visible to this token",
                     )
                 },
@@ -484,7 +486,7 @@ class GitHubSource(BaseSource):
     async def _remove_unconfigured_items(self) -> int:
         """Drop cached issues of repositories no longer under a configured owner or repository."""
         rows = await self._cache.find_item_rows(
-            source="github", include_archived=True, include_snoozed=True, limit=NO_LIMIT
+            source=GITHUB_SPEC.name, include_archived=True, include_snoozed=True, limit=NO_LIMIT
         )
         stale = {
             str(r["external_id"])
@@ -493,7 +495,9 @@ class GitHubSource(BaseSource):
             and "#" in str(r["external_id"])
             and not self._repo_is_configured(str(r["external_id"]).rsplit("#", 1)[0])
         }
-        return await remove_reported_deleted(self._cache, source="github", external_ids=stale)
+        return await remove_reported_deleted(
+            self._cache, source=GITHUB_SPEC.name, external_ids=stale
+        )
 
     async def _listing_due(self) -> bool:
         """Whether the last full listing is old enough; the first run only starts the clock."""
@@ -527,7 +531,7 @@ class GitHubSource(BaseSource):
         await self._cache.set_sync_checkpoint(_LISTED_AT_KEY, self._clock().isoformat())
         synced = set(repos)
         rows = await self._cache.find_item_rows(
-            source="github", include_archived=True, include_snoozed=True, limit=NO_LIMIT
+            source=GITHUB_SPEC.name, include_archived=True, include_snoozed=True, limit=NO_LIMIT
         )
         gone = set()
         for row in rows:
@@ -537,7 +541,9 @@ class GitHubSource(BaseSource):
                 continue  # unconfigured repositories are removed by their own rule
             if repo_full not in synced or external_id not in listed:
                 gone.add(external_id)
-        return await remove_reported_deleted(self._cache, source="github", external_ids=gone)
+        return await remove_reported_deleted(
+            self._cache, source=GITHUB_SPEC.name, external_ids=gone
+        )
 
     async def _sync_repo(
         self,
@@ -555,7 +561,7 @@ class GitHubSource(BaseSource):
         """
         owner, repo = repo_full.split("/", 1)
         path = f"/repos/{owner}/{repo}/issues"
-        checkpoint = Checkpoint.for_source(self._cache, "github", repo_full)
+        checkpoint = Checkpoint.for_source(self._cache, GITHUB_SPEC.name, repo_full)
         resume_from = since.isoformat() if since is not None else await checkpoint.get()
         cursor = resume_from
         page_no = 1
@@ -619,7 +625,7 @@ class GitHubSource(BaseSource):
         repo_full = repo_full or _repo_full_from_html_url(str(issue.get("html_url") or ""))
         if not repo_full:
             raise AdapterError(
-                backend="github",
+                backend=GITHUB_SPEC.name,
                 message="cannot derive owner/repo for issue upsert",
             )
         external_id = f"{repo_full}#{issue['number']}"
@@ -637,7 +643,9 @@ class GitHubSource(BaseSource):
         external_id: str,
         refs: RelationRefs,
     ) -> None:
-        item_id = await resolve_or_mint(self._cache, source="github", external_id=external_id)
+        item_id = await resolve_or_mint(
+            self._cache, source=GITHUB_SPEC.name, external_id=external_id
+        )
         assignees = issue.get("assignees") or []
         assigned = is_assigned_to_me(identity, [a.get("login") for a in assignees])
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
@@ -645,7 +653,7 @@ class GitHubSource(BaseSource):
         done = issue.get("state") == "closed"
         item_id = await self._cache.upsert_item(
             id=item_id,
-            source="github",
+            source=GITHUB_SPEC.name,
             external_id=external_id,
             external_url=str(issue["html_url"]),
             title=str(issue["title"]),
@@ -660,14 +668,16 @@ class GitHubSource(BaseSource):
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_issue_labels(item_id, issue.get("labels") or [])
-        await apply_relations(self._cache, source="github", item_id=item_id, refs=refs)
+        await apply_relations(self._cache, source=GITHUB_SPEC.name, item_id=item_id, refs=refs)
 
     async def _done_at(self, issue: dict[str, Any], external_id: str) -> datetime | None:
         """GitHub's ``closed_at``; without one, the completion time already stored is kept."""
         closed_at = parse_iso(issue.get("closed_at"))
         if closed_at is not None:
             return closed_at
-        row = await self._cache.get_item_by_external(source="github", external_id=external_id)
+        row = await self._cache.get_item_by_external(
+            source=GITHUB_SPEC.name, external_id=external_id
+        )
         return parse_iso(row.get("done_at")) if row else None
 
     async def list_comments(
@@ -714,7 +724,7 @@ class GitHubSource(BaseSource):
             status_map={404: NotFoundError(f"github issue not found: {owner}/{repo}#{number}")},
         )
         if not isinstance(body, list):
-            raise AdapterError(backend="github", message="comments: expected a list")
+            raise AdapterError(backend=GITHUB_SPEC.name, message="comments: expected a list")
         last = parse_qs(urlsplit(resp.links.get("last", {}).get("url", "")).query).get("page")
         last_page = int(last[0]) if last and last[0].isdigit() else page
         return [c for c in body if isinstance(c, dict)], last_page
@@ -744,7 +754,7 @@ class GitHubSource(BaseSource):
             repo_full = str(item.get("repository_url", "")).split("/repos/", 1)[-1]
             hits.append(
                 RemoteHit(
-                    source="github",
+                    source=GITHUB_SPEC.name,
                     external_id=f"{repo_full}#{item['number']}",
                     title=str(item.get("title") or ""),
                     url=str(item["html_url"]) if item.get("html_url") else None,
@@ -775,7 +785,7 @@ class GitHubSource(BaseSource):
             status_map={404: NotFoundError(f"github issue not found: {external_id}")},
         )
         if not isinstance(issue, dict):
-            raise AdapterError(backend="github", message="issue fetch: expected an object")
+            raise AdapterError(backend=GITHUB_SPEC.name, message="issue fetch: expected an object")
         if issue.get("pull_request") is not None:
             raise ValidationError(
                 field="external_id",
@@ -784,9 +794,13 @@ class GitHubSource(BaseSource):
         await self._upsert_issue(
             issue, self._login or None, repo_full=repo_full, with_dependencies=True
         )
-        row = await self._cache.get_item_by_external(source="github", external_id=external_id)
+        row = await self._cache.get_item_by_external(
+            source=GITHUB_SPEC.name, external_id=external_id
+        )
         if row is None:
-            raise AdapterError(backend="github", message=f"issue {external_id} was not stored")
+            raise AdapterError(
+                backend=GITHUB_SPEC.name, message=f"issue {external_id} was not stored"
+            )
         return str(row["id"])
 
     async def _issue_relations(
@@ -907,7 +921,9 @@ def _require_2xx(resp: httpx.Response, what: str) -> None:
     if not 200 <= resp.status_code < 300:
         location = resp.headers.get("Location")
         moved = f" (moved to {location})" if location and 300 <= resp.status_code < 400 else ""
-        raise AdapterError(backend="github", message=f"{what} failed: {resp.status_code}{moved}")
+        raise AdapterError(
+            backend=GITHUB_SPEC.name, message=f"{what} failed: {resp.status_code}{moved}"
+        )
 
 
 _PARENT_URL = re.compile(r"/repos/([^/]+/[^/]+)/issues/(\d+)$")
@@ -953,14 +969,14 @@ def _parse_owner_repo(external_url: str | None) -> tuple[str, str]:
     """
     if not external_url:
         raise AdapterError(
-            backend="github",
+            backend=GITHUB_SPEC.name,
             message="cannot resolve issue: external_url missing",
         )
     # Expect: https://github.com/{owner}/{repo}/issues/{n}
     parts = external_url.rstrip("/").split("/")
     if len(parts) < 7 or "github.com" not in parts[2]:
         raise AdapterError(
-            backend="github",
+            backend=GITHUB_SPEC.name,
             message=f"unrecognised github URL: {external_url}",
         )
     return parts[3], parts[4]

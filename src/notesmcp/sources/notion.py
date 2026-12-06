@@ -124,7 +124,7 @@ class NotionSource(BaseSource):
                             "name": str(entry.get("name") or "file"),
                             "size": None,
                             "href": str(url),
-                            "from": "notion",
+                            "from": _BACKEND,
                         }
                     )
         return out

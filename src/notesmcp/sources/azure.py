@@ -147,8 +147,8 @@ class AzureSource(BaseSource):
                 {
                     "name": str(attrs.get("name") or _file_name(url) or "attachment"),
                     "size": _optional_int(attrs.get("resourceSize")),
-                    "href": f"{API_PREFIX}/sources/azure/attachment/{match.group(0).lower()}",
-                    "from": "azure",
+                    "href": f"{API_PREFIX}/sources/{_BACKEND}/attachment/{match.group(0).lower()}",
+                    "from": _BACKEND,
                 }
             )
         return out

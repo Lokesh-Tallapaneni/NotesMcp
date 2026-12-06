@@ -175,7 +175,7 @@ class SyncCollaborator:
     async def kick_stale_syncs(self) -> list[str]:
         """Schedule fire-and-forget syncs for every stale remote source.
 
-        Called from on-access entry points (dashboard render, agent_context).
+        Called on access by ``agent_context``; pages rely on the background timer.
         Non-blocking: returns immediately with the names of sources actually
         scheduled. Throttled per source by `ON_ACCESS_KICK_THROTTLE_SECS`.
         Skips `local`, unconfigured stubs, and sources without credentials.
