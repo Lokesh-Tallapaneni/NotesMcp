@@ -7,7 +7,7 @@ from notesmcp.credentials.crypto import decrypt, derive_key, encrypt
 
 def test_encrypt_prepends_version_byte() -> None:
     ct = encrypt("hello", master_key="k")
-    assert ct[:1] == b"\x01"
+    assert ct[:1] == b"\x02"
 
 
 def test_round_trip_with_version_byte() -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -10,12 +11,29 @@ from notesmcp.core.errors import (
     CredentialsUnreadableError,
     ValidationError,
 )
-from notesmcp.credentials.crypto import decrypt, derive_key_off_loop, encrypt
+from notesmcp.credentials.crypto import (
+    SALT_BYTES,
+    decrypt,
+    derive_key_off_loop,
+    encrypt,
+    new_salt,
+)
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
+
+# One random PBKDF2 salt per install: every row is written with it, so the key is derived once.
+_SALT_KEY = "credential_kdf_salt"
+_V2_PREFIX = b"\x02"
+
+
+def _salt_of(ciphertext: bytes) -> bytes | None:
+    """The salt a v2 ciphertext carries, or None for the legacy formats."""
+    if ciphertext[:1] == _V2_PREFIX and len(ciphertext) > 1 + SALT_BYTES:
+        return bytes(ciphertext[1 : 1 + SALT_BYTES])
+    return None
 
 
 class CredentialStore:
@@ -35,6 +53,7 @@ class CredentialStore:
         # caller A's new key.
         self._rotation_lock = asyncio.Lock()
         self._derived_for: str | None = None
+        self._salt: bytes | None = None
 
     @property
     def is_locked(self) -> bool:
@@ -45,17 +64,50 @@ class CredentialStore:
             raise CredentialsLockedError("master key not configured")
         return self._master_key
 
+    async def _install_salt(self) -> bytes:
+        """This install's salt, created on first use and kept in ``app_settings``."""
+        if self._salt is None:
+            now = datetime.now(UTC).isoformat()
+            async with self._cache.connect() as conn:
+                await conn.execute(
+                    "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                    (_SALT_KEY, base64.b64encode(new_salt()).decode("ascii"), now),
+                )
+                async with conn.execute(
+                    "SELECT value FROM app_settings WHERE key = ?", (_SALT_KEY,)
+                ) as cur:
+                    row = await cur.fetchone()
+            if row is None:
+                raise CredentialsUnreadableError("the credential salt could not be stored")
+            self._salt = base64.b64decode(row[0])
+        return self._salt
+
+    async def _derive_for_rows(self, master_key: str, ciphertexts: list[bytes]) -> None:
+        """Derive, off the event loop, every key these rows need (legacy rows: the v1 key)."""
+        for salt in {_salt_of(ct) for ct in ciphertexts}:
+            await derive_key_off_loop(master_key, salt)
+
     async def _ready_key(self) -> str:
-        """The current key, its PBKDF2 derivation done off the event loop on first use."""
+        """The current key, its PBKDF2 derivations done off the event loop on first use."""
         mk = self._require_key()
         if mk != self._derived_for:
-            await derive_key_off_loop(mk)
+            await derive_key_off_loop(mk, await self._install_salt())
+            async with (
+                self._cache.connect() as conn,
+                conn.execute(
+                    "SELECT value_encrypted FROM credentials "
+                    "WHERE substr(value_encrypted, 1, 1) != ?",
+                    (_V2_PREFIX,),
+                ) as cur,
+            ):
+                legacy = [bytes(r[0]) for r in await cur.fetchall()]
+            await self._derive_for_rows(mk, legacy)
             self._derived_for = mk
         return mk
 
     async def set(self, source: str, key: str, value: str) -> None:
         mk = await self._ready_key()
-        ct = encrypt(value, master_key=mk)
+        ct = encrypt(value, master_key=mk, salt=await self._install_salt())
         now = datetime.now(UTC).isoformat()
         async with self._cache.connect() as conn:
             await conn.execute(
@@ -149,8 +201,7 @@ class CredentialStore:
             conn.execute("SELECT value_encrypted FROM credentials ORDER BY source, key") as cur,
         ):
             ciphertexts = [bytes(row[0]) for row in await cur.fetchall()]
-        if ciphertexts:
-            await derive_key_off_loop(master_key)
+        await self._derive_for_rows(master_key, ciphertexts)
         for ciphertext in ciphertexts:
             try:
                 decrypt(ciphertext, master_key=master_key)
@@ -176,7 +227,9 @@ class CredentialStore:
             raise ValidationError(field="new_key", reason="must be non-empty")
         async with self._rotation_lock:
             old = await self._ready_key()
-            await derive_key_off_loop(new_key)
+            # Rotation also draws a fresh salt, and rewrites legacy rows in the current format.
+            salt = new_salt()
+            await derive_key_off_loop(new_key, salt)
             async with self._cache.transaction() as conn:
                 # ORDER BY pins the per-row update sequence so the rollback
                 # behaviour stays deterministic across SQLite versions and
@@ -187,12 +240,24 @@ class CredentialStore:
                     rows = list(await cur.fetchall())
                 for source, key, ct in rows:
                     plaintext = decrypt(ct, master_key=old)
-                    new_ct = encrypt(plaintext, master_key=new_key)
+                    new_ct = encrypt(plaintext, master_key=new_key, salt=salt)
                     await conn.execute(
                         "UPDATE credentials SET value_encrypted=? WHERE source=? AND key=?",
                         (new_ct, source, key),
                     )
+                await conn.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
+                    "updated_at=excluded.updated_at",
+                    (
+                        _SALT_KEY,
+                        base64.b64encode(salt).decode("ascii"),
+                        datetime.now(UTC).isoformat(),
+                    ),
+                )
             self._master_key = new_key
+            self._salt = salt
+            self._derived_for = new_key
             return len(rows)
 
 

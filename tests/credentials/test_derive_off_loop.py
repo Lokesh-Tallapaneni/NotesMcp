@@ -19,9 +19,10 @@ _SLOW_SECS = 0.3
 
 
 @lru_cache(maxsize=8)
-def _slow_derive(master_key: str) -> bytes:
+def _slow_derive(master_key: str, salt: bytes, iterations: int) -> bytes:
     time.sleep(_SLOW_SECS)
-    return base64.urlsafe_b64encode(hashlib.sha256(master_key.encode()).digest())
+    digest = hashlib.sha256(master_key.encode() + salt + str(iterations).encode()).digest()
+    return base64.urlsafe_b64encode(digest)
 
 
 @pytest.fixture
