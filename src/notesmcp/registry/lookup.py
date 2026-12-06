@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from notesmcp.core.errors import ConfigError
-from notesmcp.registry.discovery import discover
+from notesmcp.registry.discovery import all_specs
 from notesmcp.registry.spec import Capability, ProviderClass, ProviderSpec
 from notesmcp.sources.local.spec import LOCAL_SPEC
 
@@ -49,7 +49,7 @@ def _index(specs: tuple[ProviderSpec, ...]) -> Mapping[str, ProviderSpec]:
     return MappingProxyType({spec.name: spec for spec in specs})
 
 
-_SPECS: Mapping[str, ProviderSpec] = _index(discover())
+_SPECS: Mapping[str, ProviderSpec] = _index(all_specs())
 
 
 def names() -> tuple[str, ...]:
