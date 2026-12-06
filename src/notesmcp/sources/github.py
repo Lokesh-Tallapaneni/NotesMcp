@@ -698,7 +698,8 @@ class GitHubSource(BaseSource):
             issue, self._login or None, repo_full=repo_full, with_dependencies=True
         )
         row = await self._cache.get_item_by_external(source="github", external_id=external_id)
-        assert row is not None
+        if row is None:
+            raise AdapterError(backend="github", message=f"issue {external_id} was not stored")
         return str(row["id"])
 
     async def _issue_relations(

@@ -593,7 +593,8 @@ class AzureSource(BaseSource):
             raise NotFoundError(f"azure work item not found: {external_id}")
         await self._upsert_workitem(items[0], self.identity or None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        assert row is not None
+        if row is None:
+            raise AdapterError(backend=self.name, message=f"work item {external_id} was not stored")
         return str(row["id"])
 
     async def _sync_item_tags(self, item_id: str, system_tags: str) -> None:

@@ -532,7 +532,8 @@ class TodoistSource(BaseSource):
         task = await self._fetch_task(external_id)
         await self._upsert_task(task, self.identity or None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        assert row is not None
+        if row is None:
+            raise AdapterError(backend=self.name, message=f"task {external_id} was not stored")
         return str(row["id"])
 
     async def _sync_task_labels(self, item_id: str, labels: list[Any]) -> None:
