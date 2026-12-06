@@ -90,7 +90,28 @@ def _settings_field(env_var: str) -> str:
 
 def _credential_value(env_var: str, loaded: Any) -> Any:
     """A credential set via the environment or any Settings source (``.env``, ``config.toml``)."""
-    return os.environ.get(env_var) or getattr(loaded, _settings_field(env_var), None)
+    if isinstance(loaded, Settings):
+        return loaded.configured_credential(env_var)
+    return os.environ.get(env_var)
+
+
+def _unflattened_credential_vars(fields: Mapping[str, FieldInfo]) -> tuple[str, ...]:
+    """Credential variables a registered provider declares without a flat Settings field."""
+    return tuple(
+        f.env_var
+        for spec in lookup.specs()
+        for f in spec.credentials.fields
+        if _settings_field(f.env_var) not in fields
+    )
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise ConfigError(f"{path} could not be read as TOML: {e}") from e
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +123,7 @@ class ProviderSettings:
     stale_secs: int
     ratelimit_floor: int
     cache_path: Path
-    # Credential key -> value, for the credential fields that have a flat Settings field.
+    # Credential key -> value set outside the saved store (environment, .env, config.toml).
     credentials: Mapping[str, str | None] = field(repr=False)
 
     @property
@@ -144,13 +165,13 @@ class _ConfigTomlSource(PydanticBaseSettingsSource):
 
     def __call__(self) -> dict[str, Any]:
         path = self._path
-        if not path.is_file():
-            return {}
-        try:
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
-            raise ConfigError(f"{path} could not be read as TOML: {e}") from e
+        data = _read_toml(path)
         fields = self.settings_cls.model_fields
+        # A provider's credentials need no flat field; _ProviderCredentialSource collects them.
+        provider_keys = {_settings_field(v) for v in _unflattened_credential_vars(fields)}
+        for key in provider_keys & set(data):
+            if not isinstance(data.pop(key), str):
+                raise ConfigError(f"{path}: {key} is not valid: Input should be a valid string")
         unknown = sorted(set(data) - set(fields))
         if unknown:
             raise ConfigError(f"{path} has unknown settings: {', '.join(unknown)}")
@@ -162,6 +183,36 @@ class _ConfigTomlSource(PydanticBaseSettingsSource):
                 reason = e.errors(include_input=False)[0]["msg"]
                 raise ConfigError(f"{path}: {name} is not valid: {reason}") from None
         return data
+
+
+class _ProviderCredentialSource(PydanticBaseSettingsSource):
+    """Credentials a provider declares without a flat field, from ``.env`` then ``config.toml``.
+
+    The process environment needs no source here: ``Settings.configured_credential`` reads it live.
+    """
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], dotenv: PydanticBaseSettingsSource, path: Path
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        wanted = _unflattened_credential_vars(self.settings_cls.model_fields)
+        if not wanted:
+            return {}
+        dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
+        toml = _read_toml(self._path)
+        found: dict[str, str] = {}
+        for env_var in wanted:
+            value = dotenv_vars.get(env_var.lower()) or toml.get(_settings_field(env_var))
+            if isinstance(value, str) and value:
+                found[env_var] = value
+        return {"provider_credentials": found} if found else {}
 
 
 class Settings(BaseSettings):
@@ -187,8 +238,24 @@ class Settings(BaseSettings):
             env_settings,
             dotenv_settings,
             _ConfigTomlSource(settings_cls, config_toml_path()),
+            _ProviderCredentialSource(settings_cls, dotenv_settings, config_toml_path()),
             file_secret_settings,
         )
+
+    # Credentials, by NOTESMCP_* variable, of providers that have no flat field (see above).
+    provider_credentials: dict[str, str] = Field(default_factory=dict, exclude=True, repr=False)
+
+    def configured_credential(self, env_var: str) -> str | None:
+        """A credential set outside the saved store: the environment, then ``.env``, then
+        ``config.toml``. The environment is read live, so a variable set after startup counts."""
+        live = os.environ.get(env_var)
+        if live:
+            return live
+        name = _settings_field(env_var)
+        flat = getattr(self, name, None) if name in type(self).model_fields else None
+        if isinstance(flat, str) and flat:
+            return flat
+        return self.provider_credentials.get(env_var) or None
 
     storage_backend: Literal[
         "sqlite",
@@ -345,9 +412,7 @@ class Settings(BaseSettings):
         family = lookup.family(name)
         fields = type(self).model_fields
         credentials = {
-            f.key: getattr(self, _settings_field(f.env_var))
-            for f in spec.credentials.fields
-            if _settings_field(f.env_var) in fields
+            f.key: self.configured_credential(f.env_var) for f in spec.credentials.fields
         }
         # A provider added after the flat fields has none: it gets the values they default to.
         timeout_field, cache_field = f"{family}_request_timeout", f"{family}_cache_path"

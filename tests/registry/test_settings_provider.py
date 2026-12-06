@@ -48,11 +48,12 @@ def test_the_view_defaults_equal_the_spec_sync_policy(name: str) -> None:
 
 @pytest.mark.parametrize("name", REMOTE)
 def test_credentials_come_from_the_flat_fields(name: str) -> None:
-    fields = [
-        f for f in lookup.get(name).credentials.fields if _flat(f.env_var) in Settings.model_fields
-    ]
-    settings = _settings(**{_flat(f.env_var): f"value-{f.key}" for f in fields})
-    assert dict(settings.provider(name).credentials) == {f.key: f"value-{f.key}" for f in fields}
+    """Every credential is in the view; one without a flat field reads .env and config.toml."""
+    every = lookup.get(name).credentials.fields
+    flat = [f for f in every if _flat(f.env_var) in Settings.model_fields]
+    settings = _settings(**{_flat(f.env_var): f"value-{f.key}" for f in flat})
+    expected = {f.key: f"value-{f.key}" if f in flat else None for f in every}
+    assert dict(settings.provider(name).credentials) == expected
 
 
 def test_only_the_github_webhook_secret_has_no_flat_field() -> None:

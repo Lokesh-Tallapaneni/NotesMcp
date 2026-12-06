@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -75,7 +74,8 @@ async def settings_sources(svc: _Agg) -> SettingsSourcesResponse:
         saved: dict[str, str] = {} if locked else await store.readable_for(schema.source)
         fields = []
         for f in schema.fields:
-            state = "env" if os.environ.get(f.env_var) else "saved" if saved.get(f.key) else "unset"
+            configured = svc.settings.configured_credential(f.env_var)
+            state = "env" if configured else "saved" if saved.get(f.key) else "unset"
             fields.append(
                 {
                     "key": f.key,

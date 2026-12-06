@@ -52,17 +52,24 @@ async def build_sources(
             known = sorted(e.name for e in all_sources())
             raise ConfigError(f"unknown source: {name!r}; known: {known}")
         schema = entry.cls.CREDENTIAL_SCHEMA
-        if not await is_source_configured(schema, source=name, store=credential_store):
+        configured = settings.configured_credential
+        if not await is_source_configured(
+            schema, source=name, store=credential_store, configured=configured
+        ):
             out[name] = UnconfiguredSource(name=name, schema=schema)
             continue
         if name == LOCAL_SOURCE:
-            creds = await resolve_all(schema.fields, source=name, store=credential_store)
+            creds = await resolve_all(
+                schema.fields, source=name, store=credential_store, configured=configured
+            )
             out[name] = await entry.cls.from_credentials(
                 cache=cache, creds=creds, settings=settings
             )
             continue
         try:
-            creds = await resolve_all(schema.fields, source=name, store=credential_store)
+            creds = await resolve_all(
+                schema.fields, source=name, store=credential_store, configured=configured
+            )
             await warm_tls_context()
             out[name] = await entry.cls.from_credentials(
                 cache=cache, creds=creds, settings=settings

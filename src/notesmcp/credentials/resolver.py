@@ -1,13 +1,15 @@
-"""env-wins credential resolver.
+"""Configured-wins credential resolver.
 
-Reading `os.environ` directly (not a cached Settings snapshot) is intentional:
-env values that arrive after Settings was instantiated still resolve.
+A value set outside the saved store wins: the server passes ``Settings.configured_credential``
+(the environment read live, then ``.env``, then ``config.toml``); without it, only the
+environment counts.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import CredentialsUnreadableError
@@ -19,13 +21,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+Configured = Callable[[str], "str | None"]
+
+
 async def resolve(
     field: CredentialField,
     *,
     source: str,
     store: CredentialStore,
+    configured: Configured = os.environ.get,
 ) -> str | None:
-    env_val = os.environ.get(field.env_var)
+    env_val = configured(field.env_var)
     if env_val:
         return env_val
     if store.is_locked:
@@ -42,9 +48,12 @@ async def resolve_all(
     *,
     source: str,
     store: CredentialStore,
+    configured: Configured = os.environ.get,
 ) -> dict[str, str | None]:
     """Resolve every field for a source. Returns {key: value_or_None}."""
-    return {f.key: await resolve(f, source=source, store=store) for f in fields}
+    return {
+        f.key: await resolve(f, source=source, store=store, configured=configured) for f in fields
+    }
 
 
 async def is_source_configured(
@@ -52,10 +61,11 @@ async def is_source_configured(
     *,
     source: str,
     store: CredentialStore,
+    configured: Configured = os.environ.get,
 ) -> bool:
     """All required fields resolve to non-None, non-empty values."""
     for f in schema.required_fields():
-        v = await resolve(f, source=source, store=store)
+        v = await resolve(f, source=source, store=store, configured=configured)
         if not v:
             return False
     return True

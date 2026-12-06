@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar, Protocol, cast
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
+from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError, NotesMCPError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import Capability, lookup
@@ -104,9 +104,9 @@ class DisconnectResult:
     items_kept: int
 
 
-def env_overrides(schema: CredentialSchema) -> list[str]:
-    """Fields whose ``NOTESMCP_*`` variable is set: the server uses it, not the saved value."""
-    return [f.key for f in schema.fields if os.environ.get(f.env_var)]
+def env_overrides(schema: CredentialSchema, settings: Settings) -> list[str]:
+    """Fields set in the environment, ``.env`` or ``config.toml``: they win over a saved value."""
+    return [f.key for f in schema.fields if settings.configured_credential(f.env_var)]
 
 
 def credential_schema_for(name: str, source: object) -> CredentialSchema | None:
@@ -191,7 +191,7 @@ async def save_credentials(
         for key in to_clear:
             await store.delete(name, key)
     await agg.rebuild_source(name)
-    overrides = env_overrides(schema)
+    overrides = env_overrides(schema, agg.settings)
     if overrides:
         logger.warning("settings_env_overrides_saved", extra={"source": name, "fields": overrides})
     return SavedCredentials(health=health, cleared=sorted(to_clear), env_overrides=overrides)
@@ -217,7 +217,7 @@ async def disconnect_source(
         await agg.cache.dismiss_changes_for_items(purged)
         await delete_attachment_files(agg.cache, files)
     kept = await agg.cache.count_items(source=name)
-    env = env_overrides(schema)
+    env = env_overrides(schema, agg.settings)
     logger.info(
         "source_disconnected",
         extra={"source": name, "purged": len(purged), "kept": kept, "env_fields": env},

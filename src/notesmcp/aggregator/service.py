@@ -195,7 +195,12 @@ class AggregatorService:
             return None
         from notesmcp.credentials.resolver import resolve
 
-        return await resolve(field, source=source, store=self._credential_store)
+        return await resolve(
+            field,
+            source=source,
+            store=self._credential_store,
+            configured=self._settings.configured_credential,
+        )
 
     # --- SSE event bus --------------------------------------------------
 
