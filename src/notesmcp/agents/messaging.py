@@ -1,7 +1,7 @@
 """Pure agent-to-agent messaging functions.
 
 Operate on a ``UnifiedCache`` (storage) + a ``WakeRegistry`` (wake-up). No
-HTTP, no MCP, no auth — those concerns live in ``operations/agent_messaging.py`` and
+HTTP, no MCP, no auth — those concerns live in ``web/api/agents.py`` and
 the API-key middleware. Identity is just a string ``prefix`` argument; the
 caller (the operation handler) maps an API-key prefix from
 ``request.state.api_key_prefix`` onto it.
@@ -617,7 +617,10 @@ async def recent_messages(
 ) -> list[Message]:
     """The newest messages across every agent pair, newest first (for the human-facing thread)."""
     limit = effective_list_limit(limit)
-    sql = "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at FROM agent_messages"
+    sql = (
+        "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
+        "FROM agent_messages"
+    )
     params: list[object] = []
     if before_message_id is not None:
         sql += " WHERE id < ?"

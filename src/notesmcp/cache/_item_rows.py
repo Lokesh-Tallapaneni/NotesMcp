@@ -194,7 +194,10 @@ class ItemRowsMixin:
         column = ORDER_BY_COLUMN[order_by]
         sort_expr, cursor_expr = column, "?"
         if column == "due_at":
-            sort_expr, cursor_expr = f"COALESCE({instant(column)}, 0)", f"COALESCE({instant('?')}, 0)"
+            sort_expr, cursor_expr = (
+                f"COALESCE({instant(column)}, 0)",
+                f"COALESCE({instant('?')}, 0)",
+            )
         direction = ORDER_DIRECTION[order]
         if after is not None:
             # Keyset paging: continue strictly after the last row seen, in sort order.
