@@ -25,10 +25,18 @@ IsoDatetime = Annotated[datetime, PlainSerializer(_iso_offset, when_used="json")
 IsoDatetimeOpt = Annotated[datetime | None, PlainSerializer(_iso_offset, when_used="json")]
 
 
+def drop_generated_titles(schema: dict[str, Any]) -> None:
+    """Remove pydantic's titles: they only repeat model and field names in every tool schema."""
+    schema.pop("title", None)
+    for prop in schema.get("properties", {}).values():
+        if isinstance(prop, dict):
+            prop.pop("title", None)
+
+
 class WireModel(BaseModel):
     """Base of the typed answers: an unknown field is an error, never silently dropped."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=drop_generated_titles)
 
 
 class LooseModel(WireModel):

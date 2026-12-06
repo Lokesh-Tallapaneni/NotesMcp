@@ -8,7 +8,7 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.core.ids import TagId
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.item_queries import build_item_query
-from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas._base import WireModel, drop_generated_titles
 from notesmcp.web.schemas.items import ItemResponse
 from notesmcp.web.schemas.tasks import TaskStatusResponse
 
@@ -144,7 +144,7 @@ class ItemQueryRequest(BaseModel):
     # Same fields as find_items' list filters, read by the same build_item_query (guarded by
     # tests/web/test_bulk_filter_matches_find_items.py); a misspelt filter would otherwise be
     # dropped and the bulk action would run on every item.
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=drop_generated_titles)
 
     project_id: str | None = None
     tag_ids: list[str] = Field(default=[])
