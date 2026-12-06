@@ -48,3 +48,25 @@ def test_every_capability_protocol_check_asks_the_registry_first() -> None:
             if names & _PROTOCOLS and "isinstance" in names and "has_capability" not in calls:
                 unguarded.append(f"{path.relative_to(SRC)}:{func.name}")
     assert unguarded == []
+
+
+async def test_an_import_is_logged_by_the_write_guard_with_its_key_and_call() -> None:
+    from notesmcp.security.scope import Actor, acting_as, with_request_id
+    from tests.mcp_server._helpers import make_service
+
+    svc = await make_service()
+    item = await svc.add_item(title="Imported issue", is_task=True)
+
+    class _Imports(_Searches):
+        async def import_remote(self, external_id: str) -> str:
+            return str(item.id)
+
+    svc.sources["github"] = _Imports()  # type: ignore[assignment]
+    writer = Actor(prefix="nmk_write", label="writer", scope="write")
+    with acting_as(writer), with_request_id("req-import"):
+        assert await svc.import_remote("github", "a/b#1") == str(item.id)
+    changes = await svc.cache.list_item_changes(str(item.id), limit=10)
+    imported = [c for c in changes if c["op"] == "import_remote"]
+    assert len(imported) == 1
+    assert imported[0]["actor_label"] == "writer"
+    assert imported[0]["request_id"] == "req-import"

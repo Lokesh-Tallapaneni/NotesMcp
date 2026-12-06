@@ -11,39 +11,23 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractContextManager, asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._delegate import Delegate
-from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
-    Comment,
-    CommentReadableSource,
-    HealthCheck,
-    SourceCard,
     SourceProvider,
-    SourceStatus,
-    searchable,
 )
-from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
+from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
-from notesmcp.core.errors import NotConfiguredError, NotFoundError, ValidationError
-from notesmcp.core.ids import ItemId
-from notesmcp.core.models import (
-    is_local,
-)
-from notesmcp.registry import lookup
-from notesmcp.registry.spec import Capability
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.security.scope import (
-    current_actor,
-    current_request_id,
-    is_agent,
     require_scope,
 )
 
@@ -84,8 +68,6 @@ class AggregatorService:
             clock=clock,
             locks=self._locks,
             events=self._events,
-            identity_for=self._identity_for,
-            resolve_credential=self.resolve_credential,
         )
         self._writes = WritesCollaborator(
             cache=cache,
@@ -100,8 +82,10 @@ class AggregatorService:
             cache=cache,
             local_day=self._local_day,
             sync=self._sync,
-            list_sources=self.list_sources,
             source_names=lambda: self._sources.keys(),
+        )
+        self._remote = RemoteReads(
+            cache=cache, sources=self._sources, settings=settings, clock=clock
         )
         self._bulk = BulkCollaborator(
             clock=clock,
@@ -158,7 +142,7 @@ class AggregatorService:
             raise NotConfiguredError(name)
         return self._sources[name]
 
-    async def close_adapter(self) -> None:
+    async def close(self) -> None:
         """Stop running syncs and on-access kicks, then close every source provider."""
         await self._sync.aclose()
 
@@ -178,30 +162,7 @@ class AggregatorService:
         await self._background_sync.stop()
         self._background_sync = None
 
-    # --- credentials passthrough ----------------------------------------
-
-    async def resolve_credential(self, source: str, key: str) -> str | None:
-        """Read a single credential field via env-wins for the named source.
-
-        Used by the webhook route to fetch ``webhook_secret`` without exposing
-        the store directly to the transport layer.
-        """
-        if source not in self._sources:
-            return None
-        src = self._sources[source]
-        schema = src.CREDENTIAL_SCHEMA
-        try:
-            field = schema.field(key)
-        except KeyError:
-            return None
-        from notesmcp.credentials.resolver import resolve
-
-        return await resolve(
-            field,
-            source=source,
-            store=self._credential_store,
-            configured=self._settings.configured_credential,
-        )
+    resolve_credential = Delegate("_sync", SyncCollaborator.resolve_credential)
 
     # --- SSE event bus --------------------------------------------------
 
@@ -237,57 +198,9 @@ class AggregatorService:
 
     # --- source health / status ----------------------------------------
 
-    async def list_sources(self, *, with_counts: bool = True) -> list[SourceCard]:
-        """One card per source; ``with_counts=False`` skips the per-source assigned-to-me count."""
-        cards: list[SourceCard] = []
-        totals = await self._cache.count_items_by_source(include_archived=False)
-        assigned = (
-            await self._cache.count_items_by_source(
-                assigned_to_me=True, done=False, include_archived=False
-            )
-            if with_counts
-            else {}
-        )
-        now = self._clock()
-        for name, source in self._sources.items():
-            status = await source.sync_status()
-            identity = self._identity_for(name)
-            unconfigured = is_unconfigured(source)
-            cards.append(
-                SourceCard(
-                    name=name,
-                    identity=identity,
-                    is_remote=source.is_remote,
-                    # Counted from the shared cache, so a source that is not connected (no live
-                    # provider status) still reports the items it synced before.
-                    items_total=totals.get(name, 0),
-                    assigned_to_me=assigned.get(name, 0),
-                    last_sync_at=status.last_sync_at,
-                    last_sync_age_secs=self._age_secs(status.last_sync_at),
-                    state=self._sync.source_state(name, source, status, now=now),
-                    error=status.last_error,
-                    unconfigured=unconfigured,
-                    warnings=status.warnings,
-                )
-            )
-        return cards
-
-    async def source_status(self, name: str) -> SourceStatus:
-        return await self.require_source(name).sync_status()
-
-    async def source_health_check(self, name: str) -> HealthCheck:
-        return await self.require_source(name).health_check()
-
-    def _identity_for(self, name: str) -> str:
-        source = self._sources.get(name)
-        if source is None:
-            return ""
-        return source.identity
-
-    def _age_secs(self, last: datetime | None) -> int | None:
-        if last is None:
-            return None
-        return int((self._clock() - last).total_seconds())
+    list_sources = Delegate("_sync", SyncCollaborator.list_sources)
+    source_status = Delegate("_sync", SyncCollaborator.source_status)
+    source_health_check = Delegate("_sync", SyncCollaborator.source_health_check)
 
     # --- sync delegates -------------------------------------------------
 
@@ -387,27 +300,7 @@ class AggregatorService:
 
     summarize = Delegate("_views", ViewsCollaborator.summarize)
 
-    async def comments(self, item_id: ItemId, *, limit: int = 50) -> list[Comment]:
-        """The provider's comment thread for one item; local items have none."""
-        row = await self._cache.get_item_row(str(item_id))
-        if row is None:
-            raise NotFoundError(f"item not found: {item_id}")
-        source = str(row["source"])
-        if is_local(source):
-            return []
-        provider = self._sources.get(source)
-        if provider is None or is_unconfigured(provider):
-            raise NotConfiguredError(source)
-        if not lookup.has_capability(source, Capability.COMMENT_READ) or not isinstance(
-            provider, CommentReadableSource
-        ):
-            raise ValidationError(field="source", reason=f"{source} does not support comments")
-        found: list[Comment] = await provider.list_comments(
-            external_id=str(row["external_id"]),
-            external_url=str(row.get("external_url") or "") or None,
-            limit=limit,
-        )
-        return found
+    comments = Delegate("_remote", RemoteReads.comments)
 
     stats = Delegate("_views", ViewsCollaborator.stats)
 
@@ -455,54 +348,9 @@ class AggregatorService:
 
     items_by_ids = Delegate("_views", ViewsCollaborator.items_by_ids)
 
-    async def remote_search(
-        self,
-        text: str,
-        *,
-        limit: int = 10,
-        timeout_secs: float = 2.5,
-        only: Iterable[str] | None = None,
-    ) -> RemoteSearchResult:
-        """Search provider APIs live for matches that were never synced (see remote_search.py)."""
-        return await remote_search(
-            self._sources,
-            self._cache,
-            self._settings,
-            text,
-            limit=limit,
-            timeout_secs=timeout_secs,
-            only=only,
-            clock=self._clock,
-        )
-
-    async def import_remote(self, source: str, external_id: str) -> str:
-        """Store one provider item in the cache like a synced one; returns the local item id."""
-        require_scope("write")
-        provider = self._sources.get(source)
-        if not searchable(provider, source):
-            importable = sorted(name for name, p in self._sources.items() if searchable(p, name))
-            raise ValidationError(
-                field="source",
-                reason=(
-                    f"{source!r} items cannot be imported one by one; import_remote takes a "
-                    "`remote_hits` entry from search, from one of: "
-                    f"{', '.join(importable) or 'none enabled'}"
-                ),
-            )
-        item_id = await provider.import_remote(external_id)
-        actor = current_actor()
-        await self._cache.record_item_change(
-            item_id=item_id,
-            op="import_remote",
-            actor_prefix=actor.prefix if actor else "system",
-            actor_label=actor.label if actor else "system",
-            request_id=current_request_id(),
-            by_agent=is_agent(actor),
-        )
-        return item_id
-
-    def has_remote_search(self) -> bool:
-        return any(searchable(s, name) for name, s in self._sources.items())
+    remote_search = Delegate("_remote", RemoteReads.remote_search)
+    has_remote_search = Delegate("_remote", RemoteReads.has_remote_search)
+    import_remote = Delegate("_writes", WritesCollaborator.import_remote)
 
     resolve_titles = Delegate("_views", ViewsCollaborator.resolve_titles)
 
@@ -534,28 +382,6 @@ class AggregatorService:
     get_project = Delegate("_writes", WritesCollaborator.get_project)
 
     check_parent = Delegate("_writes", WritesCollaborator.check_parent)
-
-    # --- backwards-compat aggregate reads ------------------------------
-
-    async def sync(self) -> None:
-        """Backwards-compat alias used by DashboardService — syncs all remote sources."""
-        await self.sync_all()
-
-    async def sync_status(self) -> dict[str, Any]:
-        """Aggregated status across all sources for DashboardService."""
-        remotes = [s for s in self._sources.values() if s.is_remote and not is_unconfigured(s)]
-        if not remotes:
-            return {"last_sync_at": None, "ratelimit_remaining": None}
-        statuses = await asyncio.gather(*(s.sync_status() for s in remotes))
-        last = max(
-            (s.last_sync_at for s in statuses if s.last_sync_at is not None),
-            default=None,
-        )
-        remaining = [s.ratelimit_remaining for s in statuses if s.ratelimit_remaining is not None]
-        return {
-            "last_sync_at": last.isoformat() if last else None,
-            "ratelimit_remaining": min(remaining) if remaining else None,
-        }
 
 
 __all__ = [

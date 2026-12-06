@@ -31,7 +31,13 @@ from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.overlay_writes import OverlayWrites
-from notesmcp.aggregator.provider import LOCAL_SOURCE, RemoteWriter, SourceProvider, is_local
+from notesmcp.aggregator.provider import (
+    LOCAL_SOURCE,
+    RemoteWriter,
+    SourceProvider,
+    is_local,
+    searchable,
+)
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.cache._priorities import PRIORITY_LEVELS
@@ -921,6 +927,21 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             field_updates={"updated_at": self._clock().isoformat()},
             remote_kwargs={},
         )
+
+    async def import_remote(self, source: str, external_id: str) -> str:
+        """Store one provider item in the cache like a synced one; returns the local item id."""
+        provider = self._sources.get(source)
+        if not searchable(provider, source):
+            importable = sorted(name for name, p in self._sources.items() if searchable(p, name))
+            raise ValidationError(
+                field="source",
+                reason=(
+                    f"{source!r} items cannot be imported one by one; import_remote takes a "
+                    "`remote_hits` entry from search, from one of: "
+                    f"{', '.join(importable) or 'none enabled'}"
+                ),
+            )
+        return await provider.import_remote(external_id)
 
     async def check_provider_writes(
         self,

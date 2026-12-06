@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -102,14 +102,12 @@ class ViewsCollaborator:
         cache: UnifiedCache,
         local_day: LocalDay,
         sync: SyncCollaborator,
-        list_sources: Callable[[], Awaitable[list[SourceCard]]],
         source_names: Callable[[], Iterable[str]] = lambda: (),
     ) -> None:
         self._cache = cache
         self._day = local_day
         self._clock = local_day.clock
         self._sync = sync
-        self._list_sources = list_sources
         self._source_names = source_names
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
         self._snapshot_build = asyncio.Lock()  # one rebuild at a time; the others reuse it
@@ -564,7 +562,7 @@ class ViewsCollaborator:
             self.inbox(limit=inbox_rows),
             self.find_assigned_to_me(source=None, limit=3 * primary),
             self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS, limit=stale_rows),
-            self._list_sources(),
+            self._sync.list_sources(),
             return_exceptions=True,
         )
         partial = False

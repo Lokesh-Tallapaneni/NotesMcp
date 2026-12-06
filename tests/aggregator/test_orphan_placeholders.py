@@ -21,6 +21,7 @@ from notesmcp.sources.base import BaseSource
 class _Source(BaseSource):
     is_remote = True
     name = "github"
+    identity = ""
 
     def __init__(self, outcome: str) -> None:
         self._outcome = outcome
@@ -50,9 +51,6 @@ async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
 
 
 async def _sync(cache: UnifiedCache, outcome: str) -> None:
-    async def resolve(_s: str, _k: str) -> str | None:
-        return None
-
     collab = SyncCollaborator(
         cache=cache,
         sources={"github": _Source(outcome)},  # type: ignore[dict-item]
@@ -61,8 +59,6 @@ async def _sync(cache: UnifiedCache, outcome: str) -> None:
         clock=lambda: datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
-        identity_for=lambda _n: "",
-        resolve_credential=resolve,
     )
     await collab.sync_source("github")
 

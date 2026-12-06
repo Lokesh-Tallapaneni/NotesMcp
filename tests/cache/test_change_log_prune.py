@@ -105,7 +105,7 @@ async def test_starting_the_server_prunes_even_after_few_writes(
     try:
         assert "old" not in await _items(svc.cache)
     finally:
-        await svc.close_adapter()
+        await svc.close()
 
 
 async def test_who_created_an_item_outlives_the_prune(cache: UnifiedCache) -> None:

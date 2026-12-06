@@ -138,7 +138,7 @@ async def test_closing_stops_a_running_sync_before_closing_its_source(
     source.close = close  # type: ignore[method-assign]
     running = asyncio.create_task(svc.sync_source("local"))
     await started.wait()
-    await asyncio.wait_for(svc.close_adapter(), timeout=5)
+    await asyncio.wait_for(svc.close(), timeout=5)
     assert events == ["sync ended", "closed"]
     running.cancel()
     await asyncio.gather(running, return_exceptions=True)

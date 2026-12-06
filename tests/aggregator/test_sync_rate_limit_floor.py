@@ -16,6 +16,7 @@ from notesmcp.sources.base import BaseSource
 class _Source(BaseSource):
     is_remote = True
     name = "github"
+    identity = ""
 
     def __init__(self, remaining: int | None, resets_at: datetime | None = None) -> None:
         self._remaining = remaining
@@ -68,9 +69,6 @@ def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
     from notesmcp.aggregator.events import EventBus
     from notesmcp.aggregator.locks import LockRegistry
 
-    async def _resolve(_s: str, _k: str) -> str | None:
-        return None
-
     return SyncCollaborator(
         cache=_Cache(),  # type: ignore[arg-type]
         sources={"github": source},  # type: ignore[dict-item]
@@ -79,8 +77,6 @@ def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
         clock=lambda: now or datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
-        identity_for=lambda _n: "",
-        resolve_credential=_resolve,
     )
 
 

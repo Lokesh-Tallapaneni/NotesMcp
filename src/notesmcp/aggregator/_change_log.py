@@ -56,8 +56,11 @@ _LOGGED_OPS = frozenset(
         "set_priority",
         "set_plan",
         "set_repeat",
+        "import_remote",
     }
 )
+# Writes that create the item they log: its id is the result, and there is nothing before.
+_CREATES = frozenset({"add_item", "import_remote"})
 _ITEM_ARG = {
     "add_dependency": ("blocked_id", 1),
     "remove_dependency": ("blocked_id", 1),
@@ -105,8 +108,8 @@ _NO_DIFF_OPS = frozenset(
 
 
 def _logged_item_id(op: str, args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> str:
-    if op == "add_item":
-        return str(getattr(result, "id", "") or "")
+    if op in _CREATES:
+        return str(getattr(result, "id", result) or "")
     name, position = _ITEM_ARG.get(op, ("item_id", 0))
     raw = kwargs.get(name)
     if raw is None and position is not None and len(args) > position:
@@ -169,7 +172,7 @@ async def _snapshot_before(
     self: _CacheOwner, op: str, args: tuple[Any, ...], kwargs: dict[str, Any]
 ) -> _PendingDiff | None:
     """The item as it was before a logged write, so the change can be diffed and reverted."""
-    if op not in _LOGGED_OPS or op in _NO_DIFF_OPS or op == "add_item":
+    if op not in _LOGGED_OPS or op in _NO_DIFF_OPS or op in _CREATES:
         return None
     item_id = _logged_item_id(op, args, kwargs, None)
     if not item_id:
@@ -191,7 +194,7 @@ async def _record_refusal(
 ) -> None:
     """Log that a key was refused an item write, over MCP as well as HTTP."""
     actor = refusal.actor
-    if actor is None or op not in _LOGGED_OPS or op == "add_item":
+    if actor is None or op not in _LOGGED_OPS or op in _CREATES:
         return
     item_id = _logged_item_id(op, args, kwargs, None)
     if not item_id:

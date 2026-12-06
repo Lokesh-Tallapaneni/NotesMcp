@@ -31,8 +31,6 @@ if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
 
-# A registered provider name (see notesmcp.registry).
-SourceName = str
 HealthLight = Literal["green", "amber", "red", "grey"]
 # A source's state, decided once by ``SyncCollaborator.source_state``; the light is derived from it.
 SourceState = Literal["ok", "stale", "failing", "never_synced", "not_configured"]
@@ -69,7 +67,7 @@ class SyncResult:
 
 @dataclass(frozen=True, slots=True)
 class SourceStatus:
-    name: SourceName
+    name: str
     last_sync_at: datetime | None
     items_cached: int
     ratelimit_remaining: int | None
@@ -82,7 +80,7 @@ class SourceStatus:
 
 @dataclass(frozen=True, slots=True)
 class SourceCard:
-    name: SourceName
+    name: str
     identity: str
     is_remote: bool
     items_total: int
@@ -117,7 +115,7 @@ class SourceProvider(Protocol):
     capability, and any other write surfaces as a read-only error.
     """
 
-    name: SourceName
+    name: str
     is_remote: bool
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema]
 
@@ -272,7 +270,6 @@ __all__ = [
     "RemoteSearchableSource",
     "RemoteWriter",
     "SourceCard",
-    "SourceName",
     "SourceProvider",
     "SourceState",
     "SourceStatus",

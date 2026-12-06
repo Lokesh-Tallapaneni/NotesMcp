@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +12,8 @@ from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
+    HealthCheck,
+    SourceCard,
     SourceProvider,
     SourceState,
     SourceStatus,
@@ -55,8 +57,6 @@ class SyncCollaborator:
         clock: Clock,
         locks: LockRegistry,
         events: EventBus,
-        identity_for: Callable[[str], str],
-        resolve_credential: Callable[[str, str], Awaitable[str | None]],
     ) -> None:
         self._cache = cache
         self._sources = sources
@@ -65,8 +65,6 @@ class SyncCollaborator:
         self._clock = clock
         self._locks = locks
         self._events = events
-        self._identity_for = identity_for
-        self._resolve_credential = resolve_credential
         # One SQLite writer: at most this many provider syncs write at the same moment.
         self._sync_slots = asyncio.Semaphore(MAX_PARALLEL_SYNCS)
         # On-access kick bookkeeping: throttle timestamps + strong refs to
@@ -83,6 +81,73 @@ class SyncCollaborator:
     def is_configured(self, name: str) -> bool:
         src = self._sources.get(name)
         return src is not None and not is_unconfigured(src)
+
+    def identity_for(self, name: str) -> str:
+        """Who this server is on ``name`` (empty for an unknown source)."""
+        source = self._sources.get(name)
+        return source.identity if source is not None else ""
+
+    def _require(self, name: str) -> SourceProvider:
+        if name not in self._sources:
+            raise NotConfiguredError(name)
+        return self._sources[name]
+
+    async def resolve_credential(self, source: str, key: str) -> str | None:
+        """One credential field of ``source``, environment first (the webhook secret)."""
+        if source not in self._sources:
+            return None
+        try:
+            field = self._sources[source].CREDENTIAL_SCHEMA.field(key)
+        except KeyError:
+            return None
+        from notesmcp.credentials.resolver import resolve
+
+        return await resolve(
+            field,
+            source=source,
+            store=self._credential_store,
+            configured=self._settings.configured_credential,
+        )
+
+    async def list_sources(self, *, with_counts: bool = True) -> list[SourceCard]:
+        """One card per source; ``with_counts=False`` skips the per-source assigned-to-me count."""
+        totals = await self._cache.count_items_by_source(include_archived=False)
+        assigned = (
+            await self._cache.count_items_by_source(
+                assigned_to_me=True, done=False, include_archived=False
+            )
+            if with_counts
+            else {}
+        )
+        now = self._clock()
+        cards: list[SourceCard] = []
+        for name, source in self._sources.items():
+            status = await source.sync_status()
+            last = status.last_sync_at
+            cards.append(
+                SourceCard(
+                    name=name,
+                    identity=self.identity_for(name),
+                    is_remote=source.is_remote,
+                    # Counted from the shared cache, so a source that is not connected (no live
+                    # provider status) still reports the items it synced before.
+                    items_total=totals.get(name, 0),
+                    assigned_to_me=assigned.get(name, 0),
+                    last_sync_at=last,
+                    last_sync_age_secs=int((now - last).total_seconds()) if last else None,
+                    state=self.source_state(name, source, status, now=now),
+                    error=status.last_error,
+                    unconfigured=is_unconfigured(source),
+                    warnings=status.warnings,
+                )
+            )
+        return cards
+
+    async def source_status(self, name: str) -> SourceStatus:
+        return await self._require(name).sync_status()
+
+    async def source_health_check(self, name: str) -> HealthCheck:
+        return await self._require(name).health_check()
 
     async def aclose(self) -> None:
         """Stop on-access kicks and running syncs, then close each source under its lock."""
@@ -323,9 +388,7 @@ class SyncCollaborator:
             prior_assigned = await self._assigned_external_ids(name)
             try:
                 async with self._sync_slots:
-                    result = await source.sync(
-                        since=None, identity=self._identity_for(name) or None
-                    )
+                    result = await source.sync(since=None, identity=self.identity_for(name) or None)
             except Exception as exc:
                 duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
                 # logger.exception captures the traceback; surfaces programming bugs
@@ -431,7 +494,7 @@ class SyncCollaborator:
                 detail=f"source does not support webhooks: {source}",
             )
         webhook = lookup.get(source).webhook if lookup.is_registered(source) else None
-        secret = await self._resolve_credential(source, webhook.secret_field) if webhook else None
+        secret = await self.resolve_credential(source, webhook.secret_field) if webhook else None
         result: WebhookResult = await src.handle_webhook(headers=headers, body=body, secret=secret)
         return result
 

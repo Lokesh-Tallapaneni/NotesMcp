@@ -66,7 +66,7 @@ async def test_event_subscriber_count_tracks_subscribe_unsubscribe() -> None:
 
 
 @pytest.mark.asyncio
-async def test_close_adapter_closes_every_source_with_close() -> None:
+async def test_close_closes_every_source_with_close() -> None:
     svc = await _build_service()
 
     closed: list[str] = []
@@ -83,6 +83,6 @@ async def test_close_adapter_closes_every_source_with_close() -> None:
     svc._sources["fake_a"] = _FakeSource("fake_a")  # type: ignore[assignment]
     svc._sources["fake_b"] = _FakeSource("fake_b")  # type: ignore[assignment]
 
-    await svc.close_adapter()
+    await svc.close()
 
     assert sorted(closed) == ["fake_a", "fake_b"]

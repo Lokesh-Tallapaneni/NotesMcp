@@ -141,7 +141,7 @@ async def app(clean_env: Path) -> AsyncIterator[tuple[AggregatorService, AsyncTe
         )
         http._base_headers["X-Requested-With"] = "NotesMCP"
         yield svc, http
-    await svc.close_adapter()
+    await svc.close()
     await svc.cache.close()
 
 

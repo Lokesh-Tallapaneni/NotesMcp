@@ -562,7 +562,7 @@ def create_app(
             svc = app.state.get("service")
             if svc is not None:
                 await svc.stop_background_sync()
-                await svc.close_adapter()
+                await svc.close()
 
     # `description` flows into `MCPServer.server_instructions` and out as
     # `serverInfo.instructions` on MCP initialize — clients like Claude Code

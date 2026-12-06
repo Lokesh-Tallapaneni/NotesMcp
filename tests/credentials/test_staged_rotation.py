@@ -117,7 +117,7 @@ async def test_startup_promotes_a_committed_rotation(
         reader = CredentialStore(cache=cache, master_key=master_key.value)
         assert await reader.get("github", "token") == "secret"
     finally:
-        await service.close_adapter()
+        await service.close()
         await service.cache.close()
 
 
