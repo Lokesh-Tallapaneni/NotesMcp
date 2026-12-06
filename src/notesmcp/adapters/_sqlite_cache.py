@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 import aiosqlite
 
@@ -37,6 +37,8 @@ else:
     CacheHost = object
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 # Pre-migration safety copies kept next to the database; older ones are removed.
 _KEEP_PRE_MIGRATE_BACKUPS = 3
@@ -244,6 +246,18 @@ class SqliteCacheBase(CacheHost):
         except asyncio.CancelledError:
             await step
             raise
+
+    async def batch(self, fn: Callable[[sqlite3.Connection], _T]) -> _T:
+        """Run ``fn`` on the database thread with the connection this cache would use now.
+
+        Several statements cost one thread hand-off instead of one each. Inside a
+        ``transaction()`` block ``fn`` runs in that block; outside one it runs on the shared
+        connection in autocommit, so a batch that writes belongs inside a block (``@writes``).
+        """
+        conn = self._require_conn()
+        # aiosqlite has no public run-on-thread call; its internals are pinned in pyproject and
+        # checked by tests/adapters/test_sqlite_batch.py.
+        return cast(_T, await conn._execute(lambda: fn(conn._conn)))  # type: ignore[no-untyped-call]
 
     def _current_transaction(self) -> TransactionBlock | None:
         """The live ``transaction()`` block of this cache in the current task, if any."""

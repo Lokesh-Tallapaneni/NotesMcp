@@ -65,26 +65,17 @@ class SourceStore:
 
     async def upsert_item(self, **fields: Any) -> str:
         fields.setdefault("id", str(new_item_id()))
-        external_id = fields.get("external_id")
-        before = (
-            None
-            if external_id is None
-            else await self._cache.get_item_by_external(
-                source=self._name, external_id=str(external_id)
-            )
-        )
-        item_id, written = await self._cache.upsert_item_reporting(
-            **{**fields, "source": self._name}
-        )
+        stored = await self._cache.upsert_item_tracking(**{**fields, "source": self._name})
+        item_id = stored.item_id
         self._own.add(item_id)
-        if before is None or before["is_placeholder"]:
+        if stored.before is None or stored.before["is_placeholder"]:
             self._changes.created(
                 item_id,
                 done=bool(fields.get("done")),
                 assigned=bool(fields.get("assigned_to_me")),
             )
-        elif written and (after := await self._cache.get_item_row(item_id)) is not None:
-            self._changes.updated(item_id, before, after)
+        elif stored.after is not None:
+            self._changes.updated(item_id, stored.before, stored.after)
         return item_id
 
     def take_changes(self) -> SyncChanges:

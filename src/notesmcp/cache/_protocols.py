@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import _AsyncGeneratorContextManager
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Protocol, TypeVar
@@ -13,12 +14,17 @@ if TYPE_CHECKING:
     from notesmcp.adapters._sqlite_cache import TransactionBlock
 
 
+_T = TypeVar("_T")
+
+
 class CacheHost(Protocol):
     """Connection and transaction members provided by ``SqliteCacheBase``."""
 
     def _require_conn(self) -> aiosqlite.Connection: ...
 
     def _current_transaction(self) -> TransactionBlock | None: ...
+
+    async def batch(self, fn: Callable[[sqlite3.Connection], _T]) -> _T: ...
 
     def transaction(
         self, *, commit: bool = True

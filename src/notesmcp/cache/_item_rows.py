@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import sqlite3
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -51,6 +53,66 @@ MIN_MENTION_LENGTH = 4
 _WORD = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
+_UPSERT_ITEM = """
+INSERT INTO items (
+  id, source, external_id, external_url, title, body,
+  is_task, done, done_at, due_at, snoozed_until,
+  project_id, assigned_to_me, archived,
+  created_at, updated_at, raw_payload
+) VALUES (
+  ?, ?, ?, ?, ?, ?,
+  ?, ?, ?, ?, ?,
+  ?, ?, ?,
+  ?, ?, ?
+)
+ON CONFLICT(source, external_id) DO UPDATE SET
+  external_url   = excluded.external_url,
+  title          = excluded.title,
+  body           = excluded.body,
+  is_task        = excluded.is_task,
+  done           = excluded.done,
+  done_at        = excluded.done_at,
+  due_at         = excluded.due_at,
+  snoozed_until  = excluded.snoozed_until,
+  project_id     = excluded.project_id,
+  assigned_to_me = excluded.assigned_to_me,
+  archived       = excluded.archived,
+  updated_at     = excluded.updated_at,
+  raw_payload    = excluded.raw_payload,
+  is_placeholder = 0
+-- An unchanged re-sync writes nothing: a write re-indexes search and moves the graph.
+WHERE items.is_placeholder <> 0
+   OR items.external_url IS NOT excluded.external_url
+   OR items.title IS NOT excluded.title
+   OR items.body IS NOT excluded.body
+   OR items.is_task IS NOT excluded.is_task
+   OR items.done IS NOT excluded.done
+   OR items.done_at IS NOT excluded.done_at
+   OR items.due_at IS NOT excluded.due_at
+   OR items.snoozed_until IS NOT excluded.snoozed_until
+   OR items.project_id IS NOT excluded.project_id
+   OR items.assigned_to_me IS NOT excluded.assigned_to_me
+   OR items.archived IS NOT excluded.archived
+   OR items.updated_at IS NOT excluded.updated_at
+   OR items.raw_payload IS NOT excluded.raw_payload
+"""
+_ITEM_BY_KEY = "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1"
+
+
+@dataclass(slots=True, frozen=True)
+class ItemUpsert:
+    """One item upsert: the id it is stored as, whether it was rewritten, its row before and after.
+
+    ``before`` is None for an item new to the cache; ``after`` is None unless an existing row
+    was rewritten.
+    """
+
+    item_id: str
+    written: bool
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
 class ItemRowsMixin(CacheHost):
     """``find_item_rows``: every item list in the app goes through this one query."""
 
@@ -80,7 +142,7 @@ class ItemRowsMixin(CacheHost):
 
         A row already stored for that pair keeps its id, so the returned id can differ from ``id``.
         """
-        item_id, _ = await self.upsert_item_reporting(
+        stored = await self.upsert_item_tracking(
             id=id,
             source=source,
             external_id=external_id,
@@ -99,10 +161,10 @@ class ItemRowsMixin(CacheHost):
             updated_at=updated_at,
             raw_payload=raw_payload,
         )
-        return item_id
+        return stored.item_id
 
     @writes
-    async def upsert_item_reporting(
+    async def upsert_item_tracking(
         self,
         *,
         id: str,
@@ -122,87 +184,55 @@ class ItemRowsMixin(CacheHost):
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
         raw_payload: str | None = None,
-    ) -> tuple[str, bool]:
-        """``upsert_item``, also answering whether the row was written (False: it was unchanged)."""
+    ) -> ItemUpsert:
+        """``upsert_item``, also giving the row before and, when it was rewritten, after.
+
+        One thread hand-off for the whole step: a sync calls this once per upstream item.
+        """
         if not source:
             raise ValidationError(field="source", reason="must not be empty")
-        conn = self._require_conn()
         now = datetime.now(UTC)
         # Local-source rows use id as external_id so (source, external_id) is
         # never NULL and ON CONFLICT fires correctly on re-upsert.
-        effective_external_id = external_id if external_id is not None else id
-        written = await conn.execute(
-            """
-            INSERT INTO items (
-              id, source, external_id, external_url, title, body,
-              is_task, done, done_at, due_at, snoozed_until,
-              project_id, assigned_to_me, archived,
-              created_at, updated_at, raw_payload
-            ) VALUES (
-              ?, ?, ?, ?, ?, ?,
-              ?, ?, ?, ?, ?,
-              ?, ?, ?,
-              ?, ?, ?
-            )
-            ON CONFLICT(source, external_id) DO UPDATE SET
-              external_url   = excluded.external_url,
-              title          = excluded.title,
-              body           = excluded.body,
-              is_task        = excluded.is_task,
-              done           = excluded.done,
-              done_at        = excluded.done_at,
-              due_at         = excluded.due_at,
-              snoozed_until  = excluded.snoozed_until,
-              project_id     = excluded.project_id,
-              assigned_to_me = excluded.assigned_to_me,
-              archived       = excluded.archived,
-              updated_at     = excluded.updated_at,
-              raw_payload    = excluded.raw_payload,
-              is_placeholder = 0
-            -- An unchanged re-sync writes nothing: a write re-indexes search and moves the graph.
-            WHERE items.is_placeholder <> 0
-               OR items.external_url IS NOT excluded.external_url
-               OR items.title IS NOT excluded.title
-               OR items.body IS NOT excluded.body
-               OR items.is_task IS NOT excluded.is_task
-               OR items.done IS NOT excluded.done
-               OR items.done_at IS NOT excluded.done_at
-               OR items.due_at IS NOT excluded.due_at
-               OR items.snoozed_until IS NOT excluded.snoozed_until
-               OR items.project_id IS NOT excluded.project_id
-               OR items.assigned_to_me IS NOT excluded.assigned_to_me
-               OR items.archived IS NOT excluded.archived
-               OR items.updated_at IS NOT excluded.updated_at
-               OR items.raw_payload IS NOT excluded.raw_payload
-            """,
-            (
-                id,
-                source,
-                effective_external_id,
-                external_url,
-                title,
-                body,
-                int(is_task),
-                int(done),
-                utc_iso(done_at) if done_at else None,
-                due_at.isoformat() if due_at else None,
-                snoozed_until.isoformat() if snoozed_until else None,
-                project_id,
-                int(assigned_to_me),
-                int(archived),
-                utc_iso(created_at or now),
-                utc_iso(updated_at or now),
-                raw_payload,
-            ),
+        key = (source, external_id if external_id is not None else id)
+        values = (
+            id,
+            *key,
+            external_url,
+            title,
+            body,
+            int(is_task),
+            int(done),
+            utc_iso(done_at) if done_at else None,
+            due_at.isoformat() if due_at else None,
+            snoozed_until.isoformat() if snoozed_until else None,
+            project_id,
+            int(assigned_to_me),
+            int(archived),
+            utc_iso(created_at or now),
+            utc_iso(updated_at or now),
+            raw_payload,
         )
-        async with conn.execute(
-            "SELECT id FROM items WHERE source = ? AND external_id = ?",
-            (source, effective_external_id),
-        ) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            raise RuntimeError(f"upsert stored no row for {source}:{effective_external_id}")
-        return str(row[0]), written.rowcount > 0
+
+        def run(conn: sqlite3.Connection) -> ItemUpsert:
+            before = None
+            if external_id is not None:
+                found = conn.execute(_ITEM_BY_KEY, key).fetchone()
+                before = dict(found) if found is not None else None
+            written = conn.execute(_UPSERT_ITEM, values).rowcount > 0
+            stored = conn.execute("SELECT id FROM items WHERE source = ? AND external_id = ?", key)
+            row = stored.fetchone()
+            if row is None:
+                raise RuntimeError(f"upsert stored no row for {key[0]}:{key[1]}")
+            item_id = str(row[0])
+            after = None
+            if written and before is not None:
+                changed = conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (item_id,))
+                found = changed.fetchone()
+                after = dict(found) if found is not None else None
+            return ItemUpsert(item_id=item_id, written=written, before=before, after=after)
+
+        return await self.batch(run)
 
     async def find_item_rows(
         self,
