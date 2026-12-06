@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.provider import SourceCard
+from notesmcp.aggregator.source_card import SourceCard
 from notesmcp.aggregator.views import STALE_DAYS
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.ids import ItemId

@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, cast
 
-from notesmcp.aggregator.provider import RemoteHit
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import NotFoundError, ValidationError
@@ -20,6 +19,7 @@ from notesmcp.core.models import (
     OrderBy,
     normalize_tag_name,
 )
+from notesmcp.providers.contract import RemoteHit
 from notesmcp.services.guards import require_source
 from notesmcp.services.pagination import (
     clip_limit,

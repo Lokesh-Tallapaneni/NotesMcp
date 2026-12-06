@@ -21,17 +21,17 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import httpx
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.limits import MAX_BLOB_BYTES
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.kit import remove_deleted_upstream, resolve_or_mint, sync_tags
+from notesmcp.providers.sync import track_sync
+from notesmcp.providers.timestamps import ms_since, parse_iso
 from notesmcp.registry.builtins import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
-from notesmcp.sources._helpers import remove_deleted_upstream, resolve_or_mint, sync_tags
-from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import ms_since, parse_iso
-from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.adapters.blob._store import BlobStore

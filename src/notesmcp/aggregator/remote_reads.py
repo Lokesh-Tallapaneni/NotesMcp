@@ -9,19 +9,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from notesmcp.aggregator._stub import is_unconfigured
-from notesmcp.aggregator.provider import (
-    Comment,
-    CommentReadableSource,
-    SourceProvider,
-    is_local,
-    searchable,
-)
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotConfiguredError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId
+from notesmcp.core.models import is_local
+from notesmcp.providers.contract import Comment, CommentReadableSource, SourceProvider, searchable
 from notesmcp.registry import lookup
 from notesmcp.registry.spec import Capability
 

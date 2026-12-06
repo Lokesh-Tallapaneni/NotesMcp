@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.doctor import _check_sources, run_doctor
+from notesmcp.providers.contract import HealthCheck
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine

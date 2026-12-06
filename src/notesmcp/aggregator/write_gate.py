@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from notesmcp.aggregator._change_log import _logged_write
 from notesmcp.aggregator._row import iso_to_dt
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.provider import LOCAL_SOURCE, is_local
 from notesmcp.core.errors import NotFoundError, StaleWriteError
+from notesmcp.core.models import LOCAL_SOURCE, is_local
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.locks import LockRegistry

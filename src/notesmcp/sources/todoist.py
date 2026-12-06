@@ -30,13 +30,6 @@ from pydantic import SecretStr
 
 from notesmcp.adapters._http_base import RateLimitedError
 from notesmcp.adapters.todoist.client import SyncTokenRejected, TodoistClient
-from notesmcp.aggregator.provider import (
-    Comment,
-    HealthCheck,
-    RemoteHit,
-    SourceStatus,
-    SyncResult,
-)
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import load_zone
@@ -44,19 +37,20 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.registry.builtins import TODOIST_SPEC
-from notesmcp.sources._budget import SyncBudget
-from notesmcp.sources._helpers import (
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
+from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
     remove_reported_deleted,
     resolve_or_mint,
     sync_tags,
 )
+from notesmcp.providers.sync import track_sync
+from notesmcp.providers.timestamps import ms_since, parse_iso
+from notesmcp.registry.builtins import TODOIST_SPEC
+from notesmcp.sources._budget import SyncBudget
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
-from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import ms_since, parse_iso
-from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

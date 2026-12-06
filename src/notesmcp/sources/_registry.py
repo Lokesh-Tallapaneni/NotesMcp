@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 from notesmcp.registry import lookup
 
 if TYPE_CHECKING:
-    from notesmcp.aggregator.provider import SourceProvider
+    from notesmcp.providers.contract import SourceProvider
 
 
 @dataclass(frozen=True, slots=True)

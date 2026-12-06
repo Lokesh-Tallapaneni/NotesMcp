@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import SourceStatus
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import ItemQuery
+from notesmcp.providers.contract import SourceStatus
 from notesmcp.services.pagination import offset_cursor, query_fingerprint
 from tests.aggregator.test_service import _NoopSource
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from veloce import TestClient
 
-from notesmcp.sources._item_meta import ItemMeta, Person
+from notesmcp.providers.item_meta import ItemMeta, Person
 from tests.web.conftest import client  # noqa: F401
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "notesmcp"

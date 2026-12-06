@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.config import Settings
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.contract import SourceProvider
 from notesmcp.registry import lookup
 from notesmcp.sources._registry import SourceProviderEntry, all_sources, get_source
 

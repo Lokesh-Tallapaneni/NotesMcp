@@ -21,6 +21,7 @@ from notesmcp.cache.unified import UnifiedCache  # noqa: E402
 from notesmcp.config import Settings  # noqa: E402
 from notesmcp.credentials.schema import CredentialField, CredentialSchema  # noqa: E402
 from notesmcp.credentials.store import CredentialStore  # noqa: E402
+from notesmcp.providers.base import BaseSource  # noqa: E402
 from notesmcp.registry import lookup  # noqa: E402
 from notesmcp.registry.builtins import BUILTINS  # noqa: E402
 from notesmcp.registry.spec import (  # noqa: E402
@@ -30,7 +31,6 @@ from notesmcp.registry.spec import (  # noqa: E402
     ProviderSpec,
     SyncPolicy,
 )
-from notesmcp.sources.base import BaseSource  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.e2e.test_palette_actions import palette_labels  # noqa: E402
 from tests.e2e.test_ui_smoke import LiveServer, _in_browser_thread, _launch  # noqa: E402

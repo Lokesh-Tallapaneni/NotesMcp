@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import ClassVar, Protocol, cast
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
     CredentialValidationError,
@@ -17,6 +16,7 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.contract import HealthCheck
 from notesmcp.registry import Capability, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
@@ -206,7 +206,7 @@ async def disconnect_source(
     until it is connected again. ``purge_items`` deletes them and their attachment files instead.
     Fields set through environment variables cannot be removed here and keep the source configured.
     """
-    from notesmcp.sources._helpers import delete_attachment_files
+    from notesmcp.providers.kit import delete_attachment_files
 
     name = schema.source
     removed = await agg.credential_store.delete_all(name)

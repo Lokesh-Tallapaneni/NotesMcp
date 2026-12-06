@@ -26,13 +26,6 @@ import httpx
 from pydantic import SecretStr
 
 from notesmcp.adapters.azure.client import AzureClient
-from notesmcp.aggregator.provider import (
-    Comment,
-    HealthCheck,
-    RemoteHit,
-    SourceStatus,
-    SyncResult,
-)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
@@ -41,21 +34,22 @@ from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
 from notesmcp.core.models import LinkType
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.registry.builtins import AZURE_SPEC
-from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
-from notesmcp.sources._helpers import (
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
+from notesmcp.providers.item_meta import ItemMeta, Person
+from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
     remove_deleted_upstream,
     sync_tags,
 )
+from notesmcp.providers.sync import track_sync
+from notesmcp.providers.timestamps import ms_since, parse_iso
+from notesmcp.registry.builtins import AZURE_SPEC
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
 from notesmcp.sources._html import html_to_markdown
-from notesmcp.sources._item_meta import ItemMeta, Person
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
-from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import ms_since, parse_iso
-from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

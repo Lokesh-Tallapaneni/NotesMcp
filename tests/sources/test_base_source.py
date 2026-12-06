@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from notesmcp.providers.base import BaseSource
 from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.base import BaseSource
 from notesmcp.sources.blob import BlobSource, DropboxSource, GDriveSource, S3Source
 from notesmcp.sources.github import GitHubSource
 from notesmcp.sources.local import LocalSource
@@ -86,7 +86,7 @@ HOOKS = ("identity_matches", "note_sync_failure", "restore_sync_state", "close")
 @pytest.mark.parametrize("hook", HOOKS)
 def test_the_source_protocol_declares_every_hook(hook: str) -> None:
     from notesmcp.aggregator._stub import UnconfiguredSource
-    from notesmcp.aggregator.provider import SourceProvider
+    from notesmcp.providers.contract import SourceProvider
 
     assert hook in vars(SourceProvider)
     assert callable(getattr(BaseSource, hook))

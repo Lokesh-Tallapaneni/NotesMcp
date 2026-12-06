@@ -5,9 +5,9 @@ import respx
 from httpx import Response
 from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.todoist import TodoistSource
 
 # Todoist Sync API v1 item shape — fields mirror the legacy adapter's

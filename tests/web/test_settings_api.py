@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import HealthCheck
+from notesmcp.providers.contract import HealthCheck
 
 _MARK = {"X-Requested-With": "NotesMCP"}
 

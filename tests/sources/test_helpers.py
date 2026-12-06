@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.sources._helpers import resolve_or_mint, sync_tags
+from notesmcp.providers.kit import resolve_or_mint, sync_tags
 
 
 @pytest.fixture
@@ -152,7 +151,7 @@ async def _item_with_file(cache: UnifiedCache, folder: Path, external_id: str) -
 async def test_removing_an_item_upstream_deletes_its_attachment_files(
     tmp_path: Path, removal: str
 ) -> None:
-    from notesmcp.sources._helpers import remove_deleted_upstream, remove_reported_deleted
+    from notesmcp.providers.kit import remove_deleted_upstream, remove_reported_deleted
 
     folder = tmp_path / "attachments"
     folder.mkdir()
@@ -186,6 +185,6 @@ async def test_removing_an_item_upstream_deletes_its_attachment_files(
     ],
 )
 def test_is_assigned_to_me(identity: str | None, assignees: list, expected: bool) -> None:
-    from notesmcp.sources._helpers import is_assigned_to_me
+    from notesmcp.providers.kit import is_assigned_to_me
 
     assert is_assigned_to_me(identity, assignees) is expected

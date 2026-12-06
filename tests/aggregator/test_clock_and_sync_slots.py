@@ -9,12 +9,12 @@ from typing import Any
 
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
-from notesmcp.aggregator.provider import SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.contract import SourceStatus, SyncResult
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
 from tests.aggregator.test_sync_rate_limit_floor import _Cache, _Settings

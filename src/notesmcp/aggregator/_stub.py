@@ -13,10 +13,10 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.registry.spec import CAPABILITY_VERBS
 
 # Verbs the aggregator finds by isinstance on a capability protocol (comment reads, remote

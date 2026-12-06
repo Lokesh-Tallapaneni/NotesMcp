@@ -16,10 +16,10 @@ import logging
 from typing import TYPE_CHECKING
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.resolver import is_source_configured, resolve_all
+from notesmcp.providers.contract import SourceProvider
 
 logger = logging.getLogger(__name__)
 

@@ -12,13 +12,13 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.base import BaseSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.web.api.sources import get_source
 
 pytestmark = pytest.mark.asyncio

@@ -26,7 +26,7 @@ KNOWN_PRIVATE = {
     "services/guards.py:notesmcp.sources._registry",
     "services/items.py:notesmcp.sources._remote_attachments",
     "services/priorities.py:notesmcp.cache._priorities",
-    "services/sources.py:notesmcp.sources._helpers",
+    "services/sources.py:notesmcp.providers.kit",
     "sources/github.py:notesmcp.adapters._http_errors",
     "sources/todoist.py:notesmcp.adapters._http_base",
 }

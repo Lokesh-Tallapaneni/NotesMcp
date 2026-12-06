@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import LOCAL_SOURCE, is_local
+from notesmcp.providers.contract import SourceProvider
 
 if TYPE_CHECKING:
-    from notesmcp.aggregator.provider import HealthCheck
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
+    from notesmcp.providers.contract import HealthCheck
 
 
 async def trial_health_check(

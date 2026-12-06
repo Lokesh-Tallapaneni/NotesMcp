@@ -1,4 +1,4 @@
-from notesmcp.aggregator.provider import SourceProvider
+from notesmcp.providers.contract import SourceProvider
 
 
 def test_protocol_declares_credential_schema() -> None:

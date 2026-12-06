@@ -12,9 +12,9 @@ from veloce import TestClient
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.base import BaseSource
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, lookup
 from notesmcp.sources._remote_attachments import remote_attachments
-from notesmcp.sources.base import BaseSource
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 

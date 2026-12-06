@@ -38,6 +38,7 @@ SHARED_DIRS = (
     "credentials",
     "agents",
     "operations",
+    "providers",
 )
 SHARED_FILES = ("config.py", "bootstrap.py", "logging_setup.py", "mcp_surface.py")
 LANGUAGES = {".py": "python", ".js": "js", ".html": "html"}

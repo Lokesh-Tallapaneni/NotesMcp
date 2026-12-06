@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.services.sources import health_report
-from notesmcp.sources.base import BaseSource
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 BUDGET = Settings().stale_secs("todoist")

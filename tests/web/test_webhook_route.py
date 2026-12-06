@@ -14,19 +14,14 @@ from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import (
-    HealthCheck,
-    SourceStatus,
-    SyncResult,
-    WebhookResult,
-)
 from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.base import BaseSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.web.app import create_app
 
 _FAKE_SCHEMA = CredentialSchema(

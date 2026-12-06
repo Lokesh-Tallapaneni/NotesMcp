@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import SOURCE_STATES, SourceCard
+from notesmcp.aggregator.source_card import SOURCE_STATES, SourceCard
 from notesmcp.registry import lookup
 from notesmcp.services.catalog import source_catalog
 from tests.web.conftest import client  # noqa: F401

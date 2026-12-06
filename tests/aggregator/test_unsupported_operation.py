@@ -13,14 +13,14 @@ from typing import ClassVar
 import pytest
 from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.base import BaseSource
 from notesmcp.sources.blob import BlobSource
 
 

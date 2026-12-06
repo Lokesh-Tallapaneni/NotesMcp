@@ -12,16 +12,16 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from notesmcp.aggregator.provider import (
+from notesmcp.aggregator.sync import below_ratelimit_floor
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.core.clock import Clock, utc_now
+from notesmcp.providers.contract import (
     RemoteHit,
     RemoteSearchableSource,
     SourceProvider,
     searchable,
 )
-from notesmcp.aggregator.sync import below_ratelimit_floor
-from notesmcp.cache.unified import UnifiedCache
-from notesmcp.config import Settings
-from notesmcp.core.clock import Clock, utc_now
 
 logger = logging.getLogger(__name__)
 

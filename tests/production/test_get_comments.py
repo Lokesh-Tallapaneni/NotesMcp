@@ -7,7 +7,6 @@ import respx
 from httpx import Response
 from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings

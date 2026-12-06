@@ -18,10 +18,9 @@ from logging import Logger
 
 import httpx
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.core.errors import AdapterError, ConfigError
-
-from ._time import ms_since
+from notesmcp.providers.contract import SyncResult
+from notesmcp.providers.timestamps import ms_since
 
 # Retriable error tuple used by 4 of the 5 remote sources. BlobSource catches
 # (AdapterError, OSError) instead — it doesn't speak HTTP through httpx — so it

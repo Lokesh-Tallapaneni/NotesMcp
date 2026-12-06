@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._idempotency import _project_request_hash, validate_idempotency_key
 from notesmcp.aggregator._row import iso_to_dt, row_to_project, row_to_tag
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.provider import LOCAL_SOURCE
 from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ProjectId, new_project_id
 from notesmcp.core.models import (
+    LOCAL_SOURCE,
     Project,
     Tag,
     normalize_tag_name,

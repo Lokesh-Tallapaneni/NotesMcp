@@ -7,9 +7,6 @@ import respx
 from httpx import Response
 from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import (
-    SyncResult,  # noqa: F401  (import order: breaks a pre-existing cycle)
-)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.azure import AzureSource, _extract_relations

@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -21,7 +20,8 @@ from notesmcp.core.errors import NotConfiguredError, ReadOnlyError
 from notesmcp.core.ids import as_item_id
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.base import BaseSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 
 

@@ -227,7 +227,7 @@ DEFAULT_LINK_TYPE: Final[LinkType] = LinkType.RELATED_TO
 
 # Pseudo-source name for the local (SQLite/Postgres) backend. Used wherever
 # code distinguishes the local store from remote providers (read-only guards,
-# source registry). Lives in `core/` — not `aggregator/provider.py` — so
+# source registry). Lives in `core/` — not `providers/contract.py` — so
 # `core` can compare against it without importing outward (F2a).
 LOCAL_SOURCE: Final[str] = "local"
 

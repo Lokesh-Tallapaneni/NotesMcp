@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from notesmcp.aggregator.provider import searchable
+from notesmcp.providers.contract import searchable
 from notesmcp.registry import lookup
 from notesmcp.registry.spec import Capability
 

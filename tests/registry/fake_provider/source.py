@@ -12,15 +12,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.sources._helpers import is_assigned_to_me, remove_deleted_upstream, resolve_or_mint
-from notesmcp.sources._item_meta import ItemMeta, Person
-from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import ms_since
-from notesmcp.sources.base import BaseSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.providers.item_meta import ItemMeta, Person
+from notesmcp.providers.kit import is_assigned_to_me, remove_deleted_upstream, resolve_or_mint
+from notesmcp.providers.sync import track_sync
+from notesmcp.providers.timestamps import ms_since
 from tests.registry.fake_provider.client import BASE_URL, AcmeClient
 from tests.registry.fake_provider.spec import ACME_SPEC, NAME
 

@@ -1,12 +1,7 @@
 from __future__ import annotations
 
-from notesmcp.aggregator.provider import (
-    HealthCheck,
-    SourceCard,
-    SourceProvider,
-    SourceStatus,
-    SyncResult,
-)
+from notesmcp.aggregator.source_card import SourceCard
+from notesmcp.providers.contract import HealthCheck, SourceProvider, SourceStatus, SyncResult
 
 
 def test_dataclasses_have_required_fields() -> None:

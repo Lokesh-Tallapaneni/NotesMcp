@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 
 from notesmcp.aggregator.background_sync import BackgroundSync
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.models import is_local
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.sources._registry import all_sources
-from notesmcp.sources.base import BaseSource
 
 _REMOTE = [e.name for e in all_sources() if not is_local(e.name)]
 

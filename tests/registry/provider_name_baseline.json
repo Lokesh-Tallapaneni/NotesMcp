@@ -2,11 +2,11 @@
   "pattern": "\\b(?:github|notion|azure|todoist|dropbox|gdrive|s3)\\b",
   "totals": {
     "all": {
-      "hits": 32,
-      "files": 13
+      "hits": 25,
+      "files": 12
     },
     "by_directory": {
-      "aggregator": 15,
+      "aggregator": 8,
       "bootstrap.py": 3,
       "config.py": 2,
       "core": 1,
@@ -15,12 +15,11 @@
       "web": 9
     },
     "by_language": {
-      "python": 32
+      "python": 25
     }
   },
   "files": {
     "aggregator/overlay_writes.py": 2,
-    "aggregator/provider.py": 7,
     "aggregator/views.py": 1,
     "aggregator/writes.py": 5,
     "bootstrap.py": 3,

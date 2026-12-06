@@ -1,7 +1,7 @@
-"""SourceProvider protocol and supporting dataclasses.
+"""The provider contract: what a source implements and the results it returns.
 
-A source is a single configured external system (GitHub, Notion, Azure
-DevOps, Todoist, Dropbox/S3/GDrive blob) plus the `local` pseudo-source.
+A source is one configured external system (an issue tracker, a notes app, a file store) or the
+`local` pseudo-source.
 Each implementation is responsible for syncing its own rows into the
 unified items table; reads always go through AggregatorService.
 """
@@ -18,11 +18,9 @@ from typing import (
     Protocol,
     TypedDict,
     TypeGuard,
-    get_args,
     runtime_checkable,
 )
 
-from notesmcp.core.models import LOCAL_SOURCE, is_local  # re-exported for the aggregator
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
 from notesmcp.registry.spec import Capability
@@ -31,18 +29,6 @@ if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
 
-HealthLight = Literal["green", "amber", "red", "grey"]
-# A source's state, decided once by ``SyncCollaborator.source_state``; the light is derived from it.
-SourceState = Literal["ok", "stale", "failing", "never_synced", "not_configured"]
-# Every state word ``SourceCard.state`` can report; pages are told the list so none is shown as ok.
-SOURCE_STATES: tuple[str, ...] = get_args(SourceState)
-_LIGHT: dict[str, HealthLight] = {
-    "ok": "green",
-    "stale": "amber",
-    "failing": "red",
-    "never_synced": "grey",
-    "not_configured": "amber",
-}
 # "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
 SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "not_configured"]
 
@@ -76,26 +62,6 @@ class SourceStatus:
     next_retry_after: datetime | None
     # Conditions that did not fail the sync but leave the cache incomplete.
     warnings: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class SourceCard:
-    name: str
-    identity: str
-    is_remote: bool
-    items_total: int
-    assigned_to_me: int
-    last_sync_at: datetime | None
-    last_sync_age_secs: int | None
-    state: SourceState
-    error: str | None
-    unconfigured: bool = False
-    warnings: tuple[str, ...] = ()
-
-    @property
-    def health(self) -> HealthLight:
-        """The traffic light for this state (the agent briefing counts sources by it)."""
-        return _LIGHT[self.state]
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,23 +226,17 @@ class WebhookAcceptingSource(Protocol):
 
 
 __all__ = [
-    "LOCAL_SOURCE",
-    "SOURCE_STATES",
     "Comment",
     "CommentReadableSource",
     "HealthCheck",
-    "HealthLight",
     "RemoteHit",
     "RemoteSearchableSource",
     "RemoteWriter",
-    "SourceCard",
     "SourceProvider",
-    "SourceState",
     "SourceStatus",
     "SyncOutcome",
     "SyncResult",
     "WebhookAcceptingSource",
     "WebhookResult",
-    "is_local",
     "searchable",
 ]

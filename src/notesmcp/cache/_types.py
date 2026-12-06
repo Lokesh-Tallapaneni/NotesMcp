@@ -16,7 +16,7 @@ ID_CHUNK = 500
 
 
 # The assignee a source gave a synced item, from the ItemMeta keys of its payload
-# (sources/_item_meta.py). SQLite reads it, so a summary row that leaves raw_payload out still
+# (providers/item_meta.py). SQLite reads it, so a summary row that leaves raw_payload out still
 # carries it and nothing parses the payload in Python. Format with the table prefix
 # (``p='i.'``).
 SYNCED_ASSIGNEE_SQL = (

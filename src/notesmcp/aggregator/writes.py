@@ -31,13 +31,6 @@ from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.overlay_writes import OverlayWrites
-from notesmcp.aggregator.provider import (
-    LOCAL_SOURCE,
-    RemoteWriter,
-    SourceProvider,
-    is_local,
-    searchable,
-)
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.cache._priorities import PRIORITY_LEVELS
@@ -58,15 +51,18 @@ from notesmcp.core.ids import (
     new_tag_id,
 )
 from notesmcp.core.models import (
+    LOCAL_SOURCE,
     Item,
     Tag,
     first_line,
+    is_local,
     normalize_tag_name,
     normalize_tag_names,
     validate_assignee,
     validate_body,
     validate_title,
 )
+from notesmcp.providers.contract import RemoteWriter, SourceProvider, searchable
 from notesmcp.registry import lookup as registry
 from notesmcp.registry.spec import CAPABILITY_VERBS, Capability
 from notesmcp.security.scope import guard_methods

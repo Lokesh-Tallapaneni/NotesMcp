@@ -18,15 +18,13 @@ from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
-from notesmcp.aggregator.provider import (
-    SourceProvider,
-)
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
+from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import (
     require_scope,
 )

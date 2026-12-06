@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.local import LocalSource
 
 

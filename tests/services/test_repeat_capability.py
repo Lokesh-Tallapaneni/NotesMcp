@@ -13,10 +13,10 @@ import pytest
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.base import BaseSource
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, lookup
 from notesmcp.services import recurrence
 from notesmcp.services.items import item_view
-from notesmcp.sources.base import BaseSource
 from tests.web.conftest import _build_aggregator
 
 _SCHEMA = CredentialSchema(source="fakerep", title="Fake Repeat", fields=())

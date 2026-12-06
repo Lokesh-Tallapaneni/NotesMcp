@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import AdapterError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.contract import HealthCheck
 from notesmcp.services import sources as source_service
 from tests.web.test_settings_source_credentials import _ENV_VARS, _GITHUB, _service
 

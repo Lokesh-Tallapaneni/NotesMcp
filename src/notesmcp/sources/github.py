@@ -22,7 +22,14 @@ from pydantic import SecretStr
 
 from notesmcp.adapters._http_errors import extract_error_message
 from notesmcp.adapters.github.client import GitHubClient
-from notesmcp.aggregator.provider import (
+from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from notesmcp.config import reveal
+from notesmcp.core.clock import Clock, utc_now
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.core.models import LinkType
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import (
     Comment,
     HealthCheck,
     RemoteHit,
@@ -30,26 +37,19 @@ from notesmcp.aggregator.provider import (
     SyncResult,
     WebhookResult,
 )
-from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
-from notesmcp.config import reveal
-from notesmcp.core.clock import Clock, utc_now
-from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
-from notesmcp.core.models import LinkType
-from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.registry.builtins import GITHUB_SPEC
-from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
-from notesmcp.sources._helpers import (
+from notesmcp.providers.item_meta import ItemMeta, Person
+from notesmcp.providers.kit import (
     is_assigned_to_me,
     remove_reported_deleted,
     resolve_or_mint,
     sync_tags,
 )
-from notesmcp.sources._item_meta import ItemMeta, Person
+from notesmcp.providers.sync import track_sync
+from notesmcp.providers.timestamps import ms_since, parse_iso
+from notesmcp.registry.builtins import GITHUB_SPEC
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
-from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import ms_since, parse_iso
-from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

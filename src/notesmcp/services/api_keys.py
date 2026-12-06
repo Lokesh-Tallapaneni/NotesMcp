@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.credentials.trial import trial_health_check
+from notesmcp.providers.contract import HealthCheck
 from notesmcp.security import api_keys as ak
 
 

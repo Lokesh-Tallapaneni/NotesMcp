@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import WebhookResult
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import WebhookResult
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, WebhookSpec, lookup
-from notesmcp.sources.base import BaseSource
 from tests.web.conftest import _build_aggregator
 
 _SPEC = ProviderSpec(

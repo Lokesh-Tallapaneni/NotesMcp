@@ -11,19 +11,18 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
-from notesmcp.aggregator.provider import (
+from notesmcp.aggregator.source_card import SourceCard, SourceState
+from notesmcp.core.clock import Clock
+from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
+from notesmcp.core.models import is_local
+from notesmcp.providers.contract import (
     HealthCheck,
-    SourceCard,
     SourceProvider,
-    SourceState,
     SourceStatus,
     SyncResult,
     WebhookAcceptingSource,
     WebhookResult,
-    is_local,
 )
-from notesmcp.core.clock import Clock
-from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
 from notesmcp.registry import lookup
 from notesmcp.registry.spec import Capability
 

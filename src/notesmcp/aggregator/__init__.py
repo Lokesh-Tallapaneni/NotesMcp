@@ -5,9 +5,9 @@ Types that live in collaborator modules (``BulkResult`` / ``BulkItemResult`` in
 ``events``) are re-exported here so external callers can keep importing
 them from ``notesmcp.aggregator`` without depending on the internal split.
 
-Deep imports from ``notesmcp.aggregator.provider`` (SourceProvider, SourceCard, SourceStatus,
-SyncResult, HealthCheck, WebhookResult) stay legitimate: it is the aggregator's public contract
-with sources. Typed errors live in ``notesmcp.core.errors``.
+The contract with sources (SourceProvider, SourceStatus, SyncResult, HealthCheck, WebhookResult)
+is the provider SDK, ``notesmcp.providers.contract``; ``SourceCard`` is in ``source_card``. Typed
+errors live in ``notesmcp.core.errors``.
 """
 
 from __future__ import annotations

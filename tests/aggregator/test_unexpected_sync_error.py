@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
-from notesmcp.sources.base import BaseSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from tests.aggregator.test_background_sync import _make_service
 
 

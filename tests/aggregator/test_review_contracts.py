@@ -12,11 +12,11 @@ import pytest
 from notesmcp.aggregator import _change_log as change_log
 from notesmcp.aggregator import writes
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import WebhookAcceptingSource
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import WebhookAcceptingSource
 from notesmcp.sources._registry import all_sources
-from notesmcp.sources.base import BaseSource
 from tests.web.conftest import _build_aggregator
 
 

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import HealthCheck
+from notesmcp.providers.contract import HealthCheck
 from notesmcp.web.app import create_app
 from tests.web.conftest import _TEST_PASSPHRASE, _attach_csrf
 from tests.web.test_settings_source_credentials import _ENV_VARS, _GITHUB, _service

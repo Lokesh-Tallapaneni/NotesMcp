@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from notesmcp.providers.base import BaseSource
 from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.base import BaseSource
 
 AGGREGATOR_DIR = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "aggregator"
 HOOKS = {"note_sync_failure", "restore_sync_state", "close", "identity_matches"}

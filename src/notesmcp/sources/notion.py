@@ -31,33 +31,27 @@ import httpx
 from pydantic import SecretStr
 
 from notesmcp.adapters.notion.client import NotionClient
-from notesmcp.aggregator.provider import (
-    Comment,
-    HealthCheck,
-    RemoteHit,
-    SourceStatus,
-    SyncResult,
-)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.registry.builtins import NOTION_SPEC
-from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
-from notesmcp.sources._helpers import (
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
+from notesmcp.providers.item_meta import ItemMeta, Person
+from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
     remove_deleted_upstream,
     sync_tags,
 )
-from notesmcp.sources._item_meta import ItemMeta, Person
+from notesmcp.providers.sync import track_sync
+from notesmcp.providers.timestamps import ms_since, parse_iso
+from notesmcp.registry.builtins import NOTION_SPEC
+from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant, is_after
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
-from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import ms_since, parse_iso
-from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings

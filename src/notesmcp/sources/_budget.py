@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources._time import parse_iso
+from notesmcp.providers.timestamps import parse_iso
 
 __all__ = ["Checkpoint", "SyncBudget", "checkpoint_instant", "is_after"]
 

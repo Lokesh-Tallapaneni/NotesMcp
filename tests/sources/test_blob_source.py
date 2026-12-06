@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
+from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.blob import BlobSource
 
 

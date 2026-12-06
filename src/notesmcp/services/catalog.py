@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from notesmcp.aggregator.provider import SOURCE_STATES
+from notesmcp.aggregator.source_card import SOURCE_STATES
 from notesmcp.core.models import is_local
 from notesmcp.registry import CAPABILITY_VERBS, Capability, lookup
 

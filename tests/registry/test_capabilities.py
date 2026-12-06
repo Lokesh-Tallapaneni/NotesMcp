@@ -12,14 +12,15 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import (
+from notesmcp.aggregator.writes import REMOTE_OPS
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import (
     CommentReadableSource,
     RemoteSearchableSource,
     RemoteWriter,
     WebhookAcceptingSource,
 )
-from notesmcp.aggregator.writes import REMOTE_OPS
-from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
 from notesmcp.registry.builtins import BUILTINS
 from notesmcp.registry.spec import (
@@ -30,7 +31,6 @@ from notesmcp.registry.spec import (
     ProviderSpec,
     SyncPolicy,
 )
-from notesmcp.sources.base import BaseSource
 
 ALL_VERBS = frozenset(v for verbs in CAPABILITY_VERBS.values() for v in verbs)
 

@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator.provider import WebhookResult
-from notesmcp.sources._helpers import is_assigned_to_me
+from notesmcp.providers.contract import WebhookResult
+from notesmcp.providers.kit import is_assigned_to_me
 
 
 class BaseSource:

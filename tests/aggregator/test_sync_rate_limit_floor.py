@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import SourceStatus, SyncResult
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.core.errors import RateLimitFloorReached
-from notesmcp.sources.base import BaseSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import SourceStatus, SyncResult
 
 
 class _Source(BaseSource):
