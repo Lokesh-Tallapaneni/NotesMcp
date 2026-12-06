@@ -64,6 +64,8 @@ class BackgroundSync:
                         await self._tick()
                 except Exception:
                     logger.exception("background_sync_tick_failed")
+                if self._stopping.is_set():
+                    break
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._woken.wait(), timeout=interval)
                 self._woken.clear()

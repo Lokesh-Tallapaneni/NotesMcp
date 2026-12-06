@@ -2,8 +2,8 @@
   "pattern": "\\b(?:github|notion|azure|todoist|dropbox|gdrive|s3)\\b",
   "totals": {
     "all": {
-      "hits": 20,
-      "files": 11
+      "hits": 16,
+      "files": 10
     },
     "by_directory": {
       "aggregator": 3,
@@ -12,10 +12,10 @@
       "core": 1,
       "security": 1,
       "services": 1,
-      "web": 9
+      "web": 5
     },
     "by_language": {
-      "python": 20
+      "python": 16
     }
   },
   "files": {
@@ -27,7 +27,6 @@
     "security/api_key_middleware.py": 1,
     "services/attachments.py": 1,
     "web/api/queries.py": 1,
-    "web/api/remote.py": 4,
     "web/api/sources.py": 1,
     "web/schemas/items.py": 3
   }

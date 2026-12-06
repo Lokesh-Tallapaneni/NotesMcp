@@ -1,6 +1,6 @@
 """Comments on a synced item: read and posted through its provider.
 
-Comments target items that live on a remote source (github, todoist, azure, notion); a local item
+Comments target items that live on a provider whose registry entry can take them; a local item
 has none and posting to one raises ReadOnlyError.
 """
 
@@ -62,7 +62,7 @@ async def list_comments(
     summary="Create comment",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "Comment on a synced provider item (not local items; no edits); answers the stored "
+        "Comment on a synced provider item (local items: read_only; no edits); answers the stored "
         "comment. idempotency_key: a retry posts once and gets the first answer (other body: "
         "409). expected_updated_at: 409 if the item changed since you read it."
     ),
