@@ -5,8 +5,7 @@ The web client is run for real: every operation in ``NM.server`` (static/api.js)
 with stand-in arguments and the request it builds is checked against ``/openapi.json``. The Android
 paths are read from the copy of ``Endpoints.kt`` under ``android/``. A server route that is renamed
 or removed, or a client that keeps calling it, fails here instead of in a browser or on a phone.
-``tests/web/api_routes.txt`` is the reviewed list of every route; refresh it with
-``UPDATE_API_ROUTES=1 uv run pytest tests/web/test_clients_match_the_server.py``.
+The reviewed list of every route is checked by ``test_route_snapshot.py``, which needs no node.
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ ROOT = Path(__file__).resolve().parents[2]
 STATIC = ROOT / "src" / "notesmcp" / "web" / "static"
 ENDPOINTS = ROOT / "android/app/src/main/kotlin/app/notesmcp/android/data/remote/Endpoints.kt"
 HARNESS = Path(__file__).with_name("ds_harness.js")
-ROUTE_LIST = Path(__file__).with_name("api_routes.txt")
 METHODS = ("get", "post", "put", "patch", "delete")
 
 # Operations that do not go through NM.api (an upload with progress); their route is asserted elsewhere.
@@ -177,18 +175,3 @@ def test_every_android_path_is_a_server_route(spec: dict[str, Any]) -> None:
         if not any(r[1].match(server_path) for r in routes):
             problems.append(f"{name}: /{path} is not a server route")
     assert not problems, "\n".join(problems)
-
-
-def test_the_route_list_is_the_reviewed_one(spec: dict[str, Any]) -> None:
-    current = sorted(
-        f"{m.upper()} {path}" for path, item in spec["paths"].items() for m in item if m in METHODS
-    )
-    if os.environ.get("UPDATE_API_ROUTES"):
-        ROUTE_LIST.write_text("\n".join(current) + "\n", encoding="utf-8")
-    expected = ROUTE_LIST.read_text(encoding="utf-8").splitlines() if ROUTE_LIST.exists() else []
-    added = sorted(set(current) - set(expected))
-    removed = sorted(set(expected) - set(current))
-    assert not added and not removed, (
-        "the server's routes changed; update the clients, then refresh the list with "
-        f"UPDATE_API_ROUTES=1.\nadded: {added}\nremoved: {removed}"
-    )
