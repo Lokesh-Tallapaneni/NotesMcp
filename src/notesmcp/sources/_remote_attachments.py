@@ -23,9 +23,7 @@ def remote_attachments(source: str, payload: Mapping[str, Any]) -> list[dict[str
     Each provider with ``Capability.ATTACHMENTS`` reads its own payload (Azure attached files,
     Notion file properties); the list is capped at ``MAX_ATTACHMENTS``.
     """
-    if not lookup.is_registered(source) or Capability.ATTACHMENTS not in lookup.capabilities(
-        source
-    ):
+    if not lookup.has_capability(source, Capability.ATTACHMENTS):
         return []
     extractor = cast(AttachmentExtractor, lookup.load_source_class(source))
     return extractor.extract_attachments(payload)[:MAX_ATTACHMENTS]
