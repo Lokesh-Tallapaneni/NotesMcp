@@ -19,6 +19,7 @@ from notesmcp.core.ids import ItemId, ProjectId, new_item_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.providers._context import source_context
 
 
 @pytest.fixture
@@ -28,7 +29,7 @@ async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
     await cache.migrate()
     yield AggregatorService(
         cache=cache,
-        sources={"local": LocalSource(cache=cache)},
+        sources={"local": LocalSource(source_context(cache, "local"))},
         settings=Settings(),
         credential_store=CredentialStore(cache=cache, master_key=None),
     )

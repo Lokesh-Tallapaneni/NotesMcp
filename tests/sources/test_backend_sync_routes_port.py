@@ -26,6 +26,7 @@ from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
 from notesmcp.web.api.sources import get_source
+from tests.providers._context import source_context
 from tests.sources.test_azure_source import _TASK_STATES, _WORK_ITEM
 from tests.sources.test_github_source import _ISSUE
 from tests.sources.test_notion_source import _PAGE
@@ -128,7 +129,7 @@ async def cache(tmp_path: Any) -> AsyncIterator[UnifiedCache]:
 def _service(cache: UnifiedCache, sources: dict[str, Any]) -> AggregatorService:
     return AggregatorService(
         cache=cache,
-        sources={"local": LocalSource(cache=cache), **sources},
+        sources={"local": LocalSource(source_context(cache, "local")), **sources},
         settings=Settings(),
         credential_store=CredentialStore(cache=cache, master_key=None),
     )

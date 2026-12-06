@@ -17,6 +17,7 @@ from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 
 def _settings() -> Settings:
@@ -41,7 +42,7 @@ async def svc():
     service = AggregatorService(
         cache=cache,
         sources={
-            "local": LocalSource(cache=cache),
+            "local": LocalSource(source_context(cache, "local")),
             "github": GitHubSource(cache=cache, settings=settings),
             "azure": AzureSource(cache=cache, settings=settings),
             "notion": NotionSource(cache=cache, settings=settings),
@@ -158,7 +159,7 @@ async def test_local_items_have_no_comments_and_unknown_items_are_refused(
 
 async def test_a_source_without_comment_support_is_refused(svc: AggregatorService) -> None:
     item = await _seed(svc, "github", "acme/web#1", "https://github.com/acme/web/issues/1")
-    svc._sources["github"] = LocalSource(cache=svc.cache)  # type: ignore[assignment]
+    svc._sources["github"] = LocalSource(source_context(svc.cache, "local"))  # type: ignore[assignment]
     with pytest.raises(ValidationError):
         await svc.comments(item)  # type: ignore[arg-type]
 

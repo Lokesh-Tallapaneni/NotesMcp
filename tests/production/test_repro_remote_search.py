@@ -21,6 +21,7 @@ from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.web.app import create_app
+from tests.providers._context import source_context
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
@@ -44,7 +45,7 @@ async def _service(names: list[str]) -> AggregatorService:
     settings = _settings()
     store = CredentialStore(cache=cache, master_key=None)
     factories = {
-        "local": lambda: LocalSource(cache=cache),
+        "local": lambda: LocalSource(source_context(cache, "local")),
         "github": lambda: GitHubSource(cache=cache, settings=settings),
         "azure": lambda: AzureSource(cache=cache, settings=settings),
         "notion": lambda: NotionSource(cache=cache, settings=settings),

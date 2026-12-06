@@ -13,6 +13,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.providers._context import source_context
 
 
 @pytest_asyncio.fixture
@@ -21,7 +22,7 @@ async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="k")
-    src = await LocalSource.from_credentials(settings=Settings(), cache=cache, creds={})
+    src = await LocalSource.from_context(source_context(cache, "local", Settings(), creds={}))
     service = AggregatorService(
         cache=cache,
         sources={"local": src},
@@ -109,7 +110,9 @@ async def test_a_sync_queued_behind_a_rebuild_runs_on_the_new_source(
     async with lock:  # stands in for the rebuild holding the source lock
         queued = asyncio.create_task(svc.sync_source("local"))
         await asyncio.sleep(0.05)
-        new = await LocalSource.from_credentials(settings=Settings(), cache=svc._cache, creds={})
+        new = await LocalSource.from_context(
+            source_context(svc._cache, "local", Settings(), creds={})
+        )
         track(new)
         svc._sources["local"] = new
     await queued

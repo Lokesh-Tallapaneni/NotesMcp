@@ -8,16 +8,13 @@ strip, one entry in list_sources MCP tool, etc.).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
+from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
 from notesmcp.sources.local.spec import LOCAL_SPEC
-
-if TYPE_CHECKING:
-    from notesmcp.config import Settings
 
 
 class LocalSource(BaseSource):
@@ -25,14 +22,12 @@ class LocalSource(BaseSource):
     is_remote = False
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = LOCAL_SPEC.credentials
 
-    def __init__(self, *, cache: UnifiedCache) -> None:
-        self._store = cache.get_source_store(self.name)
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> LocalSource:
-        return cls(cache=cache)
+    async def from_context(cls, ctx: ProviderContext) -> LocalSource:
+        return cls(ctx)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         # No remote → nothing to pull. Always returns "ok" with zero deltas.

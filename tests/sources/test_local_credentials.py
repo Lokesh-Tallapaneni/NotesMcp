@@ -7,6 +7,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.local.source import LocalSource
+from tests.providers._context import source_context
 
 
 def test_local_has_empty_schema() -> None:
@@ -20,7 +21,7 @@ async def test_local_from_credentials(tmp_path: Path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        src = await LocalSource.from_credentials(settings=Settings(), cache=cache, creds={})
+        src = await LocalSource.from_context(source_context(cache, "local", Settings(), creds={}))
         assert src.name == "local"
     finally:
         await cache.close()

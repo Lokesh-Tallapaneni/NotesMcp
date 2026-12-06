@@ -15,6 +15,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.providers._context import source_context
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
@@ -42,7 +43,7 @@ async def _seed(cache: UnifiedCache, count: int, *, assigned: bool = False, sour
 
 async def test_p13_source_item_counts_are_exact_above_100(cache: UnifiedCache) -> None:
     await _seed(cache, 150)
-    status = await LocalSource(cache=cache).sync_status()
+    status = await LocalSource(source_context(cache, "local")).sync_status()
     assert status.items_cached == 150
 
 

@@ -14,6 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.providers._context import source_context
 
 
 def test_names_given_up_front_have_locks() -> None:
@@ -56,7 +57,7 @@ async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="k")
-    local = await LocalSource.from_credentials(settings=Settings(), cache=cache, creds={})
+    local = await LocalSource.from_context(source_context(cache, "local", Settings(), creds={}))
     service = AggregatorService(
         cache=cache,
         sources={"local": local},
