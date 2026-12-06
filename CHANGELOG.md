@@ -74,6 +74,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- `find-items?ids=a,b` (one comma list) is refused with 422 instead of matching nothing; repeat the parameter for each id.
+- The live-event stream numbers its events; a page that reconnects gets the events it missed (or one "refresh" when too many were missed). An agent's WebSocket closes once its key is revoked.
 - A live page that falls behind on server events is told to refresh ("N new changes") instead of silently missing them; when too many pages are connected the server answers 503 with Retry-After instead of a storage error.
 - A bulk operation that runs long stops after about 50 seconds and reports the remaining items as skipped (time_budget), so the request answers and can be run again.
 - The item page, duplicating an item, the next occurrence of a repeating task and the agent briefing read only the rows they show; the relationship graph is rebuilt once for concurrent requests.
