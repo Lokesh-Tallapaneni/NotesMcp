@@ -4,6 +4,9 @@ Every write fills in the source (and the relation origin), every read filters by
 checkpoint keys get the ``<source>:`` prefix ``clear_sync_checkpoints`` already looks for. An
 item id handed in must name one of this source's items; ids this store has already returned are
 remembered, so a sync does not pay one more query per item for the check.
+
+The store also records what each write changed (``core.sync_changes``); the aggregator takes
+those changes after a sync and hands them to the sync hooks.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType
+from notesmcp.core.sync_changes import SyncChangeRecorder, SyncChanges
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -27,7 +31,7 @@ logger = logging.getLogger(__name__)
 class SourceStore:
     """``UnifiedCache`` narrowed to the rows of one source."""
 
-    __slots__ = ("_cache", "_name", "_own")
+    __slots__ = ("_cache", "_changes", "_name", "_own")
 
     def __init__(self, cache: UnifiedCache, name: str) -> None:
         if not name:
@@ -35,6 +39,7 @@ class SourceStore:
         self._cache = cache
         self._name = name
         self._own: set[str] = set()
+        self._changes = SyncChangeRecorder()
 
     @property
     def name(self) -> str:
@@ -60,9 +65,31 @@ class SourceStore:
 
     async def upsert_item(self, **fields: Any) -> str:
         fields.setdefault("id", str(new_item_id()))
-        item_id = await self._cache.upsert_item(**{**fields, "source": self._name})
+        external_id = fields.get("external_id")
+        before = (
+            None
+            if external_id is None
+            else await self._cache.get_item_by_external(
+                source=self._name, external_id=str(external_id)
+            )
+        )
+        item_id, written = await self._cache.upsert_item_reporting(
+            **{**fields, "source": self._name}
+        )
         self._own.add(item_id)
+        if before is None or before["is_placeholder"]:
+            self._changes.created(
+                item_id,
+                done=bool(fields.get("done")),
+                assigned=bool(fields.get("assigned_to_me")),
+            )
+        elif written and (after := await self._cache.get_item_row(item_id)) is not None:
+            self._changes.updated(item_id, before, after)
         return item_id
+
+    def take_changes(self) -> SyncChanges:
+        """What this source's writes changed since the last call."""
+        return self._changes.take()
 
     async def find_items(self, **filters: Any) -> list[dict[str, Any]]:
         rows = await self._cache.find_item_rows(**{**filters, "source": self._name})
@@ -147,6 +174,7 @@ class SourceStore:
 
     async def _forget(self, gone: list[str], files: list[str]) -> list[str]:
         self._own.difference_update(gone)
+        self._changes.deleted(gone)
         await self._cache.delete_attachment_files(files)
         if gone:
             logger.info("items_deleted_upstream", extra={"source": self._name, "count": len(gone)})

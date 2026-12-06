@@ -108,6 +108,7 @@ class UnifiedCache(
         self._change_writes = 0
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
+        self._source_stores: dict[str, SourceStore] = {}
 
     def set_change_listener(self, listener: Callable[[dict[str, Any]], None] | None) -> None:
         """Call ``listener`` (never awaited, must not raise) after each recorded item change."""
@@ -282,6 +283,50 @@ class UnifiedCache(
 
         A row already stored for that pair keeps its id, so the returned id can differ from ``id``.
         """
+        item_id, _ = await self.upsert_item_reporting(
+            id=id,
+            source=source,
+            external_id=external_id,
+            title=title,
+            body=body,
+            external_url=external_url,
+            is_task=is_task,
+            done=done,
+            done_at=done_at,
+            due_at=due_at,
+            snoozed_until=snoozed_until,
+            project_id=project_id,
+            assigned_to_me=assigned_to_me,
+            archived=archived,
+            created_at=created_at,
+            updated_at=updated_at,
+            raw_payload=raw_payload,
+        )
+        return item_id
+
+    @writes
+    async def upsert_item_reporting(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str | None,
+        title: str,
+        body: str = "",
+        external_url: str | None = None,
+        is_task: bool = False,
+        done: bool = False,
+        done_at: datetime | None = None,
+        due_at: datetime | None = None,
+        snoozed_until: datetime | None = None,
+        project_id: str | None = None,
+        assigned_to_me: bool = False,
+        archived: bool = False,
+        created_at: datetime | None = None,
+        updated_at: datetime | None = None,
+        raw_payload: str | None = None,
+    ) -> tuple[str, bool]:
+        """``upsert_item``, also answering whether the row was written (False: it was unchanged)."""
         if not source:
             raise ValidationError(field="source", reason="must not be empty")
         conn = self._require_conn()
@@ -289,7 +334,7 @@ class UnifiedCache(
         # Local-source rows use id as external_id so (source, external_id) is
         # never NULL and ON CONFLICT fires correctly on re-upsert.
         effective_external_id = external_id if external_id is not None else id
-        await conn.execute(
+        written = await conn.execute(
             """
             INSERT INTO items (
               id, source, external_id, external_url, title, body,
@@ -360,7 +405,7 @@ class UnifiedCache(
             row = await cur.fetchone()
         if row is None:
             raise RuntimeError(f"upsert stored no row for {source}:{effective_external_id}")
-        return str(row[0])
+        return str(row[0]), written.rowcount > 0
 
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """Item rows for ``ids`` (any order); unknown ids are skipped."""
@@ -389,8 +434,15 @@ class UnifiedCache(
             await asyncio.to_thread((base / name).unlink, missing_ok=True)
 
     def get_source_store(self, name: str) -> SourceStore:
-        """This cache narrowed to one source's rows: what a provider is given."""
-        return SourceStore(self, name)
+        """This cache narrowed to one source's rows: what a provider is given.
+
+        One store a source, so the changes it records outlive a provider rebuilt with new
+        credentials and reach the sync that follows.
+        """
+        store = self._source_stores.get(name)
+        if store is None:
+            store = self._source_stores[name] = SourceStore(self, name)
+        return store
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()

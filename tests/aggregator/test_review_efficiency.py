@@ -126,13 +126,6 @@ async def test_p7_the_number_of_count_queries_does_not_grow_with_the_number_of_s
     assert four == one, f"{one} count queries for 1 source, {four} for 4"
 
 
-async def test_p8_the_assigned_to_me_snapshot_reads_only_the_external_ids() -> None:
-    svc = await _build_aggregator()
-    statements = await _statements(svc, lambda: svc._sync._assigned_external_ids("local"))
-    assert statements, "the snapshot reads the database"
-    assert not any("SELECT *" in s.upper() or "body" in s for s in statements), statements[:1]
-
-
 async def test_p3_the_briefing_does_not_load_whole_buckets_to_keep_a_few() -> None:
     svc = await _build_aggregator()
     past = datetime.now(UTC) - timedelta(days=3)

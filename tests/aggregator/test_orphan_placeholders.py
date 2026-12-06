@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,10 @@ import pytest
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.sync import SyncCollaborator
+from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.hooks.contract import HookContext, HookSpec
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import SyncResult, SyncState
 
@@ -58,6 +61,7 @@ async def _sync(cache: UnifiedCache, outcome: str) -> None:
         clock=lambda: datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
+        hooks=SyncHooks((), context=_no_hook_context, coalesce=nullcontext),
     )
     await collab.sync_source("github")
 
@@ -90,3 +94,7 @@ async def test_only_a_complete_sync_removes_unreferenced_placeholders(
     )
     await _sync(cache, outcome)
     assert await _placeholders(cache) == left
+
+
+def _no_hook_context(spec: HookSpec) -> HookContext:
+    raise AssertionError(f"no hook should run here: {spec.name}")

@@ -8,6 +8,7 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from notesmcp.core.sync_changes import DIFF_FIELDS
 from notesmcp.security.scope import (
     ScopeError,
     current_actor,
@@ -70,16 +71,8 @@ _ITEM_ARG = {
 
 
 # Item columns whose change a person can accept or revert from the Inbox.
-_REVIEWED_FIELDS = (
-    "title",
-    "body",
-    "is_task",
-    "done",
-    "due_at",
-    "snoozed_until",
-    "project_id",
-    "archived",
-)
+# The fields a change shows and a review reverts, the same ones a sync's diff carries.
+_REVIEWED_FIELDS = DIFF_FIELDS
 # Settings kept beside an item on this server; an op reads only the one it changes.
 OVERLAY_FIELDS = ("pinned", "priority", "plan", "repeat")
 _OVERLAY_OF_OP = {

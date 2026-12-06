@@ -13,9 +13,11 @@ from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.source_card import SourceCard, SourceState
+from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
 from notesmcp.core.models import is_local
+from notesmcp.hooks.contract import SyncFinished
 from notesmcp.providers.contract import (
     HealthCheck,
     SourceProvider,
@@ -65,6 +67,7 @@ class SyncCollaborator:
         clock: Clock,
         locks: LockRegistry,
         events: EventBus,
+        hooks: SyncHooks,
     ) -> None:
         self._cache = cache
         self._sources = sources
@@ -73,6 +76,7 @@ class SyncCollaborator:
         self._clock = clock
         self._locks = locks
         self._events = events
+        self._hooks = hooks
         # One SQLite writer: at most this many provider syncs write at the same moment.
         self._sync_slots = asyncio.Semaphore(MAX_PARALLEL_SYNCS)
         # On-access kick bookkeeping: throttle timestamps (advanced only when a stale source is
@@ -172,6 +176,7 @@ class SyncCollaborator:
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+        await self._hooks.aclose()
         for name, source in list(self._sources.items()):
             async with self._locks[name]:
                 await safe_close(source)
@@ -362,6 +367,14 @@ class SyncCollaborator:
             del self._syncs_in_flight[name]
 
     async def _run_sync_once(self, name: str) -> SyncResult:
+        result = await self._sync_locked(name)
+        if result.outcome != "not_configured":
+            # Taken before anything else can run: the lock was just released, nothing awaited.
+            changes = self._cache.get_source_store(name).take_changes()
+            self._hooks.dispatch(SyncFinished(name, result.outcome, changes, self._clock()))
+        return result
+
+    async def _sync_locked(self, name: str) -> SyncResult:
         async with self._locks[name]:
             # Read inside the lock: a rebuild holding it swaps the provider and closes the old one.
             source = self._sources[name]
@@ -386,7 +399,6 @@ class SyncCollaborator:
             # Use "source" rather than "name" — "name" collides with the
             # built-in LogRecord.name attribute and logging will reject it.
             logger.info("source_sync_start", extra={"source": name})
-            prior_assigned = await self._assigned_external_ids(name)
             try:
                 async with self._sync_slots:
                     result = await source.sync(since=None, identity=self.identity_for(name) or None)
@@ -418,13 +430,13 @@ class SyncCollaborator:
                 },
             )
             await self._persist_state(name)
-            if result.outcome == "ok":
-                await self._emit_assigned_delta(name, prior_assigned)
-                # Only a complete run has rewritten every edge, so only then is "unreferenced" true.
-                if orphans := await self._cache.remove_orphan_placeholders(source=name):
-                    logger.info(
-                        "orphan_placeholders_removed", extra={"source": name, "count": len(orphans)}
-                    )
+            # Only a complete run has rewritten every edge, so only then is "unreferenced" true.
+            if result.outcome == "ok" and (
+                orphans := await self._cache.remove_orphan_placeholders(source=name)
+            ):
+                logger.info(
+                    "orphan_placeholders_removed", extra={"source": name, "count": len(orphans)}
+                )
             return result
 
     async def restore_sync_states(self) -> None:
@@ -443,29 +455,6 @@ class SyncCollaborator:
         status = self._sources[name].sync_state()
         await self._cache.set_source_sync_state(
             name, last_sync_at=status.last_sync_at, last_error=status.last_error
-        )
-
-    async def _assigned_external_ids(self, name: str) -> set[str]:
-        """Snapshot the set of `external_id`s currently flagged assigned-to-me.
-
-        Includes archived and snoozed rows so a transition back into one of
-        those buckets after a webhook still counts as "still assigned" rather
-        than a phantom delta.
-        """
-        return await self._cache.list_assigned_external_ids(name)
-
-    async def _emit_assigned_delta(self, name: str, prior: set[str]) -> None:
-        """Diff assigned IDs against `prior`; publish if anything new appeared."""
-        current = await self._assigned_external_ids(name)
-        added = sorted(current - prior)
-        if not added:
-            return
-        await self._events.publish(
-            {
-                "type": "assigned_delta",
-                "source": name,
-                "added": added,
-            }
         )
 
     async def handle_webhook_for(

@@ -341,6 +341,11 @@ class Settings(BaseSettings):
     dashboard_stale_secs: int = 600
     dashboard_stale_task_days: int = 14
 
+    # Sync hooks on or off by name ([hooks] in config.toml); built-ins are on, others off.
+    hooks: dict[str, bool] = Field(default_factory=dict)
+    # env: NOTESMCP_HOOKS_DISABLED — comma-separated hook names; wins over ``hooks``.
+    hooks_disabled: str | None = None
+
     # Multi-source aggregator
     # comma-separated; if None, synthesised from storage_backend
     sources: str | None = None
@@ -375,6 +380,13 @@ class Settings(BaseSettings):
         """Staleness budget: the provider's SyncPolicy, or ``<family>_stale_secs`` when set."""
         policy = lookup.get(source).sync.stale_secs
         return self._set_or(f"{lookup.family(source)}_stale_secs", policy)
+
+    def hook_enabled(self, name: str, *, default: bool) -> bool:
+        """Whether the sync hook ``name`` runs: switched off, set in ``hooks``, else ``default``."""
+        disabled = {n.strip() for n in (self.hooks_disabled or "").split(",") if n.strip()}
+        if name in disabled:
+            return False
+        return self.hooks.get(name, default)
 
     def ratelimit_floor(self, source: str) -> int:
         """Requests to keep in reserve: the provider's SyncPolicy, or ``<name>_ratelimit_floor``."""

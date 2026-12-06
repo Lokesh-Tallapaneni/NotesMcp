@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -11,9 +12,11 @@ from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
+from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.hooks.contract import HookContext, HookSpec
 from notesmcp.providers.contract import SyncResult, SyncState
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
@@ -51,6 +54,7 @@ async def test_no_more_than_the_cap_of_syncs_run_at_once() -> None:
         clock=lambda: _T,
         locks=LockRegistry(),
         events=EventBus(),
+        hooks=SyncHooks((), context=_no_hook_context, coalesce=nullcontext),
     )
     running = asyncio.gather(*(collab.sync_source(name) for name in sources))
     for _ in range(20):
@@ -86,3 +90,7 @@ async def test_ages_and_the_agent_context_time_come_from_the_clock(tmp_path: Any
         assert (await agent_context(svc)).generated_at == _T.isoformat()
     finally:
         await cache.close()
+
+
+def _no_hook_context(spec: HookSpec) -> HookContext:
+    raise AssertionError(f"no hook should run here: {spec.name}")

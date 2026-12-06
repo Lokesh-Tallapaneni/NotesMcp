@@ -72,6 +72,11 @@ def _private_imports(root: Path) -> set[str]:
 
 SERVICES_DENY = ["notesmcp.web", "veloce", "starlette"]
 WEB_DENY = ["notesmcp.cache", "notesmcp.adapters"]
+# A hook is given a HookContext; it never reaches the cache, a provider or the web layer.
+HOOKS_DENY = [
+    f"notesmcp.{p}"
+    for p in ("services", "web", "adapters", "aggregator", "sources", "cache", "credentials")
+]
 CORE_DENY = [
     f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")
 ]
@@ -87,6 +92,10 @@ def test_routes_and_pages_import_neither_the_cache_nor_the_adapters() -> None:
 
 def test_core_imports_no_layer_above_it() -> None:
     assert _offenders(SRC, "core", CORE_DENY) == []
+
+
+def test_hooks_import_no_layer_they_are_not_given() -> None:
+    assert _offenders(SRC, "hooks", HOOKS_DENY) == []
 
 
 def test_no_new_import_of_another_packages_private_module() -> None:

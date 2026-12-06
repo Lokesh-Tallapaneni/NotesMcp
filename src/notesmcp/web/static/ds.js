@@ -728,13 +728,16 @@
     // actor_kind comes from the key or session that made the change (person, agent or system).
     if (c.actor_kind === "agent" || (!c.actor_kind && c.is_agent)) return c.actor;
     if (c.actor_kind === "system") return "NotesMCP";
+    if (c.actor_kind === "source") return c.actor;
     if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
   };
-  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you. */
+  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you, the
+   * provider's first letters for a change a sync brought in. */
   NM.actorBadge = function (c) {
     var name = NM.actorName(c), agent = c.actor_kind === "agent" || (!c.actor_kind && c.is_agent);
-    return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + (agent ? "AI" : name === "NotesMCP" ? "NM" : "YO") + "</span>";
+    var code = agent ? "AI" : c.actor_kind === "source" ? NM.esc(String(c.actor || "").slice(0, 2).toUpperCase()) : name === "NotesMCP" ? "NM" : "YO";
+    return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + code + "</span>";
   };
   NM.authorChip = function (a) {
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";

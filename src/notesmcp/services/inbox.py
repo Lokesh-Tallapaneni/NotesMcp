@@ -9,6 +9,7 @@ from typing import Any
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
+from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 from notesmcp.services.pagination import clip_limit, keyset_page, query_fingerprint, read_after_id
 
 MAX_REVIEW_ROWS = limits.MAX_REVIEW_ROWS
@@ -20,9 +21,11 @@ HOUSEKEEPING_OPS = frozenset({"purge_item", "import_remote"})
 
 
 def actor_kind(r: dict[str, Any]) -> str:
-    """Who made a logged change: "agent" (an agent key), "system" (housekeeping), else "person"."""
+    """Who made a logged change: "agent", "system" (housekeeping), "source" (a sync) or "person"."""
     if r.get("by_agent"):
         return "agent"
+    if str(r.get("actor_prefix") or "").startswith(SOURCE_ACTOR_PREFIX):
+        return "source"
     if r.get("actor_prefix") == "system" and r.get("op") in HOUSEKEEPING_OPS:
         return "system"
     return "person"

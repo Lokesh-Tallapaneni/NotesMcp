@@ -116,19 +116,6 @@ class AggregatesMixin(CacheHost):
         ) as cur:
             return {str(row["source"]): int(row["n"]) async for row in cur}
 
-    async def list_assigned_external_ids(self, source: str) -> set[str]:
-        """The ``external_id`` of every real item of ``source`` flagged assigned to me.
-
-        Archived and snoozed items are included; only the ids are read, never the rows.
-        """
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT external_id FROM items WHERE is_placeholder = 0 AND source = ? "
-            "AND assigned_to_me = 1 AND external_id IS NOT NULL AND external_id != ''",
-            (source,),
-        ) as cur:
-            return {str(row["external_id"]) async for row in cur}
-
     async def count_by(
         self, column: str, *, source: str | None = None, include_archived: bool = False
     ) -> dict[str, ItemTally]:

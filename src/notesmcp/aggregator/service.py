@@ -20,10 +20,15 @@ from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.sync import SyncCollaborator
+from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.aggregator.views import ViewsCollaborator
+from notesmcp.aggregator.write_base import _provider_title
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
+from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
+from notesmcp.hooks.contract import HookContext, HookSpec
+from notesmcp.hooks.discovery import discover_hooks
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import (
     require_scope,
@@ -58,6 +63,15 @@ class AggregatorService:
         self._background_sync: BackgroundSync | None = None
         self._events = EventBus()
         cache.set_change_listener(self._events.publish_nowait)
+        self._hooks = SyncHooks(
+            [
+                s
+                for s in discover_hooks()
+                if settings.hook_enabled(s.name, default=s.default_enabled)
+            ],
+            context=self._hook_context,
+            coalesce=self._events.coalesce_item_changes,
+        )
         self._sync = SyncCollaborator(
             cache=cache,
             sources=self._sources,
@@ -66,6 +80,7 @@ class AggregatorService:
             clock=clock,
             locks=self._locks,
             events=self._events,
+            hooks=self._hooks,
         )
         self._writes = WritesCollaborator(
             cache=cache,
@@ -91,6 +106,37 @@ class AggregatorService:
             writes=self._writes,
             events=self._events,
         )
+
+    def _hook_context(self, spec: HookSpec) -> HookContext:
+        """What a sync hook may use: reads, live updates, the change log and wikilinks."""
+        cache = self._cache
+
+        async def record_upstream_change(
+            item_id: str, source: str, diff: dict[str, list[Any]]
+        ) -> None:
+            await cache.record_item_change(
+                item_id=item_id,
+                op="sync",
+                actor_prefix=f"{SOURCE_ACTOR_PREFIX}{source}",
+                actor_label=_provider_title(source),
+                request_id=None,
+                by_agent=False,
+                diff=diff,
+            )
+
+        return HookContext(
+            name=spec.name,
+            logger=logging.LoggerAdapter(logger, {"hook": spec.name}),
+            publish=self._events.publish,
+            get_items=cache.get_item_rows_by_ids,
+            record_upstream_change=record_upstream_change,
+            refresh_wikilinks=self._writes.refresh_wikilinks,
+            source_title=_provider_title,
+        )
+
+    async def drain_sync_hooks(self) -> None:
+        """Wait for the sync hooks started so far (tests, and before a clean shutdown)."""
+        await self._hooks.drain()
 
     @property
     def sources(self) -> dict[str, SourceProvider]:

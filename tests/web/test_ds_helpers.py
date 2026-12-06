@@ -750,6 +750,7 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
         ({"actor_kind": "person", "actor": "my phone"}, "You", "YO"),
         ({"actor_kind": "agent", "actor": "claude"}, "claude", "AI"),
         ({"actor_kind": "system", "actor": "system"}, "NotesMCP", "NM"),
+        ({"actor_kind": "source", "actor": "Todoist"}, "Todoist", "TO"),
     ],
 )
 def test_a_change_is_labelled_by_the_kind_of_actor(
