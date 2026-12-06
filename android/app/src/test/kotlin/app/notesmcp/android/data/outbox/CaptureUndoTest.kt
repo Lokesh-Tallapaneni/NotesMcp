@@ -46,6 +46,8 @@ class CaptureUndoTest {
     }
 
     private class RecordingEditor(private val result: AppResult<Unit> = AppResult.Success(Unit)) : ItemEditor {
+        override fun canSendNow(): Boolean = true
+
         val performed = mutableListOf<Pair<String, ItemAction>>()
 
         override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {

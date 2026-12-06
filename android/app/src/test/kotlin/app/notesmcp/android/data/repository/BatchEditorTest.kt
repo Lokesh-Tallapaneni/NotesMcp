@@ -24,8 +24,10 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BatchEditorTest {
-    private class FakeEditor(private val failing: Map<String, AppError> = emptyMap()) : ItemEditor {
+    private inner class FakeEditor(private val failing: Map<String, AppError> = emptyMap()) : ItemEditor {
         val seen = mutableListOf<String>()
+
+        override fun canSendNow(): Boolean = sendNow
         val refreshFlags = mutableListOf<Boolean>()
         var inFlight = 0
         var peak = 0
@@ -68,11 +70,13 @@ class BatchEditorTest {
         server.shutdown()
     }
 
-    private fun batch(editor: ItemEditor) = DefaultBatchEditor(editor, bulk, { sendNow }) { refreshes++ }
+    private fun batch(editor: ItemEditor) = DefaultBatchEditor(editor, bulk) { refreshes++ }
 
     private fun answer(vararg results: String) = server.enqueue(
         MockResponse().setBody(
-            """{"matched":${results.size},"applied":0,"skipped":0,"duration_ms":1,"results":[${results.joinToString(",")}]}"""
+            """{"matched":${results.size},"applied":0,"skipped":0,"duration_ms":1,"results":[${results.joinToString(
+                ","
+            )}]}"""
         )
     )
 

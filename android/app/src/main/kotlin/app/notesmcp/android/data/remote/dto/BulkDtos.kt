@@ -5,12 +5,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** The answer to a bulk call: one result per item. */
 @Serializable
-data class BulkResultDto(
-    val matched: Int,
-    val applied: Int,
-    val skipped: Int,
-    val results: List<BulkItemResultDto>
-)
+data class BulkResultDto(val matched: Int, val applied: Int, val skipped: Int, val results: List<BulkItemResultDto>)
 
 /** One item: changed ([previous] is the field's value before) or not ([error] says why). */
 @Serializable

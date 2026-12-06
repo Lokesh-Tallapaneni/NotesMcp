@@ -36,7 +36,12 @@ fun ItemAction.bulkAction(): BulkAction? = when (this) {
     ItemAction.Restore -> BulkAction("restore")
     is ItemAction.SetDue -> BulkAction("set_due", mapOf("until" to JsonPrimitive(due)))
     ItemAction.ClearDue -> BulkAction("set_due", mapOf("until" to JsonNull))
-    is ItemAction.MoveToProject -> BulkAction("move", mapOf("project_id" to (projectId?.let(::JsonPrimitive) ?: JsonNull)))
+    is ItemAction.MoveToProject -> BulkAction(
+        "move",
+        mapOf(
+            "project_id" to (projectId?.let(::JsonPrimitive) ?: JsonNull)
+        )
+    )
     is ItemAction.AddTag -> tagAction("add", name)
     is ItemAction.RemoveTag -> tagAction("remove", name)
     else -> null

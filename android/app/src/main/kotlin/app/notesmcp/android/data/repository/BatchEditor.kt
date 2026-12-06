@@ -33,14 +33,12 @@ interface BatchEditor {
 class DefaultBatchEditor(
     private val editor: ItemEditor,
     private val bulk: BulkApi,
-    /** True when a call can go to the server now: online, with a key that can write. */
-    private val canSendNow: () -> Boolean,
     private val afterBatch: suspend () -> Unit
 ) : BatchEditor {
     override suspend fun perform(ids: List<String>, action: ItemAction): BatchResult {
         val distinct = ids.distinct()
         val wire = action.bulkAction()
-        val result = if (wire == null || !canSendNow() || distinct.any(::isLocalRef)) {
+        val result = if (wire == null || !editor.canSendNow() || distinct.any(::isLocalRef)) {
             itemByItem(distinct, action)
         } else {
             inOneCall(distinct, wire)
@@ -50,7 +48,12 @@ class DefaultBatchEditor(
         return result
     }
 
-    private suspend fun inOneCall(ids: List<String>, wire: BulkAction): BatchResult = when (val answer = bulk.apply(ids, wire)) {
+    private suspend fun inOneCall(ids: List<String>, wire: BulkAction): BatchResult = when (
+        val answer = bulk.apply(
+            ids,
+            wire
+        )
+    ) {
         is AppResult.Success -> {
             val results = answer.value.results
             val failures = results.filterNot { it.ok }.associate { result ->
@@ -64,7 +67,9 @@ class DefaultBatchEditor(
     private suspend fun itemByItem(ids: List<String>, action: ItemAction): BatchResult {
         val gate = Semaphore(MAX_IN_FLIGHT)
         val results = coroutineScope {
-            ids.map { id -> async { gate.withPermit { id to editor.perform(id, action, refreshAfter = false) } } }.awaitAll()
+            ids.map { id ->
+                async { gate.withPermit { id to editor.perform(id, action, refreshAfter = false) } }
+            }.awaitAll()
         }
         val failures = results.mapNotNull { (id, result) -> (result as? AppResult.Failure)?.let { id to it.error } }
         return BatchResult(results.size - failures.size, failures.toMap())

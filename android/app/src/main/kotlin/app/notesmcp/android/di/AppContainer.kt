@@ -315,14 +315,7 @@ class AppContainer(context: Context) {
 
     val reminderScheduler: ReminderScheduler = ReminderScheduler(context)
 
-    val batchEditor: BatchEditor by lazy {
-        DefaultBatchEditor(
-            editor = itemEditor,
-            bulk = notesApi.bulk,
-            canSendNow = { connectivity.isOnline && sessionRepository.account.value?.canWrite == true },
-            afterBatch = { refreshAfterBatch() }
-        )
-    }
+    val batchEditor: BatchEditor by lazy { DefaultBatchEditor(itemEditor, notesApi.bulk) { refreshAfterBatch() } }
 
     private suspend fun refreshAfterBatch() {
         taskRepository.refresh()

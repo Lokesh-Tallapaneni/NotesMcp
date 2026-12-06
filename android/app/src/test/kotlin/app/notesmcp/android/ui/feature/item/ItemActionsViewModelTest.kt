@@ -23,6 +23,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ItemActionsViewModelTest {
     private class FakeEditor(var result: AppResult<Unit> = AppResult.Success(Unit)) : ItemEditor {
+        override fun canSendNow(): Boolean = true
+
         val performed = mutableListOf<ItemAction>()
 
         override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {

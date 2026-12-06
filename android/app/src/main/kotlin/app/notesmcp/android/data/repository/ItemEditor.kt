@@ -20,6 +20,9 @@ import java.util.Base64
 interface ItemEditor {
     /** [refreshAfter] false lets a batch refresh the lists once at the end instead of once per item. */
     suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean = true): AppResult<Unit>
+
+    /** True when a change goes to the server now (online, with a key that can write) rather than wait or be refused. */
+    fun canSendNow(): Boolean
 }
 
 class DefaultItemEditor(
@@ -31,6 +34,8 @@ class DefaultItemEditor(
     /** Keeps an action for later when the phone is offline; only [queueable] actions get here. */
     private val queue: suspend (itemId: String, action: ItemAction) -> AppResult<Unit>
 ) : ItemEditor {
+    override fun canSendNow(): Boolean = isOnline() && canWrite()
+
     override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
         val refusal = refusal(itemId, action) ?: invalid(itemId, action)
         if (refusal != null) return AppResult.Failure(refusal)
