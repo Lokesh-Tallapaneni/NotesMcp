@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import iso_to_dt
+from notesmcp.aggregator._row import iso_to_dt, row_assignee
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
@@ -95,7 +95,7 @@ def task_row(
         "holds_up": holds_up,
         "tag_names": tags.get(item_id, []),
         "priority": priorities.get(item_id),
-        "assignee": row.get("local_assignee") or None,
+        "assignee": row_assignee(row),
         "updated_at": row["updated_at"],
     }
 

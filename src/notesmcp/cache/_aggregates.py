@@ -249,10 +249,10 @@ class AggregatesMixin(CacheHost):
             f"AND {instant('i.due_at')} < julianday(:today) "
             f"THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
         )
+        # A local item's own assignee first, as row_assignee reads it.
         assignee = (
-            "COALESCE(NULLIF(json_extract(i.raw_payload, '$.assignee.displayName'), ''), "
-            "NULLIF(json_extract(i.raw_payload, '$.assignee.login'), ''), "
-            "NULLIF(json_extract(i.raw_payload, '$.assignee.uniqueName'), ''), 'Unassigned')"
+            "COALESCE((SELECT a.assignee FROM item_assignees a WHERE a.item_id = i.id), "
+            "i.synced_assignee, 'Unassigned')"
         )
         exprs = {
             "source": "i.source",

@@ -13,7 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 
 # Internal row fields that are not part of the export: the source payload can carry upstream
 # context, and the assignee is exported once, in "assignees".
-_LEFT_OUT = {"raw_payload", "local_assignee"}
+_LEFT_OUT = {"raw_payload", "local_assignee", "synced_assignee"}
 # Items and records are read and encoded this many at a time.
 EXPORT_PAGE = 500
 # Bumped when sections are added; existing keys and their shapes never change.

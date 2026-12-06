@@ -30,7 +30,7 @@ LOCAL_ASSIGNEE = (
 SUMMARY_COLUMNS = (
     "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
     "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
-    "parent_item_id, is_placeholder, " + LOCAL_ASSIGNEE
+    "parent_item_id, is_placeholder, synced_assignee, " + LOCAL_ASSIGNEE
 )
 _PROJECTIONS: dict[Projection, str] = {
     "row": "*, " + LOCAL_ASSIGNEE,
