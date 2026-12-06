@@ -58,9 +58,7 @@ OPTIONAL = {"next_cursor", "total", "error", "last_error", "warnings", "snippet"
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     c = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    project = c.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Seed"}, headers=H
-    ).json()["id"]
+    project = c.post("/api/v1/projects", json={"name": "Seed"}, headers=H).json()["id"]
     for n in range(3):
         c.post(
             "/api/v1/items",

@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from veloce import APIRouter, Body, Depends
 
-from notesmcp.aggregator import AggregatorService
+from notesmcp.core.models import Tag
 from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.web.api._responses import answer_created
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import (
     TagCountResponse,
-    TagManageResponse,
     TagsListResponse,
 )
 
@@ -26,6 +26,7 @@ _LIST_TAGS_PAGE_SIZE = 200
 @router.get(
     "",
     expose_as_mcp_tool=True,
+    summary="List tags",
     mcp_description=(
         "Tags with item counts, most used first (limit up to 500; pass next_cursor back as "
         "cursor until it is null). Use an id in find_items(tag_ids=...) or a name in tags=..."
@@ -52,29 +53,83 @@ async def list_tags(
     )
 
 
+async def _with_count(svc: WriteService, tag: Tag) -> TagCountResponse:
+    counts = await tag_counts(svc, include_archived=True)
+    return TagCountResponse(id=str(tag.id), name=tag.name, item_count=counts.get(str(tag.id), 0))
+
+
 @router.post(
-    "/manage",
+    "",
     expose_as_mcp_tool=True,
-    mcp_annotations={"destructiveHint": True},
+    summary="Create tag",
+    mcp_description="Create an unused tag (201); an existing name answers that tag (200).",
+)
+async def create_tag(
+    svc: Annotated[WriteService, Depends(get_service)],
+    name: Annotated[str, Body(embed=True)],
+) -> TagCountResponse:
+    """Create a local tag."""
+    require_scope("write")
+    tag, created = await svc.create_tag(name)
+    if created:
+        answer_created()
+    return await _with_count(svc, tag)
+
+
+@router.patch(
+    "/{tag_id}",
+    expose_as_mcp_tool=True,
+    summary="Rename tag",
     mcp_description=(
-        "Change tags: create (an unused tag), rename (to a new_name that does not exist), "
-        "merge (fold name into the existing new_name) or delete (removes the tag from every "
-        "item). Tags on synced provider items are refused: change those at the source."
+        "Rename a tag (name: a name no other tag has; merge_tags folds into an existing one). "
+        "Tags on synced provider items are refused: change those at the source."
     ),
 )
-async def manage_tag(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    action: Annotated[Literal["create", "rename", "merge", "delete"], Body(embed=True)],
+async def rename_tag(
+    svc: Annotated[WriteService, Depends(get_service)],
+    tag_id: str,
     name: Annotated[str, Body(embed=True)],
-    new_name: Annotated[str | None, Body(None, embed=True)] = None,
-) -> TagManageResponse:
-    """Tag create / rename / merge / delete (multi-source deployments)."""
-    if action == "create":
-        require_scope("write")
-        tag, created = await agg.create_tag(name)
-        return TagManageResponse(action=action, name=tag.name, changed=created)
-    out = await agg.manage_tag(action, name, new_name)
-    return TagManageResponse(**out)
+) -> TagCountResponse:
+    """Rename a local tag."""
+    return await _with_count(svc, await svc.rename_tag(tag_id, name))
+
+
+@router.post(
+    "/{tag_id}/merge",
+    expose_as_mcp_tool=True,
+    summary="Merge tags",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description=(
+        "Merge a tag into another existing tag (into_id): its items move over and it is gone. "
+        "Answers the tag that remains."
+    ),
+)
+async def merge_tags(
+    svc: Annotated[WriteService, Depends(get_service)],
+    tag_id: str,
+    into_id: Annotated[str, Body(embed=True)],
+) -> TagCountResponse:
+    """Fold one local tag into another."""
+    return await _with_count(svc, await svc.merge_tags(tag_id, into_id))
+
+
+@router.delete(
+    "/{tag_id}",
+    expose_as_mcp_tool=True,
+    summary="Delete tag",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description=(
+        "Delete a tag: it is removed from every item. Tags on synced provider items are "
+        "refused: change those at the source."
+    ),
+    status_code=204,
+)
+async def delete_tag(
+    svc: Annotated[WriteService, Depends(get_service)],
+    tag_id: str,
+) -> None:
+    """Delete a local tag."""
+    await svc.delete_tag(tag_id)
 
 
 __all__ = ["router"]

@@ -1,4 +1,4 @@
-"""The per-backend sync routes drive the real source through the aggregator.
+"""Syncing one source drives the real source through the aggregator, and its status reads back.
 
 Ported from ``tests/mcp_server/test_{github,notion,azure,todoist}_tools.py``, which drove the same
 handlers through the single-backend ``ItemService`` and the legacy adapters.
@@ -25,7 +25,7 @@ from notesmcp.sources.github import GitHubSource
 from notesmcp.sources.local import LocalSource
 from notesmcp.sources.notion import NotionSource
 from notesmcp.sources.todoist import TodoistSource
-from notesmcp.web.api.backends import source_sync, source_sync_status
+from notesmcp.web.api.sources import get_source
 from tests.sources.test_azure_source import _TASK_STATES, _WORK_ITEM
 from tests.sources.test_github_source import _ISSUE
 from tests.sources.test_notion_source import _PAGE
@@ -135,26 +135,23 @@ def _service(cache: UnifiedCache, sources: dict[str, Any]) -> AggregatorService:
 
 
 @pytest.mark.parametrize("name", sorted(_SYSTEMS))
-async def test_the_sync_route_syncs_the_real_source(cache: UnifiedCache, name: str) -> None:
+async def test_a_sync_syncs_the_real_source(cache: UnifiedCache, name: str) -> None:
     make, upstream = _SYSTEMS[name]
     svc = _service(cache, {name: make(cache)})
     with upstream():
-        result = (await source_sync(svc, name)).model_dump()
-    assert result["ok"] is True
-    assert result["outcome"] == "ok"
-    assert result["items_upserted"] == 1
-    assert isinstance(result["duration_ms"], int)
+        result = await svc.sync_source(name)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 1
+    assert isinstance(result.duration_ms, int)
 
 
 @pytest.mark.parametrize("name", sorted(_SYSTEMS))
-async def test_the_status_route_reports_what_the_sync_cached(
-    cache: UnifiedCache, name: str
-) -> None:
+async def test_the_source_read_reports_what_the_sync_cached(cache: UnifiedCache, name: str) -> None:
     make, upstream = _SYSTEMS[name]
     svc = _service(cache, {name: make(cache)})
     with upstream():
-        await source_sync(svc, name)
-    status = (await source_sync_status(svc, name)).model_dump()
+        await svc.sync_source(name)
+    status = (await get_source(svc, name)).model_dump()
     assert status["name"] == name
     assert status["items_total"] == 1
     assert status["last_sync_at"] is not None
@@ -162,20 +159,19 @@ async def test_the_status_route_reports_what_the_sync_cached(
 
 
 @pytest.mark.parametrize("name", sorted(_SYSTEMS))
-async def test_the_status_route_refuses_a_source_that_is_not_configured(
+async def test_the_source_read_refuses_a_source_that_is_not_configured(
     cache: UnifiedCache, name: str
 ) -> None:
     svc = _service(cache, {})
     with pytest.raises(NotConfiguredError) as raised:
-        await source_sync_status(svc, name)
+        await get_source(svc, name)
     assert raised.value.source == name
 
 
-@pytest.mark.parametrize("handler", [source_sync, source_sync_status], ids=["sync", "sync-status"])
-async def test_the_blob_routes_refuse_because_no_source_is_named_blob(
-    cache: UnifiedCache, handler: Callable[..., Any]
-) -> None:
+async def test_no_source_is_named_blob(cache: UnifiedCache) -> None:
     svc = _service(cache, {})
     with pytest.raises(NotConfiguredError) as raised:
-        await handler(svc, "blob")
+        await svc.sync_source("blob")
     assert raised.value.source == "blob"
+    with pytest.raises(NotConfiguredError):
+        await get_source(svc, "blob")

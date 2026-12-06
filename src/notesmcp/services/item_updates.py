@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import LocalDay
@@ -47,7 +47,7 @@ def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
 
 def _parse_snooze(snoozed_until: str | None, svc: WriteService) -> datetime | None:
     """The time to snooze until, or None to wake the item; a time that is not ahead is refused."""
-    if snoozed_until is None or snoozed_until == "":
+    if snoozed_until is None:
         return None
     until = require_when("snoozed_until", snoozed_until, day=svc.local_day)
     if until <= svc.local_day.now():
@@ -86,32 +86,34 @@ async def _check_overlays(
     item_id: ItemId,
     *,
     pinned: bool | None,
-    priority: str | None,
-    plan: str | None,
-    repeat: str | None,
+    overlays: Mapping[str, str | None],
     is_task: bool | None,
     done: bool | None,
 ) -> None:
-    """Refuse a pin, priority, plan or repeat that cannot be applied, before any write."""
-    if pinned is None and priority is None and plan is None and repeat is None:
+    """Refuse a pin, priority, plan or repeat that cannot be applied, before any write.
+
+    ``overlays`` holds the priority, plan and repeat being changed; ``None`` clears one.
+    """
+    if pinned is None and not overlays:
         return
     await require_item(svc, str(item_id))
-    if priority is not None:
-        priorities.check_priority(priority)
-    if plan is not None:
-        await plans.check_plan(svc, str(item_id), plan, is_task=is_task, done=done)
-    if repeat is not None:
-        await recurrence.check_recurrence(svc, str(item_id), repeat, is_task=is_task)
+    if "priority" in overlays:
+        priorities.check_priority(overlays["priority"])
+    if "plan" in overlays:
+        await plans.check_plan(svc, str(item_id), overlays["plan"], is_task=is_task, done=done)
+    if "repeat" in overlays:
+        await recurrence.check_recurrence(svc, str(item_id), overlays["repeat"], is_task=is_task)
 
 
 def _provider_ops(
     assignee: str | None,
+    unassign: bool,
     status: str | None,
     add_labels: list[str] | None,
     remove_labels: list[str] | None,
 ) -> list[str]:
     ops = []
-    if assignee is not None:
+    if assignee is not None or unassign:
         ops.append("set_assignee")
     if status is not None:
         ops.append("set_remote_status")
@@ -127,13 +129,14 @@ async def _check_provider_fields(
     item_id: ItemId,
     *,
     assignee: str | None,
+    unassign: bool,
     status: str | None,
     add_labels: list[str] | None,
     remove_labels: list[str] | None,
     expected: datetime | None,
 ) -> None:
     """Refuse an assignee, status or label change that cannot be applied, before any write."""
-    ops = _provider_ops(assignee, status, add_labels, remove_labels)
+    ops = _provider_ops(assignee, unassign, status, add_labels, remove_labels)
     if not ops:
         return
     if status is not None and not status.strip():
@@ -145,6 +148,31 @@ async def _check_provider_fields(
             field="add_labels", reason=f"cannot also be in remove_labels: {', '.join(both)}"
         )
     await svc.check_provider_writes(item_id, ops, assignee=assignee, expected_updated_at=expected)
+
+
+CLEARABLE: Final = frozenset(
+    {"due", "project_id", "parent_id", "snoozed_until", "priority", "plan", "repeat", "assignee"}
+)
+
+
+def fields_to_clear(sent: frozenset[str], values: Mapping[str, object]) -> frozenset[str]:
+    """The fields a merge patch clears: the ones sent as JSON ``null``.
+
+    ``null`` on a field that cannot be empty is refused, and so are the old clearing spellings
+    (``""`` and ``"none"``), so a caller learns the one rule instead of having it half work.
+    """
+    cleared = set()
+    for name, value in values.items():
+        if name not in sent:
+            continue
+        if value is None:
+            if name not in CLEARABLE:
+                raise ValidationError(field=name, reason="cannot be null")
+            cleared.add(name)
+        elif name in CLEARABLE and isinstance(value, str):
+            if not value.strip() or value.strip().lower() == "none":
+                raise ValidationError(field=name, reason="send null to clear it")
+    return frozenset(cleared)
 
 
 class _Steps:
@@ -176,6 +204,7 @@ async def _write_provider_fields(
     item_id: ItemId,
     *,
     assignee: str | None,
+    unassign: bool,
     status: str | None,
     add_labels: list[str] | None,
     remove_labels: list[str] | None,
@@ -184,8 +213,8 @@ async def _write_provider_fields(
 ) -> None:
     """Push the provider-side fields in order; only the first write carries the conflict check."""
     writes: list[tuple[str, Callable[..., Awaitable[object]], str | None]] = []
-    if assignee is not None:
-        writes.append(("assignee", agg.set_assignee, assignee or None))
+    if assignee is not None or unassign:
+        writes.append(("assignee", agg.set_assignee, assignee))
     if status is not None:
         writes.append(("status", agg.set_remote_status, status))
     writes += [(f"add_labels ({x})", agg.add_remote_label, x) for x in add_labels or []]
@@ -207,9 +236,8 @@ async def update_item_fields(
     parent_id: str | None,
     add_tags: list[str] | None,
     remove_tags: list[str] | None,
-    clear_due: bool,
-    clear_project: bool,
     expected_updated_at: str | None,
+    clear: frozenset[str] = frozenset(),
     archived: bool | None = None,
     done: bool | None = None,
     force: bool = False,
@@ -237,14 +265,14 @@ async def update_item_fields(
     """
     notes = warnings if warnings is not None else []
     iid = as_item_id(item_id)
-    # Empty string on due / project_id = "clear this field", per the tool
-    # description. Sugar for the explicit clear_due / clear_project booleans.
-    if due == "":
-        clear_due = True
-        due = None
-    if project_id == "":
-        clear_project = True
-        project_id = None
+    clear_due, clear_project = "due" in clear, "project_id" in clear
+    # The overlays and the assignee are written with None meaning "clear".
+    overlays = {
+        name: (None if name in clear else value)
+        for name, value in (("priority", priority), ("plan", plan), ("repeat", repeat))
+        if name in clear or value is not None
+    }
+    unassign = "assignee" in clear
     # Only call svc.update_item when a core field actually changed. Otherwise
     # a tag-only edit against a remote item raises ReadOnlyError.
     # Parse before changing anything so a bad date cannot leave an edit half applied.
@@ -258,21 +286,13 @@ async def update_item_fields(
         parent_id=parent_id,
         tags=[*(add_tags or []), *(remove_tags or [])],
     )
-    await _check_overlays(
-        svc,
-        iid,
-        pinned=pinned,
-        priority=priority,
-        plan=plan,
-        repeat=repeat,
-        is_task=is_task,
-        done=done,
-    )
-    provider_fields = bool(_provider_ops(assignee, status, add_labels, remove_labels))
+    await _check_overlays(svc, iid, pinned=pinned, overlays=overlays, is_task=is_task, done=done)
+    provider_fields = bool(_provider_ops(assignee, unassign, status, add_labels, remove_labels))
     await _check_provider_fields(
         svc,
         iid,
         assignee=assignee,
+        unassign=unassign,
         status=status,
         add_labels=add_labels,
         remove_labels=remove_labels,
@@ -316,8 +336,8 @@ async def update_item_fields(
     if project_id is not None or clear_project:
         project = None if clear_project else as_project_id(project_id)
         await steps.run("project_id", partial(svc.set_project, iid, project))
-    if parent_id is not None:
-        parent = as_item_id(parent_id) if parent_id else None
+    if parent_id is not None or "parent_id" in clear:
+        parent = as_item_id(parent_id) if parent_id is not None else None
         await steps.run("parent_id", partial(svc.set_parent, iid, parent))
     if add_tags:
         await steps.run("add_tags", partial(svc.add_tags, iid, list(add_tags)))
@@ -325,21 +345,25 @@ async def update_item_fields(
         await steps.run("remove_tags", partial(svc.remove_tags, iid, list(remove_tags)))
     if parsed_snooze is not None:
         await steps.run("snoozed_until", partial(svc.snooze, iid, parsed_snooze))
-    elif snoozed_until == "":
+    elif "snoozed_until" in clear:
         await steps.run("snoozed_until", partial(svc.unsnooze, iid))
     if pinned is not None:
         await steps.run("pinned", partial(pins.pin if pinned else pins.unpin, svc, item_id))
-    if priority is not None:
-        await steps.run("priority", partial(priorities.set_priority, svc, item_id, priority))
-    if plan is not None:
-        await steps.run("plan", partial(plans.set_plan, svc, item_id, plan, evening=plan_evening))
-    if repeat is not None:
-        await steps.run("repeat", partial(recurrence.set_recurrence, svc, item_id, repeat))
+    if "priority" in overlays:
+        level = overlays["priority"]
+        await steps.run("priority", partial(priorities.set_priority, svc, item_id, level))
+    if "plan" in overlays:
+        day = overlays["plan"]
+        await steps.run("plan", partial(plans.set_plan, svc, item_id, day, evening=plan_evening))
+    if "repeat" in overlays:
+        rule = overlays["repeat"]
+        await steps.run("repeat", partial(recurrence.set_recurrence, svc, item_id, rule))
     if provider_fields:
         await _write_provider_fields(
             svc,
             iid,
             assignee=assignee,
+            unassign=unassign,
             status=status,
             add_labels=add_labels,
             remove_labels=remove_labels,

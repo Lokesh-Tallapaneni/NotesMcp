@@ -150,7 +150,7 @@
       NM.pickSnooze(anchor).then(function (c) {
         if (!c) return;
         NM.server.items.edit(sid, { due: c.until.toISOString() }).then(function () {
-          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { clear_due: true }).then(function () { loadInbox(); NM.refreshNav(); }); });
+          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { due: null }).then(function () { loadInbox(); NM.refreshNav(); }); });
           loadInbox(); NM.refreshNav();
         }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
       });

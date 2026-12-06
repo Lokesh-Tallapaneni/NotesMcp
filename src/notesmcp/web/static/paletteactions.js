@@ -108,7 +108,7 @@
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
             NM.toast(res.ok.length === 1 && ctx.title ? "Moved to " + target.path + ": " + NM.plainTitle(ctx.title) : "Moved " + plural(res.ok.length) + " to " + target.path, function () {
-              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, before[itemId] ? { project_id: before[itemId] } : { clear_project: true }); }).then(reload);
+              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, { project_id: before[itemId] || null }); }).then(reload);
             });
             reload();
           });
@@ -143,9 +143,9 @@
         choices: function (typed) { return itemChoices(typed, blocked); },
         apply: function (blocker) {
           ui.close();
-          return NM.server.dependencies.manage({ action: "add", blocker_id: blocker.id, blocked_id: blocked }).then(function () {
+          return NM.server.dependencies.add(blocker.id, blocked).then(function () {
             NM.toast(NM.plainTitle(ctx.title || "This item") + " now waits on " + blocker.title, function () {
-              return NM.server.dependencies.manage({ action: "remove", blocker_id: blocker.id, blocked_id: blocked }).then(reload);
+              return NM.server.dependencies.remove(blocker.id, blocked).then(reload);
             });
             reload();
           }).catch(function (err) { NM.reportError(err, null); });
@@ -195,13 +195,13 @@
           var after = text ? NM.dateFor(text) : Promise.resolve(null);
           var before = {};
           return each(ids, function (itemId) { return NM.server.items.get(itemId).then(function (d) { before[itemId] = d.item.due_at || null; return d; }); }).then(function () { return after; }).then(function (when) {
-            var body = text && when ? { due: when.iso } : { clear_due: true };
+            var body = { due: text && when ? when.iso : null };
             return each(ids, function (itemId) { return NM.server.items.edit(itemId, body); });
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
             var what = res.ok.length === 1 && ctx.title ? ": " + NM.plainTitle(ctx.title) : " on " + plural(res.ok.length);
             NM.toast((text ? "Due date set" : "Due date cleared") + what, function () {
-              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, before[itemId] ? { due: before[itemId] } : { clear_due: true }); }).then(reload);
+              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, { due: before[itemId] || null }); }).then(reload);
             });
             reload();
           });

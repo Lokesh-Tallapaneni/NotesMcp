@@ -86,6 +86,10 @@
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
     return a !== b && n(a) === n(b);
   }
+  function tagId(name) {
+    var found = tagPager.items.filter(function (x) { return x.name === name; })[0];
+    return found ? found.id : null;
+  }
   var tagPager = NM.pager(function (cursor) {
     return NM.server.tags.list({ cursor: cursor }).then(function (d) { return { items: d.items, next: d.next_cursor, total: d.total }; });
   });
@@ -249,7 +253,7 @@
     if ((a = t.closest("[data-merge-go]"))) {
       var from = a.getAttribute("data-from"), into = a.getAttribute("data-into");
       a.disabled = true; md.close();
-      run(NM.server.tags.manage({ action: "merge", name: from, new_name: into }), "Merged #" + from + " into #" + into);
+      run(NM.server.tags.merge(tagId(from), tagId(into)), "Merged #" + from + " into #" + into);
       return;
     }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
@@ -263,18 +267,18 @@
       a.disabled = true;
       clear();
       // Restoring is undoable (archive it again); a taken name comes back as the server's sentence.
-      NM.server.projects.unarchive(rid).then(function (r) {
+      NM.server.projects.restore(rid).then(function (r) {
         NM.toast("Restored: " + rname + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
-          NM.server.projects.manage({ action: "archive", project_id: rid }).then(load).then(NM.refreshNav).catch(fail);
+          NM.server.projects.archive(rid).then(load).then(NM.refreshNav).catch(fail);
         });
         return load();
       }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); });
       return;
     }
-    if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.manage({ action: "archive", project_id: a.getAttribute("data-archive") }), "Archived: " + projectName(a)); return; }
+    if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.archive(a.getAttribute("data-archive")), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
-    if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.manage({ action: "delete", name: a.getAttribute("data-tagdel") }), "Tag deleted"); return; }
+    if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.remove(tagId(a.getAttribute("data-tagdel"))), "Tag deleted"); return; }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
@@ -309,7 +313,8 @@
     e.preventDefault();
     var input = e.target.elements.name, name = input.value.trim();
     if (!name) { fail(new Error("Type a tag name first.")); return; }
-    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(r.changed ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
+    var existed = !!tagId(name.toLowerCase());
+    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(existed ? "#" + r.name + " already exists" : "Created #" + r.name); return loadTags(); }).catch(fail);
   });
   document.addEventListener("submit", function (e) {
     var f = e.target;
@@ -320,18 +325,18 @@
       var name = f.elements.name.value.trim();
       if (!name) return fail(new Error("Give the project a name."));
       var parent = f.elements.parent && f.elements.parent.value;
-      run(NM.server.projects.manage({ action: "create", name: name, parent_id: parent || null }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
+      run(NM.server.projects.create(name, parent || null).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
     } else if (f.hasAttribute("data-rename")) {
       var renamed = f.elements.name.value.trim();
       if (!renamed) return fail(new Error("Give the project a name."));
-      run(NM.server.projects.manage({ action: "rename", project_id: f.getAttribute("data-rename"), name: renamed }), "Renamed to " + renamed);
+      run(NM.server.projects.update(f.getAttribute("data-rename"), { name: renamed }), "Renamed to " + renamed);
     } else if (f.hasAttribute("data-move-form")) {
       var to = f.elements.parent.options[f.elements.parent.selectedIndex];
-      run(NM.server.projects.manage({ action: "move", project_id: f.getAttribute("data-move-form"), parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
+      run(NM.server.projects.update(f.getAttribute("data-move-form"), { parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
-      run(NM.server.tags.manage({ action: "rename", name: from, new_name: f.elements.new_name.value.trim() }).then(function (r) {
-        NM.toast(r.changed === false ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.new_name);
+      run(NM.server.tags.rename(tagId(from), f.elements.new_name.value.trim()).then(function (r) {
+        NM.toast(r.name === from ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.name);
       }));
     }
   });

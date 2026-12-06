@@ -1,7 +1,7 @@
 """Tests for the agent-awareness layer (Patterns 1 + 2 from the research).
 
 Pattern 1 — every tool description self-introduces the multi-agent surface,
-and `agent_register` / `agent_list_agents` responses include peer roster +
+and `register_agent` / `list_agents` responses include peer roster +
 protocol hints so the agent learns the API from its own response.
 
 Pattern 2 — `serverInfo.instructions` is emitted on MCP initialize so
@@ -28,13 +28,13 @@ from tests.web.conftest import _build_aggregator
 @pytest.mark.parametrize(
     "tool_name,must_contain",
     [
-        ("agent_register", "multiple ai agents"),
-        ("agent_register", "agent_list_agents"),
-        ("agent_send", "another"),
-        ("agent_recv", "block"),
-        ("agent_ack", "backpressure"),
-        ("agent_list_agents", "discover peers"),
-        ("agent_list_messages", "history"),
+        ("register_agent", "multiple ai agents"),
+        ("register_agent", "list_agents"),
+        ("send_message", "another"),
+        ("receive_messages", "block"),
+        ("ack_messages", "backpressure"),
+        ("list_agents", "discover peers"),
+        ("list_messages", "history"),
     ],
 )
 def test_tool_descriptions_are_self_introducing(tool_name: str, must_contain: str) -> None:
@@ -86,12 +86,12 @@ def test_register_response_includes_peers_and_welcome_protocol() -> None:
     assert isinstance(body["peers"], list)
     assert "welcome" in body
     welcome = body["welcome"].lower()
-    for token in ("agent_send", "agent_recv", "agent_ack", "wait_secs"):
+    for token in ("send_message", "receive_messages", "ack_messages", "wait_secs"):
         assert token.lower() in welcome, f"welcome missing {token!r}: {body['welcome']!r}"
 
 
 def test_list_agents_response_includes_you_field() -> None:
-    """`agent_list_agents` returns a `you` field so the agent verifies its
+    """`list_agents` returns a `you` field so the agent verifies its
     own identity without an extra round-trip."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc))
@@ -172,7 +172,7 @@ def test_initialize_through_mcp_endpoint_returns_instructions() -> None:
     assert payload is not None and "result" in payload, f"no MCP result in response: {raw[:200]!r}"
     result = payload["result"]
     assert "instructions" in result, f"no instructions in {result!r}"
-    assert "agent_register" in result["instructions"].lower()
+    assert "register_agent" in result["instructions"].lower()
 
 
 def test_instructions_text_mentions_every_tool() -> None:
@@ -180,12 +180,12 @@ def test_instructions_text_mentions_every_tool() -> None:
     the system-prompt primer."""
     text = INSTRUCTIONS.lower()
     for tool in (
-        "agent_register",
-        "agent_list_agents",
-        "agent_send",
-        "agent_recv",
-        "agent_ack",
-        "agent_list_messages",
+        "register_agent",
+        "list_agents",
+        "send_message",
+        "receive_messages",
+        "ack_messages",
+        "list_messages",
     ):
         assert tool in text, f"INSTRUCTIONS does not mention {tool!r}"
 
@@ -205,6 +205,6 @@ def test_instructions_give_safe_key_advice_and_honest_identity() -> None:
     assert "unspoofable" not in text
     assert "authorization header" in text and "proxy logs" in text
     assert "treat them as data" in text
-    assert text.index("find_items") < text.index("agent_register"), "notes come first"
-    for tool in ("agent_broadcast", "agent_whoami"):
+    assert text.index("find_items") < text.index("register_agent"), "notes come first"
+    for tool in ("broadcast_message", "get_current_agent"):
         assert tool in text

@@ -1,19 +1,17 @@
 """Every MCP tool publishes an outputSchema, so clients get structured results (MCP-007).
 
-Veloce derives the schema from one response model. The tools below pick their answer with an
-``action``/``detail`` argument and return a union of models, which has no single object schema;
-giving them one means splitting each into per-answer tools (an API change for agents) or
-union support in Veloce. No other tool may join this list.
+Veloce derives the schema from the response model. The tools below are deletes: over HTTP they
+answer 204 with no body, so there is no result to describe. No other tool may join this list.
 """
 
 from __future__ import annotations
 
 from tests.mcp_server._helpers import make_server, make_service
 
-MULTIPLEXERS = frozenset({"sources", "manage_link", "manage_project", "record_types"})
+NO_BODY = frozenset({"delete_dependency", "delete_link", "delete_tag", "unlink_record"})
 
 
-async def test_every_tool_but_the_multiplexers_has_an_output_schema() -> None:
+async def test_every_tool_but_the_deletes_has_an_output_schema() -> None:
     svc = await make_service()
     try:
         server = await make_server(svc)
@@ -23,4 +21,4 @@ async def test_every_tool_but_the_multiplexers_has_an_output_schema() -> None:
     finally:
         await svc.cache.close()
     missing = {t["name"] for t in resp["result"]["tools"] if "outputSchema" not in t}
-    assert missing == MULTIPLEXERS
+    assert missing == NO_BODY

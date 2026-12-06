@@ -105,7 +105,7 @@ async def test_moving_a_project_under_its_own_descendant_is_refused(
     for level in range(depth):
         parent = await svc.create_project(f"P{level + 1}", parent.id)
     with pytest.raises(ValidationError):
-        await svc.move_project(root.id, parent.id)
+        await svc.update_project(root.id, parent_id=parent.id)
 
 
 async def test_creating_a_tag_twice_returns_the_same_tag(svc: AggregatorService) -> None:

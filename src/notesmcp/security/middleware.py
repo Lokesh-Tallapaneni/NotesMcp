@@ -37,7 +37,7 @@ _DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 # carry no cookies and arrive from provider IP ranges the operator cannot
 # reasonably allowlist). Static assets are needed to render the login page.
 _GATE_EXEMPT_PREFIXES: tuple[str, ...] = ("/webhooks/", "/static/")
-_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health", "/healthz", "/readyz"})
+_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/healthz", "/readyz"})
 
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]

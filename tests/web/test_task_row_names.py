@@ -8,9 +8,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def test_task_rows_use_the_item_field_names(client) -> None:  # noqa: F811
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Home"}, headers=H
-    ).json()
+    project = client.post("/api/v1/projects", json={"name": "Home"}, headers=H).json()
     made = client.post(
         "/api/v1/items",
         json={"title": "Pay rent", "is_task": True, "project_id": project["id"], "tags": ["bills"]},

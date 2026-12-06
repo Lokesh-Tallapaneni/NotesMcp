@@ -13,22 +13,13 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient, name: str) -> str:  # noqa: F811
-    return str(
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": name}, headers=H
-        ).json()["id"]
-    )
+    return str(client.post("/api/v1/projects", json={"name": name}, headers=H).json()["id"])
 
 
 def _define(client: TestClient, project: str, *names: str) -> None:  # noqa: F811
     for name in names:
         body = {"project_id": project, "definition": job_types("enforce")[name].to_json()}  # type: ignore[arg-type]
-        assert (
-            client.post(
-                "/api/v1/record-types/manage", json={"action": "define", **body}, headers=H
-            ).status_code
-            == 200
-        )
+        assert client.post("/api/v1/record-types", json={**body}, headers=H).status_code == 200
 
 
 def _write(client: TestClient, project: str, type_name: str, values: dict, **extra: Any) -> str:  # noqa: F811
@@ -115,8 +106,8 @@ def test_a_record_page_shows_what_the_record_breaks(client: TestClient) -> None:
         "fields": [{"name": "n", "kind": "number", "minimum": 0}],
     }
     client.post(
-        "/api/v1/record-types/manage",
-        json={"action": "define", "project_id": project, "definition": definition},
+        "/api/v1/record-types",
+        json={"project_id": project, "definition": definition},
         headers=H,
     )
     bad = _write(client, project, "Loose", {"n": -1})

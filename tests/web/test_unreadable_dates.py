@@ -32,7 +32,7 @@ def test_a_due_edit_with_a_readable_date_or_an_empty_one_still_works(client: Tes
     ok = client.patch(f"/api/v1/items/{item}", json={"due": "2026-11-20"}, headers=H)
     assert ok.status_code == 200
     assert ok.json()["due_at"] is not None
-    cleared = client.patch(f"/api/v1/items/{item}", json={"due": ""}, headers=H)
+    cleared = client.patch(f"/api/v1/items/{item}", json={"due": None}, headers=H)
     assert cleared.json()["due_at"] is None
 
 

@@ -34,8 +34,8 @@ def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
         "/api/v1/items", json={"title": "Keeper", "is_task": True}, headers=H
     ).json()["id"]
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": other, "blocked_id": item},
+        "/api/v1/dependencies",
+        json={"blocker_id": other, "blocked_id": item},
         headers=H,
     )
     client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)

@@ -41,9 +41,7 @@ def _walk(client: TestClient, url: str, ident: Callable[[Any], str]) -> list[str
 
 def test_project_updates_page_to_the_end(setup: tuple[TestClient, AggregatorService]) -> None:
     client, _ = setup
-    pid = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Paged"}, headers=H
-    ).json()["id"]
+    pid = client.post("/api/v1/projects", json={"name": "Paged"}, headers=H).json()["id"]
     for n in range(5):
         client.post(f"/api/v1/projects/{pid}/updates", json={"body": f"u{n}"}, headers=H)
     seen = _walk(client, f"/api/v1/projects/{pid}/updates", lambda u: u["body"])
@@ -64,9 +62,7 @@ def test_inbox_changes_page_to_the_end(setup: tuple[TestClient, AggregatorServic
 
 def test_rejected_writes_page_to_the_end(setup: tuple[TestClient, AggregatorService]) -> None:
     client, _ = setup
-    pid = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Fails"}, headers=H
-    ).json()["id"]
+    pid = client.post("/api/v1/projects", json={"name": "Fails"}, headers=H).json()["id"]
     definition = {
         "name": "Loose",
         "purpose": "",
@@ -77,8 +73,8 @@ def test_rejected_writes_page_to_the_end(setup: tuple[TestClient, AggregatorServ
         ],
     }
     made = client.post(
-        "/api/v1/record-types/manage",
-        json={"action": "define", "project_id": pid, "definition": definition},
+        "/api/v1/record-types",
+        json={"project_id": pid, "definition": definition},
         headers=H,
     )
     assert made.status_code == 200, made.text

@@ -23,8 +23,8 @@ def client() -> Iterator[TestClient]:
     a = c.post(f"{API}/items", json={"title": "Blocker", "is_task": True}, headers=H).json()["id"]
     b = c.post(f"{API}/items", json={"title": "Blocked", "is_task": True}, headers=H).json()["id"]
     c.post(
-        f"{API}/dependencies/manage",
-        json={"action": "add", "blocker_id": a, "blocked_id": b},
+        f"{API}/dependencies",
+        json={"blocker_id": a, "blocked_id": b},
         headers=H,
     )
     yield c

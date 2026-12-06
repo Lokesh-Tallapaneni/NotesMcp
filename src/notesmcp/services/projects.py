@@ -1,11 +1,17 @@
-"""Project page read model."""
+"""Project edits and the project page read model."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import ProjectId, as_project_id
+from notesmcp.core.models import Project
+from notesmcp.services import project_updates
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
     parse_time,
@@ -13,6 +19,63 @@ from notesmcp.services._shared import (
     tag_names,
     task_row,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectWithTarget:
+    """A project and its target date (ISO, or None)."""
+
+    project: Project
+    target_at: str | None
+
+
+async def get_project(agg: AggregatorService, project_id: str) -> ProjectWithTarget:
+    project = await agg.get_project(ProjectId(project_id))
+    return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
+
+
+async def list_projects(
+    agg: AggregatorService, *, include_archived: bool
+) -> list[ProjectWithTarget]:
+    projects = await agg.list_projects(include_archived=include_archived)
+    targets = await project_updates.targets_by_project(agg)
+    return [ProjectWithTarget(p, targets.get(str(p.id))) for p in projects]
+
+
+async def update_project(
+    agg: AggregatorService,
+    project_id: str,
+    sent: Collection[str],
+    *,
+    name: str | None,
+    parent_id: str | None,
+    target: str | None,
+    expected_updated_at: datetime | None,
+) -> ProjectWithTarget:
+    """Apply a merge patch: only the ``sent`` fields change, and ``null`` clears one.
+
+    Every value is checked before anything is written; name and parent change in one write.
+    """
+    if "name" in sent and name is None:
+        raise ValidationError(field="name", reason="a project needs a name")
+    if parent_id == "":
+        raise ValidationError(field="parent_id", reason="null moves it to the top level")
+    when = project_updates.parse_target(agg, target) if "target" in sent else None
+    moves = {"parent_id": as_project_id(parent_id)} if "parent_id" in sent else {}
+    if "name" in sent or moves:
+        project = await agg.update_project(
+            ProjectId(project_id), name=name, expected_updated_at=expected_updated_at, **moves
+        )
+    elif expected_updated_at is not None:
+        raise ValidationError(
+            field="expected_updated_at", reason="applies when name or parent_id changes"
+        )
+    else:
+        project = await agg.get_project(ProjectId(project_id))
+    if "target" in sent:
+        await agg.cache.set_project_target(project_id, when)
+        return ProjectWithTarget(project, when.isoformat() if when is not None else None)
+    return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
 
 
 async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any]:

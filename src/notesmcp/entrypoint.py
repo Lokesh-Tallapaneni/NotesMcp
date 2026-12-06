@@ -48,7 +48,7 @@ from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
 
-# Hard ceiling for draining connections on SIGTERM/SIGINT. Open SSE streams and agent_recv
+# Hard ceiling for draining connections on SIGTERM/SIGINT. Open SSE streams and receive_messages
 # long-polls are closed by the app first; this bounds anything that still lingers.
 SHUTDOWN_TIMEOUT_SECS = 10
 _KEEP_ALIVE_SECS = 20
@@ -203,7 +203,7 @@ async def _stdio_async() -> None:
 def build_server(app: Any, *, host: str, port: int, service: AggregatorService) -> uvicorn.Server:
     """Uvicorn server with bounded shutdown so a restart never waits on a stuck connection.
 
-    On shutdown the app first ends SSE streams and wakes ``agent_recv`` waiters (those would
+    On shutdown the app first ends SSE streams and wakes ``receive_messages`` waiters (those would
     otherwise hold the connection open until the long-poll expires), then uvicorn drains for at
     most ``SHUTDOWN_TIMEOUT_SECS``.
 

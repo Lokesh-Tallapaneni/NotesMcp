@@ -6,7 +6,7 @@ import asyncio
 
 from veloce import TestClient
 
-from tests.web.conftest import client  # noqa: F401
+from tests.web.conftest import client, tag_id  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
 P = "/api/v1"
@@ -23,8 +23,10 @@ def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
 
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
+    if op == "remove":
+        return client.delete(f"{P}/dependencies/{blocker}/{blocked}", headers=H)
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post(f"{P}/dependencies/manage", json={"action": op, **body}, headers=H)
+    return client.post(f"{P}/dependencies", json=body, headers=H)
 
 
 # --- links of an unknown item ------------------------------------------------------------
@@ -45,15 +47,15 @@ def test_links_of_a_known_item_are_listed(client: TestClient) -> None:  # noqa: 
 
 def test_adding_the_same_dependency_twice_logs_once(client: TestClient) -> None:  # noqa: F811
     a, b = _make(client, "A"), _make(client, "B")
-    assert _dep(client, "add", a, b).status_code == 200
-    assert _dep(client, "add", a, b).status_code == 200
+    assert _dep(client, "add", a, b).status_code == 201
+    assert _dep(client, "add", a, b).status_code == 201
     assert _history_ops(client, b).count("add_dependency") == 1
 
 
 def test_removing_a_missing_dependency_logs_nothing(client: TestClient) -> None:  # noqa: F811
     a, b = _make(client, "A"), _make(client, "B")
-    assert _dep(client, "remove", a, b).status_code == 200
-    assert _dep(client, "remove", a, b).status_code == 200
+    assert _dep(client, "remove", a, b).status_code == 404
+    assert _dep(client, "remove", a, b).status_code == 404
     assert "remove_dependency" not in _history_ops(client, b)
 
 
@@ -96,31 +98,19 @@ def _project(client: TestClient, name: str, parent: str | None = None) -> str:  
     body: dict[str, object] = {"name": name}
     if parent:
         body["parent_id"] = parent
-    return str(
-        client.post(f"{P}/projects/manage", json={"action": "create", **body}, headers=H).json()[
-            "id"
-        ]
-    )
+    return str(client.post(f"{P}/projects", json={**body}, headers=H).json()["id"])
 
 
-def test_move_with_an_empty_parent_moves_the_project_to_the_root(client: TestClient) -> None:  # noqa: F811
+def test_a_null_parent_moves_the_project_to_the_root(client: TestClient) -> None:  # noqa: F811
     parent = _project(client, "Parent")
     child = _project(client, "Child", parent)
-    r = client.post(
-        f"{P}/projects/manage",
-        json={"action": "move", "project_id": child, "parent_id": ""},
-        headers=H,
-    )
-    assert r.status_code == 200
+    r = client.patch(f"{P}/projects/{child}", json={"parent_id": None}, headers=H)
+    assert r.status_code == 200 and r.json()["parent_id"] is None
 
 
 def test_move_to_a_parent_that_does_not_exist_is_still_not_found(client: TestClient) -> None:  # noqa: F811
     child = _project(client, "Child")
-    r = client.post(
-        f"{P}/projects/manage",
-        json={"action": "move", "project_id": child, "parent_id": "NOPE"},
-        headers=H,
-    )
+    r = client.patch(f"{P}/projects/{child}", json={"parent_id": "NOPE"}, headers=H)
     assert r.status_code == 404
 
 
@@ -154,21 +144,13 @@ def test_renaming_a_tag_logs_one_activity_entry(client: TestClient) -> None:  # 
     second = _make(client, "Two")
     for item in (first, second):
         client.patch(f"{P}/items/{item}", json={"add_tags": ["rename-me"]}, headers=H)
-    client.post(
-        f"{P}/tags/manage",
-        json={"action": "rename", "name": "rename-me", "new_name": "renamed"},
-        headers=H,
-    )
+    client.patch(f"{P}/tags/{tag_id(client, 'rename-me', H)}", json={"name": "renamed"}, headers=H)
     assert _activity_ops(client).count("rename_tag") == 1
     assert "rename_tag" not in _history_ops(client, first)
 
 
 def test_a_refused_tag_change_logs_nothing(client: TestClient) -> None:  # noqa: F811
-    r = client.post(
-        f"{P}/tags/manage",
-        json={"action": "rename", "name": "no-such-tag", "new_name": "x"},
-        headers=H,
-    )
+    r = client.patch(f"{P}/tags/01NOSUCHTAG0000000000000000", json={"name": "x"}, headers=H)
     assert r.status_code == 404
     assert "rename_tag" not in _activity_ops(client)
 

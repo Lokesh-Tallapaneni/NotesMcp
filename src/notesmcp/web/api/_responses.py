@@ -72,6 +72,15 @@ async def version_checked(from_header: bool) -> AsyncIterator[None]:
         raise stale.as_precondition() from stale
 
 
+async def sent_fields(request: Request) -> frozenset[str]:
+    """The body fields the caller sent, so a PATCH tells ``null`` (clear) from absent (keep).
+
+    Over MCP the body is the tool's arguments, which also carry the path parameters.
+    """
+    body = await request.json()
+    return frozenset(body) if isinstance(body, dict) else frozenset()
+
+
 def request_idempotency_key(request: Request, body_key: str | None) -> str | None:
     """The ``Idempotency-Key`` header, or the ``idempotency_key`` body field (for MCP)."""
     header = request.headers.get("idempotency-key")

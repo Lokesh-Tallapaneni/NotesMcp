@@ -95,10 +95,10 @@ from notesmcp.web.schemas.items import (
     RepeatResponse,
 )
 from notesmcp.web.schemas.links import (
+    DependencyResponse,
     LinkedItemResponse,
-    LinkOkResponse,
+    LinkResponse,
     LinksListResponse,
-    UnlinkResponse,
 )
 from notesmcp.web.schemas.nav import (
     NavAboutResponse,
@@ -115,7 +115,6 @@ from notesmcp.web.schemas.projects import (
     ProjectResponse,
     ProjectRestoreResponse,
     ProjectsListResponse,
-    ProjectTargetResponse,
     ProjectUpdateResponse,
     ProjectUpdatesResponse,
     ProjectViewResponse,
@@ -142,6 +141,7 @@ from notesmcp.web.schemas.records import (
     RecordFailuresResponse,
     RecordFindResponse,
     RecordItemLinkResponse,
+    RecordLinkResponse,
     RecordOverviewProjectResponse,
     RecordOverviewResponse,
     RecordPageResponse,
@@ -149,6 +149,7 @@ from notesmcp.web.schemas.records import (
     RecordReferrerGroupResponse,
     RecordReferrerResponse,
     RecordRefResponse,
+    RecordResponse,
     RecordSearchResponse,
     RecordSearchRowResponse,
     RecordTypeBriefResponse,
@@ -194,7 +195,7 @@ from notesmcp.web.schemas.sources import (
     SyncResultsMapResponse,
     SyncRulesResponse,
 )
-from notesmcp.web.schemas.tags import TagCountResponse, TagManageResponse, TagsListResponse
+from notesmcp.web.schemas.tags import TagCountResponse, TagsListResponse
 from notesmcp.web.schemas.tasks import (
     NextDueResponse,
     PlanResponse,
@@ -262,6 +263,7 @@ __all__ = [
     "CreatedByResponse",
     "DateParseResponse",
     "DayEntryResponse",
+    "DependencyResponse",
     "DisconnectSourceResponse",
     "EnvOverrideResponse",
     "ErrorResponse",
@@ -287,7 +289,7 @@ __all__ = [
     "ItemsListResponse",
     "KeyLastChangeResponse",
     "LastChangeResponse",
-    "LinkOkResponse",
+    "LinkResponse",
     "LinkedItemResponse",
     "LinksListResponse",
     "LooseModel",
@@ -320,7 +322,6 @@ __all__ = [
     "ProjectResponse",
     "ProjectRestoreResponse",
     "ProjectTallyResponse",
-    "ProjectTargetResponse",
     "ProjectTaskFiguresResponse",
     "ProjectUpdateResponse",
     "ProjectUpdatesResponse",
@@ -335,6 +336,7 @@ __all__ = [
     "RecordFailuresResponse",
     "RecordFindResponse",
     "RecordItemLinkResponse",
+    "RecordLinkResponse",
     "RecordOverviewProjectResponse",
     "RecordOverviewResponse",
     "RecordPageResponse",
@@ -342,6 +344,7 @@ __all__ = [
     "RecordRefResponse",
     "RecordReferrerGroupResponse",
     "RecordReferrerResponse",
+    "RecordResponse",
     "RecordSearchResponse",
     "RecordSearchRowResponse",
     "RecordTypeBriefResponse",
@@ -382,7 +385,6 @@ __all__ = [
     "SyncRulesResponse",
     "TabCountsResponse",
     "TagCountResponse",
-    "TagManageResponse",
     "TagsListResponse",
     "TaskRowResponse",
     "TaskStatusResponse",
@@ -395,7 +397,6 @@ __all__ = [
     "TreeBriefResponse",
     "TreeLevelResponse",
     "TreeNodeResponse",
-    "UnlinkResponse",
     "WireModel",
     "omit_none",
 ]

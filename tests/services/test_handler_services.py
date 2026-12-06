@@ -100,8 +100,6 @@ async def _edit(agg: AggregatorService, item_id: str, **fields: object):
         "parent_id": None,
         "add_tags": None,
         "remove_tags": None,
-        "clear_due": False,
-        "clear_project": False,
         "expected_updated_at": None,
     }
     base.update(fields)
@@ -125,11 +123,11 @@ async def test_edits_apply_every_supplied_field_in_one_call(agg: AggregatorServi
     assert str(updated.project_id) == str(project.id) and updated.tag_ids
 
 
-async def test_empty_strings_clear_due_and_project(agg: AggregatorService) -> None:
+async def test_named_fields_are_cleared(agg: AggregatorService) -> None:
     project = await agg.create_project("P")
     item = await agg.add_item(title="T", is_task=True)
     await _edit(agg, str(item.id), due="2031-05-06", project_id=str(project.id))
-    cleared = await _edit(agg, str(item.id), due="", project_id="")
+    cleared = await _edit(agg, str(item.id), clear=frozenset({"due", "project_id"}))
     assert cleared.due_at is None and cleared.project_id is None
 
 

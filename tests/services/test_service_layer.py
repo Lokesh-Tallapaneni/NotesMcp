@@ -273,7 +273,7 @@ async def test_priorities_set_clear_and_reject(agg: AggregatorService) -> None:
     item = await _item(agg)
     assert await priorities.set_priority(agg, item, "high") == "high"
     assert await agg.cache.get_priorities() == {item: "high"}
-    assert await priorities.set_priority(agg, item, "none") is None
+    assert await priorities.set_priority(agg, item, None) is None
     with pytest.raises(ValidationError):
         await priorities.set_priority(agg, item, "critical")
     with pytest.raises(NotFoundError):

@@ -45,7 +45,7 @@ async def _whoami(server: LiveServer, headers: dict[str, str]) -> dict[str, Any]
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
-        "params": {"name": "agent_whoami", "arguments": {}},
+        "params": {"name": "get_current_agent", "arguments": {}},
     }
     response = await server.post("/mcp", json=call, headers={**_ACCEPT, **headers})
     assert response.status_code == 200

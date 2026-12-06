@@ -191,7 +191,7 @@ def _pending_limit_exceeded(pending: int, *, from_prefix: str, to_prefix: str) -
         reason=(
             f"pending_limit_exceeded; {pending} unacked messages from "
             f"{from_prefix!r} to {to_prefix!r} (cap={MAX_UNACKED_PER_PAIR}). "
-            f"Recipient must agent_ack older messages first."
+            f"Recipient must ack_messages older messages first."
         ),
     )
 
@@ -291,7 +291,7 @@ async def send(
     # is guaranteed to see the row.
     wake.wake(to_prefix)
     # Emit for out-of-process subscribers (WebSocket push, SSE). Body is
-    # deliberately NOT in the frame — subscribers fetch via agent_drain_inbox
+    # deliberately NOT in the frame — subscribers fetch via drain_messages
     # so the event bus stays cheap and large bodies aren't double-encoded.
     if publish_event is not None:
         await publish_event(

@@ -74,7 +74,7 @@ def test_rows_name_what_they_wait_on_and_hold_up(client) -> None:  # noqa: F811
     blocker = _item(client, "Blocker")
     blocked = _item(client, "Blocked")
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    client.post("/api/v1/dependencies/manage", json={"action": "add", **body}, headers=H)
+    client.post("/api/v1/dependencies", json={**body}, headers=H)
     rows = {n["title"]: n for n in _tree(client, "loose=true")["items"]}
     assert rows["Blocked"]["waits_on"] == [{"id": blocker, "title": "Blocker"}]
     assert rows["Blocked"]["waits_on_count"] == 1 and rows["Blocker"]["holds_up_count"] == 1

@@ -15,11 +15,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient) -> str:  # noqa: F811
-    return str(
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": "Revamp"}, headers=H
-        ).json()["id"]
-    )
+    return str(client.post("/api/v1/projects", json={"name": "Revamp"}, headers=H).json()["id"])
 
 
 def _view(client: TestClient, project: str) -> dict:  # noqa: F811
@@ -95,10 +91,8 @@ def test_updates_on_an_unknown_project_are_404(client: TestClient) -> None:  # n
     )
     assert client.get(f"/api/v1/projects/{missing}/updates", headers=H).status_code == 404
     assert (
-        client.post(
-            "/api/v1/projects/manage",
-            json={"action": "target", "project_id": missing, "target": "2030-01-01"},
-            headers=H,
+        client.patch(
+            f"/api/v1/projects/{missing}", json={"target": "2030-01-01"}, headers=H
         ).status_code
         == 404
     )
@@ -108,29 +102,16 @@ def test_a_target_reports_days_remaining_and_can_be_cleared(client: TestClient) 
     proj = _project(client)
     day = (datetime.now(UTC) + timedelta(days=17)).date().isoformat()
     assert (
-        client.post(
-            "/api/v1/projects/manage",
-            json={"action": "target", "project_id": proj, "target": day},
-            headers=H,
-        ).status_code
-        == 200
+        client.patch(f"/api/v1/projects/{proj}", json={"target": day}, headers=H).status_code == 200
     )
     assert _view(client, proj)["days_to_target"] == 17
-    client.post(
-        "/api/v1/projects/manage",
-        json={"action": "target", "project_id": proj, "target": None},
-        headers=H,
-    )
+    client.patch(f"/api/v1/projects/{proj}", json={"target": None}, headers=H)
     assert _view(client, proj)["target_at"] is None
 
 
 def test_an_unreadable_target_is_rejected(client: TestClient) -> None:  # noqa: F811
     proj = _project(client)
-    r = client.post(
-        "/api/v1/projects/manage",
-        json={"action": "target", "project_id": proj, "target": "whenever it is done"},
-        headers=H,
-    )
+    r = client.patch(f"/api/v1/projects/{proj}", json={"target": "whenever it is done"}, headers=H)
     assert r.status_code in {400, 422} and _view(client, proj)["target_at"] is None
 
 
@@ -145,10 +126,8 @@ def test_a_read_only_key_cannot_post_updates_or_set_targets(client: TestClient) 
         == 403
     )
     assert (
-        client.post(
-            "/api/v1/projects/manage",
-            json={"action": "target", "project_id": proj, "target": "2030-01-01"},
-            headers=reader,
+        client.patch(
+            f"/api/v1/projects/{proj}", json={"target": "2030-01-01"}, headers=reader
         ).status_code
         == 403
     )

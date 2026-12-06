@@ -20,15 +20,13 @@ def _nested(depth: int) -> dict[str, Any]:
 
 
 def _define(client: TestClient, definition: dict[str, Any]) -> Any:  # noqa: F811
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Nest"}, headers=H
-    ).json()["id"]
-    body = {"action": "define", "project_id": project, "definition": definition}
-    return client.post("/api/v1/record-types/manage", json=body, headers=H)
+    project = client.post("/api/v1/projects", json={"name": "Nest"}, headers=H).json()["id"]
+    body = {"project_id": project, "definition": definition}
+    return client.post("/api/v1/record-types", json=body, headers=H)
 
 
 def test_a_type_at_the_nesting_limit_is_saved(client: TestClient) -> None:  # noqa: F811
-    assert _define(client, _nested(limits.MAX_FIELD_DEPTH)).status_code == 200
+    assert _define(client, _nested(limits.MAX_FIELD_DEPTH)).status_code == 201
 
 
 def test_a_type_nested_one_level_deeper_is_refused(client: TestClient) -> None:  # noqa: F811
@@ -45,9 +43,7 @@ def test_a_raw_body_thousands_of_levels_deep_is_refused_not_a_crash(
 ) -> None:
     import json
 
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Raw"}, headers=H
-    ).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "Raw"}, headers=H).json()["id"]
     field = '{"name": "leaf", "kind": "text"}'
     for level in range(3_000):
         field = f'{{"name": "l{level}", "kind": "object", "fields": [{field}]}}'
@@ -56,7 +52,7 @@ def test_a_raw_body_thousands_of_levels_deep_is_refused_not_a_crash(
         f'"definition": {{"name": "Deep", "fields": [{field}]}}}}'
     )
     r = client.post(
-        "/api/v1/record-types/manage",
+        "/api/v1/record-types",
         content=body.encode(),
         headers={**H, "content-type": "application/json"},
     )

@@ -56,16 +56,18 @@ def test_dashboard_sync_endpoint_is_gone() -> None:
     assert c.post("/api/v1/dashboard/sync").status_code == 404
 
 
-def test_every_remote_provider_has_a_sync_and_status_route() -> None:
-    names = [n for n in lookup.names() if n != "local"] + ["blob"]
+def test_every_provider_answers_on_its_resource() -> None:
     client = _build_app_client()
-    for name in names:
-        assert client.post(f"/api/v1/sources/{name}/sync").status_code != 404
-        assert client.get(f"/api/v1/sources/{name}/sync-status").status_code != 404
+    for name in lookup.names():
+        assert client.get(f"/api/v1/sources/{name}").status_code != 404, name
 
 
-@pytest.mark.parametrize("name", ["nope", "local"])
-def test_a_name_that_is_no_remote_provider_has_no_sync_routes(name: str) -> None:
+def test_an_unknown_source_is_a_404() -> None:
+    assert _build_app_client().get("/api/v1/sources/nope").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["github", "local"])
+def test_the_per_source_sync_routes_are_gone(name: str) -> None:
     client = _build_app_client()
-    assert client.get(f"/api/v1/sources/{name}/sync-status").status_code == 404
-    assert client.post(f"/api/v1/sources/{name}/sync").status_code == 404
+    assert client.get(f"/api/v1/sources/{name}/sync-status").status_code in {404, 405}
+    assert client.post(f"/api/v1/sources/{name}/sync").status_code in {404, 405}

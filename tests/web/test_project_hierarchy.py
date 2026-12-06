@@ -11,16 +11,11 @@ H = {"X-Requested-With": "NotesMCP"}
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
     body = {"name": name, "parent_id": parent}
-    return str(
-        client.post("/api/v1/projects/manage", json={"action": "create", **body}, headers=H).json()[
-            "id"
-        ]
-    )
+    return str(client.post("/api/v1/projects", json={**body}, headers=H).json()["id"])
 
 
 def _move(client: TestClient, project: str, parent: str | None):  # noqa: F811
-    body = {"project_id": project, "parent_id": parent}
-    return client.post("/api/v1/projects/manage", json={"action": "move", **body}, headers=H)
+    return client.patch(f"/api/v1/projects/{project}", json={"parent_id": parent}, headers=H)
 
 
 def _parent_of(client: TestClient, project: str) -> str | None:  # noqa: F811
@@ -64,23 +59,15 @@ def test_a_parent_that_does_not_exist_is_not_found(client: TestClient) -> None: 
 
 
 def test_a_project_name_is_capped_like_an_item_title(client: TestClient) -> None:  # noqa: F811
-    long = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "p" * 201}, headers=H
-    )
+    long = client.post("/api/v1/projects", json={"name": "p" * 201}, headers=H)
     assert long.status_code == 422
     assert long.json()["details"] == {"field": "name", "reason": "must be <= 200 chars"}
     a = _project(client, "p" * 200)
-    renamed = client.post(
-        "/api/v1/projects/manage",
-        json={"action": "rename", "project_id": a, "name": "q" * 201},
-        headers=H,
-    )
+    renamed = client.patch(f"/api/v1/projects/{a}", json={"name": "q" * 201}, headers=H)
     assert renamed.status_code == 422
 
 
 def test_an_empty_project_name_is_refused(client: TestClient) -> None:  # noqa: F811
-    response = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "   "}, headers=H
-    )
+    response = client.post("/api/v1/projects", json={"name": "   "}, headers=H)
     assert response.status_code == 422
     assert response.json()["details"]["reason"] == "must not be empty"

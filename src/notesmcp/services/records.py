@@ -285,10 +285,11 @@ async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[st
     return record
 
 
-async def archive_record(agg: AggregatorService, record_id: str, archived: bool) -> None:
+async def archive_record(agg: AggregatorService, record_id: str, archived: bool) -> dict[str, Any]:
     """Hide a record from default reads (or bring it back); references to it stay valid."""
     await _require_any_record(agg, record_id)
     await agg.cache.set_record_archived(record_id, archived)
+    return await _require_any_record(agg, record_id)
 
 
 async def delete_record(agg: AggregatorService, record_id: str) -> None:

@@ -338,10 +338,14 @@ async def set_mode(
     return await edit_type(agg, type_id, replace(current, mode=chosen), author=author)
 
 
-async def archive_type(agg: AggregatorService, type_id: str) -> None:
-    """Hide a type and its records from default reads."""
+async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
+    """Hide a type and its records from default reads; answers the archived type."""
     await _require_row(agg, type_id)
     await agg.cache.set_record_type_archived(type_id, True)
+    row = await agg.cache.get_record_type(type_id)
+    if row is None:
+        raise NotFoundError(f"record type not found: {type_id}")
+    return row
 
 
 async def require_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeHandle:

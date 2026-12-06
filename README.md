@@ -183,7 +183,7 @@ Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
 (the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
 other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
-key. `GET /api/v1/agents/whoami` (MCP `agent_whoami`) tells a key its own `scope` and `kind`.
+key. `GET /api/v1/agents/whoami` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
 
 Every item change records the key label and request id: the item page says "Edited by claude-laptop",
 the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
@@ -460,8 +460,8 @@ guarantees they carry:
 
 - SSE subscriber registry (dashboard push, `MAX_SSE_SUBSCRIBERS` cap) —
   events fan out only to subscribers on the same worker.
-- Agent `WakeRegistry` — `agent_recv(wait_secs>0)` on one worker misses
-  `agent_send` calls that hit another worker.
+- Agent `WakeRegistry` — `receive_messages(wait_secs>0)` on one worker misses
+  `send_message` calls that hit another worker.
 - Rate-limit counters (`RateLimitMiddleware` in-memory backend) — a
   600 req/min ceiling becomes N × 600 across N workers.
 - Login backoff (`_LOGIN_FAILURES`) — brute-force protection resets per

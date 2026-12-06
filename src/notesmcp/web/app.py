@@ -113,10 +113,8 @@ class _ApiRateLimit(RateLimitMiddleware):
 
 
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
-    # One source's sync kicks a task that calls its provider: 30/min per client is generous for a
-    # human clicking "sync now" and stops a scripted loop. Status is a cache read.
-    f"{API_PREFIX}/sources/{{name}}/sync": FixedWindow(limit=30, window=60),
-    f"{API_PREFIX}/sources/{{name}}/sync-status": SlidingWindow(limit=120, window=60),
+    # A live health ping calls the provider: 30/min per client stops a scripted loop.
+    f"{API_PREFIX}/sources/{{name}}/health": FixedWindow(limit=30, window=60),
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
     # steady-state rate is what pins the ceiling.
@@ -450,20 +448,16 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     # Health + metrics opt out of the rate limiter (monitoring probes hit
     # these constantly; a 429 here would confuse the observability layer
     # more than it protects us).
-    # ``instance_id`` tells a client it reached the same server as before (another address, a
-    # restart and an upgrade keep it); it is random, so it reveals nothing about the server.
-    @app.get("/health", exclude_middleware=["ratelimit"])
-    async def _health() -> dict[str, str]:
+    # Liveness (process is up) and readiness (database reachable) probes for load balancers and
+    # uptime monitors. Neither needs a key and neither reveals item or source names. Liveness
+    # carries ``instance_id`` so a client can tell it reached the same server as before (another
+    # address, a restart and an upgrade keep it); it is random, so it reveals nothing.
+    @app.get("/healthz", exclude_middleware=["ratelimit"])
+    async def _healthz() -> dict[str, str]:
         store: AppSettingsStore | None = app.state.get("app_settings_store")
         if store is None:
             return {"status": "ok"}
         return {"status": "ok", "instance_id": await store.instance_id()}
-
-    # Liveness (process is up) and readiness (database reachable) probes for load balancers and
-    # uptime monitors. Neither needs a key and neither reveals item or source names.
-    @app.get("/healthz", exclude_middleware=["ratelimit"])
-    async def _healthz() -> dict[str, str]:
-        return {"status": "ok"}
 
     @app.get("/readyz", exclude_middleware=["ratelimit"])
     async def _readyz() -> Response:
@@ -486,7 +480,7 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     instrument_with_prometheus(
         app,
         registry=metrics_registry,
-        exclude_routes=("/health", "/healthz", "/readyz", "/metrics"),
+        exclude_routes=("/healthz", "/readyz", "/metrics"),
     )
 
     def _elevate_error_logs(m: RequestMetrics) -> None:
@@ -592,7 +586,7 @@ def create_app(
     app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (
         format_human_date(value, tz_name=display_tz, with_time=with_time)
     )
-    # In-process wake registry for agent_recv waiters. Single instance shared
+    # In-process wake registry for receive_messages waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
 

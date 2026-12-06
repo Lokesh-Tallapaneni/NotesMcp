@@ -11,7 +11,7 @@ from veloce import TestClient
 
 from notesmcp.web.app import create_app
 from tests.records_shapes import job_types
-from tests.web._openapi import fields, list_item, resolve, response_schema
+from tests.web._openapi import fields, list_item, response_schema
 from tests.web.conftest import _build_aggregator
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -21,12 +21,11 @@ API = "/api/v1"
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     c = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    project = c.post(f"{API}/projects/manage", json={"action": "create", "name": "J"}, headers=H)
+    project = c.post(f"{API}/projects", json={"name": "J"}, headers=H)
     c.project = project.json()["id"]  # type: ignore[attr-defined]
     c.post(
-        f"{API}/record-types/manage",
+        f"{API}/record-types",
         json={
-            "action": "define",
             "project_id": c.project,  # type: ignore[attr-defined]
             "definition": job_types("enforce")["Company"].to_json(),
         },
@@ -70,12 +69,9 @@ def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     assert set(hit) == {"id", "title", "type", "project"}
 
 
-def test_record_types_publish_their_two_shapes(spec: dict[str, Any]) -> None:
-    schema = spec["paths"][f"{API}/record-types"]["get"]["responses"]["200"]["content"]
-    shapes = [
-        set(fields(spec, resolve(spec, s))) for s in schema["application/json"]["schema"]["oneOf"]
-    ]
-    assert {"types"} in shapes
+def test_record_types_publish_their_list_and_one_type(spec: dict[str, Any]) -> None:
+    assert set(fields(spec, response_schema(spec, f"{API}/record-types", "get"))) == {"types"}
+    one = response_schema(spec, f"{API}/projects/{{project_id}}/record-types/{{type_name}}", "get")
     assert {
         "id",
         "name",
@@ -87,21 +83,26 @@ def test_record_types_publish_their_two_shapes(spec: dict[str, Any]) -> None:
         "fields",
         "records",
         "violations",
-    } in shapes
-    manage = spec["paths"][f"{API}/record-types/manage"]["post"]["responses"]["200"]["content"]
-    both = [
-        set(fields(spec, resolve(spec, s))) for s in manage["application/json"]["schema"]["oneOf"]
-    ]
-    assert {"ok"} in both
-    assert any({"id", "project_id", "name", "version"} <= s for s in both)
+    } <= set(fields(spec, one))
+    for method, path in (
+        ("post", "/record-types"),
+        ("put", "/record-types/{type_id}"),
+        ("patch", "/record-types/{type_id}"),
+        ("post", "/record-types/{type_id}/archive"),
+    ):
+        written = set(fields(spec, response_schema(spec, f"{API}{path}", method)))
+        assert {"id", "project_id", "name", "version"} <= written, (method, path)
 
 
 def test_record_history_names_its_fields(spec: dict[str, Any]) -> None:
     for path in ("versions", "violations", "failures"):
         assert names(spec, f"/record-history/{path}") == {"items", "next_cursor", "limit", "total"}
     assert names(spec, "/record-history/failures/{failure_id}", "delete") == set()
-    assert names(spec, "/records/manage", "post") == {"ok"}
-    assert names(spec, "/records/{record_id}/links", "post") == {"ok"}
+    assert {"id", "archived"} <= names(spec, "/records/{record_id}/archive", "post")
+    assert {"id", "archived"} <= names(spec, "/records/{record_id}/restore", "post")
+    assert names(spec, "/records/{record_id}", "delete") == set()
+    link = names(spec, "/records/{record_id}/links", "post")
+    assert link == {"record_id", "item_id", "link_type"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
@@ -123,9 +124,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert hits["items"][0]["type"] == "Company"
     types = client.get(f"{API}/record-types?project_id={project}", headers=H).json()
     assert types["types"][0]["name"] == "Company"
-    detail = client.get(
-        f"{API}/record-types?project_id={project}&type_name=Company", headers=H
-    ).json()
+    detail = client.get(f"{API}/projects/{project}/record-types/Company", headers=H).json()
     assert detail["name"] == "Company" and detail["fields"]
     overview = client.get(f"{API}/record-types/overview", headers=H).json()
     assert overview["projects"][0]["types"][0]["mode"]
@@ -133,6 +132,5 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         client.get(f"{API}/record-history/failures?project_id={project}", headers=H).json()["items"]
         == []
     )
-    assert client.post(
-        f"{API}/records/manage", json={"action": "archive", "record_id": rid}, headers=H
-    ).json() == {"ok": True}
+    archived = client.post(f"{API}/records/{rid}/archive", headers=H).json()
+    assert archived["id"] == rid and archived["archived"] is True

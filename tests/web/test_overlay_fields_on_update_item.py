@@ -90,7 +90,7 @@ def test_priority_is_set_changed_and_cleared_by_the_field(client: TestClient) ->
     item = _task(client)
     assert _patch(client, item, priority="high").status_code == 200
     assert _view(client, item)["priority"] == "high"
-    _patch(client, item, priority="none")
+    _patch(client, item, priority=None)
     assert _view(client, item)["priority"] is None
 
 
@@ -100,7 +100,7 @@ def test_plan_and_repeat_are_set_and_cleared_by_their_fields(client: TestClient)
     assert _view(client, item)["plan"]["evening"] is True
     assert _patch(client, item, repeat="weekly").status_code == 200
     assert _view(client, item)["repeat"]["rule"]
-    _patch(client, item, plan="none", repeat="none")
+    _patch(client, item, plan=None, repeat=None)
     view = _view(client, item)
     assert view["plan"] is None and view["repeat"] is None
 

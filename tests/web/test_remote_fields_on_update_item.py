@@ -103,7 +103,7 @@ def test_assignee_status_and_labels_reach_the_provider_in_one_edit(
 
 def test_an_empty_assignee_clears_it(world_client: tuple[TestClient, _World]) -> None:
     client, world = world_client
-    assert _patch(client, "R1", assignee="").status_code == 200
+    assert _patch(client, "R1", assignee=None).status_code == 200
     assert world.gh.calls == [("set_assignee", {"external_id": "42", "assignee": None})]
 
 
@@ -113,7 +113,7 @@ def test_a_local_assignee_is_free_text_and_clears_with_empty(
     client, world = world_client
     assert _patch(client, "L1", assignee=" Sam ").status_code == 200
     assert asyncio.run(world.cache.get_assignees(["L1"])) == {"L1": "Sam"}
-    assert _patch(client, "L1", assignee="").status_code == 200
+    assert _patch(client, "L1", assignee=None).status_code == 200
     assert asyncio.run(world.cache.get_assignees(["L1"])) == {}
 
 
@@ -215,8 +215,6 @@ def test_a_failure_in_a_middle_step_names_it_and_keeps_the_saved_fields(
             parent_id=None,
             add_tags=["later"],
             remove_tags=None,
-            clear_due=False,
-            clear_project=False,
             expected_updated_at=None,
             warnings=notes,
         )
@@ -245,8 +243,6 @@ def test_a_held_edit_is_refused_before_any_local_field_is_saved() -> None:
                 parent_id=None,
                 add_tags=["x"],
                 remove_tags=None,
-                clear_due=False,
-                clear_project=False,
                 expected_updated_at=None,
                 assignee="octocat",
             )

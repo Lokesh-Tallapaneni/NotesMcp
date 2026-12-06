@@ -78,7 +78,7 @@ def _agents(seeded: Seeded, busy_token: str) -> dict[str, Any]:
         text = page.locator("#list").inner_text() + page.locator("#top").inner_text()
         out["active"] = "Active now" in text
         out["never"] = "Never used" in text
-        out["no_register_jargon"] = "agent_register" not in text
+        out["no_register_jargon"] = "register_agent" not in text
         out["tile"] = page.locator("#top").inner_text()
         details = page.locator("details.coordination")
         out["collapsed"] = details.get_attribute("open") is None

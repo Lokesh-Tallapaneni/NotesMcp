@@ -1539,8 +1539,8 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Revamp"},
+            f"{base}/api/v1/projects",
+            data={"name": "Revamp"},
             headers=hdr,
         ).json()["id"]
         ids = {
@@ -1552,8 +1552,8 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             for t in ("Contract", "Rollout")
         }
         page.request.post(
-            f"{base}/api/v1/dependencies/manage",
-            data={"action": "add", "blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
+            f"{base}/api/v1/dependencies",
+            data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
             headers=hdr,
         )
         page.goto(f"{base}/projects")
@@ -1585,8 +1585,8 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Grouped"},
+            f"{base}/api/v1/projects",
+            data={"name": "Grouped"},
             headers=hdr,
         ).json()["id"]
         page.request.post(
@@ -1688,12 +1688,12 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         pa = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Alpha"},
+            f"{base}/api/v1/projects",
+            data={"name": "Alpha"},
             headers=hdr,
         ).json()["id"]
         pb = page.request.post(
-            f"{base}/api/v1/projects/manage", data={"action": "create", "name": "Beta"}, headers=hdr
+            f"{base}/api/v1/projects", data={"name": "Beta"}, headers=hdr
         ).json()["id"]
 
         def make(title: str, proj: str) -> str:
@@ -1713,8 +1713,8 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         )
         for blocker, blocked in ((a1, a2), (b1, b2)):
             page.request.post(
-                f"{base}/api/v1/dependencies/manage",
-                data={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+                f"{base}/api/v1/dependencies",
+                data={"blocker_id": blocker, "blocked_id": blocked},
                 headers=hdr,
             )
         page.goto(f"{base}/map")
@@ -1861,8 +1861,8 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Targeted"},
+            f"{base}/api/v1/projects",
+            data={"name": "Targeted"},
             headers=hdr,
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")

@@ -52,7 +52,7 @@ async def test_a_keyless_session_is_held_by_agent_rules() -> None:
         with pytest.raises(HeldByRuleError):
             await svc.archive_item(item.id)
         server = await _initialized(MCPServer(app))
-        me = await mcp_call(server, "agent_whoami")
+        me = await mcp_call(server, "get_current_agent")
     assert me["prefix"].startswith("stdio-") and me["kind"] == "agent"
 
 
@@ -62,9 +62,9 @@ async def test_with_a_key_the_session_is_that_key() -> None:
     app = create_app(service=svc)
     with await stdio_identity(app, svc.cache, Settings(api_key=minted.token)):
         server = await _initialized(MCPServer(app))
-        me = await mcp_call(server, "agent_whoami")
+        me = await mcp_call(server, "get_current_agent")
         with pytest.raises(McpToolError) as ctx:
-            await mcp_call(server, "add_item", title="x")
+            await mcp_call(server, "create_item", title="x")
     assert me["prefix"] == minted.prefix and me["scope"] == "read"
     assert ctx.value.code == "insufficient_scope"
 
@@ -82,8 +82,8 @@ async def test_a_key_revoked_mid_session_is_refused_on_the_next_call() -> None:
     app = create_app(service=svc)
     with await stdio_identity(app, svc.cache, Settings(api_key=minted.token)):
         server = await _initialized(MCPServer(app))
-        await mcp_call(server, "add_item", title="before")
+        await mcp_call(server, "create_item", title="before")
         await ak.revoke(svc.cache, prefix=minted.prefix)
         with pytest.raises(McpToolError) as ctx:
-            await mcp_call(server, "add_item", title="after")
+            await mcp_call(server, "create_item", title="after")
     assert ctx.value.code == "invalid_api_key"

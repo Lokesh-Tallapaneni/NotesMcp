@@ -57,7 +57,8 @@
       parse: function (text) { return get("/dates/parse?text=" + enc(text)); }
     },
     dependencies: {
-      manage: function (body) { return post("/dependencies/manage", body); }
+      add: function (blockerId, blockedId) { return post("/dependencies", { blocker_id: blockerId, blocked_id: blockedId }); },
+      remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies/" + enc(blockerId) + "/" + enc(blockedId)); }
     },
     graph: {
       tree: function (queryString) { return get("/tree?" + queryString); },
@@ -82,12 +83,13 @@
       authors: function (ids) { return post("/items/authors", { ids: ids }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
       plan: function (id, day, evening) { return editItem(id, { plan: day, plan_evening: !!evening }); },
-      assignee: function (id, assignee) { return editItem(id, { assignee: assignee === null || assignee === undefined ? "" : assignee }); },
+      assignee: function (id, assignee) { return editItem(id, { assignee: assignee || null }); },
       priority: function (id, level) { return editItem(id, { priority: level }); },
       repeat: function (id, rule) { return editItem(id, { repeat: rule }); }
     },
     links: {
-      manage: function (body) { return post("/links/manage", body); }
+      add: function (fromId, toId, linkType) { return post("/links", { from_item_id: fromId, to_item_id: toId, link_type: linkType || null }); },
+      remove: function (fromId, toId, linkType) { return send("DELETE", "/links/" + enc(fromId) + "/" + enc(toId) + "/" + enc(linkType)); }
     },
     nav: {
       counts: function () { return get("/nav/counts"); },
@@ -103,10 +105,12 @@
     projects: {
       list: function (params) { return withQuery("/projects", params); },
       all: function (params) { return allPages("/projects", params, 500); },
-      manage: function (body) { return post("/projects/manage", body); },
-      unarchive: function (projectId) { return post("/projects/unarchive", { project_id: projectId }); },
+      create: function (name, parentId) { return post("/projects", { name: name, parent_id: parentId || null }); },
+      update: function (projectId, fields) { return send("PATCH", "/projects/" + enc(projectId), fields); },
+      archive: function (projectId) { return post("/projects/" + enc(projectId) + "/archive", {}); },
+      restore: function (projectId) { return post("/projects/" + enc(projectId) + "/restore", {}); },
       view: function (projectId) { return get("/projects/" + enc(projectId) + "/view"); },
-      setTarget: function (projectId, target) { return post("/projects/manage", { action: "target", project_id: projectId, target: target }); },
+      setTarget: function (projectId, target) { return send("PATCH", "/projects/" + enc(projectId), { target: target }); },
       postUpdate: function (projectId, text, health) { return post("/projects/" + enc(projectId) + "/updates", { body: text, health: health }); }
     },
     queries: {
@@ -123,14 +127,15 @@
     },
     records: {
       overview: function () { return get("/record-types/overview"); },
-      types: function (params) { return withQuery("/record-types", params); },
-      defineType: function (projectId, definition) { return post("/record-types/manage", { action: "define", project_id: projectId, definition: definition }); },
-      editType: function (typeId, definition, confirmBreaking) { return post("/record-types/manage", { action: "edit", type_id: typeId, definition: definition, confirm_breaking: !!confirmBreaking }); },
+      types: function (projectId) { return withQuery("/record-types", { project_id: projectId }); },
+      type: function (projectId, typeName) { return get("/projects/" + enc(projectId) + "/record-types/" + enc(typeName)); },
+      defineType: function (projectId, definition) { return post("/record-types", { project_id: projectId, definition: definition }); },
+      editType: function (typeId, definition, confirmBreaking) { return send("PUT", "/record-types/" + enc(typeId), { definition: definition, confirm_breaking: !!confirmBreaking }); },
       find: function (body) { return post("/records/find", body); },
       create: function (body) { return post("/records", body); },
       get: function (id) { return get("/records/" + enc(id)); },
-      archive: function (id, archived) { return post("/records/manage", { action: archived ? "archive" : "restore", record_id: id }); },
-      remove: function (id) { return post("/records/manage", { action: "delete", record_id: id }); },
+      archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
+      remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
       search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
@@ -160,14 +165,16 @@
     sources: {
       list: function () { return get("/sources"); },
       syncRules: function () { return get("/sources/sync-rules"); },
-      status: function (name) { return withQuery("/sources", { detail: "status", name: name }); },
+      status: function (name) { return get("/sources/" + enc(name)); },
       sync: function (source, wait) { return post("/sources/sync", { source: source || null, wait: wait !== false }); }
     },
     tags: {
       list: function (params) { return withQuery("/tags", params); },
       all: function (params) { return allPages("/tags", params, 500); },
-      create: function (name) { return post("/tags/manage", { action: "create", name: name }); },
-      manage: function (body) { return post("/tags/manage", body); }
+      create: function (name) { return post("/tags", { name: name }); },
+      rename: function (tagId, name) { return send("PATCH", "/tags/" + enc(tagId), { name: name }); },
+      merge: function (tagId, intoId) { return post("/tags/" + enc(tagId) + "/merge", { into_id: intoId }); },
+      remove: function (tagId) { return send("DELETE", "/tags/" + enc(tagId)); }
     },
     tasks: {
       statuses: function (ids) { return get("/tasks/statuses?ids=" + enc(ids.join(","))); },

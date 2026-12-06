@@ -132,13 +132,13 @@ def test_delete_archive_routes_need_admin(client: TestClient) -> None:
 
 def test_get_projects_pages_and_includes_archived(client: TestClient) -> None:
     for name in ("A", "B", "C"):
-        client.post(f"{API}/projects/manage", json={"action": "create", "name": name}, headers=H)
+        client.post(f"{API}/projects", json={"name": name}, headers=H)
     first = client.get(f"{API}/projects?limit=2", headers=H).json()
     assert len(first["items"]) == 2 and first["next_cursor"] and first["total"] == 3
     rest = client.get(f"{API}/projects?limit=2&cursor={first['next_cursor']}", headers=H).json()
     assert len(rest["items"]) == 1
     gone = first["items"][0]["id"]
-    client.post(f"{API}/projects/manage", json={"action": "archive", "project_id": gone}, headers=H)
+    client.post(f"{API}/projects/{gone}/archive", headers=H)
     assert client.get(f"{API}/projects", headers=H).json()["total"] == 2
     assert client.get(f"{API}/projects?include_archived=true", headers=H).json()["total"] == 3
 
@@ -184,7 +184,13 @@ async def test_the_moved_reads_keep_their_tool_names_and_the_folded_tools_are_go
     from tests.mcp_server._helpers import list_tool_names, make_server, make_service
 
     names = await list_tool_names(await make_server(await make_service()))
-    assert {"list_projects", "list_tags", "summarize", "agent_context", "find_records"} <= names
+    assert {
+        "list_projects",
+        "list_tags",
+        "summarize_items",
+        "get_agent_context",
+        "find_records",
+    } <= names
     assert (
         not {
             "set_assignee",

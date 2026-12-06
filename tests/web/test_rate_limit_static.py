@@ -24,4 +24,4 @@ def test_the_api_is_still_limited(client: TestClient) -> None:
 def test_health_is_not_limited(client: TestClient) -> None:
     for _ in range(620):
         client.get("/api/v1/nav/about")
-    assert client.get("/health").status_code == 200
+    assert client.get("/healthz").status_code == 200

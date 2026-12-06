@@ -12,7 +12,6 @@ from notesmcp.core.recurrence import Rule, parse_rule
 from notesmcp.registry import Capability, lookup
 from notesmcp.services._shared import require_item
 
-CLEAR = "none"
 LOCAL = "local"
 
 
@@ -46,7 +45,7 @@ def _where_repeats_work() -> str:
 
 
 async def check_recurrence(
-    agg: AggregatorService, item_id: str, text: str, *, is_task: bool | None = None
+    agg: AggregatorService, item_id: str, text: str | None, *, is_task: bool | None = None
 ) -> dict[str, Any]:
     """The item row when it can repeat as ``text`` says, else the reason it cannot.
 
@@ -63,18 +62,18 @@ async def check_recurrence(
                 f"this one lives in {row['source']}"
             ),
         )
-    if text.strip().lower() != CLEAR:
+    if text is not None:
         parse_rule(text)
     return row
 
 
-async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dict[str, Any]:
-    """Make a local task repeat (``none`` stops it) and return what is now stored."""
+async def set_recurrence(agg: AggregatorService, item_id: str, text: str | None) -> dict[str, Any]:
+    """Make a task repeat (``None`` stops it) and return what is now stored."""
     row = await check_recurrence(agg, item_id, text)
     owner = repeat_owner(row["source"])
     if owner is not None:
         return await _set_at_source(agg, item_id, text, row["source"], owner)
-    if text.strip().lower() == CLEAR:
+    if text is None:
         await agg.set_repeat(item_id, None)
         return {"repeat": None}
     rule = parse_rule(text)
@@ -83,10 +82,10 @@ async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dic
 
 
 async def _set_at_source(
-    agg: AggregatorService, item_id: str, text: str, source: str, owner: RepeatOwner
+    agg: AggregatorService, item_id: str, text: str | None, source: str, owner: RepeatOwner
 ) -> dict[str, Any]:
     """The provider keeps the repeat itself: send it there and report what it will now do."""
-    if text.strip().lower() == CLEAR:
+    if text is None:
         await agg.set_remote_repeat(as_item_id(item_id), None)
         return {"repeat": None}
     phrase = owner.format_repeat(parse_rule(text))

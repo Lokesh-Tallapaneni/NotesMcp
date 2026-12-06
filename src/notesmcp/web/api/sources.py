@@ -1,16 +1,10 @@
-"""Source management surface: one read, one sync, and the remote attachment proxy.
+"""Sources: list them, read one, ping one, sync, and the remote attachment proxy.
 
-* ``GET /api/v1/sources`` is the one read (an MCP tool too): ``detail`` is summary (the list),
-  status (one source's snapshot) or health (a live ping of one source); status and health need
-  ``name``.
-* ``POST /api/v1/sources/sync`` is the one sync (an MCP tool too): an optional ``source``
-  (omitted or "all" syncs every source) and a ``wait`` flag.
+* ``GET /api/v1/sources`` lists every source; ``GET /api/v1/sources/{name}`` is one source's
+  snapshot from the cache; ``GET /api/v1/sources/{name}/health`` pings its provider.
+* ``POST /api/v1/sources/sync`` syncs every source, or the one named in ``source``.
 * ``/api/v1/sources/{name}/attachment/{id}`` serves a provider's attachment (embedded Azure
   images).
-
-Per-backend synchronous ``/api/v1/sources/{name}/sync`` + ``/sync-status`` live in
-``web/api/backends.py``: one place per concrete backend, so a grep for
-``/api/v1/sources/github/sync`` finds the code that answers it.
 """
 
 from __future__ import annotations
@@ -23,7 +17,6 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Depends, Request, Response
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ValidationError
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
@@ -65,12 +58,13 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 @health_router.get(
     "",
     expose_as_mcp_tool=True,
+    summary="Server health",
     mcp_description=(
         "Server health: database, each source's state, sources missing credentials, and "
         "instance_id (the same value means the same server)."
     ),
 )
-async def health(agg: _Agg) -> HealthResponse:
+async def get_health(agg: _Agg) -> HealthResponse:
     """Database and per-source health."""
     report = asdict(await service.health_report(agg))
     return HealthResponse(
@@ -152,58 +146,69 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
 # `sources` returns different response shapes depending on ``detail`` (summary
 # → SourcesListResponse, status → SourceStatusResponse, health →
 # HealthCheckResponse). The response type stays dict[str, Any] here because
-# Veloce's MCP schema generation can't express a discriminated union today —
-# but the ACTUAL values returned are always typed pydantic models, so the
-# wire shape is still model-controlled.
 @router.get(
     "",
     expose_as_mcp_tool=True,
+    summary="List sources",
     mcp_description=(
-        "Configured sources. detail=summary (default): every source with counts, last sync "
-        "age and state (ok, stale, failing, never_synced, not_configured). detail=status: "
-        "one source's snapshot (needs name, no API call). detail=health: a live API ping "
-        "(needs name and an admin key)."
+        "Configured sources: every source with counts, last sync age and state (ok, stale, "
+        "failing, never_synced, not_configured)."
     ),
 )
-async def sources(
-    agg: _Agg,
-    detail: str = "summary",
-    name: str | None = None,
-) -> SourcesListResponse | SourceStatusResponse | HealthCheckResponse:
-    """The one source read: the list, one source's status, or a live health ping."""
-    if detail == "summary":
-        cards = await agg.list_sources()
-        return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
-    if not name:
-        raise ValidationError(field="name", reason=f"required for detail={detail}")
+async def list_sources(agg: _Agg) -> SourcesListResponse:
+    """Every configured source as a card."""
+    cards = await agg.list_sources()
+    return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
+
+
+@router.get(
+    "/{name}",
+    expose_as_mcp_tool=True,
+    summary="Get a source",
+    mcp_description=(
+        "One source's snapshot: cache counts, last sync and state, without calling the provider."
+    ),
+)
+async def get_source(agg: _Agg, name: str) -> SourceStatusResponse:
+    """One source's status from the cache."""
     agg.require_source(name)
-    if detail == "status":
-        return serialize_source_status(await agg.source_status(name))
-    if detail == "health":
-        # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
-        # dependency, so MCP callers are covered too).
-        require_scope("admin")
-        hc = await agg.source_health_check(name)
-        return HealthCheckResponse(
-            healthy=hc.healthy,
-            latency_ms=hc.latency_ms,
-            exc_class=hc.exc_class,
-            warnings=list(hc.warnings),
-        )
-    raise ValidationError(field="detail", reason="must be one of summary|status|health")
+    return serialize_source_status(await agg.source_status(name))
+
+
+@router.get(
+    "/{name}/health",
+    expose_as_mcp_tool=True,
+    summary="Check a source's health",
+    mcp_annotations={"openWorldHint": True},
+    mcp_description="A live API ping of one source (needs an admin key).",
+)
+async def check_source_health(agg: _Agg, name: str) -> HealthCheckResponse:
+    """Ping the provider behind one source."""
+    # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
+    # dependency, so MCP callers are covered too).
+    require_scope("admin")
+    agg.require_source(name)
+    hc = await agg.source_health_check(name)
+    return HealthCheckResponse(
+        healthy=hc.healthy,
+        latency_ms=hc.latency_ms,
+        exc_class=hc.exc_class,
+        warnings=list(hc.warnings),
+    )
 
 
 @router.post(
     "/sync",
     expose_as_mcp_tool=True,
+    summary="Sync sources",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Sync every remote source (default) or the one named. A sync longer than about a "
         "second continues in the background with outcome 'running' (wait=false returns that "
-        "at once); follow it with sources(detail='status')."
+        "at once); follow it with get_source."
     ),
 )
-async def sync(
+async def sync_sources(
     request: Request,
     agg: _Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,

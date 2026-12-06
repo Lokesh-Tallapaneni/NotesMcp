@@ -25,17 +25,16 @@ class LinksListResponse(PageFields):
     items: list[LinkedItemResponse]
 
 
-class LinkOkResponse(WireModel):
-    """link_items success payload."""
+class LinkResponse(WireModel):
+    """One typed link between two items."""
 
-    ok: bool
     from_item_id: str
     to_item_id: str
     link_type: str
 
 
-class UnlinkResponse(WireModel):
-    """unlink_items success payload — ``removed=False`` means the edge was absent."""
+class DependencyResponse(WireModel):
+    """One dependency: ``blocker_id`` must be done before ``blocked_id``."""
 
-    ok: bool
-    removed: bool
+    blocker_id: str
+    blocked_id: str

@@ -21,20 +21,14 @@ from notesmcp.web.serialization import serialize_bulk_result
 
 router = APIRouter(prefix="/bulk", tags=["bulk"])
 
-# The three /api/v1/bulk-{snooze,archive,tag} routes are HTTP-only; switching
-# from `dict[str, Any]` to a typed BaseModel body breaks no MCP wire
-# contract because MCP tools don't hit them. bulk_apply IS MCP-exposed,
-# so it stays on individual `Body(embed=True)` params — flat JSON is what
-# MCP `tools/call` arguments look like on the wire, and a single BaseModel
-# body would force callers to nest under `body: {...}`. Same split rule
-# for the other MCP-visible consolidated verbs (manage_project /
-# manage_dependency / manage_tag / manage_link): action typed as Literal for the
-# 422-before-dispatch win, but arguments stay flat.
+# MCP tool bodies stay flat `Body(embed=True)` params: a BaseModel body would nest the
+# arguments under `body: {...}` on the wire.
 
 
 @router.post(
     "/apply",
     expose_as_mcp_tool=True,
+    summary="Bulk update items",
     mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Apply one action to every item matching query (find_items filters) instead of N "
@@ -45,7 +39,7 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
         "conflict, not_found, or a provider error code); the rest apply."
     ),
 )
-async def bulk_apply(
+async def bulk_update_items(
     action: Annotated[
         Literal["archive", "snooze", "tag", "complete", "move", "set_due"], Body(embed=True)
     ],

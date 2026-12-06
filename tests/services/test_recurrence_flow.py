@@ -96,7 +96,7 @@ async def test_s06_stopping_the_repeat_means_completion_creates_nothing(
 ) -> None:
     task = await agg.add_item(title="One-off", is_task=True)
     await recurrence.set_recurrence(agg, str(task.id), "daily")
-    assert await recurrence.set_recurrence(agg, str(task.id), "none") == {"repeat": None}
+    assert await recurrence.set_recurrence(agg, str(task.id), None) == {"repeat": None}
     await agg.mark_done(task.id)
     assert await _open_tasks(agg, "One-off") == []
 

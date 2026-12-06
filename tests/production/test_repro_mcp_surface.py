@@ -72,7 +72,7 @@ def test_core_instructions_and_descriptions_name_only_published_tools(
 
 
 def test_core_has_the_everyday_state_tools() -> None:
-    assert {"update_item", "manage_link", "agent_whoami"} <= CORE_TOOLS
+    assert {"update_item", "create_link", "get_current_agent"} <= CORE_TOOLS
     assert (
         not {"complete_item", "snooze", "unsnooze", "archive_item", "restore_item", "link_items"}
         & CORE_TOOLS

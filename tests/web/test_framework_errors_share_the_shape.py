@@ -10,7 +10,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def test_a_wrong_body_value_is_code_message_and_details(client: TestClient) -> None:  # noqa: F811
-    r = client.post("/api/v1/projects/manage", json={"action": 5}, headers=H)
+    r = client.post("/api/v1/projects", json={"name": 5}, headers=H)
     assert r.status_code == 422
     body = r.json()
     assert set(body) == {"code", "message", "details"}

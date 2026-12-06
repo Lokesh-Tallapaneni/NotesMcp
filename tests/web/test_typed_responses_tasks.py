@@ -19,9 +19,7 @@ H = {"X-Requested-With": "NotesMCP"}
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     c = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    project = c.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
+    project = c.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     for n in range(2):
         c.post(
             "/api/v1/items",

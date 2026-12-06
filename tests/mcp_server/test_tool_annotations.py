@@ -21,18 +21,26 @@ HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
 
 # registry-architecture-plan.md, section 3.4.
 DESTRUCTIVE = (
-    "manage_tag",
-    "manage_link",
-    "manage_dependency",
-    "manage_project",
-    "bulk_apply",
+    "delete_tag",
+    "delete_link",
+    "delete_dependency",
+    "archive_project",
+    "unlink_record",
+    "bulk_update_items",
     "write_record",
 )
 READ_ONLY = ("find_records",)
-# Tools that reach a provider: find_items text search asks providers live, agent_context starts
-# stale syncs. health and today only read cached state, so they stay closed-world.
-OPEN_WORLD = ("sync", "import_remote", "add_comment", "find_items", "agent_context")
-CLOSED_WORLD = ("health", "today")
+# Tools that reach a provider: find_items text search asks providers live, get_agent_context
+# starts stale syncs. get_health and get_today only read cached state, so they stay closed-world.
+OPEN_WORLD = (
+    "sync_sources",
+    "import_item",
+    "create_comment",
+    "find_items",
+    "get_agent_context",
+    "check_source_health",
+)
+CLOSED_WORLD = ("get_health", "get_today")
 
 
 @pytest.fixture

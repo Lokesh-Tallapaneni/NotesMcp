@@ -20,14 +20,16 @@ async def _server_with(n: int):  # type: ignore[no-untyped-def]
 async def test_query_limit_takes_only_the_first_matches() -> None:
     _, server = await _server_with(5)
     out = await mcp_call(
-        server, "bulk_apply", action="tag", query={"is_task": True, "limit": 2}, add=["x"]
+        server, "bulk_update_items", action="tag", query={"is_task": True, "limit": 2}, add=["x"]
     )
     assert out["matched"] == 2 and out["applied"] == 2 and len(out["applied_ids"]) == 2
 
 
 async def test_without_a_limit_every_match_is_applied() -> None:
     _, server = await _server_with(5)
-    out = await mcp_call(server, "bulk_apply", action="tag", query={"is_task": True}, add=["x"])
+    out = await mcp_call(
+        server, "bulk_update_items", action="tag", query={"is_task": True}, add=["x"]
+    )
     assert out["matched"] == 5 and sorted(out["applied_ids"]) == sorted(
         i["id"] for i in (await mcp_call(server, "find_items", tags=["x"]))["items"]
     )
@@ -37,7 +39,7 @@ async def test_a_limit_above_the_cap_is_refused() -> None:
     _, server = await _server_with(1)
     with pytest.raises(McpToolError) as ctx:
         await mcp_call(
-            server, "bulk_apply", action="archive", query={"is_task": True, "limit": 5000}
+            server, "bulk_update_items", action="archive", query={"is_task": True, "limit": 5000}
         )
     assert ctx.value.code == "validation"
 

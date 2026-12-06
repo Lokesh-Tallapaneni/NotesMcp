@@ -41,12 +41,13 @@ from notesmcp.web.schemas import (
 )
 
 
-def serialize_project(p: Project) -> ProjectResponse:
+def serialize_project(p: Project, target_at: str | None) -> ProjectResponse:
     return ProjectResponse(
         id=str(p.id),
         name=p.name,
         parent_id=str(p.parent_id) if p.parent_id is not None else None,
         archived=p.archived,
+        target_at=target_at,
         created_at=p.created_at,
         updated_at=p.updated_at,
     )

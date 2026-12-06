@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from veloce import TestClient
 
-from tests.web.conftest import client  # noqa: F401
+from tests.web.conftest import client, tag_id  # noqa: F401
 
 
 def _make(client: TestClient, title: str, **body: object) -> str:  # noqa: F811
@@ -49,8 +49,8 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     blocked = _make(client, "Blocked")
     _make(client, "Plain", tags=["errand"])
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker, "blocked_id": blocked},
     )
 
     data = client.get("/api/v1/tasks/view").json()
@@ -99,12 +99,8 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
 
 def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
-    client.post(
-        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": a, "blocked_id": b}
-    )
-    client.post(
-        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": b, "blocked_id": c}
-    )
+    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
+    client.post("/api/v1/dependencies", json={"blocker_id": b, "blocked_id": c})
     chain = client.get("/api/v1/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
@@ -190,42 +186,31 @@ def test_management_pages_render_the_shell(client, path) -> None:  # noqa: F811
 
 
 def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F811
-    created = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Alpha"}
-    ).json()
-    client.post(
-        "/api/v1/projects/manage",
-        json={"action": "rename", "project_id": created["id"], "name": "Beta"},
-    )
+    created = client.post("/api/v1/projects", json={"name": "Alpha"}).json()
+    client.patch(f"/api/v1/projects/{created['id']}", json={"name": "Beta"})
     names = [p["name"] for p in client.get("/api/v1/projects").json()["items"]]
     assert names == ["Beta"]
-    client.post("/api/v1/projects/manage", json={"action": "archive", "project_id": created["id"]})
+    client.post(f"/api/v1/projects/{created['id']}/archive")
     assert client.get("/api/v1/projects").json()["items"] == []
     everything = client.get("/api/v1/projects?include_archived=true").json()
     assert everything["items"][0]["archived"] is True
 
 
 def test_project_create_rejects_an_empty_name(client) -> None:  # noqa: F811
-    r = client.post("/api/v1/projects/manage", json={"action": "create", "name": "   "})
+    r = client.post("/api/v1/projects", json={"name": "   "})
     assert r.status_code in (400, 422)
 
 
 def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "a", "tags": ["one", "two"]})
-    ok = client.post(
-        "/api/v1/tags/manage", json={"action": "rename", "name": "one", "new_name": "uno"}
-    )
+    uno = tag_id(client, "one")
+    ok = client.patch(f"/api/v1/tags/{uno}", json={"name": "uno"})
     assert ok.status_code == 200
-    clash = client.post(
-        "/api/v1/tags/manage", json={"action": "rename", "name": "uno", "new_name": "two"}
-    )
+    clash = client.patch(f"/api/v1/tags/{uno}", json={"name": "two"})
     assert clash.status_code == 409
-    missing = client.post("/api/v1/tags/manage", json={"action": "delete", "name": "ghost"})
+    missing = client.delete("/api/v1/tags/01NOSUCHTAG0000000000000000")
     assert missing.status_code == 404
-    assert (
-        client.post("/api/v1/tags/manage", json={"action": "delete", "name": "uno"}).status_code
-        == 200
-    )
+    assert client.delete(f"/api/v1/tags/{uno}").status_code == 204
     names = {t["name"] for t in client.get("/api/v1/tags").json()["items"]}
     assert names == {"two"}
 

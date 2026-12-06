@@ -172,10 +172,5 @@ class ItemQueryRequest(BaseModel):
         return build_item_query(day, tag_ids=resolved, **filters), self.source
 
 
-# The MCP-visible action-dispatched handlers (bulk_apply, manage_project,
-# manage_dependency, manage_tag, manage_link) stay on individual `Body(embed=True)`
-# params — the MCP wire format is flat top-level arguments, and a single
-# BaseModel body would force callers to nest under `body: {...}`. Their
-# `action` params are typed as ``Literal[…]`` directly on the handler
-# signature so a bad value 422s at request validation, no wire-shape
-# change needed.
+# MCP tool handlers keep flat `Body(embed=True)` params: the MCP wire format is flat
+# top-level arguments, and a BaseModel body would nest them under `body: {...}`.

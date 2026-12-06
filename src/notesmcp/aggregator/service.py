@@ -367,7 +367,11 @@ class AggregatorService:
 
     archive_item = Delegate("_writes", WritesCollaborator.archive_item)
 
-    manage_tag = Delegate("_writes", WritesCollaborator.manage_tag)
+    rename_tag = Delegate("_writes", WritesCollaborator.rename_tag)
+
+    merge_tags = Delegate("_writes", WritesCollaborator.merge_tags)
+
+    delete_tag = Delegate("_writes", WritesCollaborator.delete_tag)
     create_tag = Delegate("_writes", WritesCollaborator.create_tag)
 
     revert_change = Delegate("_writes", WritesCollaborator.revert_change)
@@ -520,9 +524,7 @@ class AggregatorService:
 
     create_project = Delegate("_writes", WritesCollaborator.create_project)
 
-    rename_project = Delegate("_writes", WritesCollaborator.rename_project)
-
-    move_project = Delegate("_writes", WritesCollaborator.move_project)
+    update_project = Delegate("_writes", WritesCollaborator.update_project)
 
     archive_project = Delegate("_writes", WritesCollaborator.archive_project)
 

@@ -129,6 +129,13 @@ class CatalogMixin(CacheHost):
                 return dict(row)
         return None
 
+    async def get_tag_row(self, tag_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM tags WHERE id = ?", (tag_id,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
     async def count_synced_items_with_tag(self, tag_id: str) -> int:
         """Items from provider sources carrying the tag (their labels belong to the provider)."""
         conn = self._require_conn()

@@ -214,7 +214,7 @@ async def test_a_sync_lands_items_that_every_read_shows(
     via_mcp = await mcp_call(server, "find_items", source="acme")
     assert len(via_mcp["items"]) == 2
 
-    status = (await http.get("/api/v1/sources/acme/sync-status")).json()
+    status = (await http.get("/api/v1/sources/acme")).json()
     assert (status["name"], status["items_total"], status["error"]) == ("acme", 2, None)
     cards = (await http.get("/api/v1/sources")).json()["sources"]
     card = next(c for c in cards if c["name"] == "acme")

@@ -12,11 +12,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient, name: str = "Checkout") -> str:  # noqa: F811
-    return str(
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": name}, headers=H
-        ).json()["id"]
-    )
+    return str(client.post("/api/v1/projects", json={"name": name}, headers=H).json()["id"])
 
 
 def _item(
@@ -48,8 +44,8 @@ def test_counts_cover_done_overdue_and_waiting(client: TestClient) -> None:  # n
     finished = _item(client, "Finished", proj)
     client.patch(f"/api/v1/items/{finished}", json={"done": True}, headers=H)
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
     data = _view(client, proj)
@@ -67,13 +63,13 @@ def test_blocking_lists_the_task_holding_up_most_and_next_due_is_date_ordered(
     waiting = [_item(client, f"Waits {i}", proj) for i in range(3)]
     for w in waiting:
         client.post(
-            "/api/v1/dependencies/manage",
-            json={"action": "add", "blocker_id": big, "blocked_id": w},
+            "/api/v1/dependencies",
+            json={"blocker_id": big, "blocked_id": w},
             headers=H,
         )
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": small, "blocked_id": waiting[0]},
+        "/api/v1/dependencies",
+        json={"blocker_id": small, "blocked_id": waiting[0]},
         headers=H,
     )
     data = _view(client, proj)

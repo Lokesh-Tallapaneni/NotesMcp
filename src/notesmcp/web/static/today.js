@@ -154,7 +154,7 @@
       slip.disabled = false;
       var moved = res.ok.length;
       NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
-        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, "none"); }).then(load);
+        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, null); }).then(load);
       } : null);
       $("close-dialog").close();
       return load();

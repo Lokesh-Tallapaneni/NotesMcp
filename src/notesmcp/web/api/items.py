@@ -17,7 +17,7 @@ from notesmcp.security.scope import require_scope
 from notesmcp.services.catalog import item_can
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind, review_status
-from notesmcp.services.item_updates import parse_expected, update_item_fields
+from notesmcp.services.item_updates import fields_to_clear, parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_view
 from notesmcp.services.pagination import (
     clip_limit,
@@ -31,6 +31,7 @@ from notesmcp.web.api._responses import (
     expected_version,
     request_idempotency_key,
     send_etag,
+    sent_fields,
     version_checked,
 )
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
@@ -75,6 +76,7 @@ _EXPECTED_HELP = (
 @router.get(
     "/{item_id}",
     expose_as_mcp_tool=True,
+    summary="Get item",
     mcp_description=(
         "One item with its project name, tag names, blockers, the items it blocks, "
         "relationships and last change."
@@ -114,20 +116,21 @@ async def get_item(
 @router.get(
     "/{item_id}/history",
     expose_as_mcp_tool=True,
+    summary="Item history",
     mcp_description=(
         "An item's change log, newest first: who, when, the field diff and, for an agent's "
         "change, its review (pending, accepted, reverted, dismissed). Shows whether the owner "
         "kept your change."
     ),
 )
-async def item_history(
+async def list_item_history(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     limit: int = 50,
     cursor: str | None = None,
 ) -> ItemHistoryResponse:
     """The change log of one item, newest first; changes made between pages are never repeated."""
-    size, query = clip_limit(limit), query_fingerprint("item_history", item_id)
+    size, query = clip_limit(limit), query_fingerprint("list_item_history", item_id)
     before_id = read_after_id(cursor, query)
     found = await agg.item_history(as_item_id(item_id), limit=size + 1, before_id=before_id)
     page = keyset_page(found, size, query, lambda r: int(r["id"]))
@@ -158,12 +161,13 @@ MAX_COMMENTS = 100  # every provider's comment read stops here
 @router.get(
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
+    summary="List comments",
     mcp_description=(
         "A synced item's newest comments from its provider (at most 100), oldest first. "
         "Local items have none (empty list)."
     ),
 )
-async def get_comments(
+async def list_comments(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     limit: int = 50,
@@ -186,6 +190,7 @@ async def get_comments(
 @router.get(
     "/{item_id}/relationships",
     expose_as_mcp_tool=True,
+    summary="Item relationships",
     mcp_description=(
         "Why an item may be stuck: parent chain, children with progress, open blockers it "
         "waits on, what it holds up, and root blockers. Answers 'what is holding up X?'."
@@ -204,6 +209,7 @@ async def get_item_relationships(
 @router.post(
     "",
     expose_as_mcp_tool=True,
+    summary="Create item",
     mcp_description=(
         "Create a note or task. Without title, the first line of body is used. tags are names, "
         "created if new. priority: urgent, high, medium or low. Pass idempotency_key (any "
@@ -212,7 +218,7 @@ async def get_item_relationships(
         "that matched no item or several."
     ),
 )
-async def add_item(
+async def create_item(
     request: Request,
     svc: Annotated[WriteService, Depends(get_service)],
     title: Annotated[str | None, Body(None, embed=True)] = None,
@@ -243,13 +249,14 @@ async def add_item(
 @router.post(
     "/{item_id}/duplicate",
     expose_as_mcp_tool=True,
+    summary="Duplicate item",
     mcp_description=(
         "Copy an item into a new local item: title plus title_suffix, body, tags, project and "
         "task flag; not done state, due, snooze, dependencies or links. idempotency_key makes "
         "a retry return the first copy."
     ),
 )
-async def duplicate(
+async def duplicate_item(
     request: Request,
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -303,11 +310,12 @@ async def toggle_body_task(
 @router.patch(
     "/{item_id}",
     expose_as_mcp_tool=True,
+    summary="Update item",
     mcp_description=(
-        "Edit an item; pass only the fields to change.\n"
-        '- due, project_id, parent_id: "" clears; snoozed_until: "" wakes it\n'
+        "Edit an item; pass only the fields to change, and null to clear one (due, project_id, "
+        "parent_id, snoozed_until wakes it, priority, plan, repeat, assignee).\n"
         "- priority (urgent/high/medium/low), plan (today/tomorrow/a date; not a deadline), "
-        'repeat (daily, weekly, every weekday, every 2 weeks...): "none" clears\n'
+        "repeat (daily, weekly, every weekday, every 2 weeks...)\n"
         "- done: true completes, false re-opens; a note or a task with open blockers is "
         "refused unless force=true. Applied first\n"
         "- archived: true archives (hidden from default reads), false restores. Applied "
@@ -330,8 +338,6 @@ async def update_item(
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    clear_due: Annotated[bool, Body(False, embed=True)] = False,
-    clear_project: Annotated[bool, Body(False, embed=True)] = False,
     archived: Annotated[bool | None, Body(None, embed=True)] = None,
     done: Annotated[bool | None, Body(None, embed=True)] = None,
     force: Annotated[bool, Body(False, embed=True)] = False,
@@ -354,6 +360,26 @@ async def update_item(
     delegates to the existing service method, so there is no duplicated business logic.
     """
     require_scope("write")  # an edit that names no field would otherwise reach no guarded call
+    clear = fields_to_clear(
+        await sent_fields(request),
+        {
+            "title": title,
+            "body": body,
+            "is_task": is_task,
+            "due": due,
+            "project_id": project_id,
+            "parent_id": parent_id,
+            "archived": archived,
+            "done": done,
+            "snoozed_until": snoozed_until,
+            "pinned": pinned,
+            "priority": priority,
+            "plan": plan,
+            "repeat": repeat,
+            "assignee": assignee,
+            "status": status,
+        },
+    )
     expected_updated_at, from_header = expected_version(request, expected_updated_at)
     notes: list[str] = []
     async with version_checked(from_header):
@@ -368,8 +394,7 @@ async def update_item(
             parent_id=parent_id,
             add_tags=add_tags,
             remove_tags=remove_tags,
-            clear_due=clear_due,
-            clear_project=clear_project,
+            clear=clear,
             expected_updated_at=expected_updated_at,
             archived=archived,
             done=done,

@@ -58,7 +58,9 @@ def test_an_agent_unsnoozing_lands_in_the_inbox_and_can_be_reverted(client: Test
     client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
     agent = _key(client, "agent", "write", "bot")
     assert (
-        client.patch(f"/api/v1/items/{item}", json={"snoozed_until": ""}, headers=agent).status_code
+        client.patch(
+            f"/api/v1/items/{item}", json={"snoozed_until": None}, headers=agent
+        ).status_code
         == 200
     )
     change = next(

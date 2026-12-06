@@ -102,9 +102,7 @@ def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, A
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
-    project = client.post(
-        f"{API}/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
+    project = client.post(f"{API}/projects", json={"name": "P"}, headers=H).json()["id"]
     view = client.get(f"{API}/projects/{project}/view", headers=H).json()
     assert view["project"]["name"] == "P" and set(view["counts"]) == {
         "done",

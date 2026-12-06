@@ -7,7 +7,7 @@ JSON frame per incoming ``agent_message`` addressed to their identity:
     {"id": "<message_id>", "from_prefix": "<sender_prefix>"}
 
 Bodies are intentionally omitted — subscribers fetch them via
-``agent_drain_inbox`` so this channel stays lightweight and single-purpose.
+``drain_messages`` so this channel stays lightweight and single-purpose.
 
 Auth model matches ``build_api_key_gate`` (the HTTP middleware does not run
 on WebSocket upgrades, so this handler repeats the trust decisions and shares

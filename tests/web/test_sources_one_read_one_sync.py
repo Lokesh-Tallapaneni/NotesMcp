@@ -55,30 +55,21 @@ def test_the_summary_is_the_default_read(client: TestClient) -> None:
     assert [s["name"] for s in r.json()["sources"]] == ["local"]
 
 
-def test_status_is_a_detail_of_the_same_read(client: TestClient) -> None:
-    r = client.get("/api/v1/sources", params={"detail": "status", "name": "local"}, headers=H)
+def test_one_source_is_read_by_name(client: TestClient) -> None:
+    r = client.get("/api/v1/sources/local", headers=H)
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "local" and "items_total" in r.json()
 
 
-def test_live_health_is_a_detail_of_the_same_read(client: TestClient) -> None:
-    r = client.get("/api/v1/sources", params={"detail": "health", "name": "local"}, headers=H)
+def test_live_health_is_read_under_the_source(client: TestClient) -> None:
+    r = client.get("/api/v1/sources/local/health", headers=H)
     assert r.status_code == 200, r.text
     assert "healthy" in r.json() and "latency_ms" in r.json()
 
 
-@pytest.mark.parametrize(
-    "params",
-    [{"detail": "status"}, {"detail": "health"}, {"detail": "nonsense", "name": "local"}],
-    ids=["status-needs-a-name", "health-needs-a-name", "unknown-detail"],
-)
-def test_a_bad_detail_is_a_422(client: TestClient, params: dict[str, str]) -> None:
-    r = client.get("/api/v1/sources", params=params, headers=H)
-    assert r.status_code == 422, (r.status_code, r.text[:160])
-
-
-def test_an_unknown_source_is_refused(client: TestClient) -> None:
-    r = client.get("/api/v1/sources", params={"detail": "status", "name": "nosuch"}, headers=H)
+@pytest.mark.parametrize("path", ["/api/v1/sources/nosuch", "/api/v1/sources/nosuch/health"])
+def test_an_unknown_source_is_refused(client: TestClient, path: str) -> None:
+    r = client.get(path, headers=H)
     assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
 
@@ -132,9 +123,7 @@ def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
 
 def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClient) -> None:
     card = client.get("/api/v1/sources", headers=H).json()["sources"][0]
-    status = client.get(
-        "/api/v1/sources", params={"detail": "status", "name": card["name"]}, headers=H
-    ).json()
+    status = client.get(f"/api/v1/sources/{card['name']}", headers=H).json()
     assert {"items_total", "error"} <= set(card) & set(status)
     assert not {"items_cached", "last_error"} & set(status)
 

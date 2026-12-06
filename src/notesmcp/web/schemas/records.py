@@ -158,6 +158,23 @@ class RecordPageResponse(WireModel):
     violations: list[RecordErrorResponse]
 
 
+class RecordResponse(LooseModel):
+    """One record: the user's own fields plus id, archived, created_at and updated_at."""
+
+    id: str
+    archived: bool
+    created_at: str
+    updated_at: str
+
+
+class RecordLinkResponse(WireModel):
+    """A record linked to a note or task."""
+
+    record_id: str
+    item_id: str
+    link_type: str
+
+
 class RecordWriteResponse(WireModel):
     # The user's own fields plus id, archived, created_at and updated_at.
     record: dict[str, Any]

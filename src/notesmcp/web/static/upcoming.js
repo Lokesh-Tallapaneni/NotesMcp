@@ -81,7 +81,7 @@
     var before = was && was.due_at ? was.due_at : null;
     return NM.server.items.edit(id, { due: due }).then(function () {
       NM.toast("Moved to " + NM.day(due) + (was ? ": " + NM.plainTitle(was.title) : ""), function () {
-        NM.server.items.edit(id, before ? { due: before } : { clear_due: true }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
+        NM.server.items.edit(id, { due: before || null }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
       });
       return load();
     }).catch(function (e) {

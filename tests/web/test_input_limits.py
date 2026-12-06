@@ -22,7 +22,7 @@ def test_a_tag_name_of_100_chars_is_kept_and_101_is_refused(client: TestClient) 
     ok = client.post("/api/v1/items", json={"title": "t", "tags": ["a" * 100]}, headers=H)
     assert ok.status_code == 201
     _field_error(
-        client.post("/api/v1/tags/manage", json={"action": "create", "name": "b" * 101}, headers=H),
+        client.post("/api/v1/tags", json={"name": "b" * 101}, headers=H),
         "tags",
     )
     _field_error(
@@ -46,17 +46,10 @@ def test_at_most_50_tags_per_call(client: TestClient, count: int) -> None:
 def test_titles_and_project_names_share_the_200_char_cap(client: TestClient) -> None:
     _field_error(client.post("/api/v1/items", json={"title": "x" * 201}, headers=H), "title")
     _field_error(
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": "p" * 201}, headers=H
-        ),
+        client.post("/api/v1/projects", json={"name": "p" * 201}, headers=H),
         "name",
     )
-    assert (
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": "p" * 200}, headers=H
-        ).status_code
-        == 201
-    )
+    assert client.post("/api/v1/projects", json={"name": "p" * 200}, headers=H).status_code == 201
 
 
 def test_a_new_item_body_over_256_kib_is_refused(client: TestClient) -> None:

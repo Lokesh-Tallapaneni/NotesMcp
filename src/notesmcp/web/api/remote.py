@@ -24,6 +24,7 @@ router = APIRouter(prefix="/items", tags=["remote"])
 @router.post(
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
+    summary="Create comment",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Post a comment on a synced provider item (local items are read_only; comments cannot "
@@ -31,7 +32,7 @@ router = APIRouter(prefix="/items", tags=["remote"])
         "expected_updated_at makes it a 409 if the item changed since you read it."
     ),
 )
-async def add_comment(
+async def create_comment(
     request: Request,
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,

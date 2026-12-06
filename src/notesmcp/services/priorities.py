@@ -6,19 +6,16 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.errors import ValidationError
 
-CLEAR = "none"
+
+def check_priority(level: str | None) -> None:
+    """Refuse a level that is not one of the levels (``None`` clears the priority)."""
+    if level is not None and level not in PRIORITY_LEVELS:
+        allowed = ", ".join(PRIORITY_LEVELS)
+        raise ValidationError(field="priority", reason=f"must be one of {allowed}, or null")
 
 
-def check_priority(level: str) -> None:
-    """Refuse a level that is neither one of the levels nor ``none``."""
-    if level != CLEAR and level not in PRIORITY_LEVELS:
-        allowed = ", ".join((*PRIORITY_LEVELS, CLEAR))
-        raise ValidationError(field="priority", reason=f"must be one of {allowed}")
-
-
-async def set_priority(agg: AggregatorService, item_id: str, level: str) -> str | None:
-    """Set the level (``none`` clears it) and return what is now stored."""
+async def set_priority(agg: AggregatorService, item_id: str, level: str | None) -> str | None:
+    """Set the level (``None`` clears it) and return what is now stored."""
     check_priority(level)
-    stored = None if level == CLEAR else level
-    await agg.set_priority(item_id, stored)
-    return stored
+    await agg.set_priority(item_id, level)
+    return level

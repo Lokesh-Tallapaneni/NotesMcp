@@ -14,14 +14,9 @@ class ProjectResponse(WireModel):
     name: str
     parent_id: str | None
     archived: bool
+    target_at: str | None
     created_at: IsoDatetime
     updated_at: IsoDatetime
-
-
-class ProjectTargetResponse(WireModel):
-    """A project's stored target date (ISO), or null once cleared."""
-
-    target_at: str | None
 
 
 class ProjectRestoreResponse(ProjectResponse):

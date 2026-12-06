@@ -31,8 +31,8 @@ def test_the_statuses_match_what_the_statuses_endpoint_answers(client: TestClien
     due = (datetime.now(UTC) - timedelta(days=4)).isoformat()
     client.patch(f"/api/v1/items/{late}", json={"due": due}, headers=H)
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
     page = _find(client, with_status="true", is_task="true")

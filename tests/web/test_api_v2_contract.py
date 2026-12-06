@@ -37,7 +37,7 @@ def _svc(client: TestClient) -> Any:
 
 
 def _project(client: TestClient, name: str = "Jobs") -> dict[str, Any]:
-    made = client.post(f"{API}/projects/manage", json={"action": "create", "name": name}, headers=H)
+    made = client.post(f"{API}/projects", json={"name": name}, headers=H)
     assert made.status_code == 201, made.text
     return dict(made.json())
 
@@ -98,15 +98,15 @@ def test_duplicating_an_item_answers_201(client: TestClient) -> None:
 
 
 def test_creating_a_project_answers_201(client: TestClient) -> None:
-    made = client.post(f"{API}/projects/manage", json={"action": "create", "name": "A"}, headers=H)
+    made = client.post(f"{API}/projects", json={"name": "A"}, headers=H)
     assert made.status_code == 201
     assert made.headers["location"] == f"{API}/projects/{made.json()['id']}"
 
 
-def test_renaming_a_project_still_answers_200(client: TestClient) -> None:
+def test_renaming_a_project_answers_200_with_the_project(client: TestClient) -> None:
     project = _project(client)
-    body = {"action": "rename", "project_id": project["id"], "name": "Hunt"}
-    assert client.post(f"{API}/projects/manage", json=body, headers=H).status_code == 200
+    response = client.patch(f"{API}/projects/{project['id']}", json={"name": "Hunt"}, headers=H)
+    assert response.status_code == 200 and response.json()["name"] == "Hunt"
 
 
 def test_uploading_an_attachment_answers_201_with_its_file_url(client: TestClient) -> None:
@@ -147,10 +147,10 @@ def test_a_project_read_carries_its_etag(client: TestClient) -> None:
 
 def test_a_stale_project_rename_is_refused_with_409(client: TestClient) -> None:
     project = _project(client)
-    first = {"action": "rename", "project_id": project["id"], "name": "One"}
-    assert client.post(f"{API}/projects/manage", json=first, headers=H).status_code == 200
-    stale = {**first, "name": "Two", "expected_updated_at": project["updated_at"]}
-    response = client.post(f"{API}/projects/manage", json=stale, headers=H)
+    url = f"{API}/projects/{project['id']}"
+    assert client.patch(url, json={"name": "One"}, headers=H).status_code == 200
+    stale = {"name": "Two", "expected_updated_at": project["updated_at"]}
+    response = client.patch(url, json=stale, headers=H)
     assert response.status_code == 409
     assert response.json()["code"] == "stale_write"
     assert response.json()["details"]["project_id"] == project["id"]
@@ -159,9 +159,9 @@ def test_a_stale_project_rename_is_refused_with_409(client: TestClient) -> None:
 
 def test_a_project_if_match_mismatch_is_a_412(client: TestClient) -> None:
     project = _project(client)
-    body = {"action": "move", "project_id": project["id"], "parent_id": ""}
     headers = {**H, "If-Match": '"2000-01-01T00:00:00+00:00"'}
-    response = client.post(f"{API}/projects/manage", json=body, headers=headers)
+    url = f"{API}/projects/{project['id']}"
+    response = client.patch(url, json={"parent_id": None}, headers=headers)
     assert response.status_code == 412
     assert response.json()["code"] == "precondition_failed"
 
@@ -169,21 +169,17 @@ def test_a_project_if_match_mismatch_is_a_412(client: TestClient) -> None:
 def test_a_project_if_match_that_matches_lets_the_write_through(client: TestClient) -> None:
     project = _project(client)
     tag = client.get(f"{API}/projects/{project['id']}", headers=H).headers["etag"]
-    body = {"action": "rename", "project_id": project["id"], "name": "Fresh"}
-    response = client.post(f"{API}/projects/manage", json=body, headers={**H, "If-Match": tag})
+    url = f"{API}/projects/{project['id']}"
+    response = client.patch(url, json={"name": "Fresh"}, headers={**H, "If-Match": tag})
     assert response.status_code == 200 and response.json()["name"] == "Fresh"
 
 
 def test_a_stale_project_archive_keeps_the_project(client: TestClient) -> None:
     project = _project(client)
-    rename = {"action": "rename", "project_id": project["id"], "name": "Moved on"}
-    client.post(f"{API}/projects/manage", json=rename, headers=H)
-    body = {
-        "action": "archive",
-        "project_id": project["id"],
-        "expected_updated_at": project["updated_at"],
-    }
-    assert client.post(f"{API}/projects/manage", json=body, headers=H).status_code == 409
+    client.patch(f"{API}/projects/{project['id']}", json={"name": "Moved on"}, headers=H)
+    body = {"expected_updated_at": project["updated_at"]}
+    url = f"{API}/projects/{project['id']}/archive"
+    assert client.post(url, json=body, headers=H).status_code == 409
     assert client.get(f"{API}/projects/{project['id']}", headers=H).json()["archived"] is False
 
 

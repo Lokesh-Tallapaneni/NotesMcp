@@ -168,8 +168,8 @@ async def test_find_items_statuses_keep_their_wire_format(world: World) -> None:
 
 async def test_links_keep_their_wire_format_and_allow_a_missing_other_item(world: World) -> None:
     other = str((await world.agg.add_item(title="Design")).id)
-    body = {"action": "add", "from_item_id": world.ids["note"], "to_item_id": other}
-    await world.http.post(f"{API}/links/manage", json=body, headers=H)
+    body = {"from_item_id": world.ids["note"], "to_item_id": other}
+    await world.http.post(f"{API}/links", json=body, headers=H)
     raw = await world.agg.list_links(world.ids["note"])
     answer = (await world.http.get(f"{API}/items/{world.ids['note']}/links")).json()
     assert answer["items"] == [{**row, "direction": "outgoing"} for row in _json(raw["outgoing"])]

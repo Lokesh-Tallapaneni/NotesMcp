@@ -101,3 +101,9 @@ def authed_client_unlocked(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     _attach_csrf(c, _TEST_PASSPHRASE)
     yield c
     asyncio.run(svc.cache.close())
+
+
+def tag_id(client: TestClient, name: str, headers: dict[str, str] | None = None) -> str:
+    """The id of the tag called ``name``; tag routes address a tag by id."""
+    listed = client.get("/api/v1/tags", params={"limit": 500}, headers=headers or {})
+    return str(next(t["id"] for t in listed.json()["items"] if t["name"] == name))

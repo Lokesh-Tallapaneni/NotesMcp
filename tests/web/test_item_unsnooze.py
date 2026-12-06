@@ -26,7 +26,7 @@ def test_unsnooze_clears_snoozed_until() -> None:
 
     item_id = asyncio.run(_setup())
 
-    r = client.patch(f"/api/v1/items/{item_id}", json={"snoozed_until": ""})
+    r = client.patch(f"/api/v1/items/{item_id}", json={"snoozed_until": None})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["snoozed_until"] is None
@@ -36,7 +36,7 @@ def test_unsnooze_is_idempotent_on_never_snoozed_item() -> None:
     """No-op when the item was never snoozed — just returns the current item."""
     svc, client = aggregator_app()
     item = asyncio.run(svc.add_item(title="never snoozed", body="", is_task=True))
-    r = client.patch(f"/api/v1/items/{item.id}", json={"snoozed_until": ""})
+    r = client.patch(f"/api/v1/items/{item.id}", json={"snoozed_until": None})
     assert r.status_code == 200
     assert r.json()["snoozed_until"] is None
 
@@ -57,7 +57,7 @@ def test_unsnoozed_item_appears_in_default_scope() -> None:
     assert r1.status_code == 200
     assert item_id not in {row["id"] for row in r1.json()["items"]}
 
-    client.patch(f"/api/v1/items/{item_id}", json={"snoozed_until": ""})
+    client.patch(f"/api/v1/items/{item_id}", json={"snoozed_until": None})
 
     # After unsnooze: item is back.
     r2 = client.get("/api/v1/queries/find-items")

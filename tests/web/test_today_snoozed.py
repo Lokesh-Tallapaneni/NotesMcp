@@ -66,7 +66,7 @@ def test_a_task_in_act_now_is_not_listed_again_as_a_snooze_return(client: TestCl
     now = datetime.now(UTC)
     item = _make(client, "late and woken", now - timedelta(days=2))
     _snooze(client, item, now + timedelta(minutes=1))
-    client.patch(f"{P}/items/{item}", json={"snoozed_until": ""}, headers=H)
+    client.patch(f"{P}/items/{item}", json={"snoozed_until": None}, headers=H)
     view = client.get(f"{P}/today/view", headers=H).json()
     back = {r["id"] for r in view["back_from_snooze"]}
     assert item in {r["id"] for r in view["act_now"]}

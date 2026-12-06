@@ -24,7 +24,7 @@ _EXPECTED_KEYS = {
 async def test_agent_context_returns_dict_shape() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    payload = await mcp_call(server, "agent_context")
+    payload = await mcp_call(server, "get_agent_context")
     assert set(payload.keys()) == _EXPECTED_KEYS
     assert isinstance(payload["overdue"], list)
     assert isinstance(payload["counts"], dict)
@@ -47,7 +47,7 @@ async def test_agent_context_items_serialize() -> None:
         due_at=yesterday,
     )
     server = await make_server(svc)
-    payload = await mcp_call(server, "agent_context")
+    payload = await mcp_call(server, "get_agent_context")
     assert len(payload["overdue"]) == 1
     first = payload["overdue"][0]
     assert isinstance(first, dict)

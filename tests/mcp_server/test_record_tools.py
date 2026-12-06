@@ -65,9 +65,9 @@ async def test_write_then_find_through_mcp() -> None:
     assert made["created"] is True and made["record"]["name"] == "Google"
     found = await mcp_call(server, "find_records", project_id=project, type_name="Company")
     assert found["total"] == 1 and found["items"][0]["name"] == "Google"
-    described = await mcp_call(server, "record_types", project_id=project)
+    described = await mcp_call(server, "list_record_types", project_id=project)
     assert [t["name"] for t in described["types"]] == ["Company", "Contact", "Job"]
-    detail = await mcp_call(server, "record_types", project_id=project, type_name="Job")
+    detail = await mcp_call(server, "get_record_type", project_id=project, type_name="Job")
     assert detail["name"] == "Job" and detail["key_fields"] == ["company", "title"]
 
 

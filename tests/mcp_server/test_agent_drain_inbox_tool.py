@@ -1,4 +1,4 @@
-"""MCP wire-level tests for the agent_drain_inbox tool.
+"""MCP wire-level tests for the drain_messages tool.
 
 An MCP caller omitting ``max_messages`` must land in the handler with the
 declared default (500), not ``None``. Veloce 0.13+ resolves the marker's
@@ -15,10 +15,10 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_drain_inbox_no_args_returns_empty() -> None:
-    """``agent_drain_inbox()`` with no arguments must not 500."""
+    """``drain_messages()`` with no arguments must not 500."""
     svc = await make_service()
     server = await make_server(svc)
-    payload = await mcp_call(server, "agent_drain_inbox")
+    payload = await mcp_call(server, "drain_messages")
     assert payload == {"messages": [], "truncated": False}
 
 
@@ -26,5 +26,5 @@ async def test_drain_inbox_explicit_max_messages_returns_empty() -> None:
     """Sanity: explicit ``max_messages`` still works after the None-tolerance fix."""
     svc = await make_service()
     server = await make_server(svc)
-    payload = await mcp_call(server, "agent_drain_inbox", max_messages=10)
+    payload = await mcp_call(server, "drain_messages", max_messages=10)
     assert payload == {"messages": [], "truncated": False}

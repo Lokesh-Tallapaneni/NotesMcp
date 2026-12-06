@@ -25,7 +25,7 @@
 
   actions.undoSnooze = function (id, previous) {
     var back = futureOrNull(previous);
-    return edit(id, { snoozed_until: back ? back.toISOString() : "" });
+    return edit(id, { snoozed_until: back ? back.toISOString() : null });
   };
 
   actions.snooze = function (items, until) {

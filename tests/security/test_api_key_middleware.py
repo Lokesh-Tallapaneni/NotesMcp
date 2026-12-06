@@ -15,7 +15,7 @@ from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
-_HEALTH_PATH = "/health"
+_HEALTH_PATH = "/healthz"
 _API_LIST_SOURCES = "/api/v1/sources"
 
 
@@ -34,7 +34,7 @@ def test_loopback_client_bypasses_gate() -> None:
 
 
 def test_health_is_not_gated() -> None:
-    """/health is outside /api/v1/* and stays open regardless of API key state."""
+    """/healthz is outside /api/v1/* and stays open regardless of API key state."""
     client, _ = _client_with_aggregator()
     r = client.get(_HEALTH_PATH)
     assert r.status_code == 200
@@ -128,7 +128,7 @@ def test_unrelated_paths_are_not_gated_even_when_keys_exist() -> None:
     for p in (
         "/today",
         "/dashboard",
-        "/health",
+        "/healthz",
         "/settings/security/api-keys",
         "/static/main.css",
         "/webhooks/github",

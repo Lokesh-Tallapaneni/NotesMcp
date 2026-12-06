@@ -20,7 +20,7 @@ def _make(client: TestClient, title: str = "T") -> str:  # noqa: F811
     )
 
 
-def _set(client: TestClient, item: str, level: str):  # noqa: F811
+def _set(client: TestClient, item: str, level: str | None):  # noqa: F811
     return client.patch(f"/api/v1/items/{item}", json={"priority": level}, headers=H)
 
 
@@ -35,12 +35,13 @@ def test_each_level_can_be_set_and_is_listed(client: TestClient, level: str) -> 
     assert _priorities(client) == {item: level}
 
 
-def test_changing_the_level_replaces_it_and_none_clears_it(client: TestClient) -> None:  # noqa: F811
+def test_changing_the_level_replaces_it_and_null_clears_it(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
     _set(client, item, "low")
     _set(client, item, "urgent")
     assert _priorities(client) == {item: "urgent"}
-    assert _set(client, item, "none").status_code == 200
+    assert _set(client, item, None).status_code == 200
+    assert _set(client, item, "none").status_code == 422
     assert _priorities(client) == {}
 
 

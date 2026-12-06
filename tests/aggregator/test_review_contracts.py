@@ -87,7 +87,7 @@ def test_k5_every_logged_op_is_a_real_write_method() -> None:
 _NOT_ITEM_CHANGES = frozenset(
     {
         "accept_change", "revert_change", "archive_project", "unarchive_project", "create_project",
-        "rename_project", "move_project", "create_tag", "manage_tag", "duplicate_item",
+        "update_project", "create_tag", "rename_tag", "merge_tags", "delete_tag", "duplicate_item",
         "refresh_wikilinks", "check_parent", "check_provider_writes", "get_project", "list_links",
         "wikilink_warnings", "run_once",
     }

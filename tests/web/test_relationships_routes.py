@@ -15,7 +15,7 @@ def test_update_item_sets_and_clears_parent(client: TestClient) -> None:
     r = client.patch(f"/api/v1/items/{child}", json={"parent_id": epic}, headers=HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["parent_id"] == epic
-    r = client.patch(f"/api/v1/items/{child}", json={"parent_id": ""}, headers=HEADERS)
+    r = client.patch(f"/api/v1/items/{child}", json={"parent_id": None}, headers=HEADERS)
     assert r.json()["parent_id"] is None
 
 
@@ -33,8 +33,8 @@ def test_relationships_route_explains_why_blocked(client: TestClient) -> None:
     epic = _add(client, "epic")
     client.patch(f"/api/v1/items/{target}", json={"parent_id": epic}, headers=HEADERS)
     r = client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": root, "blocked_id": target},
+        "/api/v1/dependencies",
+        json={"blocker_id": root, "blocked_id": target},
         headers=HEADERS,
     )
     assert r.status_code == 200, r.text

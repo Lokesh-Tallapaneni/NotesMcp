@@ -112,7 +112,7 @@
   var tab = { def: null, next: null, total: 0, q: "", seq: 0, rows: [] };
 
   function showTable() {
-    NM.server.records.types({ project_id: projectId, type_name: typeName }).then(function (def) {
+    NM.server.records.type(projectId, typeName).then(function (def) {
       tab.def = def;
       titleEl.textContent = def.name;
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(def.name.toLowerCase()) + '" aria-label="Search records" autocomplete="off">' +
@@ -421,8 +421,8 @@
   }
 
   function showSchema() {
-    var lists = NM.server.records.types({ project_id: projectId });
-    var def = typeName ? NM.server.records.types({ project_id: projectId, type_name: typeName }) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
+    var lists = NM.server.records.types(projectId);
+    var def = typeName ? NM.server.records.type(projectId, typeName) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
     Promise.all([lists, def]).then(function (r) {
       schema.types = r[0].types.map(function (t) { return t.name; });
       schema.def = r[1];
@@ -439,7 +439,7 @@
     request.then(function () {
       NM.toast("Saved " + definition.name);
       if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
-      return NM.server.records.types({ project_id: projectId, type_name: definition.name }).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
+      return NM.server.records.type(projectId, definition.name).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
     }).catch(function (err) {
       var errs = errorsOf(err);
       if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }

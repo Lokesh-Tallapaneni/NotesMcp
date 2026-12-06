@@ -26,7 +26,7 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
     keep = _make(client, "Keep me", tags=["ops"])
     gone = _make(client, "Archive me")
     client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=H)
-    client.post("/api/v1/tags/manage", json={"action": "create", "name": "unused"}, headers=H)
+    client.post("/api/v1/tags", json={"name": "unused"}, headers=H)
     r = client.get("/api/v1/export", headers=H)
     assert r.status_code == 200
     assert r.headers["content-disposition"].startswith('attachment; filename="notesmcp-export-')
@@ -42,8 +42,8 @@ def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa
     b = _make(client, "Blocked", is_task=True)
     client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": a, "blocked_id": b},
+        "/api/v1/dependencies",
+        json={"blocker_id": a, "blocked_id": b},
         headers=H,
     )
     body = json.loads(client.get("/api/v1/export", headers=H).body)
@@ -94,14 +94,12 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
     first = client.post("/api/v1/items", json={"title": "First", "is_task": True}, headers=H).json()
     second = client.post("/api/v1/items", json={"title": "Second"}, headers=H).json()
     client.post(
-        "/api/v1/links/manage",
-        json={"action": "add", "from_item_id": first["id"], "to_item_id": second["id"]},
+        "/api/v1/links",
+        json={"from_item_id": first["id"], "to_item_id": second["id"]},
         headers=H,
     )
     client.patch(f"/api/v1/items/{first['id']}", json={"assignee": "Sam"}, headers=H)
-    pid = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
+    pid = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     client.post(f"/api/v1/projects/{pid}/updates", json={"body": "On track"}, headers=H)
     client.post("/api/v1/saved-views", json={"name": "Mine", "state": {"tab": "all"}}, headers=H)
     body = json.loads(client.get("/api/v1/export", headers=H).body)
@@ -232,9 +230,7 @@ async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) ->
 
 def test_local_only_features_are_in_the_export(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Call Acme", is_task=True)
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Buying"}, headers=H
-    ).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "Buying"}, headers=H).json()["id"]
     cache = client.app.state.service.cache
     ids = asyncio.run(_seed_local_only_data(cache, item, project))
     body = json.loads(client.get("/api/v1/export", headers=H).body)
@@ -269,9 +265,7 @@ def test_records_are_read_a_page_at_a_time(
     from notesmcp.services import export as export_service
 
     monkeypatch.setattr(export_service, "EXPORT_PAGE", 2)
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Many"}, headers=H
-    ).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "Many"}, headers=H).json()["id"]
     cache = client.app.state.service.cache
 
     async def seed() -> None:

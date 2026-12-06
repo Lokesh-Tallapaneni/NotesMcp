@@ -249,12 +249,12 @@ def test_scopes_and_attribution_hold_over_mcp_http(client: TestClient) -> None:
     reader = _mint(client, "mcp-reader", scope="read")
     writer = _mint(client, "mcp-writer", scope="write")
 
-    denied = _mcp_call(client, reader, "add_item", {"title": "from a read key"})
+    denied = _mcp_call(client, reader, "create_item", {"title": "from a read key"})
     flat = str(denied)
     assert "insufficient_scope" in flat or "scope" in flat.lower(), flat
     assert asyncio.run(client.app.state.service.find_items()) == []
 
-    made = _mcp_call(client, writer, "add_item", {"title": "from a write key"})
+    made = _mcp_call(client, writer, "create_item", {"title": "from a write key"})
     assert "error" not in made or not made["error"], made
     (item,) = asyncio.run(client.app.state.service.find_items())
     changes = asyncio.run(client.app.state.service.cache.list_item_changes(str(item.id)))

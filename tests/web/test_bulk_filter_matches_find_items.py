@@ -41,9 +41,7 @@ def _archive(client: TestClient, query: dict[str, object]) -> dict[str, object]:
 
 
 def test_bulk_apply_reads_no_project_like_find_items(client: TestClient) -> None:  # noqa: F811
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Work"}, headers=H
-    ).json()
+    project = client.post("/api/v1/projects", json={"name": "Work"}, headers=H).json()
     _make(client, "filed", project_id=project["id"])
     inbox = _make(client, "loose")
     listed = client.get(

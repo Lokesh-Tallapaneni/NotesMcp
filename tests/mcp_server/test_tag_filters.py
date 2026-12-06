@@ -9,8 +9,8 @@ from tests.mcp_server._helpers import McpToolError, make_server, make_service, m
 
 async def _server():  # type: ignore[no-untyped-def]
     server = await make_server(await make_service())
-    await mcp_call(server, "add_item", title="tagged", tags=["work"])
-    await mcp_call(server, "add_item", title="plain")
+    await mcp_call(server, "create_item", title="tagged", tags=["work"])
+    await mcp_call(server, "create_item", title="plain")
     return server
 
 
@@ -73,6 +73,6 @@ async def test_due_before_today_matches_the_today_overdue_bucket() -> None:
         due_at=svc.local_day.start_of(svc.local_day.today()) + timedelta(hours=1),
     )
     found = await mcp_call(server, "find_items", due_before="today", is_task=True)
-    today = await mcp_call(server, "today")
+    today = await mcp_call(server, "get_today")
     assert [i["title"] for i in found["items"]] == [i["title"] for i in today["overdue"]]
     assert [i["title"] for i in found["items"]] == ["late"]

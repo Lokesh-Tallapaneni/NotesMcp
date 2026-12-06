@@ -49,6 +49,7 @@ router = APIRouter(prefix="/queries", tags=["queries"])
 @router.get(
     "/today",
     expose_as_mcp_tool=True,
+    summary="Today",
     mcp_description=(
         "Daily triage: overdue, due_today, snoozed_waking_today, recently_done (24h) and "
         "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
@@ -56,7 +57,7 @@ router = APIRouter(prefix="/queries", tags=["queries"])
         "find_items with the same filter."
     ),
 )
-async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
+async def get_today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
     buckets = await svc.today()
     cap = MAX_LIMIT
@@ -92,13 +93,14 @@ async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResp
 @router.get(
     "/review",
     expose_as_mcp_tool=True,
+    summary="Review queue",
     mcp_description=(
         "Weekly review since a date: created, completed, still_open and stale, each at most "
         "`limit` items (max 500), with `truncated` and `totals` per bucket. compact=true "
         "returns short body previews."
     ),
 )
-async def review(
+async def get_review(
     svc: Annotated[WriteService, Depends(get_service)],
     since: str,
     limit: int = MAX_LIMIT,
@@ -128,18 +130,19 @@ async def review(
 @router.get(
     "/recent-activity",
     expose_as_mcp_tool=True,
+    summary="List activity",
     mcp_description=(
         "Workspace change feed, newest first; pass next_cursor back as cursor until it is null."
     ),
 )
-async def recent_activity(
+async def list_activity(
     svc: Annotated[WriteService, Depends(get_service)],
     limit: int = 10,
     cursor: str | None = None,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
     limit = clip_limit(limit)
-    query = query_fingerprint("recent_activity")
+    query = query_fingerprint("list_activity")
     events = await svc.recent_activity(limit=read_offset_cursor(cursor, query) + limit + 1)
     page = offset_page(events, cursor, limit, query)
     window = page.window
@@ -165,6 +168,7 @@ async def recent_activity(
 @router.get(
     "/find-items",
     expose_as_mcp_tool=True,
+    summary="Find items",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "List or search items; use it for any list read. Archived and snoozed items are hidden "
@@ -179,7 +183,7 @@ async def recent_activity(
         "empty when not synced\n"
         "- text: full-text search, best match first, with a `snippet` per item, "
         "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
-        "bring one in with import_remote). remote=off|auto|always. No `total`."
+        "bring one in with import_item). remote=off|auto|always. No `total`."
     ),
 )
 async def find_items(
@@ -223,13 +227,14 @@ async def find_items(
 @router.get(
     "/summarize",
     expose_as_mcp_tool=True,
+    summary="Summarize items",
     mcp_description=(
         "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
         "created_month, done_week. Each row: count, open, done, overdue, waiting. "
         "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )
-async def summarize(
+async def summarize_items(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
     group_by: list[str],
     source: str | None = None,
@@ -252,12 +257,13 @@ async def assignees(
 @router.get(
     "/stats",
     expose_as_mcp_tool=True,
+    summary="Statistics",
     mcp_description=(
         "Workspace overview: counts by source and project, and items created and completed "
         "per day for the last `days` days (1 to 365)."
     ),
 )
-async def stats(
+async def get_stats(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
     source: str | None = None,
     days: int = 14,
@@ -273,13 +279,14 @@ async def stats(
 @router.post(
     "/import-remote",
     expose_as_mcp_tool=True,
+    summary="Import item",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Import one `remote_hits` entry from a text search (a provider item never synced) by "
         "its source and external_id; it becomes a normal item."
     ),
 )
-async def import_remote(
+async def import_item(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     source: Annotated[str, Body(embed=True)],
     external_id: Annotated[str, Body(embed=True)],
@@ -294,6 +301,7 @@ async def import_remote(
 @router.get(
     "/agent-context",
     expose_as_mcp_tool=True,
+    summary="Agent briefing",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
@@ -302,7 +310,7 @@ async def import_remote(
         "short previews."
     ),
 )
-async def agent_context(
+async def get_agent_context(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     limit: int | None = None,
     compact: bool = False,

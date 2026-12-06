@@ -218,7 +218,7 @@ async def test_a_project_name_longer_than_a_title_is_refused(service: Aggregator
     work = await service.create_project(name="  Work  ")
     assert work.name == "Work"
     with pytest.raises(ValidationError):
-        await service.rename_project(work.id, "q" * 201)
+        await service.update_project(work.id, name="q" * 201)
 
 
 async def test_create_project_with_parent(service: AggregatorService) -> None:
@@ -232,9 +232,9 @@ async def test_create_project_rejects_missing_parent(service: AggregatorService)
         await service.create_project(name="x", parent_id="01" + "Z" * 24)  # type: ignore[arg-type]
 
 
-async def test_rename_project(service: AggregatorService) -> None:
+async def test_update_project_renames(service: AggregatorService) -> None:
     p = await service.create_project(name="orig")
-    renamed = await service.rename_project(p.id, "new")
+    renamed = await service.update_project(p.id, name="new")
     assert renamed.name == "new"
 
 
@@ -296,10 +296,10 @@ async def test_sibling_projects_never_share_a_name(service: AggregatorService) -
         await service.create_project(name=" work ")
     home = await service.create_project(name="Home")
     with pytest.raises(ConflictError):
-        await service.rename_project(home.id, "WORK")
+        await service.update_project(home.id, name="WORK")
     nested = await service.create_project(name="Work", parent_id=home.id)
     with pytest.raises(ConflictError):
-        await service.move_project(nested.id, None)
+        await service.update_project(nested.id, parent_id=None)
     await service.archive_project(work.id)
     assert (await service.create_project(name="Work")).name == "Work"
 

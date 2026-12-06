@@ -10,9 +10,9 @@ from tests.mcp_server._helpers import make_server, make_service, mcp_call
 
 PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
-CAPPED = {"get_comments"}
+CAPPED = {"list_comments"}
 # Consumption queues and capped groups: what is read is gone or grouped, so they say ``truncated``.
-NOT_PAGED = {"agent_recv", "agent_drain_inbox", "today", "review", "agent_context"}
+NOT_PAGED = {"receive_messages", "drain_messages", "get_today", "get_review", "get_agent_context"}
 
 
 async def _tools() -> dict[str, dict[str, Any]]:
@@ -70,8 +70,8 @@ async def test_a_list_tool_walks_to_the_end_with_the_cursor(tool: str) -> None:
     svc = await make_service()
     server = await make_server(svc)
     for n in range(3):
-        await mcp_call(server, "add_item", title=f"t{n}", tags=[f"tag{n}"])
-        await mcp_call(server, "manage_project", action="create", name=f"P{n}")
+        await mcp_call(server, "create_item", title=f"t{n}", tags=[f"tag{n}"])
+        await mcp_call(server, "create_project", name=f"P{n}")
     seen: list[str] = []
     cursor: str | None = None
     for _ in range(10):

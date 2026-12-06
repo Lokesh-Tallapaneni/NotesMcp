@@ -73,7 +73,7 @@ class AgentMessageResponse(WireModel):
 
 
 class AgentRegisterResponse(AgentResponse):
-    """agent_register returns the caller's Agent plus peer summary + welcome."""
+    """register_agent returns the caller's Agent plus peer summary + welcome."""
 
     peers: list[AgentPeerResponse]
     welcome: str

@@ -16,7 +16,7 @@ class SkippedItemResponse(WireModel):
 
 
 class BulkResultResponse(WireModel):
-    """Outcome of a bulk_snooze / bulk_archive / bulk_tag / bulk_apply call."""
+    """Outcome of a bulk_snooze / bulk_archive / bulk_tag / bulk_update_items call."""
 
     matched: int
     applied: int

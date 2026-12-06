@@ -109,7 +109,7 @@ def test_hsts_is_sent_over_https_through_a_trusted_proxy(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
-    r = client.get("/health", headers=HTTPS)
+    r = client.get("/healthz", headers=HTTPS)
     assert r.headers.get("strict-transport-security", "").startswith("max-age=")
 
 
@@ -117,7 +117,7 @@ def test_hsts_is_sent_over_https_through_a_trusted_proxy(
 def test_hsts_is_not_sent_over_plain_http_or_a_forged_header(
     client: TestClient, headers: dict[str, str]
 ) -> None:
-    assert "strict-transport-security" not in client.get("/health", headers=headers).headers
+    assert "strict-transport-security" not in client.get("/healthz", headers=headers).headers
 
 
 # --- R2: rate-limit buckets ---------------------------------------------------------------------

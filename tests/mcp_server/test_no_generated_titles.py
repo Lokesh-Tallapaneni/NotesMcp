@@ -35,4 +35,4 @@ async def test_no_tool_schema_carries_a_generated_title() -> None:
 
 async def test_an_item_title_property_is_still_listed() -> None:
     tools = {t["name"]: t for t in await _listed_tools()}
-    assert "title" in tools["add_item"]["inputSchema"]["properties"]
+    assert "title" in tools["create_item"]["inputSchema"]["properties"]

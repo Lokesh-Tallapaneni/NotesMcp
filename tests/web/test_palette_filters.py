@@ -53,9 +53,7 @@ def test_the_hash_prefix_still_finds_tags(client: TestClient) -> None:  # noqa: 
 
 
 def test_a_project_entry_carries_the_projects_id(client: TestClient) -> None:  # noqa: F811
-    made = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Payments revamp"}, headers=H
-    )
+    made = client.post("/api/v1/projects", json={"name": "Payments revamp"}, headers=H)
     project = made.json()["id"]
     for query in ("pay", "project:pay"):
         entries = client.get("/api/v1/palette", params={"q": query}, headers=H).json()["items"]
@@ -71,8 +69,8 @@ def test_other_entries_are_unchanged_by_the_project_id(client: TestClient) -> No
 
 def test_sibling_projects_with_one_name_stay_two_entries(client: TestClient) -> None:  # noqa: F811
     def create(name: str, parent: str | None = None) -> str:
-        body = {"action": "create", "name": name, **({"parent_id": parent} if parent else {})}
-        made = client.post("/api/v1/projects/manage", json=body, headers=H)
+        body = {"name": name, **({"parent_id": parent} if parent else {})}
+        made = client.post("/api/v1/projects", json=body, headers=H)
         assert made.status_code == 201, made.text
         return str(made.json()["id"])
 

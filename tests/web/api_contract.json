@@ -27,9 +27,43 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/dependencies/{blocker_id}/{blocked_id}": {
+   "params": [
+    "path:blocked_id*",
+    "path:blocker_id*",
+    "query:expected_updated_at"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}": {
+   "params": [
+    "path:from_item_id*",
+    "path:link_type*",
+    "path:to_item_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/record-history/failures/{failure_id}": {
    "params": [
     "path:failure_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/records/{record_id}": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/records/{record_id}/links/{item_id}/{link_type}": {
+   "params": [
+    "path:item_id*",
+    "path:link_type*",
+    "path:record_id*"
    ],
    "body": [],
    "response": []
@@ -67,6 +101,13 @@
     "ok",
     "removed_fields"
    ]
+  },
+  "DELETE /api/v1/tags/{tag_id}": {
+   "params": [
+    "path:tag_id*"
+   ],
+   "body": [],
+   "response": []
   },
   "GET /": {
    "params": [],
@@ -411,7 +452,27 @@
     "id",
     "name",
     "parent_id",
+    "target_at",
     "updated_at"
+   ]
+  },
+  "GET /api/v1/projects/{project_id}/record-types/{type_name}": {
+   "params": [
+    "path:project_id*",
+    "path:type_name*"
+   ],
+   "body": [],
+   "response": [
+    "fields",
+    "id",
+    "key_fields",
+    "mode",
+    "name",
+    "purpose",
+    "records",
+    "summary_fields",
+    "version",
+    "violations"
    ]
   },
   "GET /api/v1/projects/{project_id}/updates": {
@@ -654,11 +715,12 @@
   },
   "GET /api/v1/record-types": {
    "params": [
-    "query:project_id*",
-    "query:type_name"
+    "query:project_id*"
    ],
    "body": [],
-   "response": []
+   "response": [
+    "types"
+   ]
   },
   "GET /api/v1/record-types/overview": {
    "params": [],
@@ -765,12 +827,11 @@
    ]
   },
   "GET /api/v1/sources": {
-   "params": [
-    "query:detail",
-    "query:name"
-   ],
+   "params": [],
    "body": [],
-   "response": []
+   "response": [
+    "sources"
+   ]
   },
   "GET /api/v1/sources/sync-rules": {
    "params": [],
@@ -782,15 +843,7 @@
     "interval_secs"
    ]
   },
-  "GET /api/v1/sources/{name}/attachment/{attachment_id}": {
-   "params": [
-    "path:attachment_id*",
-    "path:name*"
-   ],
-   "body": [],
-   "response": []
-  },
-  "GET /api/v1/sources/{name}/sync-status": {
+  "GET /api/v1/sources/{name}": {
    "params": [
     "path:name*"
    ],
@@ -803,6 +856,26 @@
     "next_retry_after",
     "ratelimit_remaining",
     "ratelimit_resets_at",
+    "warnings"
+   ]
+  },
+  "GET /api/v1/sources/{name}/attachment/{attachment_id}": {
+   "params": [
+    "path:attachment_id*",
+    "path:name*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/sources/{name}/health": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [],
+   "response": [
+    "exc_class",
+    "healthy",
+    "latency_ms",
     "warnings"
    ]
   },
@@ -917,11 +990,6 @@
    "response": []
   },
   "GET /dashboard": {
-   "params": [],
-   "body": [],
-   "response": []
-  },
-  "GET /health": {
    "params": [],
    "body": [],
    "response": []
@@ -1121,8 +1189,6 @@
     "archived",
     "assignee",
     "body",
-    "clear_due",
-    "clear_project",
     "done",
     "due",
     "expected_updated_at",
@@ -1164,6 +1230,61 @@
     "title",
     "updated_at",
     "warnings"
+   ]
+  },
+  "PATCH /api/v1/projects/{project_id}": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [
+    "expected_updated_at",
+    "name",
+    "parent_id",
+    "target"
+   ],
+   "response": [
+    "archived",
+    "created_at",
+    "id",
+    "name",
+    "parent_id",
+    "target_at",
+    "updated_at"
+   ]
+  },
+  "PATCH /api/v1/record-types/{type_id}": {
+   "params": [
+    "path:type_id*"
+   ],
+   "body": [
+    "mode*"
+   ],
+   "response": [
+    "archived",
+    "created_at",
+    "created_by",
+    "id",
+    "key_fields",
+    "mode",
+    "name",
+    "project_id",
+    "purpose",
+    "summary_fields",
+    "updated_at",
+    "version"
+   ]
+  },
+  "PATCH /api/v1/tags/{tag_id}": {
+   "params": [
+    "path:tag_id*"
+   ],
+   "body": [
+    "name*"
+   ],
+   "response": [
+    "id",
+    "item_count",
+    "name"
    ]
   },
   "POST /api/v1/agents/ack": {
@@ -1291,16 +1412,16 @@
     "skipped_items"
    ]
   },
-  "POST /api/v1/dependencies/manage": {
+  "POST /api/v1/dependencies": {
    "params": [],
    "body": [
-    "action*",
     "blocked_id*",
     "blocker_id*",
     "expected_updated_at"
    ],
    "response": [
-    "ok"
+    "blocked_id",
+    "blocker_id"
    ]
   },
   "POST /api/v1/inbox/changes/accept-all": {
@@ -1477,35 +1598,58 @@
     "warnings"
    ]
   },
-  "POST /api/v1/links/manage": {
+  "POST /api/v1/links": {
    "params": [],
    "body": [
-    "action*",
     "from_item_id*",
     "link_type",
     "to_item_id*"
    ],
-   "response": []
+   "response": [
+    "from_item_id",
+    "link_type",
+    "to_item_id"
+   ]
   },
-  "POST /api/v1/projects/manage": {
+  "POST /api/v1/projects": {
    "params": [],
    "body": [
-    "action*",
-    "clear_parent",
-    "expected_updated_at",
     "idempotency_key",
+    "name*",
+    "parent_id"
+   ],
+   "response": [
+    "archived",
+    "created_at",
+    "id",
     "name",
     "parent_id",
-    "project_id",
-    "target"
-   ],
-   "response": []
+    "target_at",
+    "updated_at"
+   ]
   },
-  "POST /api/v1/projects/unarchive": {
-   "params": [],
-   "body": [
-    "project_id*"
+  "POST /api/v1/projects/{project_id}/archive": {
+   "params": [
+    "path:project_id*"
    ],
+   "body": [
+    "expected_updated_at"
+   ],
+   "response": [
+    "archived",
+    "created_at",
+    "id",
+    "name",
+    "parent_id",
+    "target_at",
+    "updated_at"
+   ]
+  },
+  "POST /api/v1/projects/{project_id}/restore": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
    "response": [
     "archived",
     "created_at",
@@ -1513,6 +1657,7 @@
     "moved_to_root",
     "name",
     "parent_id",
+    "target_at",
     "updated_at"
    ]
   },
@@ -1565,17 +1710,46 @@
     "warnings"
    ]
   },
-  "POST /api/v1/record-types/manage": {
+  "POST /api/v1/record-types": {
    "params": [],
    "body": [
-    "action*",
-    "confirm_breaking",
-    "definition",
-    "mode",
-    "project_id",
-    "type_id"
+    "definition*",
+    "project_id*"
    ],
-   "response": []
+   "response": [
+    "archived",
+    "created_at",
+    "created_by",
+    "id",
+    "key_fields",
+    "mode",
+    "name",
+    "project_id",
+    "purpose",
+    "summary_fields",
+    "updated_at",
+    "version"
+   ]
+  },
+  "POST /api/v1/record-types/{type_id}/archive": {
+   "params": [
+    "path:type_id*"
+   ],
+   "body": [],
+   "response": [
+    "archived",
+    "created_at",
+    "created_by",
+    "id",
+    "key_fields",
+    "mode",
+    "name",
+    "project_id",
+    "purpose",
+    "summary_fields",
+    "updated_at",
+    "version"
+   ]
   },
   "POST /api/v1/records": {
    "params": [],
@@ -1616,14 +1790,16 @@
     "total"
    ]
   },
-  "POST /api/v1/records/manage": {
-   "params": [],
-   "body": [
-    "action*",
-    "record_id*"
+  "POST /api/v1/records/{record_id}/archive": {
+   "params": [
+    "path:record_id*"
    ],
+   "body": [],
    "response": [
-    "ok"
+    "archived",
+    "created_at",
+    "id",
+    "updated_at"
    ]
   },
   "POST /api/v1/records/{record_id}/links": {
@@ -1631,12 +1807,25 @@
     "path:record_id*"
    ],
    "body": [
-    "action",
     "item_id*",
     "link_type"
    ],
    "response": [
-    "ok"
+    "item_id",
+    "link_type",
+    "record_id"
+   ]
+  },
+  "POST /api/v1/records/{record_id}/restore": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": [
+    "archived",
+    "created_at",
+    "id",
+    "updated_at"
    ]
   },
   "POST /api/v1/saved-views": {
@@ -1733,32 +1922,28 @@
     "results"
    ]
   },
-  "POST /api/v1/sources/{name}/sync": {
-   "params": [
-    "path:name*"
-   ],
-   "body": [],
-   "response": [
-    "duration_ms",
-    "error",
-    "items_deleted",
-    "items_upserted",
-    "ok",
-    "outcome"
-   ]
-  },
-  "POST /api/v1/tags/manage": {
+  "POST /api/v1/tags": {
    "params": [],
    "body": [
-    "action*",
-    "name*",
-    "new_name"
+    "name*"
    ],
    "response": [
-    "action",
-    "changed",
-    "name",
-    "new_name"
+    "id",
+    "item_count",
+    "name"
+   ]
+  },
+  "POST /api/v1/tags/{tag_id}/merge": {
+   "params": [
+    "path:tag_id*"
+   ],
+   "body": [
+    "into_id*"
+   ],
+   "response": [
+    "id",
+    "item_count",
+    "name"
    ]
   },
   "POST /settings/login": {
@@ -1784,6 +1969,29 @@
    "response": [
     "detail",
     "ok"
+   ]
+  },
+  "PUT /api/v1/record-types/{type_id}": {
+   "params": [
+    "path:type_id*"
+   ],
+   "body": [
+    "confirm_breaking",
+    "definition*"
+   ],
+   "response": [
+    "archived",
+    "created_at",
+    "created_by",
+    "id",
+    "key_fields",
+    "mode",
+    "name",
+    "project_id",
+    "purpose",
+    "summary_fields",
+    "updated_at",
+    "version"
    ]
   },
   "PUT /api/v1/settings/me": {
@@ -1824,46 +2032,57 @@
   }
  },
  "mcp_tools": [
-  "add_comment",
-  "add_item",
-  "agent_ack",
-  "agent_broadcast",
-  "agent_context",
-  "agent_drain_inbox",
-  "agent_list_agents",
-  "agent_list_messages",
-  "agent_recv",
-  "agent_register",
-  "agent_send",
-  "agent_whoami",
-  "bulk_apply",
-  "duplicate",
+  "ack_messages",
+  "archive_project",
+  "broadcast_message",
+  "bulk_update_items",
+  "check_source_health",
+  "create_comment",
+  "create_dependency",
+  "create_item",
+  "create_link",
+  "create_project",
+  "create_tag",
+  "delete_dependency",
+  "delete_link",
+  "delete_tag",
+  "drain_messages",
+  "duplicate_item",
   "find_items",
   "find_records",
-  "get_comments",
+  "get_agent_context",
+  "get_current_agent",
+  "get_health",
   "get_item",
   "get_item_relationships",
   "get_project",
-  "health",
-  "import_remote",
-  "item_history",
+  "get_record_type",
+  "get_review",
+  "get_source",
+  "get_stats",
+  "get_today",
+  "import_item",
   "link_record",
+  "list_activity",
+  "list_agents",
+  "list_comments",
+  "list_item_history",
   "list_links",
+  "list_messages",
   "list_projects",
+  "list_record_types",
+  "list_sources",
   "list_tags",
-  "manage_dependency",
-  "manage_link",
-  "manage_project",
-  "manage_tag",
-  "recent_activity",
-  "record_types",
-  "review",
-  "sources",
-  "stats",
-  "summarize",
-  "sync",
-  "today",
+  "merge_tags",
+  "receive_messages",
+  "register_agent",
+  "rename_tag",
+  "send_message",
+  "summarize_items",
+  "sync_sources",
+  "unlink_record",
   "update_item",
+  "update_project",
   "write_record"
  ]
 }

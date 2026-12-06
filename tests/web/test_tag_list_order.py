@@ -12,9 +12,7 @@ PAGE = 200
 
 def _fill(client: TestClient, count: int) -> None:  # noqa: F811
     for number in range(count):
-        client.post(
-            "/api/v1/tags/manage", json={"action": "create", "name": f"tag-{number:04d}"}, headers=H
-        )
+        client.post("/api/v1/tags", json={"name": f"tag-{number:04d}"}, headers=H)
 
 
 def _page(client: TestClient, cursor: str | None = None) -> dict:  # noqa: F811

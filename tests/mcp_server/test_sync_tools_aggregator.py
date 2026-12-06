@@ -1,17 +1,13 @@
-"""Regression tests for per-source sync tools when wired through AggregatorService.
+"""Syncing and reading one source go through AggregatorService for every provider name.
 
-Task 13b flipped build_service to return AggregatorService, but the per-source
-sync tools previously dereferenced svc._adapter. These tests pin the routed
-behavior in: each backend's sync() operation must invoke
-AggregatorService.sync_source(name), and its sync_status() must read the
-source's status, instead of returning AdapterError on the aggregator code path.
+Each source's sync must run through ``AggregatorService.sync_source(name)`` and its status must
+come from the source, never from a single-backend adapter.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from functools import partial
 
 import pytest
 import pytest_asyncio
@@ -20,10 +16,10 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import ConfigError, NotConfiguredError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.base import BaseSource
-from notesmcp.web.api.backends import source_sync, source_sync_status
+from notesmcp.web.api.sources import get_source
 
 pytestmark = pytest.mark.asyncio
 
@@ -61,11 +57,6 @@ class _NoopSource(BaseSource):
 
     async def health_check(self) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
-
-
-_NAMES = ("github", "todoist", "azure", "notion", "blob")
-_SYNC_OPS = {name: partial(source_sync, name=name) for name in _NAMES}
-_STATUS_OPS = {name: partial(source_sync_status, name=name) for name in _NAMES}
 
 
 @pytest_asyncio.fixture
@@ -119,19 +110,12 @@ async def test_sync_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
-    result = (await _SYNC_OPS[name](svc_all_sources)).model_dump()
-    assert result["ok"] is True
-    assert result["outcome"] == "ok"
-    assert result["items_upserted"] == 3
-    assert result["items_deleted"] == 1
-    assert result["duration_ms"] == 42
+    result = await svc_all_sources.sync_source(name)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 3
+    assert result.items_deleted == 1
+    assert result.duration_ms == 42
     assert svc_all_sources._sources[name].sync_calls == 1  # type: ignore[attr-defined]
-
-
-async def test_a_source_named_blob_is_not_a_provider(svc_all_sources: AggregatorService) -> None:
-    # Bootstrap splits a legacy "blob" into dropbox/s3/gdrive, so only a fake can carry the name.
-    with pytest.raises(ConfigError, match="unknown provider 'blob'"):
-        await _SYNC_OPS["blob"](svc_all_sources)
 
 
 @pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
@@ -139,7 +123,7 @@ async def test_sync_status_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
-    status = (await _STATUS_OPS[name](svc_all_sources)).model_dump()
+    status = (await get_source(svc_all_sources, name)).model_dump()
     assert status["name"] == name
     assert status["items_total"] == 7
     assert status["error"] is None
@@ -150,6 +134,6 @@ async def test_sync_raises_when_source_not_configured(
     svc_without_remote_sources: AggregatorService, name: str
 ) -> None:
     with pytest.raises(NotConfiguredError) as ei:
-        await _SYNC_OPS[name](svc_without_remote_sources)
+        await svc_without_remote_sources.sync_source(name)
     assert ei.value.source == name
     assert ei.value.status == 409

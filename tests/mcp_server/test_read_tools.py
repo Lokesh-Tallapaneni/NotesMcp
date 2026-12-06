@@ -43,7 +43,7 @@ async def test_find_items_returns_shape(server_and_service) -> None:  # type: ig
 async def test_get_item_expanded() -> None:
     svc = await make_service(clock=_fixed_clock)
     server = await make_server(svc)
-    p = await mcp_call(server, "manage_project", action="create", name="Work")
+    p = await mcp_call(server, "create_project", name="Work")
     item = await add_item_via_service(svc, title="x", project_id=p["id"], tags=["foo"])
     view = await mcp_call(server, "get_item", item_id=item["id"])
     assert view["project_name"] == "Work"
@@ -60,7 +60,7 @@ async def test_search(server_and_service) -> None:  # type: ignore[no-untyped-de
 
 async def test_today_shape(server_and_service) -> None:  # type: ignore[no-untyped-def]
     server, _svc = server_and_service
-    out = await mcp_call(server, "today")
+    out = await mcp_call(server, "get_today")
     assert {"overdue", "due_today", "snoozed_waking_today", "recently_done"} <= set(out)
 
 
@@ -74,5 +74,5 @@ async def test_inbox(server_and_service) -> None:  # type: ignore[no-untyped-def
 
 async def test_review_shape(server_and_service) -> None:  # type: ignore[no-untyped-def]
     server, _svc = server_and_service
-    out = await mcp_call(server, "review", since="2026-05-10T00:00:00+00:00")
+    out = await mcp_call(server, "get_review", since="2026-05-10T00:00:00+00:00")
     assert {"created", "completed", "still_open", "stale"} <= set(out)
