@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- Web: pin, due date, note save and project target toasts name the item or project, deleting a tag says how many items carry it, and two script-built labels use the size tokens instead of literal pixel sizes (UI-014).
 - Web: the Tasks list keeps its clipping class (a second `class` attribute was dropped), the Connect wizard no longer emits a stray closing tag, and Insights no longer fetches the project list it never used (UI-015).
 - Web: links and ids from server data are escaped wherever they go into markup (`NM.href` for links, which also refuses anything but a local path or an http(s) link), and the guard test covers every attribute (UI-008).
 - Web: reminders treat a date-only due (midnight on the server's clock) as a day and show the due time on the server's clock, so a browser in another zone no longer gets a reminder for every dated task (UI-013).

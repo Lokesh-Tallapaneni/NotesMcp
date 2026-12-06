@@ -249,7 +249,7 @@
       if (!el || state.focus !== id) return;
       function list(title, nodes) {
         if (!nodes.length) return "";
-        return "<h3 style='margin:12px 0 4px;font-size:13px;color:var(--ink)'>" + title + "</h3>" + nodes.map(function (n) {
+        return "<h3 class='task-group-head'>" + title + "</h3>" + nodes.map(function (n) {
           return '<div class="s-b6b1bab">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>";
         }).join("");
       }

@@ -81,7 +81,7 @@
     return NM.server.items.edit(v.item.id, { title: title, body: $("note-body").value, expected_updated_at: state.base }).then(function () {
       state.editing = false;
       NM.draft.clear(v.item.id);
-      NM.toast("Saved");
+      NM.toast("Saved: " + NM.plainTitle(title));
       return load().then(function () { return open(v.item.id); });
     }).catch(function (e) {
       btn.disabled = false;
@@ -185,7 +185,8 @@
     if (pin) {
       var pid = pin.getAttribute("data-note-pin"), row = state.items.filter(function (i) { return i.id === pid; })[0], was = !!(row ? row.pinned : state.view && state.view.item.pinned);
       (was ? NM.server.pins.unpin : NM.server.pins.pin)(pid).then(function (done) {
-        NM.toast(was ? "Unpinned" : "Pinned to the top");
+        var pinnedTitle = NM.plainTitle(row ? row.title : state.view ? state.view.item.title : "");
+        NM.toast((was ? "Unpinned: " : "Pinned to the top: ") + pinnedTitle);
         if (row) { row.pinned = !was; row.pinned_at = was ? null : done.pinned_at; }
         renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
       return;

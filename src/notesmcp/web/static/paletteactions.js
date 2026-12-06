@@ -78,7 +78,7 @@
       return NM.server.items.get(ids[0]).then(function (current) {
         var pinned = current.item.pinned;
         return (pinned ? NM.server.pins.unpin : NM.server.pins.pin)(ids[0]).then(function () {
-          NM.toast(pinned ? "Unpinned" : "Pinned", function () { return (pinned ? NM.server.pins.pin : NM.server.pins.unpin)(ids[0]).then(reload); });
+          NM.toast((pinned ? "Unpinned: " : "Pinned: ") + NM.plainTitle(current.item.title), function () { return (pinned ? NM.server.pins.pin : NM.server.pins.unpin)(ids[0]).then(reload); });
           reload();
         });
       }).catch(function (err) { NM.reportError(err, null); });
@@ -199,7 +199,8 @@
             return each(ids, function (itemId) { return NM.server.items.edit(itemId, body); });
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast((text ? "Due date set on " : "Due date cleared on ") + plural(res.ok.length), function () {
+            var what = res.ok.length === 1 && ctx.title ? ": " + NM.plainTitle(ctx.title) : " on " + plural(res.ok.length);
+            NM.toast((text ? "Due date set" : "Due date cleared") + what, function () {
               return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, before[itemId] ? { due: before[itemId] } : { clear_due: true }); }).then(reload);
             });
             reload();

@@ -79,7 +79,7 @@
     if (e.target.id === "set-target") {
       NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
         if (!c) return;
-        NM.server.projects.setTarget(pid, c.clear ? null : c.date).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
+        NM.server.projects.setTarget(pid, c.clear ? null : c.date).then(function () { NM.toast((c.clear ? "Target cleared: " : "Target set: ") + (view ? view.project.name : "")); return load(); }).catch(function (err) { NM.toast(err.message); });
       });
     }
   });

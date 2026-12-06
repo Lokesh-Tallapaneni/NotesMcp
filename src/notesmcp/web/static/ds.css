@@ -3549,3 +3549,17 @@ dialog.closing::backdrop {
 .u-mt-8 {
   margin-top: 8px;
 }
+.src-badge {
+  min-width: 36px;
+  padding: 8px 6px;
+  font-size: var(--fs-caption);
+  border-style: solid;
+}
+.src-badge-off {
+  border-style: dashed;
+}
+.task-group-head {
+  margin: 12px 0 4px;
+  font-size: var(--fs-small);
+  color: var(--ink);
+}
