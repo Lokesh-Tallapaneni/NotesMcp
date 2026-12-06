@@ -74,6 +74,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- A live page that falls behind on server events is told to refresh ("N new changes") instead of silently missing them; when too many pages are connected the server answers 503 with Retry-After instead of a storage error.
+- A bulk operation that runs long stops after about 50 seconds and reports the remaining items as skipped (time_budget), so the request answers and can be run again.
+- The item page, duplicating an item, the next occurrence of a repeating task and the agent briefing read only the rows they show; the relationship graph is rebuilt once for concurrent requests.
 - Asking about, syncing or rebuilding a source that does not exist is refused the same way everywhere (not configured), instead of a server error on some routes.
 - Completing a repeating task can no longer fail because its next occurrence could not be created; the next occurrence no longer passes through the agent rules a second time, and completing the task again creates one that was missed.
 - At most four sources sync at the same time; card ages, the background sync and the agent context read the server's clock.
