@@ -25,6 +25,12 @@ from notesmcp.agents.messaging import (
     drain_inbox as msg_drain_inbox,
 )
 from notesmcp.agents.messaging import (
+    effective_list_limit as msg_effective_list_limit,
+)
+from notesmcp.agents.messaging import (
+    has_unacked as msg_has_unacked,
+)
+from notesmcp.agents.messaging import (
     list_agents as msg_list_agents,
 )
 from notesmcp.agents.messaging import (
@@ -293,21 +299,20 @@ async def agent_list_messages(
     cache, _ = get_cache_and_wake(request)
     if with_prefix is None:
         require_scope("admin")
-        everyone = await msg_recent_messages(cache, limit=limit)
-        return AgentMessagesHistoryResponse(
-            messages=[AgentMessageResponse(**asdict(m)) for m in everyone],
-            next_cursor=everyone[-1].id if everyone else None,
+        msgs = await msg_recent_messages(cache, limit=limit, before_message_id=before_message_id)
+    else:
+        msgs = await msg_list_messages(
+            cache,
+            prefix=get_identity(request),
+            with_prefix=with_prefix,
+            limit=limit,
+            before_message_id=before_message_id,
         )
-    msgs = await msg_list_messages(
-        cache,
-        prefix=get_identity(request),
-        with_prefix=with_prefix,
-        limit=limit,
-        before_message_id=before_message_id,
-    )
+    # A short or empty page is the last one, so a client looping until null stops.
+    full_page = len(msgs) == msg_effective_list_limit(limit)
     return AgentMessagesHistoryResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
-        next_cursor=msgs[-1].id if msgs else before_message_id,
+        next_cursor=msgs[-1].id if full_page else None,
     )
 
 
@@ -317,6 +322,7 @@ async def agent_list_messages(
     mcp_description=(
         "Fetch and ack your unacked messages in one atomic call (max_messages up to 500), "
         "for a push handler on the /api/v1/agents/ws WebSocket. No cursor, no wait. "
+        "Not idempotent: each message is returned once, by the call that acks it. "
         "truncated=true means more remain: call again."
     ),
 )
@@ -326,13 +332,11 @@ async def agent_drain_inbox(
 ) -> AgentDrainResponse:
     """Fetch + ack unacked messages for the caller (bounded per call)."""
     cache, _ = get_cache_and_wake(request)
-    # Overfetch by one to detect that more messages are queued without a
-    # second round-trip; drop the sentinel before the caller sees it.
+    prefix = get_identity(request)
     cap = max(1, min(max_messages, 500))
-    msgs = await msg_drain_inbox(cache, prefix=get_identity(request), limit=cap + 1)
-    truncated = len(msgs) > cap
-    if truncated:
-        msgs = msgs[:cap]
+    # Ack only what is returned; anything left stays unacked for the next call.
+    msgs = await msg_drain_inbox(cache, prefix=prefix, limit=cap)
+    truncated = len(msgs) == cap and await msg_has_unacked(cache, prefix=prefix)
     return AgentDrainResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
         truncated=truncated,
@@ -344,6 +348,7 @@ async def api_connected_keys(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> ConnectedKeysResponse:
     """Active API keys with their scope, last use and last change (who is connected)."""
+    require_scope("admin")
     return ConnectedKeysResponse(**await service.connected_keys(agg))
 
 

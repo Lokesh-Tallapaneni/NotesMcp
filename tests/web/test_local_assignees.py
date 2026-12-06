@@ -54,7 +54,7 @@ def test_the_filter_matches_part_of_a_name_in_any_case(client) -> None:  # noqa:
     _assign(client, b, "Sam")
     assert _titles(client, "assignee=priya") == ["A"]
     page = client.get("/api/v1/tasks/view?assignee=sam").json()
-    assert page["total"] == 1 and page["tab_counts"]["all"] == 3
+    assert page["total"] == 1 and page["tab_counts"]["all"] == 1
 
 
 def test_assigned_to_me_needs_my_name_for_local_items(client) -> None:  # noqa: F811

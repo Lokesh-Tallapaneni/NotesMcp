@@ -10,11 +10,6 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
-from notesmcp.operations.serialization import (
-    serialize_agent_context,
-    serialize_item,
-    serialize_item_rows,
-)
 from notesmcp.security.scope import require_scope
 from notesmcp.services import items as item_service
 from notesmcp.services.changes import latest_changes
@@ -39,6 +34,11 @@ from notesmcp.web.schemas import (
     SummaryResponse,
     SummaryRowResponse,
     TodayResponse,
+)
+from notesmcp.web.serialization import (
+    serialize_agent_context,
+    serialize_item,
+    serialize_item_rows,
 )
 
 router = APIRouter(prefix="/queries", tags=["queries"])

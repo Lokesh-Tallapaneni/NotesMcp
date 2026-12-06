@@ -10,7 +10,6 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
-from notesmcp.operations.serialization import serialize_bulk_result
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
 from notesmcp.web.deps import get_aggregator
@@ -18,6 +17,7 @@ from notesmcp.web.schemas import (
     BulkResultResponse,
     ItemQueryRequest,
 )
+from notesmcp.web.serialization import serialize_bulk_result
 
 router = APIRouter(prefix="/bulk", tags=["bulk"])
 

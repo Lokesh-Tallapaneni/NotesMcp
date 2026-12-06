@@ -18,6 +18,8 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.agents import messaging
+from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.security import api_key_middleware as akmw
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
@@ -135,3 +137,114 @@ def test_non_loopback_no_token_returns_401(monkeypatch: pytest.MonkeyPatch) -> N
     client = TestClient(create_app(service=svc))
     r = client.post("/api/v1/agents/register", json={"display_name": "anon"})
     assert r.status_code == 401, r.text
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _register_pair(client: TestClient, claude_token: str, codex_token: str) -> tuple[str, str]:
+    prefixes = []
+    for token, name in ((claude_token, "Claude"), (codex_token, "Codex")):
+        r = client.post(
+            "/api/v1/agents/register", json={"display_name": name}, headers=_auth(token)
+        )
+        assert r.status_code == 200, r.text
+        prefixes.append(r.json()["prefix"])
+    return prefixes[0], prefixes[1]
+
+
+def test_truncated_drains_deliver_every_message_exactly_once(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    sent = [f"m{n}" for n in range(5)]
+    for body in sent:
+        r = client.post(
+            "/api/v1/agents/send",
+            json={"to_prefix": claude_prefix, "body": body},
+            headers=_auth(codex_token),
+        )
+        assert r.status_code == 200, r.text
+    received: list[str] = []
+    for _ in range(10):
+        r = client.post(
+            "/api/v1/agents/drain", json={"max_messages": 2}, headers=_auth(claude_token)
+        )
+        assert r.status_code == 200, r.text
+        received += [m["body"] for m in r.json()["messages"]]
+        if not r.json()["truncated"]:
+            break
+    assert received == sent
+
+
+def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    svc = asyncio.run(_build_aggregator())
+    reader = asyncio.run(ak.mint(svc.cache, label="reader", scope="read"))
+    admin = asyncio.run(ak.mint(svc.cache, label="admin", scope="admin"))
+    monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
+    client = TestClient(create_app(service=svc))
+    r = client.get("/api/v1/agents/connected-keys", headers=_auth(reader.token))
+    assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
+    r = client.get("/api/v1/agents/connected-keys", headers=_auth(admin.token))
+    assert r.status_code == 200, r.text
+    assert {k["label"] for k in r.json()["keys"]} == {"reader", "admin"}
+
+
+def test_message_history_cursor_ends(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, codex_prefix = _register_pair(client, claude_token, codex_token)
+    for n in range(3):
+        r = client.post(
+            "/api/v1/agents/send",
+            json={"to_prefix": claude_prefix, "body": f"m{n}"},
+            headers=_auth(codex_token),
+        )
+        assert r.status_code == 200, r.text
+
+    def page(**params: Any) -> dict[str, Any]:
+        r = client.get(
+            "/api/v1/agents/messages",
+            params={"with_prefix": codex_prefix, **params},
+            headers=_auth(claude_token),
+        )
+        assert r.status_code == 200, r.text
+        body: dict[str, Any] = r.json()
+        return body
+
+    full = page(limit=2)
+    assert len(full["messages"]) == 2 and full["next_cursor"] is not None
+    rest = page(limit=2, before_message_id=full["next_cursor"])
+    assert len(rest["messages"]) == 1 and rest["next_cursor"] is None
+    empty = page(limit=2, before_message_id=rest["messages"][0]["id"])
+    assert empty == {"messages": [], "next_cursor": None}
+
+
+def test_every_agents_history_pages_to_the_end() -> None:
+    svc = asyncio.run(_build_aggregator())
+
+    async def seed() -> None:
+        await messaging.register(svc.cache, prefix="codex", display_name="Codex")
+        for n in range(3):
+            await messaging.send(
+                svc.cache, WakeRegistry(), from_prefix="claude", to_prefix="codex", body=f"m{n}"
+            )
+
+    asyncio.run(seed())
+    client = TestClient(create_app(service=svc))
+    seen: list[str] = []
+    cursor: str | None = None
+    for _ in range(5):
+        params: dict[str, Any] = {"limit": 2}
+        if cursor:
+            params["before_message_id"] = cursor
+        r = client.get("/api/v1/agents/messages", params=params)
+        assert r.status_code == 200, r.text
+        seen += [m["id"] for m in r.json()["messages"]]
+        cursor = r.json()["next_cursor"]
+        if cursor is None:
+            break
+    assert cursor is None and len(seen) == len(set(seen)) == 3

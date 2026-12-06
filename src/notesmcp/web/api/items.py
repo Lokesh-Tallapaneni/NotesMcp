@@ -12,7 +12,6 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
-from notesmcp.operations.serialization import serialize_relationships, serialize_rows
 from notesmcp.security.scope import require_scope
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind, review_status
@@ -32,6 +31,7 @@ from notesmcp.web.schemas import (
     LastChangeResponse,
     RelationshipsResponse,
 )
+from notesmcp.web.serialization import serialize_relationships, serialize_rows
 
 logger = logging.getLogger(__name__)
 
@@ -339,7 +339,10 @@ async def api_item_view(
     item_id: str, svc: Annotated[WriteService, Depends(get_service)]
 ) -> ItemViewResponse:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
-    return ItemViewResponse(**await item_view(svc, item_id))
+    view = await item_view(svc, item_id)
+    [shown] = await serialize_rows(svc, [view["item"]])
+    relationships = serialize_relationships(view["relationships"], now=svc.local_day.now())
+    return ItemViewResponse(**{**view, "item": shown, "relationships": relationships})
 
 
 @router.post("/authors")

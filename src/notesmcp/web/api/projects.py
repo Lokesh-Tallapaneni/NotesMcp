@@ -10,7 +10,6 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.models import Project
-from notesmcp.operations.serialization import serialize_project
 from notesmcp.security.scope import require_scope
 from notesmcp.services import project_updates
 from notesmcp.services import projects as projects_service
@@ -24,6 +23,7 @@ from notesmcp.web.schemas import (
     ProjectTargetResponse,
     ProjectViewResponse,
 )
+from notesmcp.web.serialization import serialize_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 

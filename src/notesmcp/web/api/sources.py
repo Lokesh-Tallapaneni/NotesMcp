@@ -23,11 +23,6 @@ from veloce import APIRouter, Body, Depends, JSONResponse, Request, Response
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
-from notesmcp.operations.serialization import (
-    serialize_source_card,
-    serialize_source_status,
-    serialize_sync_result,
-)
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
@@ -41,6 +36,11 @@ from notesmcp.web.schemas import (
     SyncResultResponse,
     SyncResultsMapResponse,
     SyncRulesResponse,
+)
+from notesmcp.web.serialization import (
+    serialize_source_card,
+    serialize_source_status,
+    serialize_sync_result,
 )
 
 logger = logging.getLogger(__name__)

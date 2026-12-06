@@ -189,14 +189,20 @@ class ItemRowsMixin:
         named_clauses, named_params = search_filters_sql(named)
         wheres.extend(named_clauses)
         params.extend(named_params)
-        # Only due_at can be NULL; wrapping a NOT NULL column would stop the index serving the sort.
+        # due_at keeps the client's offset, so it sorts by instant (no due first, as 0);
+        # other columns stay bare so their index serves the sort.
         column = ORDER_BY_COLUMN[order_by]
-        sort_expr = f"COALESCE({column}, '')" if column == "due_at" else column
+        sort_expr, cursor_expr = column, "?"
+        if column == "due_at":
+            sort_expr, cursor_expr = (
+                f"COALESCE({instant(column)}, 0)",
+                f"COALESCE({instant('?')}, 0)",
+            )
         direction = ORDER_DIRECTION[order]
         if after is not None:
             # Keyset paging: continue strictly after the last row seen, in sort order.
             comparison = ">" if order == "asc" else "<"
-            wheres.append(f"({sort_expr}, id) {comparison} (?, ?)")
+            wheres.append(f"({sort_expr}, id) {comparison} ({cursor_expr}, ?)")
             params.extend(after)
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
