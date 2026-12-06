@@ -11,6 +11,7 @@ from veloce import TestClient
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import Actor, ScopeError, acting_as
@@ -59,7 +60,7 @@ async def test_p4_keys_carry_scope_expiry_and_last_used(svc: AggregatorService) 
 
 
 async def test_p4_unknown_scope_is_rejected(svc: AggregatorService) -> None:
-    with pytest.raises(ValueError, match="scope"):
+    with pytest.raises(ValidationError, match="scope"):
         await ak.mint(svc.cache, label="x", scope="root")
 
 

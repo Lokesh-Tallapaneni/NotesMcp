@@ -78,7 +78,7 @@ def request_id(request: Request) -> str:
 # `<script nonce="{{ csp_nonce }}">`.
 # style-src allows inline because several partials set data-driven inline
 # styles (source-bar widths etc.); inline styles carry no code-execution
-# risk. font/style external allow-lists are Google Fonts.
+# risk. Fonts are self-hosted, so no external font or style host is allowed.
 # Per-client rate-limit defaults + per-route overrides. Runs in-process on
 # the async InMemoryRateLimitBackend that ships with Veloce (single-worker
 # deployment, so state-per-worker matches state-per-cluster). A request the

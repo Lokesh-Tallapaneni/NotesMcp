@@ -303,7 +303,7 @@ async def test_mint_rejects_a_key_that_is_already_expired(tmp_path: Path) -> Non
     await cache.open()
     await cache.migrate()
     try:
-        with pytest.raises(ValueError, match="future"):
+        with pytest.raises(ValidationError, match="future"):
             await ak.mint(cache, label="old", expires_at=datetime.now(UTC) - timedelta(days=1))
         key = await ak.mint(cache, label="ok", expires_at=datetime.now(UTC) + timedelta(days=1))
         assert key.token.startswith("nmcp_")

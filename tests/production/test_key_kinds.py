@@ -10,6 +10,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
@@ -141,7 +142,7 @@ async def test_mint_rejects_an_unknown_kind(tmp_path: Path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        with pytest.raises(ValueError, match="kind must be agent or person"):
+        with pytest.raises(ValidationError, match="must be agent or person"):
             await ak.mint(cache, label="x", kind="robot")
         assert await ak.list_keys(cache) == []
     finally:
