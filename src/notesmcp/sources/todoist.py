@@ -38,7 +38,8 @@ from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
-from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry.builtins import TODOIST_SPEC
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -81,26 +82,7 @@ class TodoistSource(BaseSource):
     name = SourceName.TODOIST.value
     is_remote = True
 
-    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
-        source="todoist",
-        title="Todoist",
-        fields=(
-            CredentialField(
-                key="token",
-                env_var="NOTESMCP_TODOIST_TOKEN",
-                label="API token",
-                kind="secret",
-                required=True,
-            ),
-            CredentialField(
-                key="user_id",
-                env_var="NOTESMCP_TODOIST_USER_ID",
-                label="Your Todoist user ID",
-                kind="text",
-                required=True,
-            ),
-        ),
-    )
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = TODOIST_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache

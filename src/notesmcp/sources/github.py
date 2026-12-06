@@ -32,7 +32,8 @@ from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
-from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry.builtins import GITHUB_SPEC
 from notesmcp.sources._budget import Checkpoint, SyncBudget, is_after
 from notesmcp.sources._helpers import (
     is_assigned_to_me,
@@ -60,49 +61,7 @@ _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 class GitHubSource(BaseSource):
     name = SourceName.GITHUB.value
     is_remote = True
-    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
-        source="github",
-        title="GitHub",
-        fields=(
-            CredentialField(
-                key="token",
-                env_var="NOTESMCP_GITHUB_TOKEN",
-                label="Personal Access Token",
-                kind="secret",
-                required=True,
-                help_text="A classic or fine-grained PAT with read access to issues and PRs.",
-            ),
-            CredentialField(
-                key="login",
-                env_var="NOTESMCP_GITHUB_LOGIN",
-                label="GitHub username",
-                kind="text",
-                required=True,
-            ),
-            CredentialField(
-                key="owners",
-                env_var="NOTESMCP_GITHUB_OWNERS",
-                label="Owners/orgs (comma list)",
-                kind="list",
-                required=True,
-                help_text="Comma-separated list of users/orgs to scan for assigned issues.",
-            ),
-            # Webhook field is opt-in. Operators register a webhook in GitHub's
-            # repo settings pointed at /webhooks/github with this shared secret;
-            # incoming deliveries get HMAC-SHA256 verified against it.
-            CredentialField(
-                key="webhook_secret",
-                env_var="NOTESMCP_GITHUB_WEBHOOK_SECRET",
-                label="Webhook secret",
-                kind="secret",
-                required=False,
-                help_text=(
-                    "Optional. Configure the same value in GitHub's webhook UI "
-                    "to enable push notifications for assigned-to-me deltas."
-                ),
-            ),
-        ),
-    )
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = GITHUB_SPEC.credentials
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
         self._cache = cache
