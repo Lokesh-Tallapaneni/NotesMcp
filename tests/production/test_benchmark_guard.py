@@ -25,7 +25,6 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
-from notesmcp.registry.builtins import BUILTINS
 from notesmcp.services.items import item_view
 from notesmcp.services.tasks import tasks_view
 from notesmcp.services.today import today_view
@@ -42,7 +41,7 @@ _NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
 @pytest.fixture(autouse=True)
 def _acme_registered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*BUILTINS, ACME_SPEC)))
+    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), ACME_SPEC)))
 
 
 async def _seed_local_tasks(cache: UnifiedCache) -> None:

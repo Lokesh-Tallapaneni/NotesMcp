@@ -21,14 +21,14 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
-from notesmcp.registry.builtins import BUILTINS, LOCAL_SPEC
 from notesmcp.registry.spec import Display, ProviderSpec, SyncPolicy
+from notesmcp.sources.local.spec import LOCAL_SPEC
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = json.loads(
     Path(__file__).with_name("credential_schema_baseline.json").read_text(encoding="utf-8")
 )
-SPECS = {spec.name: spec for spec in BUILTINS}
+SPECS = {spec.name: spec for spec in lookup.specs()}
 IDS = list(SPECS)
 
 _LIGHT_PROBE = """
@@ -37,9 +37,13 @@ from notesmcp.registry import lookup
 lookup.catalog()
 for name in lookup.names():
     lookup.get(name).credentials
+def provider_code(m):  # a spec module or an (empty) provider folder package is light
+    if not m.startswith("notesmcp.sources"):
+        return False
+    return not (m.endswith(".spec") or hasattr(sys.modules[m], "__path__"))
 heavy = sorted(
     m for m in sys.modules
-    if m == "httpx" or m.startswith(("httpx.", "notesmcp.sources", "notesmcp.adapters"))
+    if m == "httpx" or m.startswith(("httpx.", "notesmcp.adapters")) or provider_code(m)
 )
 print(heavy)
 sys.exit(1 if heavy else 0)
@@ -84,7 +88,7 @@ def test_the_source_class_uses_the_spec_schema(name: str) -> None:
 
 
 def test_the_blob_module_aliases_are_the_spec_schemas() -> None:
-    from notesmcp.sources import blob
+    from notesmcp.sources.blob import source as blob
 
     assert blob.DROPBOX_CREDENTIAL_SCHEMA is SPECS["dropbox"].credentials
     assert blob.S3_CREDENTIAL_SCHEMA is SPECS["s3"].credentials
@@ -117,19 +121,21 @@ def test_families() -> None:
 
 
 def test_webhook_specs_match_todays_handlers() -> None:
-    with_webhook = {s.name: s.webhook for s in BUILTINS if s.webhook is not None}
+    with_webhook = {s.name: s.webhook for s in lookup.specs() if s.webhook is not None}
     assert set(with_webhook) == {"github"}
     assert with_webhook["github"] is not None
     assert with_webhook["github"].delivery_header == "x-github-delivery"
     # The secret is declared exactly where a webhook is accepted.
     declares_secret = {
-        s.name for s in BUILTINS if any(f.key == "webhook_secret" for f in s.credentials.fields)
+        s.name
+        for s in lookup.specs()
+        if any(f.key == "webhook_secret" for f in s.credentials.fields)
     }
     assert declares_secret == set(with_webhook)
 
 
 def test_titles_equal_the_old_registry() -> None:
-    assert {s.name: s.title for s in BUILTINS} == {
+    assert {s.name: s.title for s in lookup.specs()} == {
         "local": "Local notes",
         "github": "GitHub",
         "notion": "Notion",
@@ -195,17 +201,19 @@ def _fake(**overrides: Any) -> ProviderSpec:
 
 
 def test_the_builtins_pass_the_registry_checks() -> None:
-    lookup.validate_registry(BUILTINS)
+    lookup.validate_registry(lookup.specs())
 
 
 def test_a_duplicate_name_is_refused() -> None:
     with pytest.raises(ConfigError, match="twice"):
-        lookup.validate_registry((*BUILTINS, _fake(), _fake(display=Display(short_code="F2"))))
+        lookup.validate_registry(
+            (*lookup.specs(), _fake(), _fake(display=Display(short_code="F2")))
+        )
 
 
 def test_a_duplicate_short_code_is_refused() -> None:
     with pytest.raises(ConfigError, match="short_code 'GH'"):
-        lookup.validate_registry((*BUILTINS, _fake(display=Display(short_code="GH"))))
+        lookup.validate_registry((*lookup.specs(), _fake(display=Display(short_code="GH"))))
 
 
 def test_local_is_only_the_builtin_local_spec() -> None:

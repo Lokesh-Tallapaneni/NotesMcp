@@ -1,8 +1,4 @@
-"""Discovery finds every provider folder's spec, in display order (M2 step 3).
-
-Until each built-in moves into its own folder, ``BUILTINS`` and discovery are compared: whatever
-discovery finds must be the very spec ``BUILTINS`` lists, so each move keeps the registry equal.
-"""
+"""The registry is what discovery finds in the provider folders, in display order (M2)."""
 
 from __future__ import annotations
 
@@ -12,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.core.errors import ConfigError
-from notesmcp.registry.builtins import BUILTINS
+from notesmcp.registry import lookup
 from notesmcp.registry.discovery import discover
 
 _SPEC = """
@@ -52,16 +48,18 @@ def _package(root: Path, name: str, folders: dict[str, str | None]) -> str:
     return name
 
 
-def test_the_builtins_are_listed_in_display_order() -> None:
-    assert tuple(sorted(BUILTINS, key=lambda s: (s.order, s.name))) == BUILTINS
-    assert BUILTINS[0].name == "local"
+def test_the_registry_is_every_provider_folder_in_display_order() -> None:
+    assert lookup.specs() == discover()
+    assert lookup.names() == (
+        "local", "github", "notion", "azure", "todoist", "dropbox", "s3", "gdrive"
+    )  # fmt: skip
 
 
-def test_every_discovered_provider_is_the_spec_the_builtins_list() -> None:
-    builtins = {spec.name: spec for spec in BUILTINS}
-    found = discover()
-    assert all(builtins.get(spec.name) is spec for spec in found)
-    assert [s.name for s in found] == [s.name for s in BUILTINS if s in found]
+def test_a_registry_without_local_storage_fails_loudly() -> None:
+    # What a frozen build without the provider hooks would discover.
+    without_local = tuple(s for s in discover() if s.name != "local")
+    with pytest.raises(ConfigError, match="no 'local' storage"):
+        lookup._index(without_local)
 
 
 def test_discovery_reads_spec_and_specs_and_sorts_by_order_then_name(

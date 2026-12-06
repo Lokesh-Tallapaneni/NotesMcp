@@ -23,7 +23,6 @@ from notesmcp.credentials.schema import CredentialField, CredentialSchema  # noq
 from notesmcp.credentials.store import CredentialStore  # noqa: E402
 from notesmcp.providers.base import BaseSource  # noqa: E402
 from notesmcp.registry import lookup  # noqa: E402
-from notesmcp.registry.builtins import BUILTINS  # noqa: E402
 from notesmcp.registry.spec import (  # noqa: E402
     Capability,
     Display,
@@ -75,7 +74,7 @@ FAKE_SPEC = ProviderSpec(
 
 @pytest.fixture
 def fake_registered(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*BUILTINS, FAKE_SPEC)))
+    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), FAKE_SPEC)))
     yield
 
 

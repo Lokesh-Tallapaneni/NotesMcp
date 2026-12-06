@@ -52,6 +52,10 @@ dev = [
 #   notesmcp --doctor    → print resolved settings + run migrations, exit
 notesmcp = "notesmcp.entrypoint:main"
 
+[project.entry-points.pyinstaller40]
+# Hooks that keep the scanned provider folders and API modules in a frozen build.
+hook-dirs = "notesmcp._pyinstaller:get_hook_dirs"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -30,7 +30,6 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
-from notesmcp.registry.builtins import BUILTINS
 from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
 from notesmcp.web.app import create_app
 from tests.mcp_server._helpers import make_server, mcp_call
@@ -57,7 +56,7 @@ _TASKS = [
 @pytest.fixture(autouse=True)
 def _acme_registered(monkeypatch: pytest.MonkeyPatch) -> None:
     # The one registry line, built through the production validation.
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*BUILTINS, ACME_SPEC)))
+    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), ACME_SPEC)))
 
 
 @pytest.fixture

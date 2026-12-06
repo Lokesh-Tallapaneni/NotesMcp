@@ -22,7 +22,6 @@ from notesmcp.providers.contract import (
     WebhookAcceptingSource,
 )
 from notesmcp.registry import lookup
-from notesmcp.registry.builtins import BUILTINS
 from notesmcp.registry.spec import (
     CAPABILITY_VERBS,
     SYNC_HOOKS,
@@ -135,7 +134,7 @@ def test_every_capability_protocol_verb_has_a_capability(protocol: type[Any]) ->
     assert _protocol_verbs(protocol) <= ALL_VERBS
 
 
-@pytest.mark.parametrize("spec", BUILTINS, ids=[s.name for s in BUILTINS])
+@pytest.mark.parametrize("spec", lookup.specs(), ids=[s.name for s in lookup.specs()])
 def test_builtin_capabilities_match_the_class(spec: ProviderSpec) -> None:
     assert contract_violations(spec, lookup.load_source_class(spec.name)) == []
 

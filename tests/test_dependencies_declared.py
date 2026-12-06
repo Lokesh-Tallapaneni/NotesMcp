@@ -13,6 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADAPTER = ROOT / "src" / "notesmcp" / "adapters" / "postgres"
+# Read only by PyInstaller when someone freezes the app; PyInstaller is not a dependency.
+PYINSTALLER_HOOKS = ROOT / "src" / "notesmcp" / "_pyinstaller"
 
 # import name -> distribution that provides it
 DISTRIBUTION = {
@@ -40,6 +42,8 @@ def _imported_top_levels() -> set[str]:
     for path in (ROOT / "src" / "notesmcp").rglob("*.py"):
         if POSTGRES_ADAPTER in path.parents:
             continue  # its driver is the optional "postgres" extra
+        if PYINSTALLER_HOOKS in path.parents:
+            continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 found.update(alias.name.split(".")[0] for alias in node.names)

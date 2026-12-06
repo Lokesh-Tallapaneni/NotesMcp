@@ -1,6 +1,6 @@
 """Source registry view: the provider classes behind ``notesmcp.registry``'s specs.
 
-Providers are declared once, in ``notesmcp.registry.builtins``; this module keeps the
+Each provider declares itself in its folder's ``spec.py``; this module keeps the
 ``all_sources()`` / ``get_source()`` shape its callers use and loads each class on demand.
 
 Consumers:

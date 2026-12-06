@@ -19,7 +19,6 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
-from notesmcp.registry.builtins import BUILTINS
 from notesmcp.services.sources import env_overrides
 from tests.registry.fake_provider.spec import ACME_SPEC
 from tests.test_config import _clear_notesmcp_env, _config_dir
@@ -29,7 +28,7 @@ pytestmark = pytest.mark.usefixtures("config_toml")
 
 @pytest.fixture
 def acme(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*BUILTINS, ACME_SPEC)))
+    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), ACME_SPEC)))
 
 
 @pytest.fixture
