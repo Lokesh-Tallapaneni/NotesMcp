@@ -1591,7 +1591,7 @@ def test_a_sync_age_reads_in_the_largest_unit(secs: int, bare: bool, text: str) 
 def test_no_page_counts_minutes_or_overdue_days_by_hand() -> None:
     for path in sorted(DS.parent.glob("*.js")):
         text = path.read_text(encoding="utf-8")
-        assert '/ 60)) + " min' not in text, path.name
+        assert "last_sync_age_secs / 60" not in text, path.name
         assert '" day" + (t.days_overdue' not in text, path.name
 
 
