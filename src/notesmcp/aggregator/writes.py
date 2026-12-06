@@ -67,9 +67,13 @@ from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
+    from notesmcp.cache._types import IdempotencyRecord
     from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
+
+# Lock name for keyed creates: replay check, create and key record run as one step.
+_IDEMPOTENT_CREATES = "__idempotent_creates__"
 
 
 def _instant(value: datetime | None) -> str | None:
@@ -309,8 +313,47 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             self._sync.spawn_on_access_sync(source)
             raise
 
+    async def run_once(
+        self,
+        kind: str,
+        idempotency_key: str | None,
+        fields: dict[str, Any],
+        create: Callable[[], Awaitable[tuple[str, str]]],
+    ) -> str:
+        """Run ``create`` once per key: a repeat with the same ``fields`` gets the first answer.
+
+        ``create`` returns ``(target_id, response_json)``; this returns the response JSON. A
+        reuse of the key with other ``fields`` is a 409. Without a key, ``create`` just runs.
+        """
+        if idempotency_key is None:
+            return (await create())[1]
+        key = validate_idempotency_key(idempotency_key)
+        request_hash = _fingerprint(fields)
+        async with self._lock(_IDEMPOTENT_CREATES):
+            record = await self._replayed_record(kind, key, request_hash)
+            if record is not None and record.response is not None:
+                return record.response
+            target_id, response = await create()
+            now = self._clock()
+            await self._cache.record_idempotency_key(
+                kind=kind,
+                key=key,
+                target_id=target_id,
+                request_hash=request_hash,
+                now=now,
+                expire_before=now - self._idempotency_ttl,
+                response=response,
+            )
+            return response
+
     async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:
         """Id a live earlier create with this key made; a reuse with other input is refused."""
+        record = await self._replayed_record(kind, key, request_hash)
+        return record.target_id if record is not None else None
+
+    async def _replayed_record(
+        self, kind: str, key: str, request_hash: str
+    ) -> IdempotencyRecord | None:
         record = await self._cache.get_idempotency_record(
             kind=kind, key=key, not_before=self._clock() - self._idempotency_ttl
         )
@@ -321,7 +364,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
                 f"idempotency_key {key!r} was already used for a different {kind} request; "
                 f"send a new key to create another {kind}"
             )
-        return record.target_id
+        return record
 
     async def _remember_key(self, kind: str, key: str, target_id: str, request_hash: str) -> None:
         now = self._clock()

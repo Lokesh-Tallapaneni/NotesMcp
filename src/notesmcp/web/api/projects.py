@@ -4,16 +4,25 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.models import Project
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.scope import require_scope
 from notesmcp.services import project_updates
 from notesmcp.services import projects as projects_service
+from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
+from notesmcp.web.api._responses import (
+    answer_created,
+    expected_version,
+    request_idempotency_key,
+    send_etag,
+    version_checked,
+)
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     OkResponse,
@@ -65,7 +74,12 @@ async def get_project(
     project_id: str,
 ) -> ProjectResponse:
     """A single project."""
-    return serialize_project(await svc.get_project(ProjectId(project_id)))
+    return _tagged(serialize_project(await svc.get_project(ProjectId(project_id))))
+
+
+def _tagged(row: ProjectResponse) -> ProjectResponse:
+    send_etag(row.model_dump(mode="json")["updated_at"])
+    return row
 
 
 async def _create_project(
@@ -98,10 +112,13 @@ async def unarchive_project(
         "- rename: project_id, name\n"
         '- move: project_id; parent_id re-parents (omitted or "" = root)\n'
         "- archive: project_id; its items stay but are hidden from default reads\n"
-        "- target: project_id; target is a date or words ('end of next month'), \"\" clears"
+        "- target: project_id; target is a date or words ('end of next month'), \"\" clears\n"
+        "rename, move and archive take expected_updated_at (the updated_at you read): a 409 "
+        "instead of overwriting a change made since."
     ),
 )
 async def manage_project(
+    request: Request,
     svc: Annotated[WriteService, Depends(get_service)],
     action: Annotated[Literal["create", "rename", "move", "archive", "target"], Body(embed=True)],
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -110,6 +127,7 @@ async def manage_project(
     clear_parent: Annotated[bool, Body(False, embed=True)] = False,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
     target: Annotated[str | None, Body(None, embed=True)] = None,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse | OkResponse | ProjectTargetResponse:
     """Consolidated project verb (create/rename/move/archive/target)."""
     # Empty string on parent_id = root, as the tool description promises.
@@ -127,25 +145,37 @@ async def manage_project(
         if not name:
             raise ValidationError(field="name", reason="required for action=create")
         parent = None if (parent_id is None or clear_parent) else as_project_id(parent_id)
-        return serialize_project(await _create_project(svc, name, parent, idempotency_key))
+        key = request_idempotency_key(request, idempotency_key)
+        created = serialize_project(await _create_project(svc, name, parent, key))
+        answer_created(f"{API_PREFIX}/projects/{created.id}")
+        return _tagged(created)
     if idempotency_key is not None:
         raise ValidationError(field="idempotency_key", reason="only applies to action=create")
     if not project_id:
         raise ValidationError(field="project_id", reason=f"required for action={action}")
     pid = ProjectId(project_id)
     if action == "target":
+        if expected_updated_at is not None:
+            raise ValidationError(
+                field="expected_updated_at", reason="applies to rename, move and archive"
+            )
         return ProjectTargetResponse(
             target_at=await project_updates.set_target(svc, project_id, target)
         )
-    if action == "rename":
-        if not name:
-            raise ValidationError(field="name", reason="required for action=rename")
-        return serialize_project(await svc.rename_project(pid, name))
-    if action == "move":
-        target = None if clear_parent else as_project_id(parent_id)
-        return serialize_project(await svc.move_project(pid, target))
-    # action == "archive" — Literal narrows the exhaustive set.
-    await svc.archive_project(pid)
+    expected_text, from_header = expected_version(request, expected_updated_at)
+    expected = parse_expected(expected_text)
+    async with version_checked(from_header):
+        if action == "rename":
+            if not name:
+                raise ValidationError(field="name", reason="required for action=rename")
+            renamed = await svc.rename_project(pid, name, expected_updated_at=expected)
+            return _tagged(serialize_project(renamed))
+        if action == "move":
+            target = None if clear_parent else as_project_id(parent_id)
+            moved = await svc.move_project(pid, target, expected_updated_at=expected)
+            return _tagged(serialize_project(moved))
+        # action == "archive" — Literal narrows the exhaustive set.
+        await svc.archive_project(pid, expected_updated_at=expected)
     return OkResponse()
 
 

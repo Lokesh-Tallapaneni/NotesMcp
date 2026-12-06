@@ -168,3 +168,4 @@ class IdempotencyRecord:
 
     target_id: str
     request_hash: str | None
+    response: str | None = None

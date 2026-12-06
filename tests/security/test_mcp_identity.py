@@ -67,8 +67,47 @@ async def test_two_keys_get_two_identities_over_mcp(
     assert one["prefix"] != two["prefix"]
 
 
-async def test_a_keyless_local_caller_keeps_the_shared_local_identity(
+async def test_a_keyless_mcp_caller_is_a_reviewed_agent_not_the_owner(
     live: tuple[LiveServer, AggregatorService],
 ) -> None:
     server, _ = live
-    assert (await _whoami(server, {}))["prefix"] == "__local__"
+    me = await _whoami(server, {})
+    assert me["prefix"].startswith("mcp-") and (me["scope"], me["kind"]) == ("write", "agent")
+
+
+async def test_two_keyless_mcp_sessions_get_two_identities(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, _ = live
+    one = await _whoami(server, {"Mcp-Session-Id": "session-one"})
+    two = await _whoami(server, {"Mcp-Session-Id": "session-two"})
+    again = await _whoami(server, {"Mcp-Session-Id": "session-one"})
+    assert one["prefix"] != two["prefix"] and one["prefix"] == again["prefix"]
+
+
+async def test_a_keyless_mcp_write_is_held_by_agent_rules(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, svc = live
+    item = await svc.add_item(title="keep", is_task=True)
+    await svc.cache.set_agent_rule("hold_deletes", True)
+    call = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "update_item", "arguments": {"item_id": str(item.id), "archived": True}},
+    }
+    response = await server.post("/mcp", json=call, headers=_ACCEPT)
+    result = _rpc_body(response.text)["result"]
+    assert result.get("isError") is True, result
+    assert "held_by_rule" in json.dumps(result)
+    assert not (await svc.get_item(item.id)).item.archived
+
+
+async def test_a_keyless_api_caller_on_this_computer_is_still_the_owner(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, _ = live
+    response = await server.get("/api/v1/agents/whoami", headers={"X-Requested-With": "NotesMCP"})
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "person"

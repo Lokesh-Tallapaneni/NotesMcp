@@ -9,7 +9,7 @@ import pytest
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError, PageTooLargeError, ValidationError
 from notesmcp.services import record_reads, record_types, records
 from notesmcp.services.record_reads import RecordFilter
 from tests.records_shapes import book_types, job_types, meeting_type
@@ -213,17 +213,16 @@ async def test_limit_is_clamped_to_the_maximum_and_zero_is_refused(agg: Aggregat
     assert len(found["rows"]) == limits.RECORD_MAX_LIMIT and found["next_cursor"] is not None
 
 
-async def test_too_large_response_keeps_the_normal_shape_and_names_a_fix(
-    agg: AggregatorService,
-) -> None:
+async def test_a_too_large_page_is_refused_and_names_a_fix(agg: AggregatorService) -> None:
     project = await _jobs_project(agg)
     for index in range(5):
         await _write(agg, project, "Company", {"name": f"Company number {index}"})
     agg.settings.records_max_response_chars = 100
-    found = await _find(agg, project, "Company")
-    assert found["rows"] == [] and found["truncated"] is True and found["total"] == 5
-    assert found["error"]["code"] == "too_large"
-    assert "limit" in found["error"]["hint"] and "filter" in found["error"]["hint"]
+    with pytest.raises(PageTooLargeError) as refused:
+        await _find(agg, project, "Company")
+    details = refused.value.details()
+    assert (details["field"], details["total"], details["cap"]) == ("limit", 5, 100)
+    assert "lower the limit" in details["reason"] and "filter" in details["reason"]
 
 
 async def test_many_to_many_reads_work_in_both_directions(agg: AggregatorService) -> None:

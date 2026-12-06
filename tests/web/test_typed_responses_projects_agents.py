@@ -84,7 +84,7 @@ def test_agent_routes_name_their_fields(spec: dict[str, Any]) -> None:
 def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, Any]) -> None:
     assert names(spec, "/saved-views") == {"views"}
     assert names(spec, "/saved-views", "post") == {"id", "name", "state"}
-    assert names(spec, "/saved-views/{view_id}", "delete") == {"ok"}
+    assert names(spec, "/saved-views/{view_id}", "delete") == set()
     assert names(spec, "/archive", "delete") == {"deleted", "skipped"}
     assert names(spec, "/archive/items", "delete") == {"deleted", "skipped"}
     assert names(spec, "/sources/sync-rules") == {
@@ -94,7 +94,7 @@ def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, A
         "env_var",
     }
     assert names(spec, "/queries/assignees") == {"assignees"}
-    assert names(spec, "/dates/parse") == {"ok", "reason", "date", "iso", "days_from_today"}
+    assert names(spec, "/dates/parse") == {"date", "iso", "days_from_today"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
@@ -128,11 +128,10 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         "env_var",
     }
     assert client.get(f"{API}/queries/assignees", headers=H).json() == {"assignees": []}
-    assert client.get(f"{API}/dates/parse?text=", headers=H).json() == {
-        "ok": False,
-        "reason": "type a date",
-    }
+    empty = client.get(f"{API}/dates/parse?text=", headers=H)
+    assert empty.status_code == 422
+    assert empty.json()["details"] == {"field": "text", "reason": "type a date"}
     parsed = client.get(f"{API}/dates/parse?text=2030-01-02", headers=H).json()
-    assert set(parsed) == {"ok", "date", "iso", "days_from_today"}
+    assert set(parsed) == {"date", "iso", "days_from_today"}
     connected = client.get(f"{API}/agents/connected-keys", headers=H).json()
     assert connected["keys"] == [] and connected["pending_review"] == 0

@@ -93,47 +93,34 @@ def test_the_provider_validates_its_own_attachment_id(agg: Any) -> None:
     assert response.json() == {
         "code": "invalid_attachment_id",
         "message": "expected an id starting with f-",
+        "details": {},
     }
 
 
 def test_a_provider_without_the_capability_has_no_attachments(agg: Any) -> None:
     response = _client(agg).get(f"/api/v1/sources/local/attachment/{GUID}")
-    assert response.status_code == 404
+    assert response.status_code == 501
     assert response.json()["code"] == "attachments_unsupported"
 
 
-def test_an_unconfigured_provider_answers_503(agg: Any) -> None:
+def test_an_unconfigured_provider_answers_409(agg: Any) -> None:
     agg._sources["fakefile"] = UnconfiguredSource(name="fakefile", schema=_SCHEMA)
     response = _client(agg).get("/api/v1/sources/fakefile/attachment/f-1")
-    assert response.status_code == 503
+    assert response.status_code == 409
     assert response.json() == {
-        "code": "source_unconfigured",
+        "code": "source_not_configured",
         "message": "fakefile source not configured",
+        "details": {},
     }
 
 
-def test_the_azure_path_and_the_generic_path_serve_the_same_bytes(agg: Any) -> None:
+def test_azure_attachments_are_served_by_the_generic_route(agg: Any) -> None:
     agg._sources["azure"] = _FakeAzure()
     client = _client(agg)
-    alias = client.get(f"/api/v1/sources/azure/attachment/{GUID}")
-    generic = client.get(f"/api/v1/sources/azure/attachment/{GUID.upper()}")
-    assert alias.status_code == generic.status_code == 200
-    assert alias.content == generic.content == PNG
-
-
-def test_the_azure_alias_keeps_its_error_bodies(agg: Any) -> None:
-    agg._sources["azure"] = UnconfiguredSource(name="azure", schema=lookup.get("azure").credentials)
-    client = _client(agg)
-    assert client.get("/api/v1/sources/azure/attachment/nope").json() == {
-        "code": "invalid_attachment_id",
-        "message": "expected a UUID",
-    }
-    unconfigured = client.get(f"/api/v1/sources/azure/attachment/{GUID}")
-    assert unconfigured.status_code == 503
-    assert unconfigured.json() == {
-        "code": "azure_unconfigured",
-        "message": "azure source not configured",
-    }
+    lower = client.get(f"/api/v1/sources/azure/attachment/{GUID}")
+    upper = client.get(f"/api/v1/sources/azure/attachment/{GUID.upper()}")
+    assert lower.status_code == upper.status_code == 200
+    assert lower.content == upper.content == PNG
 
 
 def test_remote_attachments_come_from_the_providers_hook(agg: Any) -> None:

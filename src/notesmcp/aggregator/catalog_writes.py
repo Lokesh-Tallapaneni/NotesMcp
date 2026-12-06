@@ -13,6 +13,7 @@ from notesmcp.aggregator._idempotency import _project_request_hash, validate_ide
 from notesmcp.aggregator._row import iso_to_dt, row_to_project
 from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.provider import LOCAL_SOURCE
+from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ProjectId, new_project_id
 from notesmcp.core.models import (
@@ -148,13 +149,18 @@ class CatalogWrites:
         row = await self._read_back_project(str(pid), "immediately after create")
         return row_to_project(row)
 
-    async def rename_project(self, project_id: ProjectId, name: str) -> Project:
+    async def rename_project(
+        self, project_id: ProjectId, name: str, *, expected_updated_at: datetime | None = None
+    ) -> Project:
         async with self._project_names:
-            return await self._rename_project_locked(project_id, name)
+            return await self._rename_project_locked(project_id, name, expected_updated_at)
 
-    async def _rename_project_locked(self, project_id: ProjectId, name: str) -> Project:
+    async def _rename_project_locked(
+        self, project_id: ProjectId, name: str, expected_updated_at: datetime | None
+    ) -> Project:
         name = validate_project_name(name)
         row = await self._require_local_project(str(project_id))
+        check_expected(row, expected_updated_at, "project")
         await self._require_free_name(
             name, str(row["parent_id"]) if row["parent_id"] else None, exclude_id=str(row["id"])
         )
@@ -179,14 +185,24 @@ class CatalogWrites:
                 raise NotFoundError(f"project not found: {cursor}")
             cursor = str(row["parent_id"]) if row["parent_id"] else None
 
-    async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+    async def move_project(
+        self,
+        project_id: ProjectId,
+        new_parent_id: ProjectId | None,
+        *,
+        expected_updated_at: datetime | None = None,
+    ) -> Project:
         async with self._project_names:
-            return await self._move_project_locked(project_id, new_parent_id)
+            return await self._move_project_locked(project_id, new_parent_id, expected_updated_at)
 
     async def _move_project_locked(
-        self, project_id: ProjectId, new_parent_id: ProjectId | None
+        self,
+        project_id: ProjectId,
+        new_parent_id: ProjectId | None,
+        expected_updated_at: datetime | None,
     ) -> Project:
         row = await self._require_local_project(str(project_id))
+        check_expected(row, expected_updated_at, "project")
         if new_parent_id is not None:
             await self._require_acyclic_parent(str(project_id), str(new_parent_id))
         if not row["archived"]:
@@ -202,8 +218,11 @@ class CatalogWrites:
         updated = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(updated)
 
-    async def archive_project(self, project_id: ProjectId) -> None:
+    async def archive_project(
+        self, project_id: ProjectId, *, expected_updated_at: datetime | None = None
+    ) -> None:
         row = await self._require_local_project(str(project_id))
+        check_expected(row, expected_updated_at, "project")
         await guard(
             self._cache,
             "archive_project",

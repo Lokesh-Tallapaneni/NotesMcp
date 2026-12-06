@@ -81,5 +81,5 @@ def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:
     assert r.status_code == 503
     body = r.json()
     assert body["code"] == "too_many_subscribers"
-    assert body["max"] == MAX_SSE_SUBSCRIBERS
+    assert body["details"] == {"max": MAX_SSE_SUBSCRIBERS}
     assert int(r.headers["retry-after"]) > 0

@@ -23,7 +23,7 @@ class IdempotencyMixin(CacheHost):
         """The record for ``key`` of this ``kind``, unless created before ``not_before``."""
         conn = self._require_conn()
         async with conn.execute(
-            "SELECT target_id, request_hash FROM idempotency_keys "
+            "SELECT target_id, request_hash, response FROM idempotency_keys "
             "WHERE kind = ? AND key = ? AND created_at >= ?",
             (kind, key, not_before.isoformat()),
         ) as cur:
@@ -34,6 +34,7 @@ class IdempotencyMixin(CacheHost):
         return IdempotencyRecord(
             target_id=str(row["target_id"]),
             request_hash=str(request_hash) if request_hash is not None else None,
+            response=row["response"],
         )
 
     @writes
@@ -46,16 +47,17 @@ class IdempotencyMixin(CacheHost):
         request_hash: str,
         now: datetime,
         expire_before: datetime,
+        response: str | None = None,
     ) -> None:
-        """Remember ``key`` -> ``target_id``, replacing an expired row, and purge expired keys."""
+        """Remember ``key`` -> ``target_id`` (and the answer, when replayed as stored)."""
         await self.purge_idempotency_keys(before=expire_before)
         conn = self._require_conn()
         await conn.execute(
-            "INSERT INTO idempotency_keys (kind, key, target_id, request_hash, created_at) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET "
+            "INSERT INTO idempotency_keys (kind, key, target_id, request_hash, created_at, "
+            "response) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET "
             "target_id = excluded.target_id, request_hash = excluded.request_hash, "
-            "created_at = excluded.created_at",
-            (kind, key, target_id, request_hash, now.isoformat()),
+            "created_at = excluded.created_at, response = excluded.response",
+            (kind, key, target_id, request_hash, now.isoformat(), response),
         )
 
     async def webhook_delivery_seen(

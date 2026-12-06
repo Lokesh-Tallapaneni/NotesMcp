@@ -31,7 +31,7 @@ _delivery_locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
 
 
 class WebhookRefused(NotesMCPError):
-    """The source did not accept the delivery; ``extra`` holds top-level body keys."""
+    """The source did not accept the delivery; ``extra`` is the body's ``details``."""
 
     code: ClassVar[str] = "webhook_rejected"
     status: ClassVar[int] = 400
@@ -39,6 +39,9 @@ class WebhookRefused(NotesMCPError):
     def __init__(self, message: str, extra: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.extra = extra or {}
+
+    def details(self) -> dict[str, Any]:
+        return dict(self.extra)
 
 
 class WebhookTooLarge(WebhookRefused):
@@ -106,7 +109,7 @@ async def _require_secret_when_declared(agg: AggregatorService, source: str) -> 
     )
     raise WebhookSecretRequired(
         f"configure {env_var} to enable webhook signature verification",
-        {"details": {"source": source}},
+        {"source": source},
     )
 
 

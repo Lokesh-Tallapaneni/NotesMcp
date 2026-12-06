@@ -28,7 +28,7 @@ NM.api = function (path, opts) {
   server.calls.push({ path: path, body: body });
   var wait = function (fn) { return new Promise(function (res, rej) { setTimeout(function () { try { res(fn()); } catch (e) { rej(e); } }, server.latency); }); };
   if (path.indexOf("/api/v1/dates/parse") === 0) {
-    return wait(function () { return server.dateOk ? { ok: true, iso: "2026-11-27T09:00:00+00:00" } : { ok: false }; });
+    return wait(function () { if (!server.dateOk) { var e = new Error("text: not a date"); e.status = 422; throw e; } return { iso: "2026-11-27T09:00:00+00:00" }; });
   }
   if (path === "/api/v1/items") {
     return wait(function () {

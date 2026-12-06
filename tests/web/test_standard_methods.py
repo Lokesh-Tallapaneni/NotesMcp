@@ -69,7 +69,7 @@ def test_the_old_settings_and_dismiss_routes_are_gone(authed_client: TestClient)
 def test_delete_revokes_a_key_and_an_unknown_prefix_is_404(authed_client: TestClient) -> None:
     key = asyncio.run(ak.mint(authed_client.app.state.service.cache, label="k", scope="read"))
     assert (
-        authed_client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=H).status_code == 200
+        authed_client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=H).status_code == 204
     )
     listed = authed_client.get(f"{API}/settings/api-keys", headers=H).json()["keys"]
     assert next(k for k in listed if k["prefix"] == key.prefix)["revoked_at"]
@@ -87,7 +87,7 @@ def test_revoking_a_key_still_needs_admin(client: TestClient, scope: str) -> Non
 
 def test_delete_sessions_signs_everyone_out(authed_client: TestClient) -> None:
     r = authed_client.delete(f"{API}/settings/sessions", headers=H)
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 204 and r.content == b""
 
 
 def test_put_sets_the_sign_in_password(authed_client: TestClient) -> None:

@@ -67,7 +67,6 @@ def test_a_plain_due_date_keeps_the_local_offset_on_the_wire(india: TestClient) 
 
 def test_date_parse_preview_counts_local_days(india: TestClient) -> None:
     data = india.get("/api/v1/dates/parse", params={"text": "tomorrow"}, headers=H).json()
-    assert data["ok"] is True
     assert data["date"] == "2026-11-15" and data["days_from_today"] == 1
 
 

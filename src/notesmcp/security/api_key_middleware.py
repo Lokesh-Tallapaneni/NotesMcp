@@ -222,6 +222,12 @@ ANONYMOUS_ACTOR: Final = Actor(prefix="anonymous", label="anonymous", scope="wri
 _WARNED_PEERS_MAX: Final = 1024
 
 
+def keyless_mcp_actor(session_id: str | None) -> Actor:
+    """A keyless MCP caller: a reviewed write-scope agent, one identity per MCP session."""
+    tail = hashlib.sha256(session_id.encode()).hexdigest()[:8] if session_id else "anonymous"
+    return Actor(prefix=f"mcp-{tail}", label="MCP session", scope="write", kind="agent")
+
+
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
     warned_peers: set[str] = set()
@@ -248,11 +254,8 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 with acting_as(session_actor):
                     return await call_next(request)
 
-        # Loopback clients are trusted under the same trust model as the
-        # MCP stdio process owner: the request came from the same host.
-        # But: if the caller DID supply a token, bind it so downstream
-        # identity-based features (agent_send, agent_recv) see the real
-        # prefix instead of falling back to __local__.
+        # A keyless loopback call to /api/* is the owner (dashboard, CLI); a keyless /mcp call
+        # is an agent, reviewed like a keyless stdio session. A supplied token always wins.
         if _is_loopback_client(request) and not policy.require_auth:
             # CSRF gate: state-changing routes require the same-origin marker
             # or a JSON content-type. A cross-origin page in the browser can
@@ -269,7 +272,11 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     reason = cross_site_refusal(request.headers)
                 if reason is not None:
                     return error_response("browser_request_refused", reason, 403)
-            actor = Actor(prefix="local", label="local", scope="admin", kind="person")
+            actor = (
+                Actor(prefix="local", label="local", scope="admin", kind="person")
+                if path.startswith(_API_PREFIX)
+                else keyless_mcp_actor(request.headers.get("mcp-session-id"))
+            )
             if token is not None:
                 key = await verify(cache, token=token)
                 if key is None:

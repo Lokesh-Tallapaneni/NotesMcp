@@ -20,6 +20,21 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 
 
+def check_expected(
+    row: dict[str, Any] | None, expected: datetime | None, kind: str = "item"
+) -> None:
+    """Optimistic concurrency: refuse to overwrite a row changed since the caller read it."""
+    if expected is None or row is None:
+        return
+    current = iso_to_dt(row.get("updated_at"))
+    if current != expected:
+        raise StaleWriteError(
+            resource_id=str(row["id"]),
+            current_updated_at=current.isoformat() if current else None,
+            kind=kind,
+        )
+
+
 class WriteGate:
     """Mixed into ``WritesCollaborator``; scope and the change-log row come from its hooks."""
 
@@ -32,14 +47,7 @@ class WriteGate:
 
     @staticmethod
     def _check_expected(row: dict[str, Any], expected: datetime | None) -> None:
-        """Optimistic concurrency: refuse to overwrite an item changed since the caller read it."""
-        if expected is None:
-            return
-        current = iso_to_dt(row.get("updated_at"))
-        if current != expected:
-            raise StaleWriteError(
-                item_id=str(row["id"]), current_updated_at=current.isoformat() if current else None
-            )
+        check_expected(row, expected)
 
     async def _require_item(self, item_id: str) -> dict[str, Any]:
         row = await self._cache.get_item_row(item_id)

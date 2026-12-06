@@ -55,6 +55,11 @@ from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
 from notesmcp.services.pagination import clip_limit
+from notesmcp.web.api._responses import (
+    answer_created,
+    create_once,
+    request_idempotency_key,
+)
 from notesmcp.web.deps import (
     get_aggregator,
     get_cache_and_wake,
@@ -129,30 +134,47 @@ async def agent_register(
     mcp_description=(
         "Send a message to another registered agent. to_prefix is its prefix from "
         "`agent_list_agents`; reply_to threads onto a prior message. Body is text up to "
-        "64 KiB; messages persist. An unknown, revoked or expired recipient is not_found."
+        "64 KiB; messages persist. An unknown, revoked or expired recipient is not_found. "
+        "idempotency_key stops a retry sending twice."
     ),
 )
 async def agent_send(
     request: Request,
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     to_prefix: Annotated[str, Body(embed=True)],
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(embed=True)] = None,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentMessageResponse:
     """Send a message to another agent."""
     require_text(to_prefix, "to_prefix")
     require_text(body, "body")
     optional_text(reply_to, "reply_to")
     cache, wake = get_cache_and_wake(request)
-    msg = await msg_send(
-        cache,
-        wake,
-        from_prefix=get_identity(request),
-        to_prefix=to_prefix,
-        body=body,
-        reply_to=reply_to,
-        publish_event=get_event_publisher(request),
+
+    async def send() -> AgentMessageResponse:
+        msg = await msg_send(
+            cache,
+            wake,
+            from_prefix=get_identity(request),
+            to_prefix=to_prefix,
+            body=body,
+            reply_to=reply_to,
+            publish_event=get_event_publisher(request),
+        )
+        return AgentMessageResponse(**asdict(msg))
+
+    sent = await create_once(
+        agg,
+        AgentMessageResponse,
+        kind="agent_message",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={"to_prefix": to_prefix, "body": body, "reply_to": reply_to},
+        create=send,
+        id_of=lambda m: m.id,
     )
-    return AgentMessageResponse(**asdict(msg))
+    answer_created()
+    return sent
 
 
 @router.get(
@@ -184,12 +206,15 @@ async def agent_whoami(request: Request) -> AgentWhoamiResponse:
     expose_as_mcp_tool=True,
     mcp_description=(
         "Send one message to every other registered agent. Recipients whose unacked queue is "
-        "full are skipped and listed in `skipped` with the reason."
+        "full are skipped and listed in `skipped` with the reason. idempotency_key stops a "
+        "retry sending twice."
     ),
 )
 async def agent_broadcast(
     request: Request,
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     body: Annotated[str, Body(embed=True)],
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentBroadcastResponse:
     """Fan one message out to every peer."""
     require_scope("write")  # also when there is no peer to send to
@@ -197,25 +222,37 @@ async def agent_broadcast(
         raise ValidationError(field="body", reason="message body must be non-empty")
     cache, wake = get_cache_and_wake(request)
     me = get_identity(request)
-    sent: list[str] = []
-    skipped: dict[str, str] = {}
-    for peer in await msg_list_agents(cache):
-        if peer.prefix == me:
-            continue
-        try:
-            await msg_send(
-                cache,
-                wake,
-                from_prefix=me,
-                to_prefix=peer.prefix,
-                body=body,
-                publish_event=get_event_publisher(request),
-            )
-        except ValidationError as exc:
-            skipped[peer.prefix] = str(exc)
-        else:
-            sent.append(peer.prefix)
-    return AgentBroadcastResponse(sent_to=sent, skipped=skipped)
+
+    async def fan_out() -> AgentBroadcastResponse:
+        sent: list[str] = []
+        skipped: dict[str, str] = {}
+        for peer in await msg_list_agents(cache):
+            if peer.prefix == me:
+                continue
+            try:
+                await msg_send(
+                    cache,
+                    wake,
+                    from_prefix=me,
+                    to_prefix=peer.prefix,
+                    body=body,
+                    publish_event=get_event_publisher(request),
+                )
+            except ValidationError as exc:
+                skipped[peer.prefix] = str(exc)
+            else:
+                sent.append(peer.prefix)
+        return AgentBroadcastResponse(sent_to=sent, skipped=skipped)
+
+    return await create_once(
+        agg,
+        AgentBroadcastResponse,
+        kind="agent_broadcast",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={"body": body},
+        create=fan_out,
+        id_of=lambda _: me,
+    )
 
 
 @router.post(

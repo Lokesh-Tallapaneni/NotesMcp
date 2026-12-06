@@ -98,14 +98,6 @@ class RecordErrorResponse(WireModel):
     options: list[Any]
 
 
-class RecordFindErrorResponse(WireModel):
-    """Why a page came back empty although records matched (it would have been too large)."""
-
-    code: str
-    message: str
-    hint: str
-
-
 class RecordFindResponse(WireModel):
     """A page of records; each row is the record's id plus the fields asked for."""
 
@@ -114,7 +106,6 @@ class RecordFindResponse(WireModel):
     next_cursor: str | None
     # The user's own fields, so each row stays open.
     rows: list[dict[str, Any]]
-    error: RecordFindErrorResponse | None = omit_none()
 
 
 class RecordPageTypeResponse(WireModel):

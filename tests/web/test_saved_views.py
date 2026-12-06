@@ -71,7 +71,7 @@ def test_deleting_removes_the_view_and_a_repeat_is_404(client: TestClient) -> No
     made = client.post("/api/v1/saved-views", json={"name": "Gone", "state": {}}, headers=H).json()[
         "id"
     ]
-    assert client.delete(f"/api/v1/saved-views/{made}", headers=H).status_code == 200
+    assert client.delete(f"/api/v1/saved-views/{made}", headers=H).status_code == 204
     assert _views(client) == []
     assert client.delete(f"/api/v1/saved-views/{made}", headers=H).status_code == 404
 

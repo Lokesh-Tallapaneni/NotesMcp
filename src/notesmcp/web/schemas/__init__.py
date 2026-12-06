@@ -47,7 +47,6 @@ from notesmcp.web.schemas.archive import PurgeResponse
 from notesmcp.web.schemas.attachments import AttachmentResponse, AttachmentsListResponse
 from notesmcp.web.schemas.bulk import BulkResultResponse, SkippedItemResponse
 from notesmcp.web.schemas.common import (
-    ErrorDetailsResponse,
     ErrorResponse,
     OkDetailResponse,
     OkResponse,
@@ -140,7 +139,6 @@ from notesmcp.web.schemas.records import (
     RecordFailurePayloadResponse,
     RecordFailureResponse,
     RecordFailuresResponse,
-    RecordFindErrorResponse,
     RecordFindResponse,
     RecordItemLinkResponse,
     RecordOverviewProjectResponse,
@@ -265,7 +263,6 @@ __all__ = [
     "DayEntryResponse",
     "DisconnectSourceResponse",
     "EnvOverrideResponse",
-    "ErrorDetailsResponse",
     "ErrorResponse",
     "GraphNodeResponse",
     "GraphViewResponse",
@@ -334,7 +331,6 @@ __all__ = [
     "RecordFailurePayloadResponse",
     "RecordFailureResponse",
     "RecordFailuresResponse",
-    "RecordFindErrorResponse",
     "RecordFindResponse",
     "RecordItemLinkResponse",
     "RecordOverviewProjectResponse",

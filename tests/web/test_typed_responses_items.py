@@ -89,7 +89,7 @@ def test_attachment_routes_name_their_fields(spec: dict[str, Any]) -> None:
     uploaded = response_schema(spec, "/api/v1/items/{item_id}/attachments", "post")
     assert set(fields(spec, uploaded)) == ATTACHMENT
     deleted = response_schema(spec, "/api/v1/attachments/{attachment_id}", "delete")
-    assert set(fields(spec, deleted)) == {"ok"}
+    assert set(fields(spec, deleted)) == set()
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
@@ -109,4 +109,4 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(up) == ATTACHMENT
     listed = client.get(f"/api/v1/items/{made}/attachments", headers=H).json()
     assert [a["id"] for a in listed["attachments"]] == [up["id"]]
-    assert client.delete(f"/api/v1/attachments/{up['id']}", headers=H).json() == {"ok": True}
+    assert client.delete(f"/api/v1/attachments/{up['id']}", headers=H).status_code == 204

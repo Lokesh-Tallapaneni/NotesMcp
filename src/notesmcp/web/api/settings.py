@@ -7,6 +7,7 @@ Same session + CSRF gate as the old ``/settings/*`` routes (``SettingsAuthMiddle
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -14,7 +15,7 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ConfigError, ValidationError
+from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.middleware import resolve_master_key
 from notesmcp.security.scope import KINDS, require_scope
@@ -29,6 +30,7 @@ from notesmcp.services.settings import (
     rotate_master_key,
 )
 from notesmcp.web import state as app_state
+from notesmcp.web.api._responses import answer_created, if_match, send_etag
 from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.schemas import (
     ApiKeyRowResponse,
@@ -43,7 +45,6 @@ from notesmcp.web.schemas import (
     McpSettingsResponse,
     MintedKeyResponse,
     MyNameResponse,
-    OkResponse,
     PasswordStateResponse,
     ReloginResponse,
     SaveSourceResponse,
@@ -290,9 +291,19 @@ def _store(request: Request) -> Any:
     return store
 
 
+def _security_tagged(payload: SecuritySettingsResponse) -> SecuritySettingsResponse:
+    """Send the config's version; the settings carry no updated_at, so it is a content hash."""
+    send_etag(_security_version(payload))
+    return payload
+
+
+def _security_version(payload: SecuritySettingsResponse) -> str:
+    return hashlib.sha256(payload.model_dump_json().encode()).hexdigest()[:16]
+
+
 @router.get("/security")
 async def settings_security_get(request: Request) -> SecuritySettingsResponse:
-    return _security_payload(await _store(request).snapshot())
+    return _security_tagged(_security_payload(await _store(request).snapshot()))
 
 
 @router.put("/security")
@@ -305,6 +316,13 @@ async def settings_security_put(
 ) -> SecuritySettingsResponse:
     from notesmcp.security.middleware import client_ip
 
+    expected = if_match(request)
+    if expected is not None:
+        current = _security_payload(await _store(request).snapshot())
+        if _security_version(current) != expected:
+            raise PreconditionFailedError(
+                resource_id="security", current_updated_at=None, kind="settings"
+            )
     cfg = build_security_settings(
         allowed_origins=allowed_origins,
         allowed_ips=allowed_ips,
@@ -313,7 +331,7 @@ async def settings_security_put(
         client_ip=client_ip(request, trust_proxy=trust_proxy_headers),
     )
     await _store(request).save(cfg)
-    return _security_payload(cfg)
+    return _security_tagged(_security_payload(cfg))
 
 
 # --- my name: what "assigned to me" matches on local items -------------------------------------
@@ -369,30 +387,29 @@ async def settings_keys_mint(
         raise ValidationError(field="expires_days", reason="must be at least 1")
     expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
     minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at, kind=kind)
+    answer_created()
     return MintedKeyResponse(
         prefix=minted.prefix, label=minted.label, token=minted.token, kind=kind
     )
 
 
-@router.delete("/api-keys/{prefix}")
-async def settings_keys_revoke(svc: _Agg, prefix: str) -> OkResponse:
+@router.delete("/api-keys/{prefix}", status_code=204)
+async def settings_keys_revoke(svc: _Agg, prefix: str) -> None:
     if not await key_service.revoke(svc, prefix=prefix):
         from notesmcp.core.errors import NotFoundError
 
         raise NotFoundError(f"no key with prefix {prefix!r}")
-    return OkResponse()
 
 
 # --- sessions ---------------------------------------------------------------------------------
 
 
-@router.delete("/sessions")
-async def settings_sessions_revoke(request: Request) -> OkResponse:
+@router.delete("/sessions", status_code=204)
+async def settings_sessions_revoke(request: Request) -> None:
     """Sign out every browser signed in to Settings, this one included."""
     from notesmcp.security.middleware import revoke_sessions
 
     await revoke_sessions(request)
-    return OkResponse()
 
 
 # --- sign-in password ---------------------------------------------------------------------------

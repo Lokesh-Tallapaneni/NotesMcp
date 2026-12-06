@@ -4,7 +4,7 @@ import logging
 import re
 from typing import Any
 
-from veloce import HTTPException, JSONResponse, Request, Response, Veloce, http_exception_handler
+from veloce import HTTPException, JSONResponse, Request, Response, Veloce
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
 from notesmcp.core.errors import NotesMCPError
@@ -79,6 +79,25 @@ def framework_validation_payload(exc: RequestValidationError) -> dict[str, Any]:
     )
 
 
+# The framework's own refusals, by status, under the app's codes.
+_HTTP_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "route_not_found",
+    405: "method_not_allowed",
+    413: "too_large",
+}
+
+
+def framework_error_payload(exc: HTTPException) -> dict[str, Any]:
+    """An unknown route, a wrong method or another framework refusal, in the app's error shape."""
+    detail = exc.detail
+    message = detail if isinstance(detail, str) and detail else f"HTTP {exc.status_code}"
+    details: dict[str, Any] = detail if isinstance(detail, dict) else {}
+    return _payload(_HTTP_CODES.get(exc.status_code, "http_error"), message, details)
+
+
 def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(RequestValidationError)
     async def _framework_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -93,8 +112,13 @@ def register_error_handlers(app: Veloce) -> None:
             logger.error("domain_error", extra={"code": cls.code, "details": exc.details()})
         return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
 
-    # The framework's own answers (unknown route, wrong method) keep their status and body.
-    app.exception_handler(HTTPException)(http_exception_handler)
+    @app.exception_handler(HTTPException)
+    async def _framework_error(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse(
+            framework_error_payload(exc),
+            status_code=exc.status_code,
+            headers=dict(exc.headers or {}),
+        )
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception) -> JSONResponse:

@@ -121,11 +121,10 @@ async def test_found_records_keep_their_wire_format(world: World) -> None:
     assert answer == _json(raw)
     _same_wire(RecordFindResponse, raw)
     world.agg.settings.records_max_response_chars = 20
-    capped = await record_reads.find_records(world.agg, world.project, "Job")
-    assert capped["error"]["code"] == "too_large"
-    answer = (await world.http.post(f"{API}/records/find", json=body, headers=H)).json()
-    assert answer == _json(capped)
-    _same_wire(RecordFindResponse, capped)
+    capped = await world.http.post(f"{API}/records/find", json=body, headers=H)
+    assert capped.status_code == 422
+    assert capped.json()["code"] == "page_too_large"
+    _same_wire(ErrorResponse, capped.json())
 
 
 async def test_violations_and_failures_keep_their_wire_format(world: World) -> None:
@@ -219,10 +218,10 @@ def test_remote_attachments_keep_their_wire_format(source: str, payload: dict[st
 @pytest.mark.parametrize(
     "body",
     [
-        {"code": "too_many_subscribers", "message": "sse subscriber cap reached", "max": 32},
-        {"code": "webhook_too_large", "message": "body exceeds 5 bytes", "limit": 5},
+        {"code": "too_many_subscribers", "message": "cap reached", "details": {"max": 32}},
+        {"code": "webhook_too_large", "message": "body exceeds 5 bytes", "details": {"limit": 5}},
         {"code": "webhook_secret_required", "message": "set it", "details": {"source": "github"}},
-        {"code": "azure_unconfigured", "message": "azure source not configured"},
+        {"code": "source_not_configured", "message": "azure source not configured", "details": {}},
     ],
 )
 def test_the_error_shape_covers_every_error_branch(body: dict[str, Any]) -> None:

@@ -30,21 +30,14 @@ class AttachmentsUnsupported(NotesMCPError):
     """The provider has no attachments to fetch."""
 
     code: ClassVar[str] = "attachments_unsupported"
-    status: ClassVar[int] = 404
+    status: ClassVar[int] = 501
 
 
 class AttachmentSourceUnconfigured(NotesMCPError):
     """The provider whose attachment was asked for is not configured."""
 
-    code: ClassVar[str] = "source_unconfigured"
-    status: ClassVar[int] = 503
-
-
-class AzureUnconfigured(NotesMCPError):
-    """The Azure source is not configured (the code the Azure-named alias route answers)."""
-
-    code: ClassVar[str] = "azure_unconfigured"
-    status: ClassVar[int] = 503
+    code: ClassVar[str] = "source_not_configured"
+    status: ClassVar[int] = 409
 
 
 class AttachmentFetchFailed(NotesMCPError):

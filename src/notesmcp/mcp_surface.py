@@ -79,7 +79,7 @@ def _domain_error_codes() -> dict[str, int]:
     while stack:
         cls = stack.pop()
         stack.extend(cls.__subclasses__())
-        # Security errors answer a page redirect or a bare {"error"} body, not this shape.
+        # Security errors are listed below by the codes their gates answer with.
         if not issubclass(cls, SecurityError):
             codes[cls.code] = cls.status
     return codes
@@ -89,7 +89,6 @@ def _domain_error_codes() -> dict[str, int]:
 # every domain error class, then the codes of the web guards and the API-key gate.
 ERROR_CODES: Final[dict[str, int]] = {
     **_domain_error_codes(),
-    "not_aggregator": 400,
     "rate_limited": 429,
     "csrf_blocked": 403,
     "no_api_keys": 401,

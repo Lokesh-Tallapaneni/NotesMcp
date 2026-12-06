@@ -79,7 +79,7 @@ def test_a_rejected_write_is_logged_and_can_be_dismissed(client: TestClient) -> 
     entry = log["entries"][0]
     assert entry["payload"]["values"] == {"n": -1} and entry["errors"][0]["rule"] == "minimum"
     dismiss = client.delete(f"/api/v1/record-history/failures/{entry['id']}", headers=H)
-    assert dismiss.status_code == 200
+    assert dismiss.status_code == 204
     assert _get(client, "failures", project_id=project).json()["total"] == 0
     again = client.delete(f"/api/v1/record-history/failures/{entry['id']}", headers=H)
     assert again.status_code == 404

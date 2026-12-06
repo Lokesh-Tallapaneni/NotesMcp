@@ -187,8 +187,7 @@ def _origin_allowed(origin: str | None, allowed: tuple[str, ...]) -> bool:
 
 
 def forbidden_response(exc: Forbidden) -> Response:
-    # "error" is the key this body used to have; kept for clients that read it.
-    return error_response("forbidden", exc.reason, 403, extra={"error": exc.reason})
+    return error_response("forbidden", exc.reason, 403)
 
 
 def session_expired_response(exc: SessionExpired) -> Response:

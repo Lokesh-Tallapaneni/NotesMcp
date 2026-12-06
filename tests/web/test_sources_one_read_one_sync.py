@@ -79,7 +79,7 @@ def test_a_bad_detail_is_a_422(client: TestClient, params: dict[str, str]) -> No
 
 def test_an_unknown_source_is_refused(client: TestClient) -> None:
     r = client.get("/api/v1/sources", params={"detail": "status", "name": "nosuch"}, headers=H)
-    assert r.status_code == 400 and r.json()["code"] == "source_not_configured", r.text[:160]
+    assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
 
 def test_one_route_syncs_everything_or_one_source(client: TestClient) -> None:
@@ -92,7 +92,7 @@ def test_one_route_syncs_everything_or_one_source(client: TestClient) -> None:
 
 def test_syncing_an_unknown_source_is_refused(client: TestClient) -> None:
     r = client.post("/api/v1/sources/sync", json={"source": "nosuch"}, headers=H)
-    assert r.status_code == 400 and r.json()["code"] == "source_not_configured", r.text[:160]
+    assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
 
 def _client_with_stuck_source() -> TestClient:

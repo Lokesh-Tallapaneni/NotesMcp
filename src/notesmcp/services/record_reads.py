@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, RecordValidationError
+from notesmcp.core.errors import NotFoundError, PageTooLargeError, RecordValidationError
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services.record_types import TypeHandle, require_type
 
@@ -302,21 +302,6 @@ def _text(response: Mapping[str, Any]) -> str:
     return json.dumps(response, separators=(",", ":"), ensure_ascii=False)
 
 
-def _too_large(total: int, cap: int) -> dict[str, Any]:
-    hint = "add a filter, lower the limit, or select fewer fields to read a smaller page"
-    return {
-        "total": total,
-        "truncated": True,
-        "next_cursor": None,
-        "rows": [],
-        "error": {
-            "code": "too_large",
-            "message": f"the response would be over {cap} characters",
-            "hint": hint,
-        },
-    }
-
-
 async def _one(
     reader: _Reader, handle: TypeHandle, record_id: str, include: Sequence[str]
 ) -> dict[str, Any]:
@@ -392,5 +377,5 @@ async def find_records(
     cap = agg.settings.records_max_response_chars
     # A record read by id is already bounded by the record size limit, so only pages are capped.
     if record_id is None and len(_text(response)) > cap:
-        return _too_large(int(response["total"]), cap)
+        raise PageTooLargeError(total=int(response["total"]), cap=cap)
     return response

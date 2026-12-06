@@ -6,13 +6,13 @@ import json
 import logging
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends, Request, Response, after_this_request
+from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
-from notesmcp.core.errors import PreconditionFailedError, StaleWriteError, ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
+from notesmcp.core.paths import item_url
 from notesmcp.security.scope import require_scope
 from notesmcp.services.catalog import item_can
 from notesmcp.services.changes import latest_changes
@@ -20,6 +20,14 @@ from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_view
 from notesmcp.services.pagination import clip_limit
+from notesmcp.web.api._responses import (
+    answer_created,
+    create_once,
+    expected_version,
+    request_idempotency_key,
+    send_etag,
+    version_checked,
+)
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
     CommentResponse,
@@ -50,25 +58,7 @@ async def _written(
 
 
 def _send_etag(row: ItemResponse) -> None:
-    """Answer with ``ETag: "<updated_at>"``, the value If-Match (or expected_updated_at) takes."""
-    tag = f'"{row.model_dump(mode="json")["updated_at"]}"'
-
-    def _set(response: Response) -> Response:
-        response.headers["ETag"] = tag
-        return response
-
-    after_this_request(_set)
-
-
-def _if_match(request: Request) -> str | None:
-    """The updated_at an ``If-Match`` header names; None when absent or ``*``."""
-    header = request.headers.get("if-match")
-    if header is None or header.strip() == "*":
-        return None
-    value = header.strip().removeprefix("W/")
-    if len(value) < 2 or value[0] != '"' or value[-1] != '"' or "," in value:
-        raise ValidationError(field="If-Match", reason="one quoted ETag read from this item")
-    return value[1:-1]
+    send_etag(row.model_dump(mode="json")["updated_at"])
 
 
 _EXPECTED_HELP = (
@@ -206,6 +196,7 @@ async def get_item_relationships(
     ),
 )
 async def add_item(
+    request: Request,
     svc: Annotated[WriteService, Depends(get_service)],
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
@@ -225,9 +216,10 @@ async def add_item(
         tags=list(tags or ()),
         is_task=is_task,
         due_at=due_at,
-        idempotency_key=idempotency_key,
+        idempotency_key=request_idempotency_key(request, idempotency_key),
         priority=priority,
     )
+    answer_created(item_url(str(item.id)))
     return await _written(svc, item, body)
 
 
@@ -236,17 +228,34 @@ async def add_item(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Copy an item into a new local item: title plus title_suffix, body, tags, project and "
-        "task flag; not done state, due, snooze, dependencies or links."
+        "task flag; not done state, due, snooze, dependencies or links. idempotency_key makes "
+        "a retry return the first copy."
     ),
 )
 async def duplicate(
+    request: Request,
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     title_suffix: Annotated[str, Body(" (copy)", embed=True)] = " (copy)",
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Clone the given item's editable fields into a new local item."""
-    copy = await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix)
-    [row] = await serialize_rows(svc, [copy])
+
+    async def copy() -> ItemResponse:
+        made = await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix)
+        [row] = await serialize_rows(svc, [made])
+        return row
+
+    row = await create_once(
+        svc,
+        ItemResponse,
+        kind="duplicate",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={"item_id": item_id, "title_suffix": title_suffix},
+        create=copy,
+        id_of=lambda r: r.id,
+    )
+    answer_created(item_url(row.id))
     return row
 
 
@@ -328,15 +337,9 @@ async def update_item(
     delegates to the existing service method, so there is no duplicated business logic.
     """
     require_scope("write")  # an edit that names no field would otherwise reach no guarded call
-    if_match = _if_match(request)
-    if if_match is not None:
-        if expected_updated_at and expected_updated_at != if_match:
-            raise ValidationError(
-                field="expected_updated_at", reason="differs from the If-Match header"
-            )
-        expected_updated_at = if_match
+    expected_updated_at, from_header = expected_version(request, expected_updated_at)
     notes: list[str] = []
-    try:
+    async with version_checked(from_header):
         item = await update_item_fields(
             svc,
             item_id,
@@ -366,12 +369,6 @@ async def update_item(
             remove_labels=remove_labels,
             warnings=notes,
         )
-    except StaleWriteError as stale:
-        if if_match is None:
-            raise
-        raise PreconditionFailedError(
-            item_id=stale.item_id, current_updated_at=stale.current_updated_at
-        ) from stale
     written = await _written(svc, item, body, notes)
     _send_etag(written)
     return written

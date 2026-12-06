@@ -13,13 +13,9 @@ def error_response(
     status: int,
     *,
     details: dict[str, Any] | None = None,
-    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
-    """The one error body the gates answer with: ``{code, message, details}``.
-
-    ``extra`` adds top-level keys an older client may still read.
-    """
-    body = {"code": code, "message": message, "details": details or {}, **(extra or {})}
+    """The one error body the gates answer with: ``{code, message, details}``."""
+    body = {"code": code, "message": message, "details": details or {}}
     return JSONResponse(body, status_code=status)
 
 

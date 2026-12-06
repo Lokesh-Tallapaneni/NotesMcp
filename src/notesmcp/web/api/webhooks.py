@@ -39,9 +39,8 @@ async def webhook_receiver(
             agg, source, headers=dict(request.headers.items()), body=body
         )
     except service.WebhookRefused as refused:
-        # Providers read this body; it keeps its top-level keys rather than ``details``.
         return JSONResponse(
-            {"code": refused.code, "message": str(refused), **refused.extra},
+            {"code": refused.code, "message": str(refused), "details": refused.extra},
             status_code=refused.status,
         )
     if outcome.replay:

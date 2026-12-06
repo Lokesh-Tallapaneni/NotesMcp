@@ -5,14 +5,18 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core import limits
 from notesmcp.core.errors import (
     ConflictError,
     NotFoundError,
     RecordValidationError,
+    StaleWriteError,
+    ValidationError,
 )
 from notesmcp.core.models import LinkType
 from notesmcp.core.record_model import validate_record
@@ -172,11 +176,17 @@ async def _write_locked(
     record_id: str | None,
     upsert: bool,
     author: str,
+    expected_updated_at: datetime | None = None,
 ) -> WriteResult:
     handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _encode(values, "values")
     existing = await _locate(agg, handle, project_id, values, record_id, upsert)
+    if expected_updated_at is not None and existing is None:
+        raise ValidationError(
+            field="expected_updated_at", reason="applies only to a record that already exists"
+        )
+    check_expected(existing, expected_updated_at, "record")
     if upsert and record_id is None and existing is not None:
         # The key matched, so the stored spelling stays; only an update by id renames a key.
         values = {k: v for k, v in values.items() if k not in definition.key_fields}
@@ -215,10 +225,13 @@ async def _write_once(
     record_id: str | None,
     upsert: bool,
     author: str,
+    expected_updated_at: datetime | None = None,
 ) -> WriteResult:
     """One write, read-check-store inside a single transaction so concurrent writes serialize."""
     async with agg.cache.transaction():
-        return await _write_locked(agg, project_id, type_name, values, record_id, upsert, author)
+        return await _write_locked(
+            agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
+        )
 
 
 async def write_record(
@@ -230,17 +243,27 @@ async def write_record(
     record_id: str | None = None,
     upsert: bool = False,
     author: str,
+    expected_updated_at: datetime | None = None,
 ) -> WriteResult:
-    """Create, update (by id) or upsert (by unique key) one record; ``values`` is a patch."""
+    """Create, update (by id) or upsert (by unique key) one record; ``values`` is a patch.
+
+    ``expected_updated_at`` refuses the write with a stale-write 409 if the record changed since.
+    """
     await require_project(agg, project_id)
     try:
         try:
-            return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
+            return await _write_once(
+                agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
+            )
+        except StaleWriteError:
+            raise
         except ConflictError:
             if not upsert or record_id is not None:
                 raise
         # Another call took the key between our lookup and insert: join the record it made.
-        return await _write_once(agg, project_id, type_name, values, record_id, upsert, author)
+        return await _write_once(
+            agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
+        )
     except RecordValidationError as exc:
         await record_history.log_failure(
             agg,

@@ -5,13 +5,19 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import quote
 
-from veloce import APIRouter, Body, Depends, Response
+from veloce import APIRouter, Body, Depends, Request, Response
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.paths import attachment_file_url
 from notesmcp.security.scope import current_actor
 from notesmcp.services import attachments as service
+from notesmcp.web.api._responses import (
+    answer_created,
+    create_once,
+    request_idempotency_key,
+)
 from notesmcp.web.deps import get_aggregator, needs_scope
-from notesmcp.web.schemas import AttachmentResponse, AttachmentsListResponse, OkResponse
+from notesmcp.web.schemas import AttachmentResponse, AttachmentsListResponse
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
 items_router = APIRouter(prefix="/items", tags=["attachments"])
@@ -29,21 +35,37 @@ async def list_item_attachments(agg: _Agg, item_id: str) -> AttachmentsListRespo
 
 @items_router.post("/{item_id}/attachments", dependencies=[needs_scope("write")])
 async def upload_attachment(
+    request: Request,
     agg: _Agg,
     item_id: str,
     file_name: Annotated[str, Body(embed=True)],
     content_base64: Annotated[str, Body(embed=True)],
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AttachmentResponse:
-    """Attach a file (base64 in JSON, up to 5 MiB) to an item."""
+    """Attach a file (base64 in JSON, up to 5 MiB) to an item; a repeated key stores it once."""
     actor = current_actor()
-    stored = await service.store(
+
+    async def store() -> AttachmentResponse:
+        stored = await service.store(
+            agg,
+            item_id,
+            file_name=file_name,
+            content_base64=content_base64,
+            added_by=actor.label if actor else "you",
+        )
+        return AttachmentResponse(**stored)
+
+    made = await create_once(
         agg,
-        item_id,
-        file_name=file_name,
-        content_base64=content_base64,
-        added_by=actor.label if actor else "you",
+        AttachmentResponse,
+        kind="attachment",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={"item_id": item_id, "file_name": file_name, "content": content_base64},
+        create=store,
+        id_of=lambda a: a.id,
     )
-    return AttachmentResponse(**stored)
+    answer_created(attachment_file_url(made.id))
+    return made
 
 
 @router.get("/{attachment_id}/file")
@@ -65,11 +87,10 @@ async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
     )
 
 
-@router.delete("/{attachment_id}", dependencies=[needs_scope("write")])
-async def delete_attachment(agg: _Agg, attachment_id: str) -> OkResponse:
+@router.delete("/{attachment_id}", dependencies=[needs_scope("write")], status_code=204)
+async def delete_attachment(agg: _Agg, attachment_id: str) -> None:
     """Remove an attachment and its stored file."""
     await service.remove(agg, attachment_id)
-    return OkResponse()
 
 
 __all__ = ["router"]

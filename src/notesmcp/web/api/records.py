@@ -8,15 +8,23 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import RecordValidationError, ValidationError
+from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
 from notesmcp.security.scope import current_actor, require_scope
 from notesmcp.services import record_pages, record_reads, records
 from notesmcp.services import record_types as type_service
+from notesmcp.services.item_updates import parse_expected
+from notesmcp.web.api._responses import (
+    answer_created,
+    expected_version,
+    send_etag,
+    version_checked,
+)
 from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.schemas import (
     OkResponse,
@@ -196,22 +204,37 @@ async def find_records(
         "Create or change one record. values is a patch: a null clears a field. Pass record_id "
         "to update by id, or upsert=true to create-or-update on the type's unique key (no "
         "duplicates). Returns {record, created, violations}; a rule break comes back as a "
-        "422 listing every error with path, rule, expected, received and options."
+        "422 listing every error with path, rule, expected, received and options. "
+        "expected_updated_at (the record's updated_at you read) makes a change made since a 409."
     ),
 )
 async def write_record(
+    request: Request,
     agg: _Agg,
     project_id: Annotated[str, Body(embed=True)],
     type_name: Annotated[str, Body(embed=True)],
     values: Annotated[dict[str, Any], Body(embed=True)],
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     upsert: Annotated[bool, Body(False, embed=True)] = False,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> RecordWriteResponse:
     """Write a record."""
     require_scope("write")  # before validation, so a read key learns nothing about the input
-    result = await records.write_record(
-        agg, project_id, type_name, values, record_id=record_id, upsert=upsert, author=_author()
-    )
+    expected_text, from_header = expected_version(request, expected_updated_at)
+    async with version_checked(from_header):
+        result = await records.write_record(
+            agg,
+            project_id,
+            type_name,
+            values,
+            record_id=record_id,
+            upsert=upsert,
+            author=_author(),
+            expected_updated_at=parse_expected(expected_text),
+        )
+    if result.created:
+        answer_created(record_url(str(result.record["id"])))
+    send_etag(str(result.record["updated_at"]))
     return RecordWriteResponse(
         record=record_reads.record_view(result.record),
         created=result.created,
@@ -222,7 +245,9 @@ async def write_record(
 @router.get("/{record_id}")
 async def record_page(agg: _Agg, record_id: str) -> RecordPageResponse:
     """One record with its type, resolved references, what points at it, links and violations."""
-    return RecordPageResponse(**await record_pages.record_page(agg, record_id))
+    page = await record_pages.record_page(agg, record_id)
+    send_etag(str(page["record"]["updated_at"]))
+    return RecordPageResponse(**page)
 
 
 @router.post(

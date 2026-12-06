@@ -122,7 +122,7 @@ def test_status_and_labels_on_a_local_item_are_refused_and_nothing_is_saved(
 ) -> None:
     client, world = world_client
     r = _patch(client, "L1", title="renamed", add_labels=["bug"])
-    assert r.status_code == 400 and r.json()["code"] == "read_only"
+    assert r.status_code == 409 and r.json()["code"] == "read_only"
     row = asyncio.run(world.cache.get_item_row("L1"))
     assert row is not None and row["title"] == "local item"
 
@@ -181,7 +181,7 @@ def test_a_provider_failure_after_saved_fields_is_a_warning_naming_the_field() -
 def test_a_provider_failure_with_nothing_saved_still_raises() -> None:
     client, _world = _client(supports=set())
     r = _patch(client, "R1", status="completed")
-    assert r.status_code == 400 and r.json()["code"] == "read_only"
+    assert r.status_code == 409 and r.json()["code"] == "read_only"
 
 
 def test_a_failure_after_a_local_field_saved_keeps_it_and_warns() -> None:

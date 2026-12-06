@@ -107,7 +107,7 @@ async def api_events(
             {
                 "code": "too_many_subscribers",
                 "message": "sse subscriber cap reached",
-                "max": MAX_SSE_SUBSCRIBERS,
+                "details": {"max": MAX_SSE_SUBSCRIBERS},
             },
             status_code=503,
             headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},

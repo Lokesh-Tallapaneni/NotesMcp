@@ -18,7 +18,6 @@ SERVICE_EXCEPTIONS = frozenset(
         "notesmcp.services.settings.PasswordRefused",
         "notesmcp.services.settings.RotationRefused",
         "notesmcp.services.sources.InvalidAttachmentId",
-        "notesmcp.services.sources.AzureUnconfigured",
         "notesmcp.services.sources.AttachmentFetchFailed",
         "notesmcp.services.webhooks.WebhookRefused",
     }

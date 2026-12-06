@@ -14,7 +14,6 @@ from notesmcp.core import limits
 from notesmcp.services import record_history
 from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.schemas import (
-    OkResponse,
     RecordFailuresResponse,
     RecordVersionsResponse,
     RecordViolationsResponse,
@@ -64,11 +63,10 @@ async def record_failures(
     return RecordFailuresResponse(**found)
 
 
-@router.delete("/failures/{failure_id}", dependencies=[needs_scope("write")])
-async def dismiss_record_failure(agg: _Agg, failure_id: str) -> OkResponse:
+@router.delete("/failures/{failure_id}", dependencies=[needs_scope("write")], status_code=204)
+async def dismiss_record_failure(agg: _Agg, failure_id: str) -> None:
     """Remove one entry from the failure log."""
     await record_history.dismiss_failure(agg, failure_id)
-    return OkResponse()
 
 
 __all__ = ["router"]

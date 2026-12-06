@@ -144,7 +144,7 @@ def test_delete_removes_the_row_and_the_stored_file(
 ) -> None:
     item = _item(client)
     att = _upload(client, item, "a.png", PNG).json()
-    assert client.delete(f"/api/v1/attachments/{att['id']}", headers=HEADERS).status_code == 200
+    assert client.delete(f"/api/v1/attachments/{att['id']}", headers=HEADERS).status_code == 204
     assert client.get(f"/api/v1/items/{item}/attachments").json()["attachments"] == []
     assert list(_attachments_in_tmp.iterdir()) == []
     assert client.get(att["url"], headers=HEADERS).status_code == 404

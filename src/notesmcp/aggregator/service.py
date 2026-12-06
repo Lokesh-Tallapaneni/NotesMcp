@@ -360,6 +360,7 @@ class AggregatorService:
     update_item = Delegate("_writes", WritesCollaborator.update_item)
 
     duplicate_item = Delegate("_writes", WritesCollaborator.duplicate_item)
+    run_once = Delegate("_writes", WritesCollaborator.run_once)
 
     set_body = Delegate("_writes", WritesCollaborator.set_body)
     wikilink_warnings = Delegate("_writes", WritesCollaborator.wikilink_warnings)

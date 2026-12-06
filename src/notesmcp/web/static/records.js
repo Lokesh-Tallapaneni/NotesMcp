@@ -130,8 +130,12 @@
       tab.rows = reset ? r.rows : tab.rows.concat(r.rows);
       tab.next = r.next_cursor;
       tab.total = r.total;
-      paintTable(r.error);
-    }).catch(function (e) { if (mine === tab.seq) fail(e); });
+      paintTable(null);
+    }).catch(function (e) {
+      if (mine !== tab.seq) return;
+      if (e.code === "page_too_large") { tab.rows = []; tab.next = null; tab.total = e.details.total; paintTable(e.details.reason); return; }
+      fail(e);
+    });
   }
 
   function paintTable(tooBig) {
@@ -139,7 +143,7 @@
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
     var panel = $("rec-violations-panel") ? $("rec-violations-panel").outerHTML : "";
     var note = def.violations ? '<div class="u-pad-16"><button type="button" class="btn quiet" id="rec-violations">' + plural(def.violations, "record") + " break this type</button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
-    if (tooBig) { body.innerHTML = note + '<div class="empty">' + esc(tooBig.message) + " " + esc(tooBig.hint) + "</div>"; return; }
+    if (tooBig) { body.innerHTML = note + '<div class="empty">' + esc(tooBig) + "</div>"; return; }
     if (!tab.rows.length) {
       body.innerHTML = note + '<div class="empty">' + (tab.q ? "Nothing matches “" + esc(tab.q) + "”." : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
       return;

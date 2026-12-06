@@ -122,7 +122,7 @@
     }
   },
   "notesmcp.core.errors.NotConfiguredError": {
-    "status": 400,
+    "status": 409,
     "body": {
       "code": "source_not_configured",
       "message": "source 'notion' has no credentials configured",
@@ -137,6 +137,19 @@
       "code": "not_found",
       "message": "gone",
       "details": {}
+    }
+  },
+  "notesmcp.core.errors.PageTooLargeError": {
+    "status": 422,
+    "body": {
+      "code": "page_too_large",
+      "message": "limit: the page would be over 100 characters; add a filter, lower the limit, or select fewer fields",
+      "details": {
+        "field": "limit",
+        "reason": "the page would be over 100 characters; add a filter, lower the limit, or select fewer fields",
+        "total": 5,
+        "cap": 100
+      }
     }
   },
   "notesmcp.core.errors.PreconditionFailedError": {
@@ -163,7 +176,7 @@
     }
   },
   "notesmcp.core.errors.ReadOnlyError": {
-    "status": 400,
+    "status": 409,
     "body": {
       "code": "read_only",
       "message": "item i1 belongs to source='github' and cannot be changed here",
@@ -236,8 +249,7 @@
     "body": {
       "code": "forbidden",
       "message": "origin",
-      "details": {},
-      "error": "origin"
+      "details": {}
     }
   },
   "notesmcp.security.errors.SecurityError": {
@@ -302,26 +314,18 @@
     }
   },
   "notesmcp.services.sources.AttachmentSourceUnconfigured": {
-    "status": 503,
+    "status": 409,
     "body": {
-      "code": "source_unconfigured",
+      "code": "source_not_configured",
       "message": "notion source not configured",
       "details": {}
     }
   },
   "notesmcp.services.sources.AttachmentsUnsupported": {
-    "status": 404,
+    "status": 501,
     "body": {
       "code": "attachments_unsupported",
       "message": "local has no attachments to fetch",
-      "details": {}
-    }
-  },
-  "notesmcp.services.sources.AzureUnconfigured": {
-    "status": 503,
-    "body": {
-      "code": "azure_unconfigured",
-      "message": "azure source not configured",
       "details": {}
     }
   },
@@ -346,7 +350,9 @@
     "body": {
       "code": "webhook_secret_required",
       "message": "set it",
-      "details": {}
+      "details": {
+        "source": "github"
+      }
     }
   },
   "notesmcp.services.webhooks.WebhookSourceUnconfigured": {
@@ -362,7 +368,9 @@
     "body": {
       "code": "webhook_too_large",
       "message": "body exceeds 5 bytes",
-      "details": {}
+      "details": {
+        "limit": 5
+      }
     }
   }
 }

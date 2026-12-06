@@ -13,12 +13,10 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _failed_field(payload: dict[str, object]) -> str:
-    """The field a 422 names: our envelope, or the framework's `detail[].loc`."""
-    details = payload.get("details")
-    if isinstance(details, dict):
-        return str(details["field"])
-    loc = payload["detail"][0]["loc"]  # type: ignore[index]
-    return str(loc[-1])
+    """The field a 422 names in ``details.field``."""
+    details = payload["details"]
+    assert isinstance(details, dict), payload
+    return str(details["field"])
 
 
 @pytest.mark.parametrize(

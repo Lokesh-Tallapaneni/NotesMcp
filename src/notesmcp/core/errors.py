@@ -64,24 +64,36 @@ class AlreadyReviewedError(ConflictError):
 
 
 class StaleWriteError(ConflictError):
-    """The item changed since the caller read it (``expected_updated_at`` no longer matches)."""
+    """The resource changed since the caller read it (``expected_updated_at`` no longer matches).
+
+    ``kind`` names the resource (item, project, record); ``details`` carries ``<kind>_id``.
+    """
 
     code: ClassVar[str] = "stale_write"
 
-    def __init__(self, *, item_id: str, current_updated_at: str | None) -> None:
-        self.item_id = item_id
+    def __init__(
+        self, *, resource_id: str, current_updated_at: str | None, kind: str = "item"
+    ) -> None:
+        self.resource_id = resource_id
+        self.kind = kind
         self.current_updated_at = current_updated_at
         super().__init__(
-            f"item {item_id} changed since you read it "
+            f"{kind} {resource_id} changed since you read it "
             f"(updated_at is {current_updated_at or 'unknown'}); re-read and retry"
         )
 
     def details(self) -> dict[str, Any]:
-        return {"item_id": self.item_id, "current_updated_at": self.current_updated_at}
+        return {f"{self.kind}_id": self.resource_id, "current_updated_at": self.current_updated_at}
+
+    def as_precondition(self) -> "PreconditionFailedError":
+        """The same refusal for a caller that sent ``If-Match`` (a 412, not a 409)."""
+        return PreconditionFailedError(
+            resource_id=self.resource_id, current_updated_at=self.current_updated_at, kind=self.kind
+        )
 
 
 class PreconditionFailedError(StaleWriteError):
-    """The ``If-Match`` ETag the caller sent no longer matches the item."""
+    """The ``If-Match`` ETag the caller sent no longer matches the resource."""
 
     code: ClassVar[str] = "precondition_failed"
     status: ClassVar[int] = 412
@@ -100,6 +112,24 @@ class ValidationError(NotesMCPError):
 
     def details(self) -> dict[str, Any]:
         return {"field": self.field, "reason": self.reason}
+
+
+class PageTooLargeError(ValidationError):
+    """A page of results would exceed the response size cap; a smaller page would not."""
+
+    code: ClassVar[str] = "page_too_large"
+
+    def __init__(self, *, total: int, cap: int) -> None:
+        self.total = total
+        self.cap = cap
+        super().__init__(
+            field="limit",
+            reason=f"the page would be over {cap} characters; add a filter, lower the limit, "
+            "or select fewer fields",
+        )
+
+    def details(self) -> dict[str, Any]:
+        return {**super().details(), "total": self.total, "cap": self.cap}
 
 
 class RecordValidationError(ValidationError):
@@ -214,11 +244,11 @@ class ReadOnlyError(NotesMCPError):
 
     Which remote writes a provider takes comes from its registry capabilities. The MCP exception
     handler maps this to ``{code: 'read_only', message: ...}`` in tool
-    responses, and the web error handler maps it to 400.
+    responses; over HTTP it is a 409 (the item's state refuses the write).
     """
 
     code: ClassVar[str] = "read_only"
-    status: ClassVar[int] = 400
+    status: ClassVar[int] = 409
 
     def __init__(self, *, source: str, item_id: str, message: str | None = None) -> None:
         self.source = source
@@ -304,7 +334,7 @@ class NotConfiguredError(NotesMCPError):
     """Operation attempted on a source whose required credentials are not set."""
 
     code: ClassVar[str] = "source_not_configured"
-    status: ClassVar[int] = 400
+    status: ClassVar[int] = 409
 
     def __init__(self, source: str) -> None:
         super().__init__(f"source {source!r} has no credentials configured")
@@ -329,6 +359,7 @@ __all__ = [
     "NotConfiguredError",
     "NotFoundError",
     "NotesMCPError",
+    "PageTooLargeError",
     "PreconditionFailedError",
     "RateLimitFloorReached",
     "ReadOnlyError",

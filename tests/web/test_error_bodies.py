@@ -71,12 +71,13 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.core.errors.RecordValidationError": lambda: e.RecordValidationError(
             [{"path": "a", "rule": "type", "expected": "int", "received": "x", "options": []}]
         ),
+        "notesmcp.core.errors.PageTooLargeError": lambda: e.PageTooLargeError(total=5, cap=100),
         "notesmcp.core.errors.PreconditionFailedError": lambda: e.PreconditionFailedError(
-            item_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
+            resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),
         "notesmcp.core.errors.ReviewNotAllowedError": lambda: e.ReviewNotAllowedError("own change"),
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
-            item_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
+            resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),
         "notesmcp.core.errors.ValidationError": lambda: e.ValidationError(
             field="due", reason="bad"
@@ -105,9 +106,6 @@ def _service_instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.services.sources.InvalidAttachmentId": lambda: sources.InvalidAttachmentId(
             "expected a UUID"
         ),
-        "notesmcp.services.sources.AzureUnconfigured": lambda: sources.AzureUnconfigured(
-            "azure source not configured"
-        ),
         "notesmcp.services.sources.AttachmentFetchFailed": lambda: sources.AttachmentFetchFailed(
             "upstream fetch failed"
         ),
@@ -125,7 +123,7 @@ def _service_instances() -> dict[str, Callable[[], BaseException]]:
             webhooks.WebhookSourceUnconfigured("source 'github' unconfigured")
         ),
         "notesmcp.services.webhooks.WebhookSecretRequired": lambda: webhooks.WebhookSecretRequired(
-            "set it", {"details": {"source": "github"}}
+            "set it", {"source": "github"}
         ),
     }
 

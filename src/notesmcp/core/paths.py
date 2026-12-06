@@ -8,6 +8,16 @@ from urllib.parse import quote
 API_PREFIX: Final[str] = "/api/v1"
 
 
+def item_url(item_id: str) -> str:
+    """Where one item is read (the ``Location`` of a create)."""
+    return f"{API_PREFIX}/items/{quote(item_id, safe='')}"
+
+
+def record_url(record_id: str) -> str:
+    """Where one record is read."""
+    return f"{API_PREFIX}/records/{quote(record_id, safe='')}"
+
+
 def attachment_file_url(attachment_id: str) -> str:
     """Where an attachment's bytes are served."""
     return f"{API_PREFIX}/attachments/{attachment_id}/file"
@@ -18,4 +28,4 @@ def media_proxy_url(source: str) -> str:
     return f"{API_PREFIX}/media?url=" + quote(source, safe="")
 
 
-__all__ = ["API_PREFIX", "attachment_file_url", "media_proxy_url"]
+__all__ = ["API_PREFIX", "attachment_file_url", "item_url", "media_proxy_url", "record_url"]

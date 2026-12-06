@@ -13,9 +13,13 @@ def resolve(spec: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def response_schema(spec: dict[str, Any], path: str, method: str) -> dict[str, Any]:
-    """The JSON schema a route promises for its 200 answer (resolved), or an empty dict."""
-    op = spec["paths"][path][method]
-    content = op["responses"]["200"].get("content", {}).get("application/json", {})
+    """The JSON schema a route promises for its success answer (resolved), or an empty dict.
+
+    A delete answers 204 with no body, so its schema is empty.
+    """
+    responses = spec["paths"][path][method]["responses"]
+    success = next((responses[code] for code in ("200", "201", "204") if code in responses), {})
+    content = success.get("content", {}).get("application/json", {})
     return resolve(spec, content.get("schema", {}))
 
 

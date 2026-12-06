@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from notesmcp.web.schemas._base import WireModel, omit_none
+from typing import Any
+
+from pydantic import Field
+
+from notesmcp.web.schemas._base import WireModel
 
 
 class OkResponse(WireModel):
@@ -11,24 +15,12 @@ class OkResponse(WireModel):
     ok: bool = True
 
 
-class ErrorDetailsResponse(WireModel):
-    """Which source a refused webhook delivery was for."""
-
-    source: str
-
-
 class ErrorResponse(WireModel):
-    """Wire shape for a route-level error branch (``{code, message}``).
-
-    The optional fields appear only where the caller can act on them: ``limit`` on the webhook
-    413, ``max`` on the SSE cap 503, ``details`` on webhook-secret-required.
-    """
+    """Every error body: ``{code, message, details}``; ``details`` is ``{}`` when empty."""
 
     code: str
     message: str
-    limit: int | None = omit_none()
-    max: int | None = omit_none()
-    details: ErrorDetailsResponse | None = omit_none()
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 class OkDetailResponse(WireModel):

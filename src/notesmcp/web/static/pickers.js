@@ -142,8 +142,13 @@
             if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
             NM.server.dates.parse(text).then(function (r) {
               if (mine !== seq) return;
-              typed = r.ok ? r : null;
-              box.querySelector("#dp-preview").innerHTML = r.ok ? NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>" : '<span class="due-over">' + NM.esc(r.reason) + "</span>";
+              typed = r;
+              box.querySelector("#dp-preview").innerHTML = NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>";
+            }, function (e) {
+              if (mine !== seq) return;
+              typed = null;
+              var reason = (e.details && e.details.reason) || e.message;
+              box.querySelector("#dp-preview").innerHTML = '<span class="due-over">' + NM.esc(reason) + "</span>";
             });
           }, 200);
         });

@@ -97,7 +97,7 @@ async def test_write_record_tool_refuses_a_read_only_key() -> None:
     assert found["total"] == 0
 
 
-async def test_find_records_cap_error_has_the_normal_shape_over_mcp() -> None:
+async def test_find_records_cap_is_a_tool_error_over_mcp() -> None:
     svc, server, project = await _setup()
     for index in range(3):
         await mcp_call(
@@ -108,9 +108,9 @@ async def test_find_records_cap_error_has_the_normal_shape_over_mcp() -> None:
             values={"name": f"Company {index}"},
         )
     svc.settings.records_max_response_chars = 50
-    found = await mcp_call(server, "find_records", project_id=project, type_name="Company")
-    assert found["rows"] == [] and found["total"] == 3
-    assert found["error"]["code"] == "too_large"
+    with pytest.raises(McpToolError) as refused:
+        await mcp_call(server, "find_records", project_id=project, type_name="Company")
+    assert refused.value.code == "page_too_large"
 
 
 async def test_ui_route_api_and_mcp_return_identical_errors_for_the_same_invalid_record() -> None:

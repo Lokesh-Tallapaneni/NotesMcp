@@ -9,11 +9,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.services.item_updates import parse_expected
+from notesmcp.web.api._responses import answer_created, request_idempotency_key
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import OkResponse
 
@@ -31,6 +32,7 @@ router = APIRouter(prefix="/items", tags=["remote"])
     ),
 )
 async def add_comment(
+    request: Request,
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     body: Annotated[str, Body(embed=True)],
@@ -41,9 +43,10 @@ async def add_comment(
     await svc.add_comment(
         as_item_id(item_id),
         body,
-        idempotency_key=idempotency_key,
+        idempotency_key=request_idempotency_key(request, idempotency_key),
         expected_updated_at=parse_expected(expected_updated_at),
     )
+    answer_created()
     return OkResponse()
 
 
