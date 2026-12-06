@@ -5,6 +5,7 @@ This package imports only the standard library, ``notesmcp.credentials.schema`` 
 """
 
 from notesmcp.registry.spec import (
+    CAPABILITY_VERBS,
     Capability,
     Display,
     ProviderClass,
@@ -14,6 +15,7 @@ from notesmcp.registry.spec import (
 )
 
 __all__ = [
+    "CAPABILITY_VERBS",
     "Capability",
     "Display",
     "ProviderClass",

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 from typing import ClassVar, Protocol
 
 from notesmcp.core.errors import ConfigError
@@ -33,6 +34,26 @@ class Capability(StrEnum):
     COMMENT_READ = "list_comments"
     REMOTE_SEARCH = "search_remote"
     WEBHOOK = "webhook"
+
+
+# The verbs a provider must implement when it declares a capability (aggregator/writes.py
+# REMOTE_OPS and the capability Protocols in aggregator/provider.py).
+CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
+    {
+        Capability.MARK_DONE: ("mark_done",),
+        Capability.MARK_UNDONE: ("mark_undone",),
+        Capability.SET_BODY: ("set_body",),
+        Capability.SET_DUE: ("set_due",),
+        Capability.SET_ASSIGNEE: ("set_assignee",),
+        Capability.SET_STATUS: ("set_remote_status",),
+        Capability.SET_REPEAT: ("set_repeat",),
+        Capability.LABELS: ("add_remote_label", "remove_remote_label"),
+        Capability.COMMENT_WRITE: ("add_comment",),
+        Capability.COMMENT_READ: ("list_comments",),
+        Capability.REMOTE_SEARCH: ("search_remote", "import_remote"),
+        Capability.WEBHOOK: ("handle_webhook",),
+    }
+)
 
 
 class ProviderClass(Protocol):
@@ -159,6 +180,7 @@ def _check_capabilities(spec: ProviderSpec) -> None:
 
 
 __all__ = [
+    "CAPABILITY_VERBS",
     "MAX_TITLE_CHARS",
     "NAME_PATTERN",
     "RESERVED_NAMES",
