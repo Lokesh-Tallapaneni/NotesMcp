@@ -65,6 +65,11 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- A startup with a configuration error (an unknown source name, or both `NOTESMCP_SOURCES` and `NOTESMCP_STORAGE_BACKEND` set) now exits with the error instead of hanging: source names are checked before the database is opened, and a failure after it opens closes it.
+- A failing archive purge (a file that cannot be removed) no longer stops the background syncs; each attachment file is removed on its own and a failure is logged.
+- An Azure DevOps resume asks WIQL to compare `ChangedDate` with its time (`timePrecision=true`), so items changed later on the checkpoint's day are no longer fetched again or missed.
+- Record types nest at most 10 levels of object and list fields (`MAX_FIELD_DEPTH`); a deeper definition is a 422 instead of being stored.
+- Reads that take a list of item ids (assignees, priorities, repeats, plans, sources) and the change dismissal bind at most 500 ids per statement, so very long lists no longer fail with "too many SQL variables".
 - **Sign out works on every page:** on Settings, Sources, Projects, Tags and Activity the page's own submit handlers stopped the Sign out form; they now ignore forms they do not own.
 - **A due date picked on the item page lands on that day in the server's time zone** (it was saved as UTC noon, which moved it to the next day for UTC+12 and later).
 - **Agent inbox drains never lose a message:** a drain that hit its limit acked one message more than it returned; it now acks only what it returns and reports when more are waiting. The agents' message history cursor is null on the last page (a client looping until null used to loop forever), and `GET /agents/connected-keys` needs an admin key.

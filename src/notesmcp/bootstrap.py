@@ -84,7 +84,7 @@ def _resolve_source_names(settings: Settings) -> list[str]:
                 f"is also set ({settings.storage_backend!r}). Pick one — they conflict."
             )
         names = [s.strip() for s in settings.sources.split(",") if s.strip()]
-        return [_rewrite_legacy_blob(n, settings) for n in names]
+        return _known([_rewrite_legacy_blob(n, settings) for n in names])
     backend = settings.storage_backend
     if backend in _legacy_local_backends():
         if not backend_set:
@@ -92,7 +92,15 @@ def _resolve_source_names(settings: Settings) -> list[str]:
             # explicit user choice" and register every source as a stub.
             return list(lookup.names())
         return [LOCAL_SOURCE]
-    return [backend]
+    return _known([backend])
+
+
+def _known(names: list[str]) -> list[str]:
+    """``names`` unchanged; an unregistered one is a ConfigError before anything is opened."""
+    for name in names:
+        if not lookup.is_registered(name):
+            raise ConfigError(f"unknown source: {name!r}; known: {sorted(lookup.names())}")
+    return names
 
 
 async def build_adapter(settings: Settings) -> PostgresAdapter:
@@ -123,17 +131,28 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
             "NOTESMCP_POSTGRES_URL (see README 'Data store'). `notesmcp --doctor` still checks a "
             "Postgres schema."
         )
+    names = _resolve_source_names(settings)
     cache = UnifiedCache(
         path=str(settings.sqlite_path),
         attachments_path=settings.attachments_path,
         keep_migration_backups=settings.migration_backups_keep,
     )
     await cache.open()
+    try:
+        return await _open_service(settings, cache, names)
+    except BaseException:
+        # An open connection's thread is not a daemon: left open, it keeps the process alive.
+        await cache.close()
+        raise
+
+
+async def _open_service(
+    settings: Settings, cache: UnifiedCache, names: list[str]
+) -> tuple[AggregatorService, MasterKey]:
     await cache.migrate()
     await reconcile_staged_rotation(CredentialStore(cache=cache, master_key=None))
     master_key = load_or_generate()
     credential_store = CredentialStore(cache=cache, master_key=master_key.value)
-    names = _resolve_source_names(settings)
     sources = await build_sources(
         names=names, cache=cache, settings=settings, credential_store=credential_store
     )
