@@ -6,6 +6,7 @@ Same session + CSRF gate as the old ``/settings/*`` routes (``SettingsAuthMiddle
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from datetime import UTC, datetime, timedelta
@@ -415,7 +416,9 @@ async def settings_password_set(
     store = app_state.settings_store(request)
     if store is None:
         raise ConfigError("Access settings are unavailable in this configuration.")
-    encoded = check_new_password(
+    # scrypt takes about half a second by design, so it runs off the event loop.
+    encoded = await asyncio.to_thread(
+        check_new_password,
         existing_hash=await store.password_hash(),
         current=current,
         new_password=new_password,

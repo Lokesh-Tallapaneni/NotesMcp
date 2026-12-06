@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+from pathlib import Path
+
 import pytest
 
 from notesmcp.security.password import MIN_LENGTH, hash_password, verify_password
@@ -41,3 +44,22 @@ def test_a_tampered_hash_fails() -> None:
 
 def test_the_minimum_length_is_ten() -> None:
     assert MIN_LENGTH == 10
+
+
+def test_new_hashes_use_the_owasp_scrypt_cost() -> None:
+    _, n, r, p, _, _ = hash_password("a long enough password").split("$")
+    assert (int(n), int(r), int(p)) == (2**17, 8, 1)
+
+
+def test_a_hash_naming_an_absurd_cost_is_refused_without_running_it() -> None:
+    salt = base64.b64encode(b"s" * 16).decode()
+    digest = base64.b64encode(b"d" * 32).decode()
+    assert verify_password("x", f"scrypt${2**30}$8$1${salt}${digest}") is False
+
+
+def test_sign_in_and_password_change_hash_off_the_event_loop() -> None:
+    web = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+    signin = (web / "pages" / "settings" / "security.py").read_text(encoding="utf-8")
+    change = (web / "api" / "settings.py").read_text(encoding="utf-8")
+    assert "asyncio.to_thread(\n            verify_password" in signin
+    assert "asyncio.to_thread(\n        check_new_password" in change

@@ -5,6 +5,7 @@ The session + CSRF gate and the sign-in backoff live in ``notesmcp.security.sett
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 from typing import Any
@@ -128,7 +129,9 @@ async def login_post(request: Request) -> Any:
     # With a sign-in password set, that is the only secret the page takes; until then, the master
     # key. Both checks are constant-time so the field leaks nothing per character.
     if password_hash is not None:
-        accepted = bool(mk) and verify_password(attempted or "", password_hash)
+        accepted = bool(mk) and await asyncio.to_thread(
+            verify_password, attempted or "", password_hash
+        )
     else:
         accepted = bool(mk) and hmac.compare_digest(
             (attempted or "").encode("utf-8"), (mk or "").encode("utf-8")
