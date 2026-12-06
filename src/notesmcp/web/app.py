@@ -385,16 +385,33 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
             "sse": Gauge(
                 "notesmcp_sse_subscribers", "Connected SSE subscribers", registry=registry
             ),
+            "hooks": Gauge(
+                "notesmcp_hook_failures",
+                "Times a hook failed or timed out since the server started",
+                ["hook"],
+                registry=registry,
+            ),
+            "jobs": Gauge(
+                "notesmcp_job_failures",
+                "Times a scheduled job failed or timed out since the server started",
+                ["job"],
+                registry=registry,
+            ),
         }
         setattr(app.state, _GAUGES_ATTR, gauges)
     return gauges
 
 
 async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> None:
-    """Scrape-time snapshot of sync lag, cache size and SSE load."""
+    """Scrape-time snapshot of sync lag, cache size, SSE load and hook or job failures."""
     gauges = _runtime_gauges(app, registry)
     service = app_state.service(app)
     gauges["sse"].set(service.event_subscriber_count())
+    failures = service.extension_failures()
+    for name, count in failures["hooks"].items():
+        gauges["hooks"].labels(name).set(count)
+    for name, count in failures["jobs"].items():
+        gauges["jobs"].labels(name).set(count)
     for card in await service.list_sources():
         if card.unconfigured:
             continue

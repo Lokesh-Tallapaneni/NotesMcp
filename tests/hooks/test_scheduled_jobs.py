@@ -115,7 +115,7 @@ async def test_a_failing_job_is_counted_and_the_next_one_still_runs(
         context=_context,
     )
     assert await jobs.run_due(NOW) == ["a_breaks", "b_works"]
-    assert runs == ["a_breaks", "b_works"] and jobs.failures == 1
+    assert runs == ["a_breaks", "b_works"] and jobs.failures == {"a_breaks": 1}
     assert "scheduled_job_failed" in caplog.text
     # A failed run still counts as a run, so a broken job is not retried every tick.
     assert await jobs.run_due(NOW + timedelta(minutes=1)) == []

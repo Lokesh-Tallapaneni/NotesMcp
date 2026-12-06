@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -35,7 +36,7 @@ class ScheduledJobs:
         self._specs = specs
         self._cache = cache
         self._context = context
-        self.failures = 0
+        self.failures: Counter[str] = Counter()
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -53,7 +54,7 @@ class ScheduledJobs:
             try:
                 await asyncio.wait_for(spec.run(self._context(spec, now)), spec.timeout_secs)
             except Exception:
-                self.failures += 1
+                self.failures[spec.name] += 1
                 logger.exception("scheduled_job_failed", extra={"job": spec.name})
             await self._cache.set_app_setting(key, now.isoformat())
             ran.append(spec.name)
