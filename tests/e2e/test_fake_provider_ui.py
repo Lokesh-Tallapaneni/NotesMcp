@@ -32,6 +32,7 @@ from notesmcp.registry.spec import (  # noqa: E402
 )
 from notesmcp.sources.base import BaseSource  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
+from tests.e2e.test_palette_actions import palette_labels  # noqa: E402
 from tests.e2e.test_ui_smoke import LiveServer, _in_browser_thread, _launch  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -120,10 +121,7 @@ def _flow(base: str) -> dict[str, Any]:
         out["chip_text"] = chip.inner_text()
         page.keyboard.press("Control+k")
         expect(page.locator("#palette-list .pal-group", has_text="Actions")).to_be_visible()
-        # One read of every row: the palette re-renders as its data arrives, so rows read one at
-        # a time can vanish between the count and the read.
-        rows = page.locator("#palette-list .pal-row").all_inner_texts()
-        out["actions"] = [text.split("\n")[0] for text in rows]
+        out["actions"] = palette_labels(page)
         page.keyboard.press("Escape")
         page.goto(f"{base}/tasks")
         expect(page.locator(".task", has_text="A fake task").first).to_be_visible()

@@ -15,6 +15,16 @@ from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded 
 
 pytestmark = pytest.mark.e2e
 
+# Each row's label (the text before its .meta line), read in one call from the DOM: the palette
+# re-renders as its data arrives, and layout-based text drops line breaks mid-render.
+_LABELS = "rows => rows.map(r => (r.querySelector('.meta')?.previousElementSibling?.textContent ?? '').trim())"
+
+
+def palette_labels(page: Any) -> list[str]:
+    """The labels of the palette's rows as they are at this moment."""
+    labels: list[str] = page.eval_on_selector_all("#palette-list .pal-row", _LABELS)
+    return labels
+
 
 def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
@@ -25,9 +35,7 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.locator("#title")).to_have_value("Palette target")
         page.keyboard.press("Control+k")
         expect(page.locator("#palette-list .pal-group", has_text="Actions")).to_be_visible()
-        # One read of every row: the palette re-renders as its data arrives.
-        rows = page.locator("#palette-list .pal-row").all_inner_texts()
-        out["actions"] = [text.split("\n")[0] for text in rows][:12]
+        out["actions"] = palette_labels(page)[:12]
         # a typed fragment narrows the actions
         page.locator("#palette-input").fill("mov")
         expect(page.locator("#palette-list .pal-row", has_text="Move to project")).to_be_visible()
@@ -57,8 +65,7 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.get_by_role("button", name="Reopen")).to_be_visible()
         page.keyboard.press("Control+k")
         expect(page.locator("#palette-list .pal-row", has_text="Reopen")).to_be_visible()
-        rows = page.locator("#palette-list .pal-row").all_inner_texts()
-        out["after_done"] = [text.split("\n")[0] for text in rows][:3]
+        out["after_done"] = palette_labels(page)[:3]
         # typing words that are not actions still offers the Search page
         page.locator("#palette-input").fill("zzz nothing")
         expect(page.locator("#palette-list .pal-row", has_text="See all results")).to_be_visible()
