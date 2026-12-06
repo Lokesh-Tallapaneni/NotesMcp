@@ -356,3 +356,39 @@ async def test_a_tag_change_reverts_whatever_order_the_tags_come_back_in(
     monkeypatch.setattr(cache, "get_tag_names_for_items", reversed_names)
     await agg.revert_change(int(change["id"]))
     assert (await real_names([item])).get(item, []) == []
+
+
+async def test_a_link_unlink_or_reparent_that_changes_nothing_is_not_logged(
+    agg: AggregatorService, cache: UnifiedCache
+) -> None:
+    a, b = await _local(agg, "A"), await _local(agg, "B")
+    with acting_as(AGENT):
+        assert await agg.link_items(from_item_id=a, to_item_id=b, link_type="related_to")
+        assert not await agg.link_items(from_item_id=a, to_item_id=b, link_type="related_to")
+        assert await agg.unlink_items(from_item_id=a, to_item_id=b, link_type="related_to")
+        assert not await agg.unlink_items(from_item_id=a, to_item_id=b, link_type="related_to")
+        assert await agg.set_parent(ItemId(a), ItemId(b))
+        assert not await agg.set_parent(ItemId(a), ItemId(b))
+    changes = await cache.list_item_changes(a)
+    assert [len(_rows(changes, op)) for op in ("link_items", "unlink_items", "set_parent")] == [
+        1,
+        1,
+        1,
+    ]
+
+
+async def test_a_wiki_link_made_by_hand_takes_over_and_counts_as_a_change(
+    cache: UnifiedCache, agg: AggregatorService
+) -> None:
+    from datetime import UTC, datetime
+
+    from notesmcp.core.models import LinkType
+
+    a, b = await _local(agg, "A"), await _local(agg, "B")
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    kind = LinkType.RELATED_TO
+    assert await cache.add_link(
+        from_item_id=a, to_item_id=b, link_type=kind, now=now, origin="auto"
+    )
+    assert await cache.add_link(from_item_id=a, to_item_id=b, link_type=kind, now=now)
+    assert not await cache.add_link(from_item_id=a, to_item_id=b, link_type=kind, now=now)

@@ -1114,17 +1114,20 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             expected_updated_at=expected_updated_at,
         )
 
-    async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
-        """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
+    async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> bool:
+        """Set or clear an item's parent; False when it already had that parent.
 
-        async def apply(_row: dict[str, Any]) -> None:
+        Rejects self-parenting and parent cycles.
+        """
+
+        async def apply(_row: dict[str, Any]) -> bool:
             await self.check_parent(item_id, parent_id)
-            await self._cache.set_item_parent(
+            return await self._cache.set_item_parent(
                 item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
             )
 
         # Under the one local lock, two re-parents cannot both pass the cycle check.
-        await self._gated(str(item_id), "set_parent", apply, local_only=True)
+        return await self._gated(str(item_id), "set_parent", apply, local_only=True)
 
     async def check_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Raise unless ``parent_id`` can become ``item_id``'s parent; changes nothing."""

@@ -94,8 +94,8 @@ class RelationshipsMixin(CacheHost):
         link_type: LinkType,
         now: datetime,
         origin: str = "user",
-    ) -> None:
-        """Insert a link. Raises ValueError on self-link. Idempotent on duplicates.
+    ) -> bool:
+        """Insert a link; True when a row was added or became the user's. Idempotent on duplicates.
 
         A link made on purpose (origin ``user``) takes over an existing automatic one for the
         same pair, so a later body edit that drops the ``[[wiki link]]`` does not delete it.
@@ -103,13 +103,19 @@ class RelationshipsMixin(CacheHost):
         if from_item_id == to_item_id:
             raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
         conn = self._require_conn()
-        await conn.execute(
+        # The update only runs when it changes the origin, so an unchanged link counts no row.
+        cur = await conn.execute(
             "INSERT INTO item_links "
             "(from_item_id, to_item_id, link_type, created_at, origin) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(from_item_id, to_item_id, link_type) "
-            "DO UPDATE SET origin = excluded.origin WHERE excluded.origin = 'user'",
+            "DO UPDATE SET origin = excluded.origin "
+            "WHERE excluded.origin = 'user' AND item_links.origin <> 'user'",
             (from_item_id, to_item_id, link_type.value, now.isoformat(), origin),
         )
+        try:
+            return (cur.rowcount or 0) > 0
+        finally:
+            await cur.close()
 
     @writes
     async def remove_link(
@@ -155,10 +161,20 @@ class RelationshipsMixin(CacheHost):
     # --- hierarchy, provider-owned edges, placeholders -----------------------
 
     @writes
-    async def set_item_parent(self, *, item_id: str, parent_id: str | None) -> None:
-        """Point ``item_id`` at ``parent_id`` (None clears it). Callers validate cycles."""
+    async def set_item_parent(self, *, item_id: str, parent_id: str | None) -> bool:
+        """Point ``item_id`` at ``parent_id`` (None clears it); False when it already was.
+
+        Callers validate cycles.
+        """
         conn = self._require_conn()
-        await conn.execute("UPDATE items SET parent_item_id = ? WHERE id = ?", (parent_id, item_id))
+        cur = await conn.execute(
+            "UPDATE items SET parent_item_id = ? WHERE id = ? AND parent_item_id IS NOT ?",
+            (parent_id, item_id, parent_id),
+        )
+        try:
+            return (cur.rowcount or 0) > 0
+        finally:
+            await cur.close()
 
     async def list_child_rows(self, parent_id: str) -> list[dict[str, Any]]:
         """Direct children of ``parent_id``, placeholders included."""

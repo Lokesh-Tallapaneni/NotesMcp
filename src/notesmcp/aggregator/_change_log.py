@@ -218,8 +218,8 @@ async def _record_change(
         _PENDING_DIFF.reset(pending.token)
     if op not in _LOGGED_OPS:
         return
-    if op in {"add_dependency", "remove_dependency"} and result is False:
-        return  # the edge was already as asked, so nothing changed to log
+    if op in _NO_DIFF_OPS and result is False:
+        return  # the write found things already as asked, so nothing changed to log
     item_id = _logged_item_id(op, args, kwargs, result)
     if not item_id:
         return

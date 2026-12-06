@@ -78,8 +78,8 @@ class LinkWrites:
         from_item_id: str,
         to_item_id: str,
         link_type: LinkType | str = DEFAULT_LINK_TYPE,
-    ) -> None:
-        """Create a semantic link between two items in any source.
+    ) -> bool:
+        """Create a semantic link between two items in any source; False when it already existed.
 
         Self-links raise ValidationError. Both items must exist. Idempotent.
         """
@@ -90,7 +90,7 @@ class LinkWrites:
             raise NotFoundError(f"item not found: {from_item_id}")
         if await self._cache.get_item_row(to_item_id) is None:
             raise NotFoundError(f"item not found: {to_item_id}")
-        await self._cache.add_link(
+        return await self._cache.add_link(
             from_item_id=from_item_id,
             to_item_id=to_item_id,
             link_type=kind,
