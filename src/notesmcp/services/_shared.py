@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
@@ -11,6 +12,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
 TASK_ROW_CAP = 2000
+PATH_SEPARATOR = " › "  # noqa: RUF001
 BACK_FROM_SNOOZE_SHOWN = 10  # the Today view lists at most this many snooze returns
 
 
@@ -96,3 +98,18 @@ def task_row(
         "assignee": row.get("local_assignee") or None,
         "updated_at": row["updated_at"],
     }
+
+
+def project_path(
+    pid: str, projects: Mapping[str, Mapping[str, Any]], separator: str = PATH_SEPARATOR
+) -> str:
+    """The project's name after its ancestors' names, as pickers show it; stops at a cycle."""
+    names: list[str] = []
+    seen: set[str] = set()
+    at: str | None = pid
+    while at and at in projects and at not in seen:
+        seen.add(at)
+        names.append(str(projects[at]["name"]))
+        parent = projects[at]["parent_id"]
+        at = str(parent) if parent else None
+    return separator.join(reversed(names))

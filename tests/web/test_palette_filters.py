@@ -67,3 +67,20 @@ def test_other_entries_are_unchanged_by_the_project_id(client: TestClient) -> No
     client.post("/api/v1/items", json={"title": "Pay the invoice", "is_task": True}, headers=H)
     entries = client.get("/api/v1/palette", params={"q": "invoice"}, headers=H).json()["items"]
     assert any(e["kind"] in {"item", "note"} and e.get("id") for e in entries)
+
+
+def test_sibling_projects_with_one_name_stay_two_entries(client: TestClient) -> None:  # noqa: F811
+    def create(name: str, parent: str | None = None) -> str:
+        body = {"action": "create", "name": name, **({"parent_id": parent} if parent else {})}
+        made = client.post("/api/v1/projects/manage", json=body, headers=H)
+        assert made.status_code == 200, made.text
+        return str(made.json()["id"])
+
+    data, web = create("Data"), create("Web")
+    api_data, api_web = create("API", data), create("API", web)
+    for query in ("api", "project:api"):
+        entries = client.get("/api/v1/palette", params={"q": query}, headers=H).json()["items"]
+        found = {e["id"]: e for e in entries if e["kind"] == "project"}
+        assert found[api_data]["label"] == "Data › API"  # noqa: RUF001
+        assert found[api_web]["label"] == "Web › API"  # noqa: RUF001
+        assert found[api_data]["href"] == f"/projects/{api_data}"

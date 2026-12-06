@@ -9,6 +9,7 @@ import pytest
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services import plans, today
+from notesmcp.services._shared import PATH_SEPARATOR
 from tests.web.conftest import _build_aggregator
 
 
@@ -65,6 +66,6 @@ async def test_same_named_projects_under_different_parents_are_counted_apart(
         for n in range(open_tasks):
             await agg.add_item(title=f"t{n}", is_task=True, project_id=api.id)
     rows = {r["project"]: r for r in (await today.today_view(agg))["by_project"]}
-    assert rows[f"Data{today.PATH_SEPARATOR}API"]["open"] == 1
-    assert rows[f"Web{today.PATH_SEPARATOR}API"]["open"] == 2
+    assert rows[f"Data{PATH_SEPARATOR}API"]["open"] == 1
+    assert rows[f"Web{PATH_SEPARATOR}API"]["open"] == 2
     assert "API" not in rows

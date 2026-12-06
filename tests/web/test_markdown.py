@@ -267,3 +267,28 @@ def test_an_attachment_can_be_embedded_and_linked_by_id() -> None:
 def test_a_malformed_attachment_reference_is_never_rewritten(ref: str) -> None:
     out = render_markdown(f"![x]({ref}) [y]({ref})")
     assert "/api/v1/attachments/" not in out
+
+
+REF = "[[item:01ABCDEFGHIJKLMNOPQRSTUVWX]]"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [f"`{REF}`", f"```\n{REF}\n```", f"    {REF}"],
+    ids=["code span", "fenced block", "indented block"],
+)
+def test_an_item_reference_inside_code_stays_as_written(body: str) -> None:
+    out = render_markdown(body)
+    assert REF in out
+    assert "/item/" not in out
+
+
+def test_an_item_reference_inside_link_text_is_not_nested() -> None:
+    out = render_markdown(f"[see {REF}](https://example.com)")
+    assert out.count("<a ") == 1
+
+
+def test_a_task_line_mentioning_an_item_is_still_a_task() -> None:
+    from notesmcp.services.markdown import task_lines
+
+    assert task_lines(f"- [ ] call about {REF}\n- [x] done") == frozenset({0, 1})

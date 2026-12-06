@@ -10,6 +10,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     days_overdue,
+    project_path,
     task_status,
 )
 from notesmcp.services.pagination import clip_limit
@@ -87,7 +88,7 @@ async def map_clusters(agg: AggregatorService) -> dict[str, Any]:
         {
             "project_id": pid,
             "name": str(projects[pid]["name"]) if pid in projects else "No project",
-            "path": _project_path(pid, projects) if pid in projects else "No project",
+            "path": project_path(pid, projects, " / ") if pid in projects else "No project",
             **figures,
         }
         for pid, figures in groups.items()
@@ -125,18 +126,6 @@ async def _map_nodes(agg: AggregatorService) -> tuple[list[dict[str, Any]], list
         )
     present = {n["id"] for n in nodes}
     return nodes, [list(e) for e in edges if e[0] in present and e[1] in present]
-
-
-def _project_path(pid: str, projects: dict[str, Any]) -> str:
-    """ "Eng / Payments": the project's name after its ancestors' (cycles stop the walk)."""
-    names: list[str] = []
-    seen: set[str] = set()
-    at: str | None = pid
-    while at and at in projects and at not in seen:
-        seen.add(at)
-        names.append(str(projects[at]["name"]))
-        at = str(projects[at]["parent_id"]) if projects[at]["parent_id"] else None
-    return " / ".join(reversed(names))
 
 
 TREE_PAGE = 200

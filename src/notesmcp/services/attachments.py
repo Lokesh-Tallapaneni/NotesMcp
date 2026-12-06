@@ -17,7 +17,7 @@ from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.services._shared import require_item
 
@@ -51,7 +51,8 @@ def sniff_image_type(data: bytes) -> str | None:
 def attachments_dir(agg: AggregatorService) -> Path:
     """Where uploaded files live (``NOTESMCP_ATTACHMENTS_PATH``, default beside the database)."""
     path = agg.settings.attachments_path
-    assert path is not None  # filled in by Settings
+    if path is None:
+        raise ConfigError("attachments_path is not set; Settings fills it in at startup")
     return path
 
 
@@ -131,7 +132,8 @@ async def store(
         await asyncio.to_thread(path.unlink, missing_ok=True)
         raise
     row = await agg.cache.get_attachment(attachment_id)
-    assert row is not None
+    if row is None:
+        raise NotFoundError(f"attachment {attachment_id} vanished right after it was saved")
     return public_view(row)
 
 

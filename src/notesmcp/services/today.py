@@ -12,6 +12,7 @@ from notesmcp.core.relationships import longest_waiting_chain, open_blockers
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
     parse_time,
+    project_path,
     tag_names,
     task_row,
 )
@@ -20,7 +21,6 @@ from notesmcp.services._shared import (
 ACT_NOW_OVERDUE_SHOWN = 100
 
 # How project pickers join a project path (NM.projectTree).
-PATH_SEPARATOR = " › "  # noqa: RUF001
 
 
 async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
@@ -191,7 +191,7 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         },
         "by_project": sorted(
             (
-                {"project": _project_path(pid, project_rows) if pid else "No project", **tally}
+                {"project": project_path(pid, project_rows) if pid else "No project", **tally}
                 for pid, tally in by_project.items()
             ),
             key=lambda row: str(row["project"]),
@@ -218,18 +218,6 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         ],
         "pinned_notes": await _pinned_notes(agg),
     }
-
-
-def _project_path(pid: str, projects: dict[str, dict[str, Any]]) -> str:
-    """The project's name after its ancestors' names, as pickers show it."""
-    names: list[str] = []
-    seen: set[str] = set()
-    at: str | None = pid
-    while at and at in projects and at not in seen:
-        seen.add(at)
-        names.append(str(projects[at]["name"]))
-        at = str(projects[at]["parent_id"]) if projects[at]["parent_id"] else None
-    return PATH_SEPARATOR.join(reversed(names))
 
 
 async def _pinned_notes(agg: AggregatorService) -> list[dict[str, Any]]:
