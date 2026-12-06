@@ -65,6 +65,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- A remote source whose saved credentials fail to build at startup (for example an invalid S3 region) no longer stops the server: it shows as needing setup with the error as its last error, and the other sources start. Only the local source failing stops startup.
 - A startup with a configuration error (an unknown source name, or both `NOTESMCP_SOURCES` and `NOTESMCP_STORAGE_BACKEND` set) now exits with the error instead of hanging: source names are checked before the database is opened, and a failure after it opens closes it.
 - A failing archive purge (a file that cannot be removed) no longer stops the background syncs; each attachment file is removed on its own and a failure is logged.
 - An Azure DevOps resume asks WIQL to compare `ChangedDate` with its time (`timePrecision=true`), so items changed later on the checkpoint's day are no longer fetched again or missed.

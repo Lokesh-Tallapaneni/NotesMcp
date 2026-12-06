@@ -33,12 +33,13 @@ _EMPTY_SCHEMA = CredentialSchema(source="", title="", fields=())
 
 
 class UnconfiguredSource:
-    """A source whose required credentials are not yet set."""
+    """A source whose required credentials are not yet set, or whose saved ones failed to build."""
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = _EMPTY_SCHEMA
 
-    def __init__(self, *, name: str, schema: CredentialSchema) -> None:
+    def __init__(self, *, name: str, schema: CredentialSchema, error: str | None = None) -> None:
         self.name = name
+        self.error = error
         self.is_remote = True
         # Override the class-level placeholder on this instance. mypy disallows
         # writing to a ClassVar via the instance, but that's exactly what we need
@@ -81,7 +82,7 @@ class UnconfiguredSource:
             items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
-            last_error=None,
+            last_error=self.error,
             next_retry_after=None,
         )
 

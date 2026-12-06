@@ -6,17 +6,22 @@ via the CredentialStore (env-wins), and constructs the source through its
 ``from_credentials`` classmethod. Sources whose required credentials are missing
 register as ``UnconfiguredSource`` stubs so the UI can render a "needs
 configuration" card; the real instance is swapped in by ``rebuild_source()``
-once credentials land.
+once credentials land. A remote source whose saved credentials fail to build is a stub
+carrying the error; only the local source failing stops startup.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
+from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.resolver import is_source_configured, resolve_all
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -50,10 +55,22 @@ async def build_sources(
         if not await is_source_configured(schema, source=name, store=credential_store):
             out[name] = UnconfiguredSource(name=name, schema=schema)
             continue
-        creds = await resolve_all(schema.fields, source=name, store=credential_store)
-        if name != "local":
+        if name == LOCAL_SOURCE:
+            creds = await resolve_all(schema.fields, source=name, store=credential_store)
+            out[name] = await entry.cls.from_credentials(
+                cache=cache, creds=creds, settings=settings
+            )
+            continue
+        try:
+            creds = await resolve_all(schema.fields, source=name, store=credential_store)
             await warm_tls_context()
-        out[name] = await entry.cls.from_credentials(cache=cache, creds=creds, settings=settings)
+            out[name] = await entry.cls.from_credentials(
+                cache=cache, creds=creds, settings=settings
+            )
+        except Exception as exc:
+            # One bad remote credential must not keep the server and the other sources down.
+            logger.exception("source_build_failed", extra={"source": name})
+            out[name] = UnconfiguredSource(name=name, schema=schema, error=str(exc))
     return out
 
 
