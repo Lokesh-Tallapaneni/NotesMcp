@@ -37,6 +37,7 @@ def _parse_link_type(raw: str | None) -> LinkType:
 @router.post(
     "/manage",
     expose_as_mcp_tool=True,
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Add or remove a typed link between two items (for example a design note and the PR "
         "that implements it). link_type: related_to, implements, references (default on add) "

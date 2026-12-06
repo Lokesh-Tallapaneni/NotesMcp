@@ -87,7 +87,12 @@ class _AzureClient(HttpClientBase):
         if resp.status_code in (401, 403):
             raise ConfigError("azure auth failed")
         if resp.status_code == 404:
-            raise ConfigError(f"azure org/project not found: {self._org}/{self._project}")
+            logger.warning(
+                "azure_project_not_found", extra={"org": self._org, "project": self._project}
+            )
+            raise ConfigError(
+                "azure org/project not found — check NOTESMCP_AZURE_ORG and NOTESMCP_AZURE_PROJECT"
+            )
         raise AdapterError(
             backend=self._BACKEND,
             message=f"unexpected probe status: {resp.status_code}",

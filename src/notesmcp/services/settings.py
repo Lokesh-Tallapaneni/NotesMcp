@@ -29,13 +29,11 @@ ENV_ROTATION_MESSAGE = (
 )
 
 
-class PasswordRefused(Exception):
+class PasswordRefused(ValidationError):
     """A sign-in password change that must not proceed; ``field`` names the form field."""
 
     def __init__(self, field: str, reason: str) -> None:
-        super().__init__(reason)
-        self.field = field
-        self.reason = reason
+        super().__init__(field=field, reason=reason)
 
 
 def check_new_password(
@@ -60,17 +58,21 @@ def check_new_password(
     return hash_password(new_password)
 
 
-class RotationRefused(Exception):
+_ROTATION_REASONS = {
+    "current_mismatch": "current master key did not match",
+    "empty_or_unconfirmed": "empty or does not match the confirmation",
+    "identical": "identical to the current key",
+    "from_environment": ENV_ROTATION_MESSAGE,
+}
+
+
+class RotationRefused(ValidationError):
     """A master-key rotation request that must not proceed; ``kind`` says why."""
 
     def __init__(self, kind: str) -> None:
-        super().__init__(kind)
         self.kind = kind  # current_mismatch | empty_or_unconfirmed | identical | from_environment
-
-    @property
-    def field(self) -> str:
-        """The form field the refusal is about."""
-        return "current" if self.kind in {"current_mismatch", "from_environment"} else "new_key"
+        field = "current" if kind in {"current_mismatch", "from_environment"} else "new_key"
+        super().__init__(field=field, reason=_ROTATION_REASONS[kind])
 
 
 def check_rotation(

@@ -3,7 +3,7 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": null
+    "openWorldHint": true
   },
   "add_item": {
     "readOnlyHint": false,
@@ -27,7 +27,7 @@
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": true
   },
   "agent_drain_inbox": {
     "readOnlyHint": false,
@@ -73,7 +73,7 @@
   },
   "bulk_apply": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
@@ -87,12 +87,12 @@
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": true
   },
   "find_records": {
-    "readOnlyHint": false,
+    "readOnlyHint": true,
     "destructiveHint": false,
-    "idempotentHint": false,
+    "idempotentHint": true,
     "openWorldHint": null
   },
   "get_comments": {
@@ -129,7 +129,7 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": null
+    "openWorldHint": true
   },
   "item_history": {
     "readOnlyHint": true,
@@ -163,25 +163,25 @@
   },
   "manage_dependency": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
   "manage_link": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
   "manage_project": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
   "manage_tag": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
@@ -225,7 +225,7 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": null
+    "openWorldHint": true
   },
   "today": {
     "readOnlyHint": true,
@@ -241,7 +241,7 @@
   },
   "write_record": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   }

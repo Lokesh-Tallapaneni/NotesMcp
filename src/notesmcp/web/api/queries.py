@@ -156,6 +156,7 @@ async def recent_activity(
 @router.get(
     "/find-items",
     expose_as_mcp_tool=True,
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "List or search items; use it for any list read. Archived and snoozed items are hidden "
         "by default. Paging: while truncated=true, call again with the same filters and "
@@ -264,6 +265,7 @@ async def stats(
 @router.post(
     "/import-remote",
     expose_as_mcp_tool=True,
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Import one `remote_hits` entry from a text search (a provider item never synced) by "
         "its source and external_id; it becomes a normal item."
@@ -284,6 +286,7 @@ async def import_remote(
 @router.get(
     "/agent-context",
     expose_as_mcp_tool=True,
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
         "stale, snoozed_waking_today, recently_done, source health and `counts` (full sizes). "

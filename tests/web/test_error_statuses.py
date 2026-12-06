@@ -9,25 +9,9 @@ from __future__ import annotations
 import importlib
 import pkgutil
 
-import pytest
-
 import notesmcp
 from notesmcp.core.errors import NotesMCPError
 
-# Today these answer a bare 500 or rely on their own handler in web/errors.py.
-WITHOUT_STATUS = frozenset(
-    {
-        "notesmcp.core.errors.ConfigError",
-        "notesmcp.core.errors.RateLimitFloorReached",
-        "notesmcp.core.errors.CredentialsLockedError",
-        "notesmcp.core.errors.CredentialsUnreadableError",
-        "notesmcp.core.errors.CredentialValidationError",
-        "notesmcp.security.errors.SecurityError",
-        "notesmcp.security.errors.Forbidden",
-        "notesmcp.security.errors.SessionExpired",
-        "notesmcp.security.scope.ScopeError",
-    }
-)
 SERVICE_EXCEPTIONS = frozenset(
     {
         "notesmcp.services.guards.UnknownSourceError",
@@ -43,7 +27,6 @@ SERVICE_EXCEPTIONS = frozenset(
 OUTSIDE_BY_DESIGN = frozenset(
     {"notesmcp.core.errors.ToolError", "notesmcp.core.record_model._RuleError"}
 )
-PHASE_3A = pytest.mark.xfail(strict=True, reason="flips in phase 3a: one NotesMCPError handler")
 
 
 def _qualname(cls: type) -> str:
@@ -80,15 +63,10 @@ def _exceptions_outside_the_hierarchy() -> set[str]:
     }
 
 
-def test_the_domain_errors_without_a_status_are_the_known_ones() -> None:
-    assert {_qualname(c) for c in _domain_errors() if not hasattr(c, "status")} == WITHOUT_STATUS
-
-
 def test_the_exceptions_outside_notes_mcp_error_are_the_known_ones() -> None:
-    assert _exceptions_outside_the_hierarchy() == SERVICE_EXCEPTIONS | OUTSIDE_BY_DESIGN
+    assert _exceptions_outside_the_hierarchy() == OUTSIDE_BY_DESIGN
 
 
-@PHASE_3A
 def test_every_domain_error_has_a_status_and_a_code() -> None:
     missing = {
         _qualname(c)
@@ -98,6 +76,5 @@ def test_every_domain_error_has_a_status_and_a_code() -> None:
     assert missing == set()
 
 
-@PHASE_3A
 def test_service_exceptions_are_domain_errors() -> None:
     assert _exceptions_outside_the_hierarchy() & SERVICE_EXCEPTIONS == set()

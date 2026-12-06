@@ -2,32 +2,16 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
 from veloce.exceptions import TooManyRequests
 
-from notesmcp.core.errors import (
-    AdapterError,
-    AlreadyReviewedError,
-    BlockedByDependenciesError,
-    ConflictError,
-    CycleError,
-    HeldByRuleError,
-    NotConfiguredError,
-    NotFoundError,
-    ReadOnlyError,
-    RecordValidationError,
-    ReviewNotAllowedError,
-    StaleWriteError,
-    ValidationError,
-)
+from notesmcp.core.errors import NotesMCPError
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
 from notesmcp.services import changes
-from notesmcp.services.guards import UnknownSourceError
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -67,50 +51,20 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
         logger.exception("refusal_log_failed", extra={"item_id": item_id})
 
 
-def _adapter_details(exc: AdapterError) -> dict[str, Any]:
-    logger.error("adapter error", extra={"backend": exc.backend})
-    return {"backend": exc.backend}
-
-
-# Every domain error served over HTTP: its code and status live on the class, only the optional
-# ``details`` payload differs.
-_DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = (
-    (NotFoundError, lambda exc: {}),
-    (RecordValidationError, lambda exc: {"errors": list(exc.errors)}),
-    (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
-    (ConflictError, lambda exc: {}),
-    (
-        StaleWriteError,
-        lambda exc: {"item_id": exc.item_id, "current_updated_at": exc.current_updated_at},
-    ),
-    (AlreadyReviewedError, lambda exc: {}),
-    (CycleError, lambda exc: {}),
-    (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),
-    (AdapterError, _adapter_details),
-    (ReadOnlyError, lambda exc: {"source": exc.source, "item_id": exc.item_id}),
-    (NotConfiguredError, lambda exc: {"source": exc.source}),
-    (HeldByRuleError, lambda exc: {"rule": exc.rule}),
-    (ReviewNotAllowedError, lambda exc: {}),
-)
-
-
 def register_error_handlers(app: Veloce) -> None:
-    def register(cls: type[Any], details: Callable[[Any], dict[str, Any]] = lambda exc: {}) -> None:
-        async def handler(request: Request, exc: Any) -> JSONResponse:
-            return JSONResponse(_payload(cls.code, str(exc), details(exc)), status_code=cls.status)
-
-        app.exception_handler(cls)(handler)
-
-    for cls, details in _DOMAIN_ERRORS:
-        register(cls, details)
+    # Veloce picks the handler of the nearest class in the MRO, so the security handlers below
+    # win over this one for their own classes.
+    @app.exception_handler(NotesMCPError)
+    async def _domain_error(request: Request, exc: NotesMCPError) -> JSONResponse:
+        cls = type(exc)
+        if cls.status >= 500:
+            logger.error("domain_error", extra={"code": cls.code, "details": exc.details()})
+        return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
         await _log_refusal(request, exc)
-        return JSONResponse(
-            _payload("insufficient_scope", str(exc), {"needed": exc.needed, "actual": exc.actual}),
-            status_code=403,
-        )
+        return JSONResponse(_payload(exc.code, str(exc), exc.details()), status_code=exc.status)
 
     @app.exception_handler(Forbidden)
     async def _fb(request: Request, exc: Forbidden) -> Response:
@@ -132,7 +86,3 @@ def register_error_handlers(app: Veloce) -> None:
             ),
             status_code=429,
         )
-
-    @app.exception_handler(UnknownSourceError)
-    async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:
-        return JSONResponse(_payload("unknown_source", str(exc)), status_code=404)

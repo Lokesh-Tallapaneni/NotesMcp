@@ -16,7 +16,18 @@ from typing import Any, ClassVar
 
 
 class NotesMCPError(Exception):
-    """Base class for all NotesMCP domain errors."""
+    """Base class for all NotesMCP domain errors.
+
+    Each concrete subclass declares its wire ``code`` and HTTP ``status``; ``details()`` is the
+    optional structured payload sent next to the message.
+    """
+
+    code: ClassVar[str]
+    status: ClassVar[int]
+
+    def details(self) -> dict[str, Any]:
+        """Structured context for the ``details`` field of the error body."""
+        return {}
 
 
 class ToolError(Exception):
@@ -60,6 +71,9 @@ class StaleWriteError(ConflictError):
             f"(updated_at is {current_updated_at or 'unknown'}); re-read and retry"
         )
 
+    def details(self) -> dict[str, Any]:
+        return {"item_id": self.item_id, "current_updated_at": self.current_updated_at}
+
 
 class ValidationError(NotesMCPError):
     """Boundary validation failed for a specific field."""
@@ -72,6 +86,9 @@ class ValidationError(NotesMCPError):
         self.reason = reason
         super().__init__(f"{field}: {reason}")
 
+    def details(self) -> dict[str, Any]:
+        return {"field": self.field, "reason": self.reason}
+
 
 class RecordValidationError(ValidationError):
     """A record or record type broke its rules; ``errors`` holds every problem found."""
@@ -83,6 +100,9 @@ class RecordValidationError(ValidationError):
         got = f", got {first['received']}" if first.get("received") is not None else ""
         reason = f"{first.get('rule', 'invalid')}: expected {first.get('expected')}{got}{more}"
         super().__init__(field=str(first.get("path", "record")), reason=reason)
+
+    def details(self) -> dict[str, Any]:
+        return {"errors": list(self.errors)}
 
     @classmethod
     def single(
@@ -121,6 +141,9 @@ class BlockedByDependenciesError(NotesMCPError):
         self.blocker_ids = blocker_ids
         super().__init__(f"blocked by {len(blocker_ids)} unresolved dependencies")
 
+    def details(self) -> dict[str, Any]:
+        return {"blocker_ids": list(self.blocker_ids)}
+
 
 class AdapterError(NotesMCPError):
     """Storage backend failed."""
@@ -131,6 +154,9 @@ class AdapterError(NotesMCPError):
     def __init__(self, *, backend: str, message: str) -> None:
         self.backend = backend
         super().__init__(f"[{backend}] {message}")
+
+    def details(self) -> dict[str, Any]:
+        return {"backend": self.backend}
 
 
 class HeldByRuleError(NotesMCPError):
@@ -143,6 +169,9 @@ class HeldByRuleError(NotesMCPError):
         self.rule = rule
         super().__init__(message)
 
+    def details(self) -> dict[str, Any]:
+        return {"rule": self.rule}
+
 
 class ReviewNotAllowedError(NotesMCPError):
     """The caller may not accept or revert this change (for example, its own)."""
@@ -152,7 +181,13 @@ class ReviewNotAllowedError(NotesMCPError):
 
 
 class ConfigError(NotesMCPError):
-    """Required configuration is missing or invalid at startup."""
+    """Required configuration is missing or invalid (at startup, or a source refused it).
+
+    The message reaches API and MCP callers: never put upstream response bodies in it.
+    """
+
+    code: ClassVar[str] = "config_error"
+    status: ClassVar[int] = 503
 
 
 # ---------------------------------------------------------------------------
@@ -179,6 +214,9 @@ class ReadOnlyError(NotesMCPError):
             or f"item {item_id} belongs to source={source!r}; remote items are read-only in v1"
         )
 
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "item_id": self.item_id}
+
 
 class RateLimitFloorReached(NotesMCPError):
     """A source refused a sync because its rate-limit budget is at/below the floor.
@@ -188,6 +226,7 @@ class RateLimitFloorReached(NotesMCPError):
     """
 
     code: ClassVar[str] = "ratelimit_floor"
+    status: ClassVar[int] = 503
 
     def __init__(self, *, source: str, remaining: int, floor: int) -> None:
         self.source = source
@@ -196,6 +235,9 @@ class RateLimitFloorReached(NotesMCPError):
         super().__init__(
             f"source {source!r} skipped: rate-limit remaining={remaining} <= floor={floor}"
         )
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "remaining": self.remaining, "floor": self.floor}
 
 
 # ---------------------------------------------------------------------------
@@ -207,6 +249,7 @@ class CredentialsLockedError(NotesMCPError):
     """Master key unavailable; credential store cannot be read or written."""
 
     code: ClassVar[str] = "credentials_locked"
+    status: ClassVar[int] = 503
 
 
 class CredentialsUnreadableError(CredentialsLockedError):
@@ -219,11 +262,15 @@ class CredentialValidationError(NotesMCPError):
     """A credential failed schema validation (missing required, wrong shape)."""
 
     code: ClassVar[str] = "credential_validation"
+    status: ClassVar[int] = 422
 
     def __init__(self, message: str, *, source: str, field: str) -> None:
         super().__init__(message)
         self.source = source
         self.field = field
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "field": self.field}
 
 
 class NotConfiguredError(NotesMCPError):
@@ -235,6 +282,9 @@ class NotConfiguredError(NotesMCPError):
     def __init__(self, source: str) -> None:
         super().__init__(f"source {source!r} has no credentials configured")
         self.source = source
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source}
 
 
 __all__ = [

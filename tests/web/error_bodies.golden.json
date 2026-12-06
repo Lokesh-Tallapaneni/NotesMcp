@@ -1,0 +1,318 @@
+{
+  "notesmcp.adapters._http_base.RateLimitedError": {
+    "status": 503,
+    "body": {
+      "code": "adapter_error",
+      "message": "[github] rate limit spent",
+      "details": {
+        "backend": "github"
+      }
+    }
+  },
+  "notesmcp.adapters.todoist.client.SyncTokenRejected": {
+    "status": 503,
+    "body": {
+      "code": "adapter_error",
+      "message": "[todoist] todoist rejected the stored sync token",
+      "details": {
+        "backend": "todoist"
+      }
+    }
+  },
+  "notesmcp.core.errors.AdapterError": {
+    "status": 503,
+    "body": {
+      "code": "adapter_error",
+      "message": "[notion] x",
+      "details": {
+        "backend": "notion"
+      }
+    }
+  },
+  "notesmcp.core.errors.AlreadyReviewedError": {
+    "status": 409,
+    "body": {
+      "code": "already_reviewed",
+      "message": "done",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.BlockedByDependenciesError": {
+    "status": 409,
+    "body": {
+      "code": "blocked_by_dependencies",
+      "message": "blocked by 2 unresolved dependencies",
+      "details": {
+        "blocker_ids": [
+          "a",
+          "b"
+        ]
+      }
+    }
+  },
+  "notesmcp.core.errors.ConfigError": {
+    "status": 503,
+    "body": {
+      "code": "config_error",
+      "message": "notion auth failed",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.ConflictError": {
+    "status": 409,
+    "body": {
+      "code": "conflict",
+      "message": "clash",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.CredentialValidationError": {
+    "status": 422,
+    "body": {
+      "code": "credential_validation",
+      "message": "token is required",
+      "details": {
+        "source": "github",
+        "field": "token"
+      }
+    }
+  },
+  "notesmcp.core.errors.CredentialsLockedError": {
+    "status": 503,
+    "body": {
+      "code": "credentials_locked",
+      "message": "locked",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.CredentialsUnreadableError": {
+    "status": 503,
+    "body": {
+      "code": "credentials_unreadable",
+      "message": "unreadable",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.CycleError": {
+    "status": 409,
+    "body": {
+      "code": "cycle_detected",
+      "message": "loop",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.HeldByRuleError": {
+    "status": 403,
+    "body": {
+      "code": "held_by_rule",
+      "message": "held",
+      "details": {
+        "rule": "no-deletes"
+      }
+    }
+  },
+  "notesmcp.core.errors.NotConfiguredError": {
+    "status": 400,
+    "body": {
+      "code": "source_not_configured",
+      "message": "source 'notion' has no credentials configured",
+      "details": {
+        "source": "notion"
+      }
+    }
+  },
+  "notesmcp.core.errors.NotFoundError": {
+    "status": 404,
+    "body": {
+      "code": "not_found",
+      "message": "gone",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.RateLimitFloorReached": {
+    "status": 503,
+    "body": {
+      "code": "ratelimit_floor",
+      "message": "source 'github' skipped: rate-limit remaining=3 <= floor=10",
+      "details": {
+        "source": "github",
+        "remaining": 3,
+        "floor": 10
+      }
+    }
+  },
+  "notesmcp.core.errors.ReadOnlyError": {
+    "status": 400,
+    "body": {
+      "code": "read_only",
+      "message": "item i1 belongs to source='github'; remote items are read-only in v1",
+      "details": {
+        "source": "github",
+        "item_id": "i1"
+      }
+    }
+  },
+  "notesmcp.core.errors.RecordValidationError": {
+    "status": 422,
+    "body": {
+      "code": "validation",
+      "message": "a: type: expected int, got x",
+      "details": {
+        "errors": [
+          {
+            "path": "a",
+            "rule": "type",
+            "expected": "int",
+            "received": "x",
+            "options": []
+          }
+        ]
+      }
+    }
+  },
+  "notesmcp.core.errors.ReviewNotAllowedError": {
+    "status": 403,
+    "body": {
+      "code": "review_not_allowed",
+      "message": "own change",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.StaleWriteError": {
+    "status": 409,
+    "body": {
+      "code": "conflict",
+      "message": "item i1 changed since you read it (updated_at is 2026-01-01T00:00:00+00:00); re-read and retry",
+      "details": {
+        "item_id": "i1",
+        "current_updated_at": "2026-01-01T00:00:00+00:00"
+      }
+    }
+  },
+  "notesmcp.core.errors.ValidationError": {
+    "status": 422,
+    "body": {
+      "code": "validation",
+      "message": "due: bad",
+      "details": {
+        "field": "due",
+        "reason": "bad"
+      }
+    }
+  },
+  "notesmcp.security.errors.Forbidden": {
+    "status": 403,
+    "body": {
+      "error": "origin"
+    }
+  },
+  "notesmcp.security.errors.SecurityError": {
+    "status": 403,
+    "body": {
+      "code": "security_error",
+      "message": "refused",
+      "details": {}
+    }
+  },
+  "notesmcp.security.errors.SessionExpired": {
+    "status": 303,
+    "location": "/settings/login?next=/settings"
+  },
+  "notesmcp.security.scope.ScopeError": {
+    "status": 403,
+    "body": {
+      "code": "insufficient_scope",
+      "message": "this key has scope 'read' but the operation needs 'write'",
+      "details": {
+        "needed": "write",
+        "actual": "read"
+      }
+    }
+  },
+  "notesmcp.services.guards.UnknownSourceError": {
+    "status": 404,
+    "body": {
+      "code": "unknown_source",
+      "message": "no source named 'nope'",
+      "details": {}
+    }
+  },
+  "notesmcp.services.settings.PasswordRefused": {
+    "status": 422,
+    "body": {
+      "code": "validation",
+      "message": "new_password: use at least 12 characters",
+      "details": {
+        "field": "new_password",
+        "reason": "use at least 12 characters"
+      }
+    }
+  },
+  "notesmcp.services.settings.RotationRefused": {
+    "status": 422,
+    "body": {
+      "code": "validation",
+      "message": "new_key: identical to the current key",
+      "details": {
+        "field": "new_key",
+        "reason": "identical to the current key"
+      }
+    }
+  },
+  "notesmcp.services.sources.AttachmentFetchFailed": {
+    "status": 502,
+    "body": {
+      "code": "attachment_fetch_failed",
+      "message": "upstream fetch failed",
+      "details": {}
+    }
+  },
+  "notesmcp.services.sources.AzureUnconfigured": {
+    "status": 503,
+    "body": {
+      "code": "azure_unconfigured",
+      "message": "azure source not configured",
+      "details": {}
+    }
+  },
+  "notesmcp.services.sources.InvalidAttachmentId": {
+    "status": 400,
+    "body": {
+      "code": "invalid_attachment_id",
+      "message": "expected a UUID",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookRefused": {
+    "status": 400,
+    "body": {
+      "code": "webhook_rejected",
+      "message": "bad sig",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookSecretRequired": {
+    "status": 503,
+    "body": {
+      "code": "webhook_secret_required",
+      "message": "set it",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookSourceUnconfigured": {
+    "status": 503,
+    "body": {
+      "code": "source_unconfigured",
+      "message": "source 'github' unconfigured",
+      "details": {}
+    }
+  },
+  "notesmcp.services.webhooks.WebhookTooLarge": {
+    "status": 413,
+    "body": {
+      "code": "webhook_too_large",
+      "message": "body exceeds 5 bytes",
+      "details": {}
+    }
+  }
+}

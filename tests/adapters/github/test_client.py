@@ -28,11 +28,31 @@ async def test_open_with_bad_token_raises_config_error() -> None:
             await c.open()
 
 
+async def test_a_refused_probe_keeps_the_upstream_body_and_repo_out_of_the_message() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/acme/secret-repo").mock(
+            return_value=httpx.Response(401, json={"message": "token ghp_xyz revoked by acme-sso"})
+        )
+        c = _GitHubClient(token="ghp_bad", owner="acme", repo="secret-repo")
+        with pytest.raises(ConfigError) as refused:
+            await c.open()
+    assert "acme" not in str(refused.value) and "ghp_xyz" not in str(refused.value)
+
+
+async def test_a_missing_repo_message_does_not_name_the_owner_or_repo() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/acme/secret-repo").mock(return_value=httpx.Response(404, json={}))
+        c = _GitHubClient(token="ghp_test", owner="acme", repo="secret-repo")
+        with pytest.raises(ConfigError) as refused:
+            await c.open()
+    assert "acme" not in str(refused.value) and "secret-repo" not in str(refused.value)
+
+
 async def test_open_with_unknown_repo_raises_config_error() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
         mock.get("/repos/o/r").mock(return_value=httpx.Response(404, json={"message": "Not Found"}))
         c = _GitHubClient(token="ghp_test", owner="o", repo="r")
-        with pytest.raises(ConfigError, match=r"repository .* not found"):
+        with pytest.raises(ConfigError, match=r"repository not found"):
             await c.open()
 
 

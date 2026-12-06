@@ -24,21 +24,9 @@ from veloce.contrib.mcp.plan_bridge import build_input_schema
 
 from notesmcp.agents.ulid import new_ulid
 from notesmcp.config import Settings
-from notesmcp.core.errors import (
-    AdapterError,
-    AlreadyReviewedError,
-    BlockedByDependenciesError,
-    ConfigError,
-    ConflictError,
-    CycleError,
-    HeldByRuleError,
-    NotConfiguredError,
-    NotFoundError,
-    ReadOnlyError,
-    ReviewNotAllowedError,
-    ValidationError,
-)
+from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.security.api_keys import verify
+from notesmcp.security.errors import SecurityError
 from notesmcp.security.scope import Actor, acting_as
 
 if TYPE_CHECKING:
@@ -79,30 +67,29 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
     }
 )
 
-# One error shape everywhere: {"code", "message", "details"}. These are the codes and statuses.
-# Domain errors carry their own code and status; the rest come from the web guards and the
-# API-key gate.
+
+def _domain_error_codes() -> dict[str, int]:
+    """Code and status of every domain error class; a shared code shares its status."""
+    # Imported for their error classes, so the walk below sees them.
+    from notesmcp.services import guards, settings, sources, webhooks  # noqa: F401
+
+    codes: dict[str, int] = {}
+    stack: list[type[NotesMCPError]] = list(NotesMCPError.__subclasses__())
+    while stack:
+        cls = stack.pop()
+        stack.extend(cls.__subclasses__())
+        # Security errors answer a page redirect or a bare {"error"} body, not this shape.
+        if not issubclass(cls, SecurityError):
+            codes[cls.code] = cls.status
+    return codes
+
+
+# One error shape everywhere: {"code", "message", "details"}. These are the codes and statuses:
+# every domain error class, then the codes of the web guards and the API-key gate.
 ERROR_CODES: Final[dict[str, int]] = {
-    **{
-        cls.code: cls.status
-        for cls in (
-            NotFoundError,
-            ValidationError,
-            ConflictError,
-            CycleError,
-            BlockedByDependenciesError,
-            AdapterError,
-            ReadOnlyError,
-            NotConfiguredError,
-            ReviewNotAllowedError,
-            HeldByRuleError,
-            AlreadyReviewedError,
-        )
-    },
+    **_domain_error_codes(),
     "not_aggregator": 400,
-    "unknown_source": 404,
     "rate_limited": 429,
-    "insufficient_scope": 403,
     "csrf_blocked": 403,
     "no_api_keys": 401,
     "missing_api_key": 401,

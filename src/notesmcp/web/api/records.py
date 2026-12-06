@@ -142,6 +142,7 @@ async def manage_record_type(
 @router.post(
     "/find",
     expose_as_mcp_tool=True,
+    mcp_annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     mcp_description=(
         "Read records of one type in small pages: compact rows (the type's summary fields), "
         "total, truncated and next_cursor (pass it back as cursor). Optional: record_id for one "
@@ -190,6 +191,7 @@ async def find_records(
 @router.post(
     "",
     expose_as_mcp_tool=True,
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Create or change one record. values is a patch: a null clears a field. Pass record_id "
         "to update by id, or upsert=true to create-or-update on the type's unique key (no "

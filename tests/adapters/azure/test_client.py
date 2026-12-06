@@ -37,6 +37,15 @@ async def test_auth_probe_401_raises_config_error() -> None:
             await c.open()
 
 
+async def test_a_missing_org_or_project_is_not_named_in_the_message() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        mock.get("/wit/fields", name="probe").mock(return_value=httpx.Response(404, json={}))
+        c = _AzureClient(org="myorg", project="myproj", token="pat")
+        with pytest.raises(ConfigError) as refused:
+            await c.open()
+    assert "myorg" not in str(refused.value) and "myproj" not in str(refused.value)
+
+
 async def test_auth_probe_404_raises_config_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
         mock.get("/wit/fields", name="probe").mock(
