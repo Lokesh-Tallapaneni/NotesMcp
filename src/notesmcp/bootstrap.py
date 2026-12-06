@@ -22,13 +22,12 @@ to serve, and the master key so the entry point can install it on
 from __future__ import annotations
 
 import logging
-import typing
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
 from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.config import Settings, reveal
+from notesmcp.config import LEGACY_LOCAL_BACKENDS, Settings, reveal
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.master_key import MasterKey, load_or_generate
@@ -40,12 +39,6 @@ logger = logging.getLogger(__name__)
 
 
 _BLOB_FAMILY = "blob"
-
-
-def _legacy_local_backends() -> frozenset[str]:
-    """storage_backend words that are not providers (sqlite, postgres): stored by local."""
-    allowed = typing.get_args(Settings.model_fields["storage_backend"].annotation)
-    return frozenset(allowed) - set(lookup.names())
 
 
 def _blob_source(backend: str) -> str | None:
@@ -60,9 +53,10 @@ def _rewrite_legacy_blob(name: str, settings: Settings) -> str:
         return name
     target = _blob_source(settings.storage_backend)
     if target is None:
+        members = "/".join(n for n in lookup.names() if lookup.family(n) == _BLOB_FAMILY)
         raise ConfigError(
             f"cannot resolve legacy 'blob' source: NOTESMCP_STORAGE_BACKEND must be "
-            f"one of dropbox/s3/gdrive (got {settings.storage_backend!r})"
+            f"one of {members} (got {settings.storage_backend!r})"
         )
     logger.info("legacy_blob_source_split", extra={"resolved_to": target})
     return target
@@ -86,7 +80,7 @@ def resolve_source_names(settings: Settings) -> list[str]:
         names = [s.strip() for s in settings.sources.split(",") if s.strip()]
         return _known([_rewrite_legacy_blob(n, settings) for n in names])
     backend = settings.storage_backend
-    if backend in _legacy_local_backends():
+    if backend in LEGACY_LOCAL_BACKENDS:
         if not backend_set:
             # Default Settings.storage_backend is "sqlite" — treat it as "no
             # explicit user choice" and register every source as a stub.

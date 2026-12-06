@@ -191,7 +191,9 @@ fun SourceDto.toSummary() = SourceSummary(
     health = healthLight(),
     error = error,
     unconfigured = state == STATE_NOT_CONFIGURED,
-    lastSyncAgeSecs = lastSyncAgeSecs
+    lastSyncAgeSecs = lastSyncAgeSecs,
+    title = title.ifBlank { name },
+    shortCode = shortCode.ifBlank { name.take(2).uppercase() }
 )
 
 /**
@@ -292,7 +294,7 @@ fun TreePageDto.toLevel(previous: TreeLevel? = null) = TreeLevel(
         }
         ).distinctBy { it.id },
     total = total,
-    nextOffset = nextOffset,
+    nextCursor = nextCursor,
     looseTotal = looseTotal ?: previous?.looseTotal
 )
 

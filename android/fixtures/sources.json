@@ -4,12 +4,16 @@
       "name": "local",
       "identity": "",
       "is_remote": false,
-      "items_total": 34,
+      "items_total": 1,
       "assigned_to_me": 0,
       "last_sync_at": null,
       "last_sync_age_secs": null,
+      "state": "ok",
       "error": null,
-      "state": "ok"
+      "warnings": [],
+      "title": "Local notes",
+      "short_code": "MD",
+      "hide_ref": false
     }
   ]
 }

@@ -19,6 +19,7 @@ from notesmcp.aggregator import AgentContext, BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
 from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
+from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
 from notesmcp.services.types import WriteService
 from notesmcp.web.schemas import (
@@ -185,6 +186,7 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
         state=card.state,
         error=card.error,
         warnings=list(card.warnings),
+        **source_display(card.name),
     )
 
 

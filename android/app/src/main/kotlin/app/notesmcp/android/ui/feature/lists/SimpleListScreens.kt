@@ -53,7 +53,6 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
-import app.notesmcp.android.ui.designsystem.components.sourceName
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -253,7 +252,7 @@ private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCat
     Row(Modifier.fillMaxWidth().padding(end = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
         ListRow(
             RowContent(
-                title = sourceName(source.name),
+                title = source.title,
                 status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
                 meta = listOfNotNull(
                     state.count?.let { stringResource(state.label, it) } ?: stringResource(state.label),

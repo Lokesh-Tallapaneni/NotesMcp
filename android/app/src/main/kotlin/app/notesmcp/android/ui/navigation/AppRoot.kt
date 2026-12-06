@@ -93,7 +93,9 @@ import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
+import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.LocalToastClearance
+import app.notesmcp.android.ui.designsystem.components.SourceLabel
 import app.notesmcp.android.ui.designsystem.components.ToastClearance
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
@@ -293,6 +295,7 @@ private fun Shell(
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
         LocalSourceCount provides enabledSourceCount(sources?.value),
+        LocalSources provides remember(sources?.value) { sourceLabels(sources?.value) },
         // [[Title]] opens the saved note of that title; a title not on the phone becomes a search for it.
         LocalWikiLinks provides { title ->
             WikiLinks.resolve(title, savedNotes)?.let { open(DetailRoute.Item(it)) } ?: run {
@@ -530,6 +533,10 @@ internal fun inboxBadge(counts: NavCounts?, list: InboxContent?): NavCounts? =
 
 /** Sources that are set up; one that is listed but not configured holds no items, so it is not counted. */
 internal fun enabledSourceCount(sources: List<SourceSummary>?): Int = sources?.count { !it.unconfigured } ?: 0
+
+/** Each source's registry title and tag, for rows to name it. */
+internal fun sourceLabels(sources: List<SourceSummary>?): Map<String, SourceLabel> =
+    sources.orEmpty().associate { it.name to SourceLabel(it.title, it.shortCode) }
 
 /** Text shared into the app opens quick add only when the key may create things. */
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite

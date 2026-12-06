@@ -220,6 +220,8 @@ async def test_a_sync_lands_items_that_every_read_shows(
     card = next(c for c in cards if c["name"] == "acme")
     assert (card["state"], card["items_total"], card["assigned_to_me"]) == ("ok", 2, 1)
     assert card["identity"] == _USER
+    # Clients name and tag the provider from its spec, with no table of their own.
+    assert (card["title"], card["short_code"], card["hide_ref"]) == ("Acme Tasks", "AC", True)
 
 
 def test_the_catalog_lists_the_fake() -> None:
@@ -292,3 +294,17 @@ class TestAcmeConformance(SourceConformance):
 
     def failing_upstream(self) -> Any:
         return failing_acme_api()
+
+
+def test_the_legacy_storage_backend_setting_names_a_new_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No hand-kept list of backends: the registry line is enough, credentials included.
+    with pytest.raises(ValueError, match="NOTESMCP_ACME_TOKEN"):
+        Settings(_env_file=None, storage_backend="acme")  # type: ignore[call-arg]
+    monkeypatch.setenv("NOTESMCP_ACME_TOKEN", "t")
+    monkeypatch.setenv("NOTESMCP_ACME_USER", _USER)
+    settings = Settings(_env_file=None, storage_backend="acme")  # type: ignore[call-arg]
+    assert bootstrap.resolve_source_names(settings) == ["acme"]
+    with pytest.raises(ValueError, match="acme, azure"):
+        Settings(_env_file=None, storage_backend="nosuch")  # type: ignore[call-arg]

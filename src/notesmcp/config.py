@@ -35,13 +35,13 @@ from notesmcp.registry import lookup
 
 logger = logging.getLogger(__name__)
 
-# storage_backend values that map 1:1 to a source listed in sources/_registry.py.
-# sqlite/postgres are local-storage backends with no source CREDENTIAL_SCHEMA, so they are
-# validated separately below.
-# Derived from SourceName minus LOCAL (LOCAL has no external CREDENTIAL_SCHEMA).
-_SCHEMA_DRIVEN_BACKENDS: frozenset[str] = frozenset(
-    member.value for member in SourceName if member is not SourceName.LOCAL
-)
+# storage_backend words that are not providers: both mean items stored by the local source.
+LEGACY_LOCAL_BACKENDS: frozenset[str] = frozenset({"sqlite", "postgres"})
+
+
+def _is_remote_provider(name: str) -> bool:
+    """A registered provider with its own credentials; read from the registry on each call."""
+    return name != SourceName.LOCAL.value and lookup.is_registered(name)
 
 
 def _default_sqlite_path() -> Path:
@@ -146,7 +146,7 @@ def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]
     from notesmcp.sources._registry import all_sources
 
     entry = next((e for e in all_sources() if e.name == backend), None)
-    if entry is None:  # pragma: no cover - guarded by storage_backend Literal
+    if entry is None:  # pragma: no cover - storage_backend is checked against the registry
         return []
     schema = getattr(entry.cls, "CREDENTIAL_SCHEMA", None)
     if schema is None:  # pragma: no cover - registered sources declare a schema
@@ -265,17 +265,8 @@ class Settings(BaseSettings):
             return flat
         return self.provider_credentials.get(env_var) or None
 
-    storage_backend: Literal[
-        "sqlite",
-        "postgres",
-        "github",
-        "todoist",
-        "azure",
-        "notion",
-        "dropbox",
-        "s3",
-        "gdrive",
-    ] = "sqlite"
+    # sqlite, postgres or any registered remote provider (checked against the registry).
+    storage_backend: str = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     # Where uploaded attachments are stored; defaults to a folder beside the database.
     attachments_path: Path | None = None
@@ -448,6 +439,16 @@ class Settings(BaseSettings):
     # the newest copies are kept and older ones are deleted.
     migration_backups_keep: int = 3
 
+    @field_validator("storage_backend")
+    @classmethod
+    def _known_backend(cls, v: str) -> str:
+        if v in LEGACY_LOCAL_BACKENDS or _is_remote_provider(v):
+            return v
+        known = sorted(
+            LEGACY_LOCAL_BACKENDS | {n for n in lookup.names() if _is_remote_provider(n)}
+        )
+        raise ValueError(f"storage_backend must be one of {', '.join(known)}; got {v!r}")
+
     @field_validator("web_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:
@@ -547,7 +548,7 @@ class Settings(BaseSettings):
             )
         if self.postgres_pool_min > self.postgres_pool_max:
             raise ValueError("postgres_pool_min must be <= postgres_pool_max")
-        if self.storage_backend in _SCHEMA_DRIVEN_BACKENDS:
+        if _is_remote_provider(self.storage_backend):
             missing = _missing_env_vars_for_backend(self.storage_backend, self)
             if missing:
                 raise ValueError(

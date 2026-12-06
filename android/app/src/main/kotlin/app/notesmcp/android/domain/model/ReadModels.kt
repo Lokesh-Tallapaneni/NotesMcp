@@ -150,7 +150,11 @@ data class SourceSummary(
     val health: String,
     val error: String?,
     val unconfigured: Boolean,
-    val lastSyncAgeSecs: Long?
+    val lastSyncAgeSecs: Long?,
+    /** The name people read ("GitHub"); the server's registry title. */
+    val title: String = name,
+    /** The two-letter tag ("GH"); the server's registry short code. */
+    val shortCode: String = name.take(2).uppercase()
 )
 
 /** One field of a change: its value before and after, as text. A list (tags) is joined with [LIST_SEPARATOR]. */
@@ -226,7 +230,7 @@ data class TreeNode(
 )
 
 /** A tree level read so far: its nodes, how many in all, and where the next page starts. */
-data class TreeLevel(val nodes: List<TreeNode>, val total: Int, val nextOffset: Int?, val looseTotal: Int? = null)
+data class TreeLevel(val nodes: List<TreeNode>, val total: Int, val nextCursor: String?, val looseTotal: Int? = null)
 
 /** One project's map items in summary, for a map too large to list; [projectId] null is "No project". */
 data class MapCluster(val projectId: String?, val path: String, val items: Int, val blocked: Int, val overdue: Int)

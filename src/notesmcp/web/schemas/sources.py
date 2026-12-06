@@ -33,6 +33,10 @@ class SourceCardResponse(WireModel):
     state: str  # ok | stale | failing | never_synced | not_configured
     error: str | None
     warnings: list[str] = Field(default=[])
+    # From the provider registry, so a client names a new provider without a table of its own.
+    title: str
+    short_code: str
+    hide_ref: bool
 
 
 class SyncResultResponse(WireModel):

@@ -36,7 +36,10 @@ data class SourceDto(
     @SerialName("last_sync_at") val lastSyncAt: String? = null,
     /** `ok`, `stale`, `failing` or `not_configured`. */
     val state: String = "ok",
-    val error: String? = null
+    val error: String? = null,
+    /** How the server's provider registry names the source, so a new provider needs no app change. */
+    val title: String = "",
+    @SerialName("short_code") val shortCode: String = ""
 )
 
 @Serializable
@@ -47,11 +50,7 @@ data class SourceListDto(val sources: List<SourceDto>)
 data class ErrorBodyDto(
     val code: String = "",
     val message: String = "",
-    val details: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
-    /** Some answers (the address gate, proxies) send `{"error": "..."}` instead of a code and message. */
-    val error: String? = null,
-    /** The web framework's own validation answer: `{"detail": [{"msg": "..."}]}` or `{"detail": "..."}`. */
-    val detail: kotlinx.serialization.json.JsonElement? = null
+    val details: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
 )
 
 /** The keyed health answer. Every field is required: a 200 without them is not a NotesMCP server. */
@@ -70,4 +69,4 @@ data class ApiHealthDto(
 data class ConnectedKeyDto(val prefix: String, val label: String = "", val scope: String? = null)
 
 @Serializable
-data class ConnectedKeysDto(val keys: List<ConnectedKeyDto>)
+data class ConnectedKeysDto(@SerialName("items") val keys: List<ConnectedKeyDto>)

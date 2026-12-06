@@ -39,11 +39,6 @@ from notesmcp.web.serialization import (
 
 logger = logging.getLogger(__name__)
 
-# Querystring params we allow to round-trip from the description-rewritten URL
-# back to the Azure attachment endpoint. Anything else gets stripped to avoid
-# reflecting attacker-controlled data into the response.
-
-
 router = APIRouter(prefix="/sources", tags=["sources"])
 health_router = APIRouter(prefix="/health", tags=["sources"])
 routers = (router, health_router)
