@@ -187,6 +187,15 @@ def _cannot(source_name: str, item_id: str, op: str) -> ReadOnlyError:
     )
 
 
+def _local_only(source_name: str, item_id: str) -> ReadOnlyError:
+    return ReadOnlyError(
+        source=source_name,
+        item_id=item_id,
+        message=f"Only local items can be changed this way; this one comes from "
+        f"{_provider_title(source_name)}.",
+    )
+
+
 def _writable_provider_titles() -> str:
     """Titles of the providers that declare at least one remote write, in registration order."""
     writes = {_VERB_CAPABILITY[op] for op in REMOTE_OPS}
@@ -328,7 +337,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
     async def _require_local(self, item_id: str) -> dict[str, Any]:
         row = await self._require_item(item_id)
         if not is_local(str(row["source"])):
-            raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
+            raise _local_only(str(row["source"]), item_id)
         return row
 
     async def _require_local_project(self, project_id: str) -> dict[str, Any]:
@@ -388,7 +397,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         item_id = str(row["id"])
         source = self._sources.get(source_name)
         if source is None:
-            raise ReadOnlyError(source=source_name, item_id=item_id)
+            raise ReadOnlyError(
+                source=source_name,
+                item_id=item_id,
+                message=f"{_provider_title(source_name)} is not connected, so its items cannot "
+                "be changed.",
+            )
         if not _declares(source_name, op):
             raise _cannot(source_name, item_id, op)
         external_id = row.get("external_id")
@@ -573,7 +587,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
             if row is None:
                 raise NotFoundError(f"item not found: {iid}")
             if not is_local(str(row["source"])):
-                raise ReadOnlyError(source=str(row["source"]), item_id=iid)
+                raise _local_only(str(row["source"]), iid)
             self._check_expected(row, expected_updated_at)
 
             fields: dict[str, Any] = {"updated_at": self._clock().isoformat()}

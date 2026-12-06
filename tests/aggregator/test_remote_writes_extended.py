@@ -401,11 +401,11 @@ async def test_a_provider_tool_on_a_local_item_says_it_is_local(
 
 
 @pytest.mark.asyncio
-async def test_a_remote_item_without_a_provider_keeps_the_read_only_wording(
+async def test_a_remote_item_without_a_provider_says_the_provider_is_not_connected(
     cache: UnifiedCache,
 ) -> None:
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
     await _seed_remote(cache)
     with pytest.raises(ReadOnlyError) as ctx:
         await svc.add_comment("R1", "hi")  # type: ignore[arg-type]
-    assert "read-only" in str(ctx.value)
+    assert str(ctx.value) == "GitHub is not connected, so its items cannot be changed."

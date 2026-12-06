@@ -145,7 +145,7 @@
     "status": 400,
     "body": {
       "code": "read_only",
-      "message": "item i1 belongs to source='github'; remote items are read-only in v1",
+      "message": "item i1 belongs to source='github' and cannot be changed here",
       "details": {
         "source": "github",
         "item_id": "i1"

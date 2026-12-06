@@ -198,7 +198,7 @@ class ConfigError(NotesMCPError):
 class ReadOnlyError(NotesMCPError):
     """Raised when a write is attempted on an item that came from a remote source.
 
-    v1 is read-only on every source except ``local``. The MCP exception
+    Which remote writes a provider takes comes from its registry capabilities. The MCP exception
     handler maps this to ``{code: 'read_only', message: ...}`` in tool
     responses, and the web error handler maps it to 400.
     """
@@ -210,8 +210,7 @@ class ReadOnlyError(NotesMCPError):
         self.source = source
         self.item_id = item_id
         super().__init__(
-            message
-            or f"item {item_id} belongs to source={source!r}; remote items are read-only in v1"
+            message or f"item {item_id} belongs to source={source!r} and cannot be changed here"
         )
 
     def details(self) -> dict[str, Any]:

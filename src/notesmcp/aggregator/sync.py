@@ -21,6 +21,7 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import RateLimitFloorReached
+from notesmcp.registry import lookup
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -375,7 +376,8 @@ class SyncCollaborator:
                 changed_item_ids=[],
                 detail=f"source does not support webhooks: {source}",
             )
-        secret = await self._resolve_credential(source, "webhook_secret")
+        webhook = lookup.get(source).webhook if lookup.is_registered(source) else None
+        secret = await self._resolve_credential(source, webhook.secret_field) if webhook else None
         result: WebhookResult = await src.handle_webhook(headers=headers, body=body, secret=secret)
         return result
 
