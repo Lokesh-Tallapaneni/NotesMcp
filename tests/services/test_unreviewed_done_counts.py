@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -16,8 +17,10 @@ LONG_AGO = datetime.now(UTC) - timedelta(days=60)
 
 
 @pytest.fixture
-async def agg() -> AggregatorService:
-    return await _build_aggregator()
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
 
 
 async def test_s01_an_agent_completion_waiting_for_review_is_marked(agg: AggregatorService) -> None:

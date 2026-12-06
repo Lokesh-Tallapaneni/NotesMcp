@@ -55,8 +55,10 @@ def aggregator_app() -> tuple[AggregatorService, TestClient]:
 
 
 @pytest.fixture
-def client() -> TestClient:
-    return aggregator_app()[1]
+def client() -> Iterator[TestClient]:
+    svc, c = aggregator_app()
+    yield c
+    asyncio.run(svc.cache.close())
 
 
 @pytest.fixture
@@ -72,6 +74,7 @@ def authed_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
     _attach_csrf(c, _TEST_PASSPHRASE)
     yield c
+    asyncio.run(svc.cache.close())
 
 
 @pytest.fixture
@@ -88,3 +91,4 @@ def authed_client_unlocked(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
     _attach_csrf(c, _TEST_PASSPHRASE)
     yield c
+    asyncio.run(svc.cache.close())

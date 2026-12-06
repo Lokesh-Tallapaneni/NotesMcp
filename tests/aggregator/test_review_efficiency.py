@@ -115,8 +115,13 @@ async def _count_queries(svc: AggregatorService) -> int:
 
 
 async def test_p7_the_number_of_count_queries_does_not_grow_with_the_number_of_sources() -> None:
-    one = await _count_queries(await _build_aggregator())
-    four = await _count_queries(await _service_with_four_sources())
+    single, many = await _build_aggregator(), await _service_with_four_sources()
+    try:
+        one = await _count_queries(single)
+        four = await _count_queries(many)
+    finally:
+        await single.cache.close()
+        await many.cache.close()
     assert four == one, f"{one} count queries for 1 source, {four} for 4"
 
 
