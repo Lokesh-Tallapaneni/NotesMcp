@@ -364,6 +364,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `credentials_unreadable` | 503 | a saved credential cannot be decrypted with the current master key |
 | `credential_validation` | 422 | a source credential is missing or malformed; `details.field` and `details.source` name it |
 | `ratelimit_floor` | 503 | a manual sync was skipped because the provider's remaining rate limit is at the floor; `details.remaining` and `details.floor` |
+| `too_many_subscribers` | 503 | the live-event stream already has its maximum number of connections; `details.max`, and a `Retry-After` header on the HTTP stream |
 
 The webhook receiver and the attachment proxies (`/sources/{name}/attachment/{id}` and the Azure-named alias) answer `{"code", "message"}` with any extra
 keys at the top level instead of `details`:
