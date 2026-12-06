@@ -7,8 +7,8 @@ from typing import Any, ClassVar, Final
 
 import httpx
 
-from notesmcp.adapters._http_base import HttpClientBase
-from notesmcp.adapters._http_errors import safe_json_dict
+from notesmcp.adapters.http_base import HttpClientBase
+from notesmcp.adapters.http_errors import safe_json_dict
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
 

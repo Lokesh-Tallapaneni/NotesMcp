@@ -15,7 +15,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from notesmcp.adapters._http_errors import extract_error_message
+from notesmcp.adapters.http_errors import extract_error_message
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError
 

@@ -8,8 +8,8 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters._http_base import HttpClientBase
-from notesmcp.adapters._http_errors import (
+from notesmcp.adapters.http_base import HttpClientBase
+from notesmcp.adapters.http_errors import (
     extract_error_message,
     safe_json_dict,
 )

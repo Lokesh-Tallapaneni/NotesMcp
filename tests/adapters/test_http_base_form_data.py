@@ -14,7 +14,7 @@ import pytest_asyncio
 import respx
 from httpx import Response
 
-from notesmcp.adapters._http_base import HttpClientBase
+from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.core.errors import AdapterError
 
 

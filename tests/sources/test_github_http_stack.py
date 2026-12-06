@@ -10,7 +10,7 @@ import respx
 from httpx import Response
 from pydantic import SecretStr
 
-from notesmcp.adapters._http_base import shared_tls_context
+from notesmcp.adapters.http_base import shared_tls_context
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError

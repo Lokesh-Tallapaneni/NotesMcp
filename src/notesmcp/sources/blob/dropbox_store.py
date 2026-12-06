@@ -8,7 +8,7 @@ from datetime import datetime
 
 import httpx
 
-from notesmcp.adapters.blob._http_store import BACKEND, HttpBlobStoreBase
+from notesmcp.adapters.blob.http_store import BACKEND, HttpBlobStoreBase
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob._oauth import RefreshTokenAuth
 

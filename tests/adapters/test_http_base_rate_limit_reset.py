@@ -9,7 +9,7 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters._http_base import HttpClientBase
+from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.github.client import GitHubClient
 

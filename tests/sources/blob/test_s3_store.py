@@ -6,7 +6,7 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob._store import BlobStore
+from notesmcp.adapters.blob.store import BlobStore
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob.s3_store import S3Store
 
@@ -219,14 +219,14 @@ async def test_the_request_path_is_the_path_that_was_signed() -> None:
 async def test_a_blob_request_is_retried_once_after_a_short_wait(
     monkeypatch: pytest.MonkeyPatch, retry_after: str, status: int, tries: int
 ) -> None:
-    from notesmcp.adapters.blob import _http_store
+    from notesmcp.adapters.blob import http_store
 
     waits: list[float] = []
 
     async def fake_sleep(seconds: float) -> None:
         waits.append(seconds)
 
-    monkeypatch.setattr(_http_store, "_retry_sleep", fake_sleep)
+    monkeypatch.setattr(http_store, "_retry_sleep", fake_sleep)
     respx.head(_URL).mock(return_value=Response(200))
     get = respx.get(_URL).mock(
         side_effect=[

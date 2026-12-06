@@ -105,7 +105,7 @@ def test_the_watchdog_turns_on_from_the_setting() -> None:
 async def test_a_blob_store_builds_its_http_client_off_the_loop() -> None:
     import httpx
 
-    from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
+    from notesmcp.adapters.blob.http_store import HttpBlobStoreBase
 
     loop_thread = threading.get_ident()
     built_on: list[int] = []

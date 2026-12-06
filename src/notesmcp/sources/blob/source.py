@@ -34,7 +34,7 @@ from notesmcp.providers.timestamps import ms_since, parse_iso
 from notesmcp.sources.blob.spec import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
 
 if TYPE_CHECKING:
-    from notesmcp.adapters.blob._store import BlobStore
+    from notesmcp.adapters.blob.store import BlobStore
     from notesmcp.config import Settings
 
 logger = logging.getLogger(__name__)

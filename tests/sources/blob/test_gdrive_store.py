@@ -6,7 +6,7 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob._store import BlobStore
+from notesmcp.adapters.blob.store import BlobStore
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
 

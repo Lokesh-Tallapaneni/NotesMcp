@@ -110,9 +110,9 @@ def _close_caches_left_open(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _http_retries_do_not_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """The one retry after a 429 or 5xx skips its wait, so a test answering 503 stays fast."""
-    from notesmcp.adapters import _http_base
+    from notesmcp.adapters import http_base
 
     async def no_wait(seconds: float) -> None:
         return None
 
-    monkeypatch.setattr(_http_base, "_retry_sleep", no_wait)
+    monkeypatch.setattr(http_base, "_retry_sleep", no_wait)

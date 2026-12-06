@@ -10,7 +10,7 @@ from typing import ClassVar
 
 import httpx
 
-from notesmcp.adapters._http_base import retry_wait
+from notesmcp.adapters.http_base import retry_wait
 from notesmcp.core.errors import AdapterError
 
 BACKEND = "blob"

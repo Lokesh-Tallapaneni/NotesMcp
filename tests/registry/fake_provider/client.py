@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from notesmcp.adapters._http_base import HttpClientBase
+from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.core.errors import AdapterError, ConfigError
 
 BASE_URL = "https://acme.example.test"

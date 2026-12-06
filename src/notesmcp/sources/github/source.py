@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from pydantic import SecretStr
 
-from notesmcp.adapters._http_errors import extract_error_message
+from notesmcp.adapters.http_errors import extract_error_message
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.config import reveal
 from notesmcp.core.clock import Clock, utc_now

@@ -10,8 +10,8 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters import _http_base
-from notesmcp.adapters._http_base import HttpClientBase
+from notesmcp.adapters import http_base
+from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.notion.client import NotionClient
 
@@ -39,7 +39,7 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     async def fake_sleep(seconds: float) -> None:
         recorded.append(seconds)
 
-    monkeypatch.setattr(_http_base, "_retry_sleep", fake_sleep)
+    monkeypatch.setattr(http_base, "_retry_sleep", fake_sleep)
     return recorded
 
 

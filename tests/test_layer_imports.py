@@ -13,7 +13,6 @@ SRC = Path(notesmcp.__file__).resolve().parent
 KNOWN_PRIVATE = {
     "adapters/_sqlite_cache.py:notesmcp.cache._protocols",
     "aggregator/overlay_writes.py:notesmcp.cache._priorities",
-    "aggregator/registry.py:notesmcp.adapters._http_base",
     "aggregator/registry.py:notesmcp.sources._registry",
     "aggregator/writes.py:notesmcp.cache._priorities",
     "bootstrap.py:notesmcp.aggregator._stub",
@@ -26,9 +25,6 @@ KNOWN_PRIVATE = {
     "services/guards.py:notesmcp.sources._registry",
     "services/items.py:notesmcp.sources._remote_attachments",
     "services/priorities.py:notesmcp.cache._priorities",
-    "services/sources.py:notesmcp.providers.kit",
-    "sources/github.py:notesmcp.adapters._http_errors",
-    "sources/todoist.py:notesmcp.adapters._http_base",
 }
 
 
@@ -95,6 +91,11 @@ def test_core_imports_no_layer_above_it() -> None:
 
 def test_no_new_import_of_another_packages_private_module() -> None:
     assert _private_imports(SRC) - KNOWN_PRIVATE == set()
+
+
+def test_the_known_private_imports_all_still_exist() -> None:
+    # A fixed import leaves the list, so the ratchet only ever shrinks.
+    assert KNOWN_PRIVATE - _private_imports(SRC) == set()
 
 
 def test_the_guards_resolve_relative_imports_and_catch_each_kind(tmp_path: Path) -> None:

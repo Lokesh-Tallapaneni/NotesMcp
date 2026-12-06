@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from notesmcp.adapters.blob._http_store import BACKEND
+from notesmcp.adapters.blob.http_store import BACKEND
 from notesmcp.core.errors import AdapterError, ConfigError
 
 # Refresh this long before the provider's stated expiry so a request never carries a dead token.

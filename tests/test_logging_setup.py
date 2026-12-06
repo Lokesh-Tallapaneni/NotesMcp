@@ -172,7 +172,7 @@ def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatc
 
 
 ADAPTER_MODULES = [
-    "notesmcp.adapters._http_base",
+    "notesmcp.adapters.http_base",
     "notesmcp.sources.github.client",
     "notesmcp.sources.blob.s3_store",
     "notesmcp.sources.blob._oauth",

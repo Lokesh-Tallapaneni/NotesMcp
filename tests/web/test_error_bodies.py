@@ -29,14 +29,14 @@ BOOM = "/api/v1/__error-golden/{name}"
 
 def _instances() -> dict[str, Callable[[], BaseException]]:
     """One instance per error class, keyed by qualified name; a new class needs an entry."""
-    from notesmcp.adapters._http_base import RateLimitedError
+    from notesmcp.adapters.http_base import RateLimitedError
     from notesmcp.core import errors as e
     from notesmcp.security.errors import Forbidden, SecurityError, SessionExpired
     from notesmcp.security.scope import ScopeError
     from notesmcp.sources.todoist.client import SyncTokenRejected
 
     table: dict[str, Callable[[], BaseException]] = {
-        "notesmcp.adapters._http_base.RateLimitedError": lambda: RateLimitedError(
+        "notesmcp.adapters.http_base.RateLimitedError": lambda: RateLimitedError(
             backend="github", message="rate limit spent"
         ),
         "notesmcp.sources.todoist.client.SyncTokenRejected": SyncTokenRejected,

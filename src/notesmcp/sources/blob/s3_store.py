@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import httpx
 
-from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
+from notesmcp.adapters.blob.http_store import HttpBlobStoreBase
 from notesmcp.core.errors import ConfigError
 from notesmcp.sources.blob._sigv4 import amz_datestamp, sign_request
 from notesmcp.sources.blob.spec import check_s3_bucket, check_s3_region
