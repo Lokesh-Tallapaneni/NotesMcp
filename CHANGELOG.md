@@ -65,6 +65,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- A sync that was waiting while a source was rebuilt (credentials saved) now runs on the new connection; it used to run on the old one after it was closed.
 - **GitHub issues deleted, transferred to another repository or left under a renamed repository now leave the cache** without needing a signed webhook: at most every 6 hours a complete sync lists each configured repository's issue numbers and removes the cached ones GitHub no longer lists. A listing that fails removes nothing.
 - **Importing a Notion page by id:** an id without dashes (the form in Notion URLs) now imports the page instead of answering 500 after storing it; a page outside the configured database is refused before anything is stored (the next sync used to delete it, with what had been added to it); text that is not a page id is a 422.
 - **Azure DevOps sync no longer skips work items when one is edited during a capped run.** The checkpoint now advances only to the date of the last work item, in query order, that is unchanged since the query's `asOf`; it used to take the newest current date of a batch, which an edit during the run pushed past the items not yet read.

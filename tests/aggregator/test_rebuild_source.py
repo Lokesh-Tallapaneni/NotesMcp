@@ -82,3 +82,30 @@ async def test_rebuild_closes_old_notion_source(svc: AggregatorService, tmp_path
 
     await safe_close(notion)
     assert closed is True
+
+
+async def test_a_sync_queued_behind_a_rebuild_runs_on_the_new_source(
+    svc: AggregatorService,
+) -> None:
+    ran_on: list[object] = []
+    lock = svc._locks["local"]
+    old = svc._sources["local"]
+
+    def track(source: object) -> None:
+        real = source.sync  # type: ignore[attr-defined]
+
+        async def sync(**kwargs: object) -> object:
+            ran_on.append(source)
+            return await real(**kwargs)
+
+        source.sync = sync  # type: ignore[attr-defined]
+
+    track(old)
+    async with lock:  # stands in for the rebuild holding the source lock
+        queued = asyncio.create_task(svc.sync_source("local"))
+        await asyncio.sleep(0.05)
+        new = await LocalSource.from_credentials(settings=Settings(), cache=svc._cache, creds={})
+        track(new)
+        svc._sources["local"] = new
+    await queued
+    assert ran_on == [new]

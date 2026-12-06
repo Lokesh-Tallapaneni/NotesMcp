@@ -254,23 +254,26 @@ class SyncCollaborator:
             del self._syncs_in_flight[name]
 
     async def _run_sync_once(self, name: str) -> SyncResult:
-        source = self._sources[name]
-        if is_unconfigured(source):
-            logger.debug("source_skipped_unconfigured", extra={"source": name})
-            return SyncResult(
-                items_upserted=0,
-                items_deleted=0,
-                duration_ms=0,
-                outcome="not_configured",
-                error="source is not configured",
-            )
-        floor = self._settings.ratelimit_floor(name)
-        if floor > 0:
-            status = await source.sync_status()
-            remaining = status.ratelimit_remaining
-            if remaining is not None and below_ratelimit_floor(status, floor, now=self._clock()):
-                raise RateLimitFloorReached(source=name, remaining=remaining, floor=floor)
         async with self._locks[name]:
+            # Read inside the lock: a rebuild holding it swaps the provider and closes the old one.
+            source = self._sources[name]
+            if is_unconfigured(source):
+                logger.debug("source_skipped_unconfigured", extra={"source": name})
+                return SyncResult(
+                    items_upserted=0,
+                    items_deleted=0,
+                    duration_ms=0,
+                    outcome="not_configured",
+                    error="source is not configured",
+                )
+            floor = self._settings.ratelimit_floor(name)
+            if floor > 0:
+                status = await source.sync_status()
+                remaining = status.ratelimit_remaining
+                if remaining is not None and below_ratelimit_floor(
+                    status, floor, now=self._clock()
+                ):
+                    raise RateLimitFloorReached(source=name, remaining=remaining, floor=floor)
             t0 = datetime.now(UTC)
             # Use "source" rather than "name" — "name" collides with the
             # built-in LogRecord.name attribute and logging will reject it.
