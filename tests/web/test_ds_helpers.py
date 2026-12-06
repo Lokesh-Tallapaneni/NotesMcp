@@ -1598,3 +1598,17 @@ def test_every_popover_shares_one_dismissal() -> None:
     pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
     assert pickers.count('addEventListener("mousedown", away, true)') == 1
     assert pickers.count("NM.popover(") == 2
+
+
+def test_a_credential_save_names_the_values_it_removed() -> None:
+    assert run_ds('NM.saveNotes({ warnings: [], env_overrides: [], cleared: ["base_url"] })') == [
+        "Removed: base_url."
+    ]
+
+
+def test_settings_offers_remove_for_a_saved_optional_value_and_sends_clear() -> None:
+    js = (DS.parent / "settings.js").read_text(encoding="utf-8")
+    assert '!f.required && f.state === "saved"' in js and "data-clear=" in js
+    assert "NM.server.settings.connectSource(name, values, clear)" in js
+    api = (DS.parent / "api.js").read_text(encoding="utf-8")
+    assert "{ values: values, clear: clear }" in api

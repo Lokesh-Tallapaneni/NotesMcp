@@ -23,6 +23,7 @@
     ((r && r.env_overrides) || []).forEach(function (o) {
       notes.push(o.field + " comes from " + o.env_var + ", which wins over the value saved here.");
     });
+    if (r && r.cleared && r.cleared.length) notes.push("Removed: " + r.cleared.join(", ") + ".");
     return notes;
   };
   /* A link from a source's data: only an absolute http(s) address, else "" (no javascript: or data:). */

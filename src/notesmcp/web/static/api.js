@@ -153,7 +153,7 @@
     settings: {
       mcp: function () { return get("/settings/mcp"); },
       sources: function () { return get("/settings/sources"); },
-      connectSource: function (name, values) { return post("/settings/sources/" + enc(name), { values: values }); },
+      connectSource: function (name, values, clear) { return post("/settings/sources/" + enc(name), clear && clear.length ? { values: values, clear: clear } : { values: values }); },
       security: function () { return get("/settings/security"); },
       saveSecurity: function (body) { return send("PUT", "/settings/security", body); },
       signInPassword: function () { return get("/settings/sign-in-password"); },
