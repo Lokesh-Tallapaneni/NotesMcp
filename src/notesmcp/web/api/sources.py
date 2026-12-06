@@ -203,6 +203,7 @@ async def sources(
 @router.post(
     "/sync",
     expose_as_mcp_tool=True,
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Sync every remote source (default) or the one named. A sync longer than about a "
         "second continues in the background with outcome 'running' (wait=false returns that "

@@ -57,6 +57,7 @@ async def list_tags(
 @router.post(
     "/manage",
     expose_as_mcp_tool=True,
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Change tags: create (an unused tag), rename (to a new_name that does not exist), "
         "merge (fold name into the existing new_name) or delete (removes the tag from every "

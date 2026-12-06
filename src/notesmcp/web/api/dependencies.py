@@ -17,6 +17,7 @@ router = APIRouter(prefix="/dependencies", tags=["dependencies"])
 @router.post(
     "/manage",
     expose_as_mcp_tool=True,
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Add or remove a dependency: blocker_id must be done before blocked_id (cycles and "
         "self-dependencies are refused). expected_updated_at (blocked_id's updated_at as "

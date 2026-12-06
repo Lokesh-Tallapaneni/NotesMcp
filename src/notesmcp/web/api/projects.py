@@ -90,6 +90,7 @@ async def unarchive_project(
 @router.post(
     "/manage",
     expose_as_mcp_tool=True,
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Manage a project.\n"
         "- create: name, optional parent_id; idempotency_key makes a retry return the same "

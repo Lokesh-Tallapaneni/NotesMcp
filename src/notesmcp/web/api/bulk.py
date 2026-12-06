@@ -34,6 +34,7 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
 @router.post(
     "/apply",
     expose_as_mcp_tool=True,
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
         "Apply one action to every item matching query (find_items filters) instead of N "
         "per-item calls. archive; snooze (until); tag (add/remove); complete (blocked tasks "

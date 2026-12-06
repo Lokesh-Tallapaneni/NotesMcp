@@ -23,6 +23,7 @@ router = APIRouter(prefix="/items", tags=["remote"])
 @router.post(
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Post a comment on a synced provider item (local items are read_only; comments cannot "
         "be edited). idempotency_key stops a retry posting twice (same key, other body: 409); "

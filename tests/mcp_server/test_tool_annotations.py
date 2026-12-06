@@ -29,7 +29,10 @@ DESTRUCTIVE = (
     "write_record",
 )
 READ_ONLY = ("find_records",)
-OPEN_WORLD = ("sync", "import_remote", "add_comment", "health")
+# Tools that reach a provider: find_items text search asks providers live, agent_context starts
+# stale syncs. health and today only read cached state, so they stay closed-world.
+OPEN_WORLD = ("sync", "import_remote", "add_comment", "find_items", "agent_context")
+CLOSED_WORLD = ("health", "today")
 
 
 @pytest.fixture
@@ -58,14 +61,20 @@ def test_tool_annotations_match_the_snapshot(annotations: dict[str, dict[str, An
     assert annotations == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
 
 
-@pytest.mark.xfail(strict=True, reason="flips in phase 3a: per-route mcp_annotations")
 def test_tools_advertise_the_reviewed_hints(annotations: dict[str, dict[str, Any]]) -> None:
-    wrong = [
+    wrong = [f"{t}: openWorldHint" for t in CLOSED_WORLD if annotations[t]["openWorldHint"]]
+    wrong += [
         f"{t}: destructiveHint"
         for t in DESTRUCTIVE
         if annotations[t]["destructiveHint"] is not True
     ]
-    wrong += [f"{t}: readOnlyHint" for t in READ_ONLY if annotations[t]["readOnlyHint"] is not True]
+    wrong += [
+        f"{t}: read-only hints"
+        for t in READ_ONLY
+        if (annotations[t]["readOnlyHint"], annotations[t]["destructiveHint"])
+        != (True, False)
+        or annotations[t]["idempotentHint"] is not True
+    ]
     wrong += [
         f"{t}: openWorldHint" for t in OPEN_WORLD if annotations[t]["openWorldHint"] is not True
     ]
