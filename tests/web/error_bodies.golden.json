@@ -234,6 +234,9 @@
   "notesmcp.security.errors.Forbidden": {
     "status": 403,
     "body": {
+      "code": "forbidden",
+      "message": "origin",
+      "details": {},
       "error": "origin"
     }
   },

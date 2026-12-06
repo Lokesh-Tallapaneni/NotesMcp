@@ -54,7 +54,12 @@ def client_requires_master_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 def test_ip_denied_returns_403_json(client_with_ip_denied: TestClient) -> None:
     r = client_with_ip_denied.get("/today", follow_redirects=False)
     assert r.status_code == 403
-    assert r.json() == {"error": "ip_not_allowed"}
+    assert r.json() == {
+        "code": "forbidden",
+        "message": "ip_not_allowed",
+        "details": {},
+        "error": "ip_not_allowed",
+    }
 
 
 def test_missing_session_redirects_to_login(client_requires_master_key: TestClient) -> None:

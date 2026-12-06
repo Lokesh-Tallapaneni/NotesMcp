@@ -390,7 +390,7 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 ## Data store
 
-A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
+A single SQLite file at `NOTESMCP_SQLITE_PATH`. This is a fixed decision: the server stores every item in this file, and every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. `NOTESMCP_STORAGE_BACKEND=postgres` is refused at startup; the Postgres adapter only serves `--doctor`'s legacy schema check. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
 
 `notesmcp --doctor` prints the resolved config (with secret-named fields redacted), runs migrations on the database the server itself uses, and tries an item write that it always rolls back, so a damaged schema is reported instead of failing later. It then checks every source that has credentials with a live call to its provider (sources without credentials print "not configured"), and exits with status 1 if the database or any of those sources fails, so run it where the providers are reachable. It is the first thing to run when something looks off, and it is safe to run before the first start and while the server is running. If it reports that the database cannot take a write and the database holds no data, delete the file (and its `-wal` and `-shm` files) and run it again; otherwise restore a backup.
 

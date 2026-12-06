@@ -13,9 +13,9 @@ from __future__ import annotations
 from typing import Final
 
 INSTRUCTIONS: Final[str] = (
-    "NotesMCP holds the owner's notes and tasks from every connected source (local, GitHub, "
-    "Notion, Azure Boards, Todoist and file stores), plus a channel for messaging other AI "
-    "agents connected to the same server.\n"
+    "NotesMCP holds the owner's notes and tasks from every connected source (the local store "
+    "and each service the owner connected; `sources` lists them), plus a channel for "
+    "messaging other AI agents connected to the same server.\n"
     "\n"
     "Notes and tasks: start with `agent_context` for 'what is on my plate' (or `today`), use "
     "`find_items` for any list or search, and fetch several known items with "
