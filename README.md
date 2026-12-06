@@ -347,6 +347,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
+| `confirm_required` | 409 | the change is allowed but has consequences (a record type edit that breaks records; `details.affected` is how many); repeat it with `confirm` to apply it |
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |

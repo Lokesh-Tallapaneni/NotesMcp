@@ -53,6 +53,19 @@ class ConflictError(NotesMCPError):
     code: ClassVar[str] = "conflict"
     status: ClassVar[int] = 409
 
+    def __init__(self, *args: object, details: Mapping[str, Any] | None = None) -> None:
+        super().__init__(*args)
+        self._details = dict(details or {})
+
+    def details(self) -> dict[str, Any]:
+        return dict(self._details)
+
+
+class ConfirmRequiredError(ConflictError):
+    """The change is allowed but has consequences; repeat it with ``confirm`` to apply it."""
+
+    code: ClassVar[str] = "confirm_required"
+
 
 class AlreadyReviewedError(ConflictError):
     """The change was accepted or reverted already; clients can treat it as done."""
@@ -290,6 +303,7 @@ __all__ = [
     "AdapterError",
     "BlockedByDependenciesError",
     "ConfigError",
+    "ConfirmRequiredError",
     "ConflictError",
     "CredentialValidationError",
     "CredentialsLockedError",

@@ -266,8 +266,8 @@
         if (slot) slot.textContent = (slot.textContent ? slot.textContent + " " : "") + say(e); else loose.push(say(e));
       });
       if (errs.length) { $("record-form-error").textContent = loose.join(" "); return; }
-      var existing = /\b[0-9A-Z]{26}\b/.exec(err.message || "");
-      $("record-form-error").innerHTML = esc(err.message || "Could not save.") + (existing ? ' <a href="' + recordUrl(existing[0]) + '">Open it</a>' : "");
+      var existing = err.details && err.details.existing_id;
+      $("record-form-error").innerHTML = esc(err.message || "Could not save.") + (existing ? ' <a href="' + recordUrl(existing) + '">Open it</a>' : "");
     });
   }
 
@@ -439,7 +439,7 @@
     }).catch(function (err) {
       var errs = errorsOf(err);
       if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }
-      if (err.status === 409 && /confirm to apply/.test(err.message || "")) {
+      if (err.code === "confirm_required") {
         dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
         dlg.showModal();
         return;

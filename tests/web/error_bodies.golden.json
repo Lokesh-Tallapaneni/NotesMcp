@@ -58,6 +58,16 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.ConfirmRequiredError": {
+    "status": 409,
+    "body": {
+      "code": "confirm_required",
+      "message": "this edit would break 2 record(s); confirm to apply it",
+      "details": {
+        "affected": 2
+      }
+    }
+  },
   "notesmcp.core.errors.ConflictError": {
     "status": 409,
     "body": {

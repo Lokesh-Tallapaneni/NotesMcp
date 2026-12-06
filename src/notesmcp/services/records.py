@@ -197,7 +197,8 @@ async def _write_locked(
         clash = await agg.cache.find_record_by_key(handle.row["id"], key_norm)
         if clash is not None:
             raise ConflictError(
-                f"a {handle.row['name']} with this key already exists: {clash['id']}"
+                f"a {handle.row['name']} with this key already exists: {clash['id']}",
+                details={"existing_id": str(clash["id"])},
             )
     record = await _persist(agg, handle, project_id, existing, stored, key_norm, author)
     await agg.cache.set_record_violations(

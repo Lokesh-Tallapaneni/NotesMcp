@@ -10,7 +10,12 @@ from pydantic import BaseModel
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import ConflictError, NotFoundError, RecordValidationError
+from notesmcp.core.errors import (
+    ConfirmRequiredError,
+    ConflictError,
+    NotFoundError,
+    RecordValidationError,
+)
 from notesmcp.core.record_model import compile_record_model, validate_record
 from notesmcp.core.records import (
     MISSING,
@@ -309,8 +314,9 @@ def _check_edit_allowed(
             "switch the type to report mode first, then edit"
         )
     if breaking and not confirmed:
-        raise ConflictError(
-            f"this edit would break {affected} record(s) ({listed}); confirm to apply it"
+        raise ConfirmRequiredError(
+            f"this edit would break {affected} record(s) ({listed}); confirm to apply it",
+            details={"affected": affected},
         )
     if new.mode == "enforce" and old.mode != "enforce":
         raise ConflictError(

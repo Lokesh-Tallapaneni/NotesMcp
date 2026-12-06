@@ -93,12 +93,29 @@ return toasts;
 
 def test_a5_not_connected_source_error_names_the_source_in_plain_words() -> None:
     out = run("""
-var text = NM.errorText(400, { code: "source_not_configured", message: "source 'github' has no credentials configured" });
-var unknown = NM.errorText(400, { code: "source_not_configured", message: "something else" });
+var text = NM.errorText(400, { code: "source_not_configured", message: "reworded", details: { source: "github" } });
+var unknown = NM.errorText(400, { code: "source_not_configured", message: "source 'github' has no credentials configured" });
 return { text: text, unknown: unknown };
 """)
     assert out["text"] == "Connect GitHub to do this. Open Settings, then Connect."
     assert out["unknown"] == "Connect that source to do this. Open Settings, then Connect."
+
+
+def test_ui004_errors_are_read_from_details_not_from_the_message() -> None:
+    out = run("""
+return {
+  scope: NM.errorText(403, { code: "insufficient_scope", message: "x", details: { needed: "write", actual: "read" } }),
+  csrf: NM.errorText(403, { code: "csrf_failed", message: "missing or invalid CSRF token" }),
+  wait: NM.errorText(429, { code: "rate_limited", message: "x", details: { retry_after: 12 } }),
+  field: NM.errorText(422, { code: "validation", message: "limit: Invalid value for limit: expected int", details: { field: "limit" } })
+};
+""")
+    assert out["scope"] == (
+        "This key is not allowed to do that. It needs write access; sign in with a key that has it."
+    )
+    assert out["csrf"] == "This page is out of date. Reload it and try again."
+    assert out["wait"] == "Too many requests. Try again in 12 s."
+    assert out["field"] == "limit: Invalid value for limit: expected int"
 
 
 FETCH_HONORING_SIGNAL = """

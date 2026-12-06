@@ -375,6 +375,7 @@
           var e = new Error(NM.errorText(xhr.status, data));
           e.status = xhr.status;
           e.code = data && data.code;
+          e.details = data && data.details;
           reject(e);
           return;
         }
@@ -432,10 +433,13 @@
     if (code === "cycle_detected") return said("cycle");
     if (code === "read_only") return said("read_only");
     if ((code === "conflict" || status === 409) && !(data && data.message)) return said("conflict");
-    if (data && data.code === "source_not_configured") {
-      var named = /source '([^']+)'/.exec(data.message || "");
-      return "Connect " + (named ? NM.srcName(named[1]) : "that source") + " to do this. Open Settings, then Connect.";
+    var details = (data && data.details) || {};
+    if (code === "source_not_configured") {
+      return "Connect " + (details.source ? NM.srcName(details.source) : "that source") + " to do this. Open Settings, then Connect.";
     }
+    if (code === "insufficient_scope") return said("forbidden_scope", { scope: details.needed || "the right" });
+    if (code === "csrf_failed") return "This page is out of date. Reload it and try again.";
+    if (code === "rate_limited" && details.retry_after) return said("rate_limited", { seconds: details.retry_after });
     var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
     var tooLong = /^(\w+): must be <= (\d+) bytes \(got (\d+)\)/.exec(own || "");
     if (tooLong) return NM.tooLong(tooLong[1], Number(tooLong[2]), Number(tooLong[3]));

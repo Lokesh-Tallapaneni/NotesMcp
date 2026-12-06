@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
-from veloce.exceptions import TooManyRequests
+from veloce.exceptions import RequestValidationError, TooManyRequests
 
 from notesmcp.core.errors import NotesMCPError
 from notesmcp.security.errors import Forbidden, SessionExpired
@@ -51,7 +51,38 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
         logger.exception("refusal_log_failed", extra={"item_id": item_id})
 
 
+def _field_name(loc: Any) -> str:
+    """``["body", "definition", "fields", 0]`` -> ``definition.fields[0]`` (location dropped)."""
+    parts = list(loc) if isinstance(loc, (list, tuple)) else [loc]
+    if parts and parts[0] in ("body", "query", "path", "header", "cookie", "form", "file"):
+        parts = parts[1:]
+    name = ""
+    for part in parts:
+        name += f"[{part}]" if isinstance(part, int) else (f".{part}" if name else str(part))
+    return name or "request"
+
+
+def framework_validation_payload(exc: RequestValidationError) -> dict[str, Any]:
+    """The framework's 422 in the app's ``{code, message, details}`` shape."""
+    errors = [
+        {"field": _field_name(e.get("loc")), "reason": str(e.get("msg") or "is not valid")}
+        for e in (exc.errors or [])
+        if isinstance(e, dict)
+    ] or [{"field": "request", "reason": "is not valid"}]
+    first = errors[0]
+    more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+    return _payload(
+        "validation",
+        f"{first['field']}: {first['reason']}{more}",
+        {"field": first["field"], "reason": first["reason"], "errors": errors},
+    )
+
+
 def register_error_handlers(app: Veloce) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def _framework_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(framework_validation_payload(exc), status_code=422)
+
     # Veloce picks the handler of the nearest class in the MRO, so the security handlers below
     # win over this one for their own classes.
     @app.exception_handler(NotesMCPError)

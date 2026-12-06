@@ -302,7 +302,7 @@
       }).catch(function (e) {
         $("saved").textContent = "";
         if (e.status === 409) return conflict();
-        $("err").textContent = NM.errorText ? NM.errorText(e) : e.message;
+        $("err").textContent = e.message;
       });
     });
     return autoInflight;

@@ -47,6 +47,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         ),
         "notesmcp.core.errors.ConfigError": lambda: e.ConfigError("notion auth failed"),
         "notesmcp.core.errors.ConflictError": lambda: e.ConflictError("clash"),
+        "notesmcp.core.errors.ConfirmRequiredError": lambda: e.ConfirmRequiredError(
+            "this edit would break 2 record(s); confirm to apply it", details={"affected": 2}
+        ),
         "notesmcp.core.errors.CredentialValidationError": lambda: e.CredentialValidationError(
             "token is required", source="github", field="token"
         ),
