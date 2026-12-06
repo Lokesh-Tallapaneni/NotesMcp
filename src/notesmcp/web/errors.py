@@ -2,27 +2,12 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
 from veloce.exceptions import TooManyRequests
 
-from notesmcp.core.errors import (
-    AdapterError,
-    AlreadyReviewedError,
-    BlockedByDependenciesError,
-    ConflictError,
-    CycleError,
-    HeldByRuleError,
-    NotConfiguredError,
-    NotFoundError,
-    ReadOnlyError,
-    RecordValidationError,
-    ReviewNotAllowedError,
-    StaleWriteError,
-    ValidationError,
-)
+from notesmcp.core.errors import NotesMCPError
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
@@ -67,48 +52,24 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
         logger.exception("refusal_log_failed", extra={"item_id": item_id})
 
 
-def _adapter_details(exc: AdapterError) -> dict[str, Any]:
-    logger.error("adapter error", extra={"backend": exc.backend})
-    return {"backend": exc.backend}
-
-
-# Every domain error served over HTTP: its code and status live on the class, only the optional
-# ``details`` payload differs.
-_DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = (
-    (NotFoundError, lambda exc: {}),
-    (RecordValidationError, lambda exc: {"errors": list(exc.errors)}),
-    (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
-    (ConflictError, lambda exc: {}),
-    (
-        StaleWriteError,
-        lambda exc: {"item_id": exc.item_id, "current_updated_at": exc.current_updated_at},
-    ),
-    (AlreadyReviewedError, lambda exc: {}),
-    (CycleError, lambda exc: {}),
-    (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),
-    (AdapterError, _adapter_details),
-    (ReadOnlyError, lambda exc: {"source": exc.source, "item_id": exc.item_id}),
-    (NotConfiguredError, lambda exc: {"source": exc.source}),
-    (HeldByRuleError, lambda exc: {"rule": exc.rule}),
-    (ReviewNotAllowedError, lambda exc: {}),
-)
-
-
 def register_error_handlers(app: Veloce) -> None:
-    def register(cls: type[Any], details: Callable[[Any], dict[str, Any]] = lambda exc: {}) -> None:
-        async def handler(request: Request, exc: Any) -> JSONResponse:
-            return JSONResponse(_payload(cls.code, str(exc), details(exc)), status_code=cls.status)
-
-        app.exception_handler(cls)(handler)
-
-    for cls, details in _DOMAIN_ERRORS:
-        register(cls, details)
+    # Veloce picks the handler of the nearest class in the MRO, so the security handlers below
+    # win over this one for their own classes.
+    @app.exception_handler(NotesMCPError)
+    async def _domain_error(request: Request, exc: NotesMCPError) -> JSONResponse:
+        cls = type(exc)
+        if not hasattr(cls, "status"):
+            logger.exception("domain_error_without_status")
+            return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+        if cls.status >= 500:
+            logger.error("domain_error", extra={"code": cls.code, **exc.details()})
+        return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
         await _log_refusal(request, exc)
         return JSONResponse(
-            _payload("insufficient_scope", str(exc), {"needed": exc.needed, "actual": exc.actual}),
+            _payload("insufficient_scope", str(exc), exc.details()),
             status_code=403,
         )
 

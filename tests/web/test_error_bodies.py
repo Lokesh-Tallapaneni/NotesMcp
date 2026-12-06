@@ -157,3 +157,13 @@ def test_error_bodies_match_the_golden(client: TestClient) -> None:
     if os.environ.get("UPDATE_ERROR_BODIES") == "1":
         GOLDEN.write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8", newline="\n")
     assert observed == json.loads(GOLDEN.read_text(encoding="utf-8"))
+
+
+def test_the_security_errors_keep_their_own_handlers(client: TestClient) -> None:
+    """The handler on NotesMCPError must not shadow the more specific ones (nearest in the MRO)."""
+    forbidden = _observed(client, "notesmcp.security.errors.Forbidden")
+    expired = _observed(client, "notesmcp.security.errors.SessionExpired")
+    scope = _observed(client, "notesmcp.security.scope.ScopeError")
+    assert forbidden == {"status": 403, "body": {"error": "origin"}}
+    assert expired["status"] == 303 and expired["location"].startswith("/settings/login")
+    assert scope["body"]["code"] == "insufficient_scope" and scope["status"] == 403

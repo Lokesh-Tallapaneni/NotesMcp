@@ -49,6 +49,9 @@ class ScopeError(NotesMCPError):
         self.logged = False  # set once the refusal has been written to the change log
         super().__init__(f"this key has scope '{actual}' but the operation needs '{needed}'")
 
+    def details(self) -> dict[str, Any]:
+        return {"needed": self.needed, "actual": self.actual}
+
 
 @dataclass(frozen=True, slots=True)
 class Actor:
