@@ -1,8 +1,10 @@
-"""Contract every remote SourceProvider must satisfy when it syncs into UnifiedCache.
+"""The conformance suite every provider passes, built-in or installed as a plugin.
 
-Ported from the legacy ``tests/adapters/_conformance.py`` (StorageAdapter contract): the parts
-that still describe the running path (sync idempotence, status, health, failure isolation).
-Subclass ``SourceConformance`` in a per-system module and implement the hooks.
+Subclass ``SourceConformance`` in a test module (its name must start with ``Test``), point the
+hooks at a fake upstream, and pytest runs the contract: a full sync stores every upstream item,
+syncing again changes nothing, one upstream page lands in one transaction, and a failed sync keeps
+the cache and reports the error. Needs pytest and pytest-asyncio (``asyncio_mode = "auto"``); the
+server never imports this module.
 """
 
 from __future__ import annotations

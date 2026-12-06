@@ -12,9 +12,9 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.providers.testing import SourceConformance
 from notesmcp.sources.todoist.source import TodoistSource
 from tests.providers._context import source_context
-from tests.sources._conformance import SourceConformance
 from tests.sources.test_todoist_source import _TASK, _sync_response
 
 _OTHER = {**_TASK, "id": "task-43", "content": "Second"}

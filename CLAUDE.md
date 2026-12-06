@@ -56,7 +56,7 @@ Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s
 
 ### Tests
 
-`tests/` mirrors `src/`. New remote sources must pass `tests/sources/_conformance.py` (`SourceConformance`); `tests/adapters/_conformance.py` is kept only for the legacy Postgres adapter. Handler tests under `tests/mcp_server/` and `tests/web/` drive the real app via Veloce's `TestClient` (loopback, so the API-key gate is bypassed).
+`tests/` mirrors `src/`. New remote sources, and provider plugins, must pass `notesmcp.providers.testing.SourceConformance`; `tests/adapters/_conformance.py` is kept only for the legacy Postgres adapter. Handler tests under `tests/mcp_server/` and `tests/web/` drive the real app via Veloce's `TestClient` (loopback, so the API-key gate is bypassed).
 
 `docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
 

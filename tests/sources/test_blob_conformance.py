@@ -7,9 +7,9 @@ from contextlib import contextmanager
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
+from notesmcp.providers.testing import SourceConformance
 from notesmcp.sources.blob.source import BlobSource
 from tests.providers._context import source_context
-from tests.sources._conformance import SourceConformance
 from tests.sources.test_blob_source import FakeBlobStore, _item_row, _payload
 
 

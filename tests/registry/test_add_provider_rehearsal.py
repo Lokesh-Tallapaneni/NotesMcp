@@ -29,6 +29,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.testing import SourceConformance
 from notesmcp.registry import lookup
 from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
 from notesmcp.web.app import create_app
@@ -37,7 +38,6 @@ from tests.providers._context import source_context
 from tests.registry.fake_provider.client import BASE_URL
 from tests.registry.fake_provider.source import SIGNATURE_HEADER, AcmeSource, sign
 from tests.registry.fake_provider.spec import ACME_SPEC
-from tests.sources._conformance import SourceConformance
 
 _PASSPHRASE = "rehearsal-master-key"
 _USER = "me@example.com"
