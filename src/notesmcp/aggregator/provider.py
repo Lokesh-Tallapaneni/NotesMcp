@@ -96,8 +96,8 @@ class SourceProvider(Protocol):
     """Every source implements this — reads, sync, health, identity.
 
     Optional abilities (comment reads, remote search, webhooks) are separate capability
-    protocols below; write verbs are looked up by name on the source, and a source without one
-    surfaces as a read-only error.
+    protocols below; a write verb is called only when the provider's registry spec declares its
+    capability, and any other write surfaces as a read-only error.
     """
 
     name: SourceName
@@ -164,6 +164,39 @@ class CommentReadableSource(Protocol):
     ) -> list[Comment]: ...
 
 
+class RemoteWriter(Protocol):
+    """Every remote write verb; a source implements those its spec's capabilities declare.
+
+    The aggregator checks the registry before narrowing a source to this type, so a verb is only
+    called on a provider that declares it.
+    """
+
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None: ...
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None: ...
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None: ...
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None: ...
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None: ...
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None: ...
+    async def set_repeat(
+        self, *, external_id: str, external_url: str | None, phrase: str | None
+    ) -> None: ...
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None: ...
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None: ...
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> None: ...
+
+
 @runtime_checkable
 class WebhookAcceptingSource(Protocol):
     """A source that verifies + processes inbound webhook deliveries.
@@ -190,6 +223,7 @@ __all__ = [
     "HealthLight",
     "RemoteHit",
     "RemoteSearchableSource",
+    "RemoteWriter",
     "SourceCard",
     "SourceName",
     "SourceProvider",
