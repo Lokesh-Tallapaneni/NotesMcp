@@ -363,6 +363,7 @@ class AggregatorService:
     search_with_snippets = Delegate("_views", ViewsCollaborator.search_with_snippets)
 
     review = Delegate("_views", ViewsCollaborator.review)
+    review_bucket = Delegate("_views", ViewsCollaborator.review_bucket)
 
     # --- bulk delegates -------------------------------------------------
 

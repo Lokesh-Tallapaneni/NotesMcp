@@ -52,6 +52,10 @@ class ItemView:
     blocked_by: tuple[ItemId, ...]
 
 
+TODAY_BUCKETS = ("overdue", "due_today", "snoozed_waking_today", "recently_done", "planned_today")
+REVIEW_BUCKETS = ("created", "completed", "still_open", "stale")
+
+
 @dataclass(slots=True, frozen=True)
 class TodayBuckets:
     overdue: tuple[Item, ...]

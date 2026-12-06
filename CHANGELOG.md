@@ -201,6 +201,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **A provider's webhook secret is read from the key its spec names** (it was always `webhook_secret`, so a provider naming another key received no secret). `Settings.provider()` no longer crashes for a provider without flat settings fields.
 
 ### Added
+
+- **Today and Review page each bucket:** `get_today` and `get_review` (`GET /api/v1/queries/today`, `/queries/review`) give every bucket has a `next_cursor`, and `bucket` plus that cursor answers the rest of that bucket (`limit` now applies to Today too). A cursor only resumes the bucket, day and `since` it came from; Review pages past its 1,000-row fetch cap. Additive; no client change needed.
 - **`/metrics` counts hook and scheduled-job failures by name:** `notesmcp_hook_failures{hook=...}` and `notesmcp_job_failures{job=...}` show how often each failed or timed out since the server started. Both were only in the log before, so a hook that kept failing went unnoticed.
 - **Provider plugins (off by default):** with `NOTESMCP_PLUGINS=1`, installed packages add providers through the `notesmcp.providers` entry-point group; each entry point names a module declaring `SPEC` or `SPECS`, exactly like a built-in `sources/<name>/spec.py`. A plugin runs in this process with the scoped context every provider gets, cannot take a built-in name or short code, and one that fails to load stops startup naming it. A frozen build that bundles plugins must also bundle their package metadata.
 - A provider's credentials can come from the environment, `.env` or `config.toml` by the variable names its registry spec declares, with no `Settings` field written for it.

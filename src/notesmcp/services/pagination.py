@@ -174,23 +174,61 @@ _Row = TypeVar("_Row")
 
 @dataclass(slots=True, frozen=True)
 class CappedBuckets(Generic[_Row]):
-    """Named buckets cut to a cap: what is shown, whether each was cut, and how many there are."""
+    """Named buckets cut to a cap: what is shown, whether each was cut, how many there are, and
+    the cursor that resumes each cut bucket."""
 
     shown: dict[str, list[_Row]]
     truncated: dict[str, bool]
     totals: dict[str, int]
+    next_cursor: dict[str, str | None]
+
+
+def bucket_query(query: str, bucket: str) -> str:
+    """The fingerprint one bucket's cursors carry, so a cursor never resumes another bucket."""
+    return query_fingerprint(query, bucket)
+
+
+def read_bucket_cursor(
+    cursor: str | None, bucket: str | None, names: Sequence[str], query: str
+) -> int:
+    """Where a bucket page starts: 0 without a cursor; a cursor needs the bucket it came from."""
+    if bucket is not None and bucket not in names:
+        raise ValidationError(field="bucket", reason=f"must be one of {', '.join(names)}")
+    if cursor is None:
+        return 0
+    if bucket is None:
+        raise ValidationError(field="bucket", reason="name the bucket the cursor came from")
+    return read_offset_cursor(cursor, bucket_query(query, bucket))
 
 
 def cap_buckets(
-    buckets: Mapping[str, Sequence[_Row]], cap: int, *, totals: Mapping[str, int] | None = None
+    buckets: Mapping[str, Sequence[_Row]],
+    cap: int,
+    *,
+    query: str,
+    totals: Mapping[str, int] | None = None,
+    offset: int = 0,
 ) -> CappedBuckets[_Row]:
-    """Show at most ``cap`` rows per bucket; ``totals`` when the bucket was already cut upstream."""
-    counts = dict(totals) if totals else {name: len(rows) for name, rows in buckets.items()}
+    """Show at most ``cap`` rows per bucket, each bucket's rows starting at ``offset``.
+
+    ``totals`` when a bucket was already cut upstream; otherwise a bucket holds every row from
+    ``offset`` on. A cut bucket gets a cursor that resumes after its last shown row.
+    """
+    counts = (
+        dict(totals) if totals else {name: offset + len(rows) for name, rows in buckets.items()}
+    )
     shown = {name: list(rows[:cap]) for name, rows in buckets.items()}
+    ends = {name: offset + len(shown[name]) for name in buckets}
     return CappedBuckets(
         shown=shown,
-        truncated={name: counts[name] > len(shown[name]) for name in buckets},
+        truncated={name: counts[name] > ends[name] for name in buckets},
         totals=counts,
+        next_cursor={
+            name: offset_cursor(ends[name], bucket_query(query, name))
+            if counts[name] > ends[name]
+            else None
+            for name in buckets
+        },
     )
 
 
@@ -201,6 +239,7 @@ __all__ = [
     "Page",
     "PageFields",
     "after_cursor",
+    "bucket_query",
     "cap_buckets",
     "clip_limit",
     "item_cursor",
@@ -211,6 +250,7 @@ __all__ = [
     "query_fingerprint",
     "read_after_cursor",
     "read_after_id",
+    "read_bucket_cursor",
     "read_item_cursor",
     "read_offset_cursor",
 ]

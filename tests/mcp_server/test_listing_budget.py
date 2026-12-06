@@ -28,6 +28,7 @@ NEW_TOOL_MAX_CHARS = 3_000
 # the paging fields (next_cursor, limit, total) four list tools gained in API v2. Re-measured
 # again when API v2 split the manage_* and detail= multiplexers into resource tools and gave
 # every tool a title (Veloce lists it twice, as title and annotations.title): 76.5k to 86.6k.
+# get_today and get_review re-measured for the bucket, cursor and per-bucket next_cursor fields.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -54,10 +55,10 @@ TOOL_MAX_CHARS = {
     "get_item_relationships": 2_700,
     "get_project": 1_050,
     "get_record_type": 1_350,
-    "get_review": 2_950,
+    "get_review": 3_250,
     "get_source": 1_300,
     "get_stats": 1_350,
-    "get_today": 3_000,
+    "get_today": 3_350,
     "import_item": 2_200,
     "link_record": 1_000,
     "list_activity": 1_300,

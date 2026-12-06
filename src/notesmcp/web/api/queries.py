@@ -6,6 +6,7 @@ from veloce import APIRouter
 
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services import items as item_service
 from notesmcp.services.agent_context import agent_context
 from notesmcp.services.changes import latest_changes
@@ -24,6 +25,7 @@ from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
     AssigneesResponse,
+    ItemResponse,
     ItemsListResponse,
     RecentActivityResponse,
     ReviewResponse,
@@ -48,15 +50,24 @@ router = APIRouter(prefix="/queries", tags=["queries"])
     mcp_description=(
         "Daily triage: overdue, due_today, snoozed_waking_today, recently_done (24h) and "
         "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
-        "bucket shows at most 500; `truncated` and `totals` per bucket. For the rest, page "
-        "find_items with the same filter."
+        "bucket shows at most `limit` (max 500), with `truncated`, `totals` and `next_cursor` "
+        "per bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket."
     ),
 )
-async def get_today(svc: Agg) -> TodayResponse:
-    """Return today's overdue / due / waking / recently-done buckets."""
-    capped = await today_buckets(svc, cap=MAX_LIMIT)
-    rows = await serialize_buckets(svc, capped.shown)
-    return TodayResponse(**rows, truncated=capped.truncated, totals=capped.totals)
+async def get_today(
+    svc: Agg,
+    limit: int = MAX_LIMIT,
+    bucket: str | None = None,
+    cursor: str | None = None,
+) -> TodayResponse:
+    """Return today's overdue / due / waking / recently-done buckets, or one bucket's next page."""
+    capped = await today_buckets(svc, cap=clip_limit(limit), bucket=bucket, cursor=cursor)
+    rows: dict[str, list[ItemResponse]] = {
+        name: [] for name in TODAY_BUCKETS
+    } | await serialize_buckets(svc, capped.shown)
+    return TodayResponse(
+        **rows, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
+    )
 
 
 @router.get(
@@ -65,8 +76,9 @@ async def get_today(svc: Agg) -> TodayResponse:
     summary="Review queue",
     mcp_description=(
         "Weekly review since a date: created, completed, still_open and stale, each at most "
-        "`limit` items (max 500), with `truncated` and `totals` per bucket. compact=true "
-        "returns short body previews."
+        "`limit` items (max 500), with `truncated`, `totals` and `next_cursor` per bucket; "
+        "pass bucket plus its next_cursor as cursor for the rest of that bucket. "
+        "compact=true returns short body previews."
     ),
 )
 async def get_review(
@@ -74,12 +86,20 @@ async def get_review(
     since: str,
     limit: int = MAX_LIMIT,
     compact: bool = False,
+    bucket: str | None = None,
+    cursor: str | None = None,
 ) -> ReviewResponse:
-    """Return the review buckets since the given timestamp."""
+    """Return the review buckets since the given timestamp, or one bucket's next page."""
     when = require_when("since", since, day=svc.local_day)
-    capped = await review_buckets(svc, since=when, cap=clip_limit(limit))
-    shown = await serialize_buckets(svc, capped.shown, compact)
-    return ReviewResponse(**shown, truncated=capped.truncated, totals=capped.totals)
+    capped = await review_buckets(
+        svc, since=when, cap=clip_limit(limit), bucket=bucket, cursor=cursor
+    )
+    shown: dict[str, list[ItemResponse]] = {
+        name: [] for name in REVIEW_BUCKETS
+    } | await serialize_buckets(svc, capped.shown, compact)
+    return ReviewResponse(
+        **shown, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
+    )
 
 
 @router.get(

@@ -700,7 +700,9 @@
   },
   "GET /api/v1/queries/review": {
    "params": [
+    "query:bucket",
     "query:compact",
+    "query:cursor",
     "query:limit",
     "query:since*"
    ],
@@ -708,6 +710,7 @@
    "response": [
     "completed",
     "created",
+    "next_cursor",
     "stale",
     "still_open",
     "totals",
@@ -742,10 +745,15 @@
    ]
   },
   "GET /api/v1/queries/today": {
-   "params": [],
+   "params": [
+    "query:bucket",
+    "query:cursor",
+    "query:limit"
+   ],
    "body": [],
    "response": [
     "due_today",
+    "next_cursor",
     "overdue",
     "planned_today",
     "recently_done",

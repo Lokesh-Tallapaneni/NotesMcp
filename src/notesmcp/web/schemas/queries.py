@@ -24,6 +24,7 @@ class TodayResponse(WireModel):
     planned_today: list[ItemResponse] = Field(default=[])
     truncated: dict[str, bool]
     totals: dict[str, int] | None = None
+    next_cursor: dict[str, str | None] = Field(default={})
 
 
 class ReviewResponse(WireModel):
@@ -33,6 +34,7 @@ class ReviewResponse(WireModel):
     stale: list[ItemResponse]
     truncated: dict[str, bool]
     totals: dict[str, int] | None = None
+    next_cursor: dict[str, str | None] = Field(default={})
 
 
 class ActivityEventResponse(WireModel):

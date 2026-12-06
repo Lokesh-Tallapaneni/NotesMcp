@@ -47,6 +47,21 @@ logger = logging.getLogger(__name__)
 
 
 REVIEW_BUCKET_LIMIT = 1000
+_REVIEW_ORDER: dict[str, dict[str, Any]] = {
+    "created": {"order_by": "created"},
+    "stale": {"order_by": "updated", "order": "asc"},
+}
+
+
+def _review_filters(since: datetime) -> dict[str, dict[str, Any]]:
+    return {
+        "created": {"created_after": since},
+        "completed": {"done": True, "done_after": since},
+        "still_open": {"is_task": True, "done": False},
+        "stale": {"is_task": True, "done": False, "updated_before": since},
+    }
+
+
 # An open task untouched this many days is stale (search `stale:` and the agent briefing).
 STALE_DAYS = 14
 
@@ -318,19 +333,10 @@ class ViewsCollaborator:
     async def review(self, since: datetime) -> ReviewBuckets:
         # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python;
         # the totals are counted in SQL so they stay exact past the cap.
-        filters: dict[str, dict[str, Any]] = {
-            "created": {"created_after": since},
-            "completed": {"done": True, "done_after": since},
-            "still_open": {"is_task": True, "done": False},
-            "stale": {"is_task": True, "done": False, "updated_before": since},
-        }
-        order: dict[str, dict[str, Any]] = {
-            "created": {"order_by": "created"},
-            "stale": {"order_by": "updated", "order": "asc"},
-        }
+        filters = _review_filters(since)
         rows = {
             name: await self._cache.find_item_rows(
-                **f, **order.get(name, {}), limit=REVIEW_BUCKET_LIMIT
+                **f, **_REVIEW_ORDER.get(name, {}), limit=REVIEW_BUCKET_LIMIT
             )
             for name, f in filters.items()
         }
@@ -342,6 +348,16 @@ class ViewsCollaborator:
             stale=tuple(row_to_item(r) for r in rows["stale"]),
             totals=totals,
         )
+
+    async def review_bucket(
+        self, since: datetime, bucket: str, *, offset: int, limit: int
+    ) -> tuple[list[Item], int]:
+        """One review bucket from ``offset`` (in the order ``review`` shows it), and its size."""
+        found = _review_filters(since)[bucket]
+        rows = await self._cache.find_item_rows(
+            **found, **_REVIEW_ORDER.get(bucket, {}), limit=limit, offset=offset
+        )
+        return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
 
     def _overdue_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
         start = self._day.start_of(self._day.today())

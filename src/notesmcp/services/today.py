@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, TypedDict
 
@@ -10,6 +11,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.models import Item
 from notesmcp.core.relationships import longest_waiting_chain
+from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
     TaskRow,
@@ -18,7 +20,12 @@ from notesmcp.services._shared import (
     tag_names,
     task_row,
 )
-from notesmcp.services.pagination import CappedBuckets, cap_buckets
+from notesmcp.services.pagination import (
+    CappedBuckets,
+    cap_buckets,
+    query_fingerprint,
+    read_bucket_cursor,
+)
 
 # Today lists at most this many overdue tasks; the response says how many there are in all.
 ACT_NOW_OVERDUE_SHOWN = 100
@@ -65,25 +72,45 @@ class TodayView(TypedDict):
     pinned_notes: list[dict[str, Any]]
 
 
-async def today_buckets(agg: AggregatorService, *, cap: int) -> CappedBuckets[Item]:
-    """Today's triage for agents: the buckets the Today page starts from, at most ``cap`` each."""
-    buckets = await agg.today()
-    return cap_buckets(
-        {
-            "overdue": buckets.overdue,
-            "due_today": buckets.due_today,
-            "snoozed_waking_today": buckets.snoozed_waking_today,
-            "recently_done": buckets.recently_done,
-            "planned_today": buckets.planned_today,
-        },
-        cap,
-    )
+async def today_buckets(
+    agg: AggregatorService, *, cap: int, bucket: str | None = None, cursor: str | None = None
+) -> CappedBuckets[Item]:
+    """Today's triage for agents: the buckets the Today page starts from, at most ``cap`` each.
+
+    With ``bucket`` only that bucket is answered, from where ``cursor`` left it.
+    """
+    query = query_fingerprint("today", agg.local_day.today())
+    offset = read_bucket_cursor(cursor, bucket, TODAY_BUCKETS, query)
+    found = await agg.today()
+    buckets: dict[str, Sequence[Item]] = {
+        "overdue": found.overdue,
+        "due_today": found.due_today,
+        "snoozed_waking_today": found.snoozed_waking_today,
+        "recently_done": found.recently_done,
+        "planned_today": found.planned_today,
+    }
+    if bucket is not None:
+        buckets = {bucket: buckets[bucket][offset:]}
+    return cap_buckets(buckets, cap, query=query, offset=offset)
 
 
 async def review_buckets(
-    agg: AggregatorService, *, since: datetime, cap: int
+    agg: AggregatorService,
+    *,
+    since: datetime,
+    cap: int,
+    bucket: str | None = None,
+    cursor: str | None = None,
 ) -> CappedBuckets[Item]:
-    """The weekly review since ``since``: created, completed, still open and stale."""
+    """The weekly review since ``since``: created, completed, still open and stale.
+
+    With ``bucket`` only that bucket is answered, from where ``cursor`` left it.
+    """
+    query = query_fingerprint("review", since.isoformat())
+    offset = read_bucket_cursor(cursor, bucket, REVIEW_BUCKETS, query)
+    if bucket is not None:
+        rows, total = await agg.review_bucket(since, bucket, offset=offset, limit=cap)
+        return cap_buckets({bucket: rows}, cap, query=query, totals={bucket: total}, offset=offset)
     found = await agg.review(since=since)
     return cap_buckets(
         {
@@ -93,6 +120,7 @@ async def review_buckets(
             "stale": found.stale,
         },
         cap,
+        query=query,
         totals=found.totals,
     )
 
