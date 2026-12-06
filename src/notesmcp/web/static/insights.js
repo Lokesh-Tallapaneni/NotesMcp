@@ -61,7 +61,7 @@
   }
 
   function fetchStats(days) {
-    return Promise.all([NM.server.queries.stats(days), NM.server.projects.list({ include_archived: true, limit: 500 })]);
+    return Promise.all([NM.server.queries.stats(days), NM.server.projects.all({ include_archived: true })]);
   }
   function paintStats(r) {
     var s = r[0];

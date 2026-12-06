@@ -17,7 +17,7 @@
   state.projGroup = "none";
   function fetchProjects() {
     return Promise.all([
-      NM.server.projects.list({ include_archived: true, limit: 500 }),
+      NM.server.projects.all({ include_archived: true }),
       NM.server.queries.stats(),
       NM.server.tasks.byProject(),
     ]);

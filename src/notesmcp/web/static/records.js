@@ -88,7 +88,7 @@
   /* ---------------- types overview ---------------- */
   function showTypes() {
     titleEl.textContent = "Records";
-    Promise.all([NM.server.records.overview(), NM.server.projects.list({ include_archived: false, limit: 500 })]).then(function (r) {
+    Promise.all([NM.server.records.overview(), NM.server.projects.all({ include_archived: false })]).then(function (r) {
       var projects = r[0].projects, all = r[1].projects;
       var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
       sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "Nothing here yet";

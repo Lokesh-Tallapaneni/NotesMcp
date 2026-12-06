@@ -95,7 +95,7 @@
         placeholder: "Move to which project?",
         choices: function (typed) {
           var q = typed.trim().toLowerCase();
-          return NM.server.projects.list({ include_archived: false, limit: 200 }).then(function (r) {
+          return NM.server.projects.all({ include_archived: false }).then(function (r) {
             return NM.projectTree(r.projects).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
           });
         },

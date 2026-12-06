@@ -301,7 +301,7 @@
   document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
   if (kind === "map") {
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
-    NM.server.projects.list({ include_archived: false, limit: 500 }).then(function (r) {
+    NM.server.projects.all({ include_archived: false }).then(function (r) {
       var sel = document.getElementById("map-project");
       if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.projects);
     }).catch(function () {});

@@ -88,6 +88,17 @@
     },
     projects: {
       list: function (params) { return withQuery("/projects", params); },
+      // every project, a page at a time, so a picker never silently stops at the page size
+      all: function (params) {
+        var out = [];
+        function page(offset) {
+          return withQuery("/projects", Object.assign({}, params, { limit: 500, offset: offset })).then(function (r) {
+            out = out.concat(r.projects);
+            return r.next_offset ? page(r.next_offset) : { projects: out, truncated: false, total: out.length, next_offset: null };
+          });
+        }
+        return page(0);
+      },
       manage: function (body) { return post("/projects/manage", body); },
       unarchive: function (projectId) { return post("/projects/unarchive", { project_id: projectId }); },
       view: function (projectId) { return get("/projects/" + enc(projectId) + "/view"); },
