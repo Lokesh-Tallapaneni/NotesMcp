@@ -76,7 +76,11 @@ def test_the_review_actions_name_their_answers(spec: dict[str, Any]) -> None:
         "/api/v1/inbox/changes/{change_id}/accept",
         "/api/v1/inbox/changes/{change_id}/revert",
     ):
-        assert set(fields(spec, response_schema(spec, path, "post"))) == {"ok"}
+        assert set(fields(spec, response_schema(spec, path, "post"))) == {
+            "id",
+            "item_id",
+            "review_state",
+        }
     accepted = response_schema(spec, "/api/v1/inbox/changes/accept-all", "post")
     assert set(fields(spec, accepted)) == {"accepted"}
 

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 from notesmcp.services.pagination import (
     PageFields,
@@ -97,6 +98,35 @@ async def _previews(
             "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
         }
     return previews
+
+
+class ReviewedChange(TypedDict):
+    id: int
+    item_id: str
+    review_state: str
+
+
+async def _reviewed(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    row = await agg.cache.get_change(change_id)
+    if row is None:
+        raise NotFoundError(f"change not found: {change_id}")
+    return {
+        "id": int(row["id"]),
+        "item_id": str(row["item_id"]),
+        "review_state": str(row["review_state"]),
+    }
+
+
+async def accept_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    """Keep an agent's change; answers the change as it now stands."""
+    await agg.accept_change(change_id)
+    return await _reviewed(agg, change_id)
+
+
+async def revert_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    """Restore the values the change replaced (refused if the item changed again since)."""
+    await agg.revert_change(change_id)
+    return await _reviewed(agg, change_id)
 
 
 class UnreviewedChanges(PageFields):

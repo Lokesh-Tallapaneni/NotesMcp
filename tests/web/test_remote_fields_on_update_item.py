@@ -76,6 +76,7 @@ def test_the_comment_route_stays(world_client: tuple[TestClient, _World]) -> Non
     assert r.status_code == 201 and world.gh.calls == [
         ("add_comment", {"external_id": "42", "body": "hi"})
     ]
+    assert r.json() == {"author": "me", "body": "hi", "created_at": "2026-01-01T00:00:00Z"}
 
 
 def test_assignee_status_and_labels_reach_the_provider_in_one_edit(

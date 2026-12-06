@@ -135,6 +135,7 @@ POST /api/v1/inbox/changes/{change_id}/accept
 POST /api/v1/inbox/changes/{change_id}/revert
 POST /api/v1/items
 POST /api/v1/items/authors
+POST /api/v1/items/import
 POST /api/v1/items/{item_id}/attachments
 POST /api/v1/items/{item_id}/body/task
 POST /api/v1/items/{item_id}/comments
@@ -144,7 +145,6 @@ POST /api/v1/projects
 POST /api/v1/projects/{project_id}/archive
 POST /api/v1/projects/{project_id}/restore
 POST /api/v1/projects/{project_id}/updates
-POST /api/v1/queries/import-remote
 POST /api/v1/record-types
 POST /api/v1/record-types/{type_id}/archive
 POST /api/v1/records

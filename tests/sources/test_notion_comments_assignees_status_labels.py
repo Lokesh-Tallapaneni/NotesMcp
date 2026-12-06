@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.providers.contract import Comment
 from notesmcp.sources.notion.source import NotionSource
 from tests.providers._context import source_context
 
@@ -242,8 +243,18 @@ async def test_a_long_comment_is_split_into_notions_2000_character_pieces(
     text = "a" * 2000 + "b" * 2000 + "c"
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         _ok_db_probe(mock)
-        route = mock.post("/v1/comments").mock(return_value=Response(200, json={"id": "c1"}))
-        await src.add_comment(external_id=_PAGE_ID, external_url=None, body=text)
+        route = mock.post("/v1/comments").mock(
+            return_value=Response(
+                200,
+                json={
+                    "created_by": {"id": "u1"},
+                    "rich_text": [{"plain_text": text}],
+                    "created_time": "2026-03-01T10:00:00Z",
+                },
+            )
+        )
+        posted = await src.add_comment(external_id=_PAGE_ID, external_url=None, body=text)
+    assert posted == Comment(author="u1", body=text, created_at="2026-03-01T10:00:00Z")
     pieces = [
         r["text"]["content"] for r in json.loads(route.calls.last.request.content)["rich_text"]
     ]

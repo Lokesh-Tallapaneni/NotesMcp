@@ -300,8 +300,10 @@ class NotionSource(BaseSource):
         payload = {"properties": {self._due_prop: {"date": date_value}}}
         await self._patch_page(external_id, payload)
 
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        """Append a comment to the Notion page using the Comments API."""
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> Comment:
+        """Append a comment to the Notion page; the Comments API answers the comment object."""
         if not body or not body.strip():
             raise ValidationError(field="body", reason="comment body must not be empty")
         await self._ensure_open()
@@ -311,6 +313,10 @@ class NotionSource(BaseSource):
         }
         resp = await self._client.post("/v1/comments", json=payload)
         self._client.require_ok(resp, "notion comment")
+        created = self._client.parse_json(resp, expect=(200, 201), what="comment")
+        if not isinstance(created, dict):
+            raise AdapterError(backend=self.name, message="comment: expected an object")
+        return _comment(created)
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -604,18 +610,7 @@ class NotionSource(BaseSource):
             cursor = body.get("next_cursor") if body.get("has_more") else None
             if not cursor:
                 break
-        return [
-            Comment(
-                author=str(
-                    (c.get("created_by") or {}).get("name")
-                    or (c.get("created_by") or {}).get("id")
-                    or "unknown"
-                ),
-                body="".join(str(t.get("plain_text") or "") for t in c.get("rich_text", [])),
-                created_at=str(c.get("created_time") or ""),
-            )
-            for c in tail
-        ]
+        return [_comment(c) for c in tail]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live title search (``POST /v1/search``), keeping pages of the configured database."""
@@ -903,3 +898,13 @@ def _item_meta(props: Mapping[str, Any], assignee_prop: str, status_prop: str) -
 
 
 __all__ = ["NotionSource"]
+
+
+def _comment(raw: dict[str, Any]) -> Comment:
+    """One page comment, as listed or as answered when created."""
+    author = raw.get("created_by") or {}
+    return Comment(
+        author=str(author.get("name") or author.get("id") or "unknown"),
+        body="".join(str(t.get("plain_text") or "") for t in raw.get("rich_text", [])),
+        created_at=str(raw.get("created_time") or ""),
+    )

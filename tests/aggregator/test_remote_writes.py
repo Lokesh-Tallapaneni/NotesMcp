@@ -21,7 +21,7 @@ from notesmcp.core.errors import AdapterError, NotConfiguredError, ReadOnlyError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.providers.contract import Comment, HealthCheck, SyncResult, SyncState
 
 
 class _NoopSource(BaseSource):
@@ -389,8 +389,9 @@ _ = asyncio  # keep import for type hints; tests use the asyncio plugin
 
 
 class _CommentingSource(_WritableSource):
-    async def add_comment(self, *, external_id, external_url, body) -> None:
+    async def add_comment(self, *, external_id, external_url, body) -> Comment:
         self.calls.append(("add_comment", {"external_id": external_id}))
+        return Comment(author="me", body=body, created_at="2026-01-01T00:00:00Z")
 
     async def set_remote_status(self, *, external_id, external_url, status) -> None:
         self.calls.append(("set_remote_status", {"external_id": external_id}))

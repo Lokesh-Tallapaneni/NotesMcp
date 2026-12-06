@@ -331,8 +331,10 @@ class TodoistSource(BaseSource):
             "item_update", {"id": external_id, "due": {"date": str(due["date"])}}
         )
 
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        """Add a comment to the Todoist task."""
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> Comment:
+        """Add a comment to the Todoist task; Todoist answers the comment it created."""
         if not body or not body.strip():
             raise ValidationError(field="body", reason="comment body must not be empty")
         await self._ensure_open()
@@ -342,6 +344,16 @@ class TodoistSource(BaseSource):
             json={"task_id": external_id, "content": body},
         )
         self._client.require_ok(resp, "todoist comment")
+        created = self._client.parse_json(resp, expect=(200, 201), what="comment")
+        if not isinstance(created, dict):
+            raise AdapterError(backend=TODOIST_SPEC.name, message="comment: expected an object")
+        try:
+            people = await self._people_names()
+        except AdapterError:
+            # The comment is already posted: name its author by id rather than fail the call.
+            logger.warning("todoist_comment_author_lookup_failed", exc_info=True)
+            people = {}
+        return _comment(created, people)
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -501,16 +513,7 @@ class TodoistSource(BaseSource):
             if not cursor:
                 break
         people = await self._people_names()
-        return [
-            Comment(
-                author=people.get(
-                    str(c.get("posted_uid") or ""), str(c.get("posted_uid") or "unknown")
-                ),
-                body=str(c.get("content") or ""),
-                created_at=str(c.get("posted_at") or ""),
-            )
-            for c in tail
-        ]
+        return [_comment(c, people) for c in tail]
 
     async def _people_names(self) -> dict[str, str]:
         """User id → full name for this account and its collaborators, read once."""
@@ -697,3 +700,13 @@ def _filter_literal(text: str) -> str:
 
 
 __all__ = ["TodoistSource"]
+
+
+def _comment(raw: dict[str, Any], people: dict[str, str]) -> Comment:
+    """One Todoist comment, as listed or as answered when created, its author by name."""
+    uid = str(raw.get("posted_uid") or "")
+    return Comment(
+        author=people.get(uid, uid or "unknown"),
+        body=str(raw.get("content") or ""),
+        created_at=str(raw.get("posted_at") or ""),
+    )

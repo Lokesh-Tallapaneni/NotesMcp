@@ -15,7 +15,7 @@ from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import WebhookAcceptingSource
+from notesmcp.providers.contract import Comment, WebhookAcceptingSource
 from notesmcp.sources._registry import all_sources
 from tests.web.conftest import _build_aggregator
 
@@ -30,8 +30,11 @@ def _write_source() -> str:
 class _OneOpSource(BaseSource):
     name = "fake"
 
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> Comment:
         self.seen = body
+        return Comment(author="me", body=body, created_at="")
 
 
 def _remote_row() -> dict[str, object]:

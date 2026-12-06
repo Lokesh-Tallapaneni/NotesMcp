@@ -215,7 +215,15 @@ class WriteBase(WriteGate):
             )
         return record
 
-    async def _remember_key(self, kind: str, key: str, target_id: str, request_hash: str) -> None:
+    async def _remember_key(
+        self,
+        kind: str,
+        key: str,
+        target_id: str,
+        request_hash: str,
+        *,
+        response: str | None = None,
+    ) -> None:
         now = self._clock()
         await self._cache.record_idempotency_key(
             kind=kind,
@@ -223,6 +231,7 @@ class WriteBase(WriteGate):
             target_id=target_id,
             request_hash=request_hash,
             now=now,
+            response=response,
         )
 
     async def _require_local(self, item_id: str) -> dict[str, Any]:
@@ -269,8 +278,9 @@ class WriteBase(WriteGate):
             raise AdapterError(backend=LOCAL_SOURCE, message=f"item {item_id} vanished {when}")
         return row
 
-    async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
-        """Route a write to the source provider; surface NotConfigured / unsupported.
+    async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> Any:
+        """Route a write to the source provider and return what it answers (``add_comment``: the
+        created comment); surface NotConfigured / unsupported.
 
         - A provider whose registry spec does not declare the capability for ``op`` →
           ReadOnlyError naming the provider and the action; the source is not called.
@@ -308,7 +318,7 @@ class WriteBase(WriteGate):
         if argument is not None:
             call[argument] = kwargs[argument]
         try:
-            await getattr(source, op)(**call)
+            return await getattr(source, op)(**call)
         except NotImplementedError as e:
             raise _cannot(source_name, item_id, op) from e
 

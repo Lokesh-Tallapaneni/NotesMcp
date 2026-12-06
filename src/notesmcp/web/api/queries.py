@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from veloce import APIRouter, Body
+from veloce import APIRouter
 
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import as_item_id
-from notesmcp.security.scope import require_scope
 from notesmcp.services import items as item_service
 from notesmcp.services.agent_context import agent_context
 from notesmcp.services.changes import latest_changes
@@ -28,7 +24,6 @@ from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
     AssigneesResponse,
-    ItemResponse,
     ItemsListResponse,
     RecentActivityResponse,
     ReviewResponse,
@@ -41,7 +36,6 @@ from notesmcp.web.serialization import (
     serialize_agent_context,
     serialize_buckets,
     serialize_item_rows,
-    serialize_rows,
 )
 
 router = APIRouter(prefix="/queries", tags=["queries"])
@@ -235,28 +229,6 @@ async def get_stats(
     require_source(agg, source)
     data = await agg.stats(source=source, days=days)
     return StatsResponse(**data)
-
-
-@router.post(
-    "/import-remote",
-    expose_as_mcp_tool=True,
-    summary="Import item",
-    mcp_annotations={"openWorldHint": True},
-    mcp_description=(
-        "Import one `remote_hits` entry from a text search (a provider item never synced) by "
-        "its source and external_id; it becomes a normal item."
-    ),
-)
-async def import_item(
-    svc: Agg,
-    source: Annotated[str, Body(embed=True)],
-    external_id: Annotated[str, Body(embed=True)],
-) -> ItemResponse:
-    """Store a provider item in the cache and return it."""
-    require_scope("write")  # before the source lookup, so a read key learns nothing about sources
-    require_source(svc, source, enabled=True)
-    item_id = await svc.import_remote(source, external_id)
-    return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
 
 
 @router.get(

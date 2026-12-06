@@ -15,6 +15,7 @@ from notesmcp.core.models import Item
 from notesmcp.core.paths import item_url
 from notesmcp.security.scope import require_scope
 from notesmcp.services.catalog import item_can
+from notesmcp.services.guards import require_source
 from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import fields_to_clear, parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_detail, item_view
@@ -35,8 +36,6 @@ from notesmcp.web.api._responses import (
 )
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
-    CommentResponse,
-    CommentsResponse,
     ItemAuthorsResponse,
     ItemChangeResponse,
     ItemDetailResponse,
@@ -149,36 +148,26 @@ async def list_item_history(
     )
 
 
-MAX_COMMENTS = 100  # every provider's comment read stops here
-
-
-@router.get(
-    "/{item_id}/comments",
+@router.post(
+    "/import",
     expose_as_mcp_tool=True,
-    summary="List comments",
+    summary="Import item",
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "A synced item's newest comments from its provider (at most 100), oldest first. "
-        "Local items have none (empty list)."
+        "Import one `remote_hits` entry from a text search (a provider item never synced) by "
+        "its source and external_id; it becomes a normal item."
     ),
 )
-async def list_comments(
-    agg: Agg,
-    item_id: str,
-    limit: int = 50,
-) -> CommentsResponse:
-    """The newest ``limit`` comments of one item; providers give no older pages."""
-    size = clip_limit(limit, MAX_COMMENTS)
-    found = await agg.comments(as_item_id(item_id), limit=size)
-    view = await agg.get_item(as_item_id(item_id))
-    return CommentsResponse(
-        item_id=item_id,
-        source=view.item.source,
-        next_cursor=None,
-        limit=size,
-        items=[
-            CommentResponse(author=c.author, body=c.body, created_at=c.created_at) for c in found
-        ],
-    )
+async def import_item(
+    svc: Agg,
+    source: Annotated[str, Body(embed=True)],
+    external_id: Annotated[str, Body(embed=True)],
+) -> ItemResponse:
+    """Store a provider item in the cache and return it."""
+    require_scope("write")  # before the source lookup, so a read key learns nothing about sources
+    require_source(svc, source, enabled=True)
+    item_id = await svc.import_remote(source, external_id)
+    return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
 
 
 @router.get(

@@ -298,13 +298,21 @@ class GitHubSource(BaseSource):
         # GitHub issues don't carry due dates — out of scope for write-through.
         raise NotImplementedError
 
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        """Append a comment to the GitHub issue."""
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> Comment:
+        """Append a comment to the GitHub issue; GitHub answers the comment it created."""
         if not body or not body.strip():
             raise ValidationError(field="body", reason="comment body must not be empty")
         owner, repo = _parse_owner_repo(external_url)
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
-        await self._post(f"/repos/{owner}/{repo}/issues/{number}/comments", {"body": body})
+        path = f"/repos/{owner}/{repo}/issues/{number}/comments"
+        resp = await self._client.post(path, json={"body": body})
+        _require_2xx(resp, f"github POST {path}")
+        created = self._client.parse_json(resp, expect=(200, 201), what="comment")
+        if not isinstance(created, dict):
+            raise AdapterError(backend=GITHUB_SPEC.name, message="comment: expected an object")
+        return _comment(created)
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -668,14 +676,7 @@ class GitHubSource(BaseSource):
             tail = chunk + tail
             page -= 1
         newest = tail[-limit:]
-        return [
-            Comment(
-                author=str((c.get("user") or {}).get("login") or "unknown"),
-                body=str(c.get("body") or ""),
-                created_at=str(c.get("created_at") or ""),
-            )
-            for c in newest
-        ]
+        return [_comment(c) for c in newest]
 
     async def _comment_page(
         self, path: str, owner: str, repo: str, number: str, *, page: int
@@ -943,3 +944,12 @@ def _parse_owner_repo(external_url: str | None) -> tuple[str, str]:
 
 
 __all__ = ["GitHubSource"]
+
+
+def _comment(raw: dict[str, Any]) -> Comment:
+    """One GitHub issue comment, as listed or as answered when created."""
+    return Comment(
+        author=str((raw.get("user") or {}).get("login") or "unknown"),
+        body=str(raw.get("body") or ""),
+        created_at=str(raw.get("created_at") or ""),
+    )

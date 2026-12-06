@@ -304,11 +304,13 @@ class AzureSource(BaseSource):
             patch["value"] = due_at.isoformat()
         await self._patch_workitem(external_id, [patch])
 
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        """Append a discussion comment to the Azure DevOps work item.
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> Comment:
+        """Append a discussion comment to the Azure DevOps work item and return it.
 
-        Uses the Comments REST API (preview 3.1-preview.4). The work-item
-        comment lands in the History tab and triggers default notifications.
+        Uses the Comments REST API (7.1-preview.4), which answers the comment it created. The
+        work-item comment lands in the History tab and triggers default notifications.
         """
         if not body or not body.strip():
             raise ValidationError(field="body", reason="comment body must not be empty")
@@ -322,6 +324,10 @@ class AzureSource(BaseSource):
             params={"api-version": "7.1-preview.4"},
         )
         self._client.require_ok(resp, "azure comment")
+        created = self._client.parse_json(resp, expect=(200, 201), what="comment")
+        if not isinstance(created, dict):
+            raise AdapterError(backend=self.name, message="comment: expected an object")
+        return _comment(created)
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -525,14 +531,7 @@ class AzureSource(BaseSource):
             what="comments",
             status_map={404: NotFoundError(f"azure work item not found: {external_id}")},
         )
-        return [
-            Comment(
-                author=str((c.get("createdBy") or {}).get("displayName") or "unknown"),
-                body=_comment_text(str(c.get("text") or "")),
-                created_at=str(c.get("createdDate") or ""),
-            )
-            for c in reversed(body.get("comments", [])[:limit])
-        ]
+        return [_comment(c) for c in reversed(body.get("comments", [])[:limit])]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live title search with WIQL ``CONTAINS``; a numeric query also matches the id."""
@@ -745,6 +744,15 @@ def _assigned_to_identity(fields: dict[str, Any], identity: str | None) -> bool:
 
 _BLOCK_END = re.compile(r"<br\s*/?>|</(?:p|div|li|h[1-6]|tr)>", re.IGNORECASE)
 _TAG = re.compile(r"<[^>]+>")
+
+
+def _comment(raw: dict[str, Any]) -> Comment:
+    """One work-item comment, as listed or as answered when created."""
+    return Comment(
+        author=str((raw.get("createdBy") or {}).get("displayName") or "unknown"),
+        body=_comment_text(str(raw.get("text") or "")),
+        created_at=str(raw.get("createdDate") or ""),
+    )
 
 
 def _comment_text(raw: str) -> str:

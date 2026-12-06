@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.providers.contract import Comment
 from notesmcp.sources.azure.source import AzureSource
 from tests.providers._context import source_context
 
@@ -55,10 +56,21 @@ async def test_add_comment_posts_to_comments_endpoint(cache: UnifiedCache) -> No
         route = mock.post(
             "/orgX/projectY/_apis/wit/workItems/42/comments",
             params={"api-version": "7.1-preview.4"},
-        ).mock(return_value=Response(200, json={"id": 1}))
-        await src.add_comment(external_id="42", external_url=None, body="hi")
+        ).mock(
+            return_value=Response(
+                200,
+                json={
+                    "id": 1,
+                    "text": "hi",
+                    "createdBy": {"displayName": "Ana"},
+                    "createdDate": "2026-03-01T10:00:00Z",
+                },
+            )
+        )
+        posted = await src.add_comment(external_id="42", external_url=None, body="hi")
     body = json.loads(route.calls.last.request.content)
     assert body["text"] == "hi"
+    assert posted == Comment(author="Ana", body="hi", created_at="2026-03-01T10:00:00Z")
 
 
 @pytest.mark.asyncio

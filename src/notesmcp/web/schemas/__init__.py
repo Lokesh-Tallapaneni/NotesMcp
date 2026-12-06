@@ -76,6 +76,7 @@ from notesmcp.web.schemas.inbox import (
     ChangePreviewResponse,
     InboxChangeResponse,
     InboxChangesResponse,
+    ReviewedChangeResponse,
 )
 from notesmcp.web.schemas.items import (
     CommentResponse,
@@ -370,6 +371,7 @@ __all__ = [
     "RemoteHitResponse",
     "RepeatResponse",
     "ReviewResponse",
+    "ReviewedChangeResponse",
     "SaveSourceResponse",
     "SavedViewResponse",
     "SavedViewsResponse",

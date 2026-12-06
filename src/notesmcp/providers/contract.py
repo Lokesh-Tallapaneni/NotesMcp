@@ -205,7 +205,9 @@ class RemoteWriter(Protocol):
     ) -> None: ...
     async def add_comment(
         self, *, external_id: str, external_url: str | None, body: str
-    ) -> None: ...
+    ) -> Comment:
+        """Post ``body`` and return the comment as the provider stored it."""
+        ...
 
 
 @runtime_checkable

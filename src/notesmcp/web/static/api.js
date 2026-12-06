@@ -126,7 +126,7 @@
       stats: function (days) { return get("/queries/stats" + (days === undefined ? "" : "?days=" + days)); },
       summarize: function (params) { return withQuery("/queries/summarize", params); },
       assignees: function () { return get("/queries/assignees"); },
-      importRemote: function (body) { return post("/queries/import-remote", body); }
+      importRemote: function (body) { return post("/items/import", body); }
     },
     recordHistory: {
       versions: function (params) { return withQuery("/record-history/versions", params); },

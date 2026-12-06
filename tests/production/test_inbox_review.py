@@ -115,8 +115,18 @@ def test_accept_keeps_the_change_and_clears_the_queue(client: TestClient) -> Non
     item = _make(client)
     client.patch(f"/api/v1/items/{item}", json={"title": "kept"}, headers=_agent(client))
     (change,) = _changes(client)
-    assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept").status_code == 200
+    answer = _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept")
+    assert answer.status_code == 200
+    assert answer.json() == {"id": change["id"], "item_id": item, "review_state": "accepted"}
     assert _changes(client) == [] and _item(client, item)["title"] == "kept"
+
+
+def test_revert_answers_the_reverted_change(client: TestClient) -> None:  # noqa: F811
+    item = _make(client)
+    client.patch(f"/api/v1/items/{item}", json={"title": "undone"}, headers=_agent(client))
+    (change,) = _changes(client)
+    answer = _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").json()
+    assert answer == {"id": change["id"], "item_id": item, "review_state": "reverted"}
 
 
 def test_a_change_can_only_be_reviewed_once(client: TestClient) -> None:  # noqa: F811

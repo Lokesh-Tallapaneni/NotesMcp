@@ -280,12 +280,19 @@ def test_p31_import_route_creates_the_item() -> None:
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as gh:
         gh.get("/repos/acme/web/issues/77").mock(return_value=Response(200, json=issue))
         r = client.post(
-            "/api/v1/queries/import-remote",
+            "/api/v1/items/import",
             json={"source": "github", "external_id": "acme/web#77"},
             headers=HEADERS,
         )
     assert r.status_code == 200, r.text
     assert json.loads(r.text)["title"] == "Crash when exporting"
+    # The import is a write, so it lives with the items, not among the read queries.
+    old = client.post(
+        "/api/v1/queries/import-remote",
+        json={"source": "github", "external_id": "acme/web#77"},
+        headers=HEADERS,
+    )
+    assert old.status_code == 404
 
 
 def _todoist_service() -> AggregatorService:

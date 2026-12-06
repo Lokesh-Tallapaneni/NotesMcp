@@ -18,7 +18,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.providers.contract import Comment, HealthCheck, SyncResult, SyncState
 
 
 class _Source(BaseSource):
@@ -65,9 +65,10 @@ class _Source(BaseSource):
         if self._supports is not None and op not in self._supports:
             raise NotImplementedError
 
-    async def add_comment(self, *, external_id, external_url, body) -> None:  # type: ignore[no-untyped-def]
+    async def add_comment(self, *, external_id, external_url, body) -> Comment:  # type: ignore[no-untyped-def]
         self._check("add_comment")
         self.calls.append(("add_comment", {"external_id": external_id, "body": body}))
+        return Comment(author="me", body=body, created_at="2026-01-01T00:00:00Z")
 
     async def set_assignee(self, *, external_id, external_url, assignee) -> None:  # type: ignore[no-untyped-def]
         self._check("set_assignee")
@@ -359,9 +360,11 @@ async def test_a_retried_comment_with_the_same_key_posts_once(cache: UnifiedCach
     gh = _Source("github")
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
     await _seed_remote(cache)
-    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
-    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    first = await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    again = await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
     assert len(gh.calls) == 1
+    # The retry answers the comment the provider created, not a guess.
+    assert again == first == Comment(author="me", body="lgtm", created_at="2026-01-01T00:00:00Z")
 
 
 @pytest.mark.asyncio

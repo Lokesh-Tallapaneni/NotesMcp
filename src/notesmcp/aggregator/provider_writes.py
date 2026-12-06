@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
@@ -27,7 +28,7 @@ from notesmcp.core.models import (
     normalize_tag_name,
     validate_assignee,
 )
-from notesmcp.providers.contract import searchable
+from notesmcp.providers.contract import Comment, searchable
 
 if TYPE_CHECKING:
     pass
@@ -54,6 +55,13 @@ def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
     return json.dumps(payload)
 
 
+def _stored_comment(response: str | None, body: str) -> Comment:
+    """The comment a replayed key first created; a key stored without one names only the body."""
+    if response is None:
+        return Comment(author="", body=body, created_at="")
+    return Comment(**json.loads(response))
+
+
 class ProviderWrites(WriteBase):
     """Writes sent to an item's provider; a local item answers where it has a local field."""
 
@@ -64,12 +72,13 @@ class ProviderWrites(WriteBase):
         *,
         idempotency_key: str | None = None,
         expected_updated_at: datetime | None = None,
-    ) -> None:
-        """Append a comment to the remote item. No local cache change.
+    ) -> Comment:
+        """Append a comment to the remote item and return it as the provider stored it.
 
-        Comments are append-only on every supported remote and have no
-        first-class representation in the unified cache, so this skips
-        ``_apply_mutation`` and just calls ``_remote_write``.
+        Comments are append-only on every supported remote and have no first-class
+        representation in the unified cache, so this skips ``_apply_mutation`` and just calls
+        ``_remote_write``. A repeated ``idempotency_key`` posts nothing and answers the comment
+        the first call created.
         """
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "add_comment")
@@ -77,12 +86,21 @@ class ProviderWrites(WriteBase):
         key = validate_idempotency_key(idempotency_key) if idempotency_key is not None else None
         request_hash = _fingerprint({"item_id": str(item_id), "body": body})
         async with self._locks[str(row["source"])]:
-            if key is not None and await self._replayed_target("comment", key, request_hash):
-                return
-            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
-            await self._remote_write(row, op="add_comment", body=body)
             if key is not None:
-                await self._remember_key("comment", key, str(item_id), request_hash)
+                record = await self._replayed_record("comment", key, request_hash)
+                if record is not None:
+                    return _stored_comment(record.response, body)
+            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
+            posted: Comment = await self._remote_write(row, op="add_comment", body=body)
+            if key is not None:
+                await self._remember_key(
+                    "comment",
+                    key,
+                    str(item_id),
+                    request_hash,
+                    response=json.dumps(dataclasses.asdict(posted)),
+                )
+            return posted
 
     async def set_assignee(
         self,

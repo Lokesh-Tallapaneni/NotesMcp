@@ -137,5 +137,7 @@ async def test_a_422_is_a_validation_error(cache: UnifiedCache) -> None:
 async def test_a_2xx_write_still_succeeds(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.post("/repos/owner/repo/issues/42/comments").mock(return_value=Response(201))
-        await src.add_comment(external_id="42", external_url=_URL, body="hi")
+        mock.post("/repos/owner/repo/issues/42/comments").mock(
+            return_value=Response(201, json={"user": {"login": "me"}, "body": "hi"})
+        )
+        assert (await src.add_comment(external_id="42", external_url=_URL, body="hi")).body == "hi"

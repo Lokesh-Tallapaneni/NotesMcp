@@ -61,6 +61,14 @@ class ActivityFeedResponse(PageFields):
     items: list[ActivityFeedEventResponse]
 
 
+class ReviewedChangeResponse(WireModel):
+    """A change after you accepted or reverted it."""
+
+    id: int
+    item_id: str
+    review_state: str
+
+
 class AcceptedResponse(WireModel):
     """How many pending changes ``accept-all`` accepted."""
 
