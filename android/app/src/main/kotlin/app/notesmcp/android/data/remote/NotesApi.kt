@@ -27,7 +27,6 @@ import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
-import app.notesmcp.android.data.remote.dto.MergeTagRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
@@ -319,32 +318,6 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.INBOX_ACCEPT_ALL)
 
-    suspend fun renameTag(name: String, newName: String): AppResult<Unit> = tagId(name).flatMap { id ->
-        client.patch(
-            Endpoints.tag(id),
-            ApiClient.defaultJson.encodeToString(TagNameRequestDto.serializer(), TagNameRequestDto(newName)),
-            JsonElement.serializer()
-        ).map { }
-    }
-
-    /** Folds the tag [name] into the existing tag [into]; both are looked up by name. */
-    suspend fun mergeTag(name: String, into: String): AppResult<Unit> = tagId(name).flatMap { id ->
-        tagId(into).flatMap { intoId ->
-            postJson(Endpoints.tagMerge(id), MergeTagRequestDto.serializer(), MergeTagRequestDto(intoId))
-        }
-    }
-
-    suspend fun deleteTag(name: String): AppResult<Unit> = tagId(name).flatMap { id ->
-        client.delete(Endpoints.tag(id), strategy = JsonElement.serializer()).map { }
-    }
-
-    /** Tag routes take an id; the screens know tags by name, so the name is matched in the tag list. */
-    private suspend fun tagId(name: String): AppResult<String> = tags().flatMap { list ->
-        list.tags.firstOrNull { it.name.equals(name.trim().removePrefix("#"), ignoreCase = true) }
-            ?.let { AppResult.Success(it.id) }
-            ?: AppResult.Failure(AppError.NotFound)
-    }
-
     suspend fun savedViews(): AppResult<SavedViewsDto> =
         client.get(Endpoints.SAVED_VIEWS, strategy = SavedViewsDto.serializer())
 
@@ -361,6 +334,8 @@ class NotesApi(private val client: ApiClient) {
 
     /** Links between items and the edges that make one item wait on another. */
     val relations: RelationsApi = RelationsApi(client)
+
+    val tagEdits: TagsApi = TagsApi(client, ::tags)
 
     suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> =
         postJson(Endpoints.AGENT_RULES, RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))

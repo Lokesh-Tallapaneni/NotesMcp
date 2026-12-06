@@ -85,9 +85,9 @@ class DefaultCatalogEditor(
         is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())
         is CatalogAction.ArchiveProject -> projects.archive(action.projectId)
         is CatalogAction.UnarchiveProject -> error("a restore is read by send")
-        is CatalogAction.RenameTag -> api.renameTag(action.name, action.newName.trim().removePrefix("#"))
-        is CatalogAction.MergeTag -> api.mergeTag(action.name, action.into.trim().removePrefix("#"))
-        is CatalogAction.DeleteTag -> api.deleteTag(action.name)
+        is CatalogAction.RenameTag -> api.tagEdits.renameTag(action.name, action.newName.trim().removePrefix("#"))
+        is CatalogAction.MergeTag -> api.tagEdits.mergeTag(action.name, action.into.trim().removePrefix("#"))
+        is CatalogAction.DeleteTag -> api.tagEdits.deleteTag(action.name)
         is CatalogAction.SaveView ->
             api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query), action.idempotencyKey)
         is CatalogAction.DeleteView -> api.deleteSavedView(action.id)

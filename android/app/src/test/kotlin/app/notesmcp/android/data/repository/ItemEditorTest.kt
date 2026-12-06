@@ -337,18 +337,12 @@ class ItemEditorTest {
 
     @Test
     fun `removing a link sends the link's own type so a link of another type is really removed`() = runTest {
-        reply(200, "{\"removed\": true}")
-        reply(200, "{\"removed\": true}")
+        reply(204, "")
+        reply(204, "")
         editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
         editor.perform("me", ItemAction.RemoveLink("other"))
-        assertEquals(
-            """{"action":"remove","from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
-            server.takeRequest().body.readUtf8()
-        )
-        assertEquals(
-            """{"action":"remove","from_item_id":"me","to_item_id":"other","link_type":"references"}""",
-            server.takeRequest().body.readUtf8()
-        )
+        assertEquals("/api/v1/links/me/other/mentions", server.takeRequest().path)
+        assertEquals("/api/v1/links/me/other/references", server.takeRequest().path)
     }
 
     @Test
