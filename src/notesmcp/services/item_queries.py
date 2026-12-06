@@ -40,7 +40,7 @@ class ItemPage:
     @property
     def has_more(self) -> bool:
         """Whether another page exists."""
-        return self.next_offset is not None
+        return self.next_offset is not None or self.next_cursor is not None
 
 
 def validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
@@ -312,7 +312,8 @@ async def find_items_page(
         total = await svc.cache.count_item_rows(source=source, **counted.row_filters())
     return ItemPage(
         items=items,
-        next_offset=(offset + len(items)) if has_more else None,
+        # Paging by cursor ignores offset, so an offset built from it would point at the wrong row.
+        next_offset=(offset + len(items)) if has_more and after is None else None,
         next_cursor=next_cursor,
         total=total,
     )

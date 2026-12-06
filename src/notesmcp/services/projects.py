@@ -38,12 +38,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
     ]
     open_tasks = [t for t in tasks if not t["done"]]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
-    counts = {
-        "done": sum(1 for t in tasks if t["done"]),
-        "total": len(tasks),
-        "overdue": sum(1 for t in open_tasks if t["status"] == "overdue"),
-        "waiting": sum(1 for t in open_tasks if t["status"] == "waiting"),
-    }
+    counts = await _counts(agg, project_id)
     updates = await agg.cache.list_project_updates(project_id, limit=20)
     target_at = await agg.cache.get_project_target(project_id)
     target = parse_time(target_at)
@@ -74,6 +69,24 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
             for r in rows
             if not r["is_task"] and not r["archived"]
         ],
+    }
+
+
+async def _counts(agg: AggregatorService, project_id: str) -> dict[str, int]:
+    """The project's task figures, counted in SQL so they hold past the row cap.
+
+    Same precedence as a row's status: an overdue task that also waits on a blocker is overdue.
+    """
+    start = agg.local_day.start_of(agg.local_day.today())
+    count = agg.cache.count_item_rows
+    tasks: dict[str, Any] = {"project_id": project_id, "is_task": True, "include_snoozed": True}
+    open_tasks = {**tasks, "done": False}
+    blocked = await count(**open_tasks, blocked=True)
+    return {
+        "done": await count(**tasks, done=True),
+        "total": await count(**tasks),
+        "overdue": await count(**open_tasks, overdue_before=start),
+        "waiting": blocked - await count(**open_tasks, blocked=True, overdue_before=start),
     }
 
 

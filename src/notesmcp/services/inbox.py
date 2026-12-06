@@ -152,4 +152,10 @@ async def activity_feed(
 async def accept_all(agg: AggregatorService) -> int:
     """Accept every unreviewed change; returns how many. Agent keys are refused."""
     ensure_may_bulk_review()
-    return await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)
+    accepted = 0
+    # In batches, so one call clears the whole queue the badge counts without one huge write.
+    while (batch := await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)) > 0:
+        accepted += batch
+        if batch < MAX_REVIEW_ROWS:
+            break
+    return accepted
