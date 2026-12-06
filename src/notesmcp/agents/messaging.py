@@ -555,6 +555,11 @@ async def list_agents(cache: UnifiedCache) -> list[Agent]:
     ]
 
 
+def effective_list_limit(limit: int) -> int:
+    """The page size a history read uses: ``limit``, or the default when it is out of range."""
+    return limit if 0 < limit <= MAX_LIST_LIMIT else DEFAULT_LIST_LIMIT
+
+
 async def list_messages(
     cache: UnifiedCache,
     *,
@@ -573,8 +578,7 @@ async def list_messages(
         raise ValidationError(
             field="prefix", reason="prefix and with_prefix must both be non-empty"
         )
-    if limit <= 0 or limit > MAX_LIST_LIMIT:
-        limit = DEFAULT_LIST_LIMIT
+    limit = effective_list_limit(limit)
     sql = [
         "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at",
         "FROM agent_messages",
@@ -605,17 +609,23 @@ async def list_messages(
     ]
 
 
-async def recent_messages(cache: UnifiedCache, *, limit: int = DEFAULT_LIST_LIMIT) -> list[Message]:
+async def recent_messages(
+    cache: UnifiedCache,
+    *,
+    limit: int = DEFAULT_LIST_LIMIT,
+    before_message_id: str | None = None,
+) -> list[Message]:
     """The newest messages across every agent pair, newest first (for the human-facing thread)."""
-    if limit <= 0 or limit > MAX_LIST_LIMIT:
-        limit = DEFAULT_LIST_LIMIT
+    limit = effective_list_limit(limit)
+    sql = "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at FROM agent_messages"
+    params: list[object] = []
+    if before_message_id is not None:
+        sql += " WHERE id < ?"
+        params.append(before_message_id)
+    params.append(limit)
     async with (
         cache.connect() as conn,
-        conn.execute(
-            "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
-            "FROM agent_messages ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ) as cur,
+        conn.execute(sql + " ORDER BY id DESC LIMIT ?", params) as cur,
     ):
         rows = [dict(row) async for row in cur]
     return [
@@ -645,6 +655,7 @@ __all__ = [
     "Message",
     "ack",
     "drain_inbox",
+    "effective_list_limit",
     "has_unacked",
     "list_agents",
     "list_messages",

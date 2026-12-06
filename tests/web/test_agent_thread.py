@@ -57,7 +57,9 @@ def test_the_all_agents_view_shares_the_peer_view_shape(client: TestClient) -> N
     _send(client, "alpha", "beta", "hello")
     everyone = client.get("/api/v1/agents/messages", headers=H).json()
     assert set(everyone) == {"messages", "next_cursor"}
-    assert everyone["next_cursor"] == everyone["messages"][-1]["id"]
+    assert everyone["next_cursor"] is None  # one message, shorter than the page: the last page
+    full = client.get("/api/v1/agents/messages", params={"limit": 1}, headers=H).json()
+    assert full["next_cursor"] == full["messages"][-1]["id"]
 
 
 def test_the_thread_route_is_gone(client: TestClient) -> None:  # noqa: F811

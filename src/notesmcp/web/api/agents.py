@@ -25,6 +25,9 @@ from notesmcp.agents.messaging import (
     drain_inbox as msg_drain_inbox,
 )
 from notesmcp.agents.messaging import (
+    effective_list_limit as msg_effective_list_limit,
+)
+from notesmcp.agents.messaging import (
     has_unacked as msg_has_unacked,
 )
 from notesmcp.agents.messaging import (
@@ -296,21 +299,20 @@ async def agent_list_messages(
     cache, _ = get_cache_and_wake(request)
     if with_prefix is None:
         require_scope("admin")
-        everyone = await msg_recent_messages(cache, limit=limit)
-        return AgentMessagesHistoryResponse(
-            messages=[AgentMessageResponse(**asdict(m)) for m in everyone],
-            next_cursor=everyone[-1].id if everyone else None,
+        msgs = await msg_recent_messages(cache, limit=limit, before_message_id=before_message_id)
+    else:
+        msgs = await msg_list_messages(
+            cache,
+            prefix=get_identity(request),
+            with_prefix=with_prefix,
+            limit=limit,
+            before_message_id=before_message_id,
         )
-    msgs = await msg_list_messages(
-        cache,
-        prefix=get_identity(request),
-        with_prefix=with_prefix,
-        limit=limit,
-        before_message_id=before_message_id,
-    )
+    # A short or empty page is the last one, so a client looping until null stops.
+    full_page = len(msgs) == msg_effective_list_limit(limit)
     return AgentMessagesHistoryResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
-        next_cursor=msgs[-1].id if msgs else before_message_id,
+        next_cursor=msgs[-1].id if full_page else None,
     )
 
 
