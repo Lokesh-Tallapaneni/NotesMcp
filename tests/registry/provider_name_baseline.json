@@ -2,8 +2,8 @@
   "pattern": "\\b(?:github|notion|azure|todoist|dropbox|gdrive|s3)\\b",
   "totals": {
     "all": {
-      "hits": 114,
-      "files": 22
+      "hits": 78,
+      "files": 16
     },
     "by_directory": {
       "aggregator": 15,
@@ -12,11 +12,9 @@
       "core": 15,
       "security": 1,
       "services": 6,
-      "web": 62
+      "web": 26
     },
     "by_language": {
-      "html": 6,
-      "js": 30,
       "python": 78
     }
   },
@@ -36,12 +34,6 @@
     "web/api/queries.py": 1,
     "web/api/remote.py": 4,
     "web/api/sources.py": 10,
-    "web/schemas/items.py": 3,
-    "web/static/connect.js": 8,
-    "web/static/ds.js": 18,
-    "web/static/item.js": 3,
-    "web/static/pickers.js": 1,
-    "web/templates/adminpage.html": 3,
-    "web/templates/today.html": 3
+    "web/schemas/items.py": 3
   }
 }
