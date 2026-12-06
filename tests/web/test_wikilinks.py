@@ -38,7 +38,7 @@ def test_render_escapes_title_markup() -> None:
 
 def _add(client: TestClient, title: str, body: str = "") -> str:
     r = client.post("/api/v1/items", json={"title": title, "body": body}, headers=HEADERS)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
 

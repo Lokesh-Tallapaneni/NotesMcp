@@ -254,7 +254,7 @@ async def test_a_declared_write_runs_and_an_undeclared_one_is_refused_by_title(
             "/v1/tasks/t-1/reopen",
         ]
     for refused in undeclared:
-        assert refused.status_code == 400, refused.text
+        assert refused.status_code == 409, refused.text
         assert refused.json()["code"] == "read_only"
         assert refused.json()["message"].startswith("Acme Tasks cannot ")
 

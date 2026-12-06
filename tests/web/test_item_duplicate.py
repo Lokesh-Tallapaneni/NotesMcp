@@ -28,7 +28,7 @@ def test_duplicate_copies_editable_fields() -> None:
     original_id = asyncio.run(_setup())
 
     r = client.post(f"/api/v1/items/{original_id}/duplicate")
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     new_item = r.json()
 
     assert new_item["id"] != original_id
@@ -51,7 +51,7 @@ def test_duplicate_respects_custom_title_suffix() -> None:
         f"/api/v1/items/{original.id}/duplicate",
         json={"title_suffix": " · 2026-08-23"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 201
     assert r.json()["title"] == "Weekly review · 2026-08-23"
 
 
@@ -73,7 +73,7 @@ def test_duplicate_does_not_share_dependencies() -> None:
 
     target_id, blocker_id = asyncio.run(_setup())
     r = client.post(f"/api/v1/items/{target_id}/duplicate")
-    assert r.status_code == 200
+    assert r.status_code == 201
     new_id = r.json()["id"]
 
     # Fetch view for the clone — it should have zero blockers.

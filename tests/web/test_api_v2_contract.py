@@ -117,18 +117,9 @@ def test_uploading_an_attachment_answers_201_with_its_file_url(client: TestClien
     assert response.headers["location"] == f"{API}/attachments/{response.json()['id']}/file"
 
 
-@pytest.mark.parametrize(
-    ("path", "body"),
-    [
-        ("/saved-views", {"name": "Mine", "state": {}}),
-        ("/agents/send", {"to_prefix": "nobody", "body": "hi"}),
-    ],
-)
-def test_other_creates_answer_201_or_their_refusal(
-    client: TestClient, path: str, body: dict[str, Any]
-) -> None:
-    response = client.post(f"{API}{path}", json=body, headers=H)
-    assert response.status_code in {201, 404}, response.text
+def test_saving_a_view_answers_201(client: TestClient) -> None:
+    response = client.post(f"{API}/saved-views", json={"name": "Mine", "state": {}}, headers=H)
+    assert response.status_code == 201, response.text
 
 
 def test_deleting_a_saved_view_answers_204_with_no_body(client: TestClient) -> None:

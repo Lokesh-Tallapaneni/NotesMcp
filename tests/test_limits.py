@@ -92,7 +92,7 @@ def client() -> TestClient:
 def test_a_body_at_the_limit_is_accepted_and_one_byte_over_is_refused(client: TestClient) -> None:
     at_limit = "x" * limits.MAX_BODY_BYTES
     made = client.post("/api/v1/items", json={"title": "big", "body": at_limit}, headers=H)
-    assert made.status_code == 200
+    assert made.status_code == 201
     over = client.post("/api/v1/items", json={"title": "big", "body": at_limit + "x"}, headers=H)
     assert over.status_code == 422
 

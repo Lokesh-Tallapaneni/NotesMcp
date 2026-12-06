@@ -34,7 +34,7 @@ def _define(client: TestClient, project: str, *names: str) -> None:  # noqa: F81
 def _write(client: TestClient, project: str, type_name: str, values: dict, **extra: Any) -> str:  # noqa: F811
     body = {"project_id": project, "type_name": type_name, "values": values, **extra}
     response = client.post("/api/v1/records", json=body, headers=H)
-    assert response.status_code == 200, response.text
+    assert response.status_code == (201 if response.json().get("created") else 200), response.text
     return str(response.json()["record"]["id"])
 
 

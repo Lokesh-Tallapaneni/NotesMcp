@@ -85,7 +85,7 @@ async def test_settings_keys_refresh_live_but_never_over_what_you_are_typing(
     locked: Server,  # noqa: F811
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _live_keys(locked))
-    assert out["minted_elsewhere"] == 200 and out["appeared_without_reload"] is True
+    assert out["minted_elsewhere"] == 201 and out["appeared_without_reload"] is True
     assert out["typing_kept"] == "half-typed" and out["second_hidden_while_typing"] is True
 
 

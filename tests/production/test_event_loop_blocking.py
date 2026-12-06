@@ -64,7 +64,7 @@ def test_an_upload_decodes_its_base64_off_the_loop(
     pdf = b"%PDF-1.7\n" + b"\x00" * 600_000
     body = {"file_name": "big.pdf", "content_base64": base64.b64encode(pdf).decode()}
     made = client.post(f"/api/v1/items/{item}/attachments", json=body, headers=HEADERS)
-    assert made.status_code == 200
+    assert made.status_code == 201
     assert big_calls, "the upload was never decoded"
     assert loop_thread not in big_calls, "the base64 decode ran on the event loop"
 

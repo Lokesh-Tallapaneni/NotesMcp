@@ -210,7 +210,7 @@ def test_the_security_errors_keep_their_own_handlers(client: TestClient) -> None
     scope = _observed(client, "notesmcp.security.scope.ScopeError")
     assert forbidden == {
         "status": 403,
-        "body": {"code": "forbidden", "message": "origin", "details": {}, "error": "origin"},
+        "body": {"code": "forbidden", "message": "origin", "details": {}},
     }
     assert expired["status"] == 303 and expired["location"].startswith("/settings/login")
     assert scope["body"]["code"] == "insufficient_scope" and scope["status"] == 403

@@ -30,7 +30,7 @@ def _as(token: str) -> dict[str, str]:
 
 def _write(client: TestClient, token: str, title: str) -> str:
     item = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=_as(token))
-    assert item.status_code == 200, item.text
+    assert item.status_code == 201, item.text
     item_id = str(item.json()["id"])
     r = client.patch(f"/api/v1/items/{item_id}", json={"title": title + " v2"}, headers=_as(token))
     assert r.status_code == 200, r.text

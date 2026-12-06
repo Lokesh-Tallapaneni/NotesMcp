@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
 from notesmcp.aggregator.sync import safe_close
 from notesmcp.cache.unified import UnifiedCache
@@ -113,7 +114,9 @@ async def test_credentials_land_on_the_sources_settings(
     try:
         cls: Any = lookup.load_source_class(name)
         source = await cls.from_credentials(cache=cache, creds=_CREDS[name], settings=Settings())
-        assert getattr(source._settings, field) == _CREDS[name][key]
+        value = getattr(source._settings, field)
+        shown = value.get_secret_value() if isinstance(value, SecretStr) else value
+        assert shown == _CREDS[name][key]
         await safe_close(source)
     finally:
         await cache.close()

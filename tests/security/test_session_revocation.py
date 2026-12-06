@@ -131,7 +131,7 @@ def test_sign_out_everywhere_revokes_every_browser(remote: TestClient) -> None:
             "x-csrf-token": csrf_token(phone, master_key=PASSPHRASE),
         },
     )
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 204 and r.content == b""
     assert remote.get(API, headers=_with_cookie(laptop)).status_code == 401
     assert remote.get(API, headers=_with_cookie(phone)).status_code == 401
     # Signing in again afterwards works.

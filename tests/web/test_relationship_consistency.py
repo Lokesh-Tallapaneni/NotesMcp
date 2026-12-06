@@ -226,12 +226,12 @@ def test_an_untagged_search_hit_has_no_tag_ids(client: TestClient) -> None:  # n
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[]]
 
 
-# --- a source that is not configured is a 400, not a 503 -----------------------------------
+# --- a source that is not configured is a 409 (a state refusal), not a 503 ------------------
 
 
-def test_syncing_an_unconfigured_source_is_a_clear_400(client: TestClient) -> None:  # noqa: F811
+def test_syncing_an_unconfigured_source_is_a_clear_409(client: TestClient) -> None:  # noqa: F811
     r = client.post(f"{P}/sources/azure/sync", json={}, headers=H)
-    assert r.status_code == 400
+    assert r.status_code == 409
     assert r.json()["code"] == "source_not_configured"
 
 

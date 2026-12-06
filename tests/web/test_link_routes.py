@@ -12,7 +12,7 @@ from veloce import TestClient
 
 def _add_item(client: TestClient, title: str) -> str:
     r = client.post("/api/v1/items", json={"title": title})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return r.json()["id"]
 
 

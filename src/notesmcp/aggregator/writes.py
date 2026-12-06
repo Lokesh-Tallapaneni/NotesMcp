@@ -67,7 +67,7 @@ from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
-    from notesmcp.cache._types import IdempotencyRecord
+    from notesmcp.cache import IdempotencyRecord
     from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)

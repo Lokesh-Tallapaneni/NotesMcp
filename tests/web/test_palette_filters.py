@@ -73,7 +73,7 @@ def test_sibling_projects_with_one_name_stay_two_entries(client: TestClient) -> 
     def create(name: str, parent: str | None = None) -> str:
         body = {"action": "create", "name": name, **({"parent_id": parent} if parent else {})}
         made = client.post("/api/v1/projects/manage", json=body, headers=H)
-        assert made.status_code == 200, made.text
+        assert made.status_code == 201, made.text
         return str(made.json()["id"])
 
     data, web = create("Data"), create("Web")

@@ -57,7 +57,7 @@ def test_a_signed_in_browser_can_make_changes_with_the_same_origin_marker(
 ) -> None:
     _sign_in(remote)
     r = remote.post("/api/v1/items", json={"title": "from the dashboard"}, headers=H)
-    assert r.status_code == 200
+    assert r.status_code == 201
 
 
 def test_a_cross_site_form_post_with_the_cookie_is_refused(remote: TestClient) -> None:
@@ -118,7 +118,7 @@ def _attachment(remote: TestClient) -> str:
         json={"file_name": "dot.png", "content_base64": PIXEL_B64},
         headers=H,
     )
-    assert att.status_code == 200, att.text
+    assert att.status_code == 201, att.text
     return str(att.json()["id"])
 
 

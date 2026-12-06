@@ -62,7 +62,6 @@ GET /api/v1/settings/security
 GET /api/v1/settings/sign-in-password
 GET /api/v1/settings/sources
 GET /api/v1/sources
-GET /api/v1/sources/azure/attachment/{attachment_id}
 GET /api/v1/sources/sync-rules
 GET /api/v1/sources/{name}/attachment/{attachment_id}
 GET /api/v1/sources/{name}/sync-status

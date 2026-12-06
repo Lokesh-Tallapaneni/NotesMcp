@@ -38,7 +38,7 @@ def _upload(client: TestClient, item: str, name: str, data: bytes, **kw):  # noq
 def test_upload_lists_and_serves_an_image_inline(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     made = _upload(client, item, "flow.png", PNG)
-    assert made.status_code == 200
+    assert made.status_code == 201
     att = made.json()
     assert (
         att["mime_type"] == "image/png" and att["inline"] is True and att["size_bytes"] == len(PNG)
@@ -126,7 +126,7 @@ def test_invalid_base64_and_empty_files_are_rejected(client: TestClient) -> None
 
 def test_the_size_cap_is_enforced_at_the_limit(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    assert _upload(client, item, "ok.bin", b"x" * MAX_ATTACHMENT_BYTES).status_code == 200
+    assert _upload(client, item, "ok.bin", b"x" * MAX_ATTACHMENT_BYTES).status_code == 201
     over = _upload(client, item, "big.bin", b"x" * (MAX_ATTACHMENT_BYTES + 1))
     assert over.status_code == 422 and "larger than" in over.text
 

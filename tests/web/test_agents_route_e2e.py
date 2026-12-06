@@ -94,7 +94,7 @@ def test_two_keys_mutual_messaging(
         json={"to_prefix": codex_prefix, "body": "hi codex"},
         headers=_auth(claude_token),
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     first_id = r.json()["id"]
 
     # Codex polls and sees the message.
@@ -166,7 +166,7 @@ def test_truncated_drains_deliver_every_message_exactly_once(
             json={"to_prefix": claude_prefix, "body": body},
             headers=_auth(codex_token),
         )
-        assert r.status_code == 200, r.text
+        assert r.status_code == 201, r.text
     received: list[str] = []
     for _ in range(10):
         r = client.post(
@@ -203,7 +203,7 @@ def test_message_history_cursor_ends(
             json={"to_prefix": claude_prefix, "body": f"m{n}"},
             headers=_auth(codex_token),
         )
-        assert r.status_code == 200, r.text
+        assert r.status_code == 201, r.text
 
     def page(**params: Any) -> dict[str, Any]:
         r = client.get(

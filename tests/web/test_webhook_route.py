@@ -231,7 +231,7 @@ def test_webhook_valid_triggers_sync_and_publishes_event(
 
 
 def test_webhook_rejects_oversized_body() -> None:
-    """Content-Length above the cap is rejected at the ASGI layer (Veloce MAX_CONTENT_LENGTH)."""
+    """A body over the webhook cap (under the app-wide 8 MiB one) is refused by the handler."""
     from notesmcp.services.webhooks import WEBHOOK_MAX_BODY_BYTES
 
     c, _ = _make_client()
@@ -243,9 +243,8 @@ def test_webhook_rejects_oversized_body() -> None:
     )
     assert r.status_code == 413
     body = r.json()
-    # Veloce's framework-level cap surfaces `limit` rather than the
-    # application-level shape; the cap value matches WEBHOOK_MAX_BODY_BYTES.
-    assert body.get("limit") == WEBHOOK_MAX_BODY_BYTES
+    assert body["code"] == "webhook_too_large"
+    assert body["details"] == {"limit": WEBHOOK_MAX_BODY_BYTES}
 
 
 def test_webhook_underreported_content_length_still_rejected() -> None:

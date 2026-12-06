@@ -53,7 +53,6 @@ def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
         "truncated",
         "next_cursor",
         "rows",
-        "error",
     }
     assert names(spec, "/records/{record_id}") == {
         "id",

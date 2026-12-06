@@ -220,7 +220,7 @@ def test_ws_closes_once_its_key_is_revoked(monkeypatch: pytest.MonkeyPatch) -> N
             f"/api/v1/settings/api-keys/{claude_prefix}",
             headers={"Authorization": f"Bearer {admin.token}"},
         )
-        assert revoked.status_code == 200, revoked.text[:200]
+        assert revoked.status_code == 204, revoked.text[:200]
         with pytest.raises(Exception) as closed:
             ws.receive_json()
         assert "4001" in str(closed.value)

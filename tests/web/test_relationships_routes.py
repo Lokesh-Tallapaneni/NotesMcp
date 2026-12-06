@@ -5,7 +5,7 @@ HEADERS = {"X-Requested-With": "NotesMCP"}
 
 def _add(client: TestClient, title: str) -> str:
     r = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=HEADERS)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
 

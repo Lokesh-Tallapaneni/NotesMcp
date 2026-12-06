@@ -16,22 +16,23 @@ RECORD_TOOL_MAX_CHARS = 3_500
 NEW_TOOL_MAX_CHARS = 3_000
 
 # Ceiling per tool: its measured size plus about 5%, rounded up to 50; unlisted tools get
-# NEW_TOOL_MAX_CHARS. Re-measured when generated schema titles were dropped (-12,000 chars).
+# NEW_TOOL_MAX_CHARS. Re-measured when generated schema titles were dropped (-12,000 chars), and
+# for the idempotency_key and expected_updated_at arguments API v2 added to five tools.
 TOOL_MAX_CHARS = {
     "add_comment": 1_050,
     "add_item": 2_850,
     "agent_ack": 1_050,
-    "agent_broadcast": 750,
+    "agent_broadcast": 900,
     "agent_context": 4_700,
     "agent_drain_inbox": 1_350,
     "agent_list_agents": 1_100,
     "agent_list_messages": 1_450,
     "agent_recv": 1_650,
     "agent_register": 1_350,
-    "agent_send": 1_150,
+    "agent_send": 1_300,
     "agent_whoami": 850,
     "bulk_apply": 3_900,
-    "duplicate": 2_150,
+    "duplicate": 2_300,
     "find_items": 7_050,
     "find_records": 2_400,
     "get_comments": 1_050,
@@ -47,7 +48,7 @@ TOOL_MAX_CHARS = {
     "list_tags": 1_150,
     "manage_dependency": 1_000,
     "manage_link": 800,
-    "manage_project": 1_250,
+    "manage_project": 1_450,
     "manage_tag": 1_050,
     "recent_activity": 1_200,
     "record_types": 650,
@@ -58,7 +59,7 @@ TOOL_MAX_CHARS = {
     "sync": 1_400,
     "today": 2_950,
     "update_item": 4_500,
-    "write_record": 1_600,
+    "write_record": 1_800,
 }
 
 

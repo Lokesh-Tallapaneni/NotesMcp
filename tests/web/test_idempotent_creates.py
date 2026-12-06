@@ -22,7 +22,7 @@ def test_item_retry_returns_the_first_item(client: TestClient) -> None:  # noqa:
     body = {"title": "milk", "tags": ["b", "a"], "idempotency_key": "phone-1"}
     first = _post(client, "/api/v1/items", body)
     again = _post(client, "/api/v1/items", {**body, "tags": ["a", "b"]})
-    assert first.status_code == again.status_code == 200
+    assert first.status_code == again.status_code == 201
     assert first.json()["id"] == again.json()["id"]
 
 
@@ -37,7 +37,7 @@ def test_project_create_retry_returns_the_first_project(client: TestClient) -> N
     body = {"action": "create", "name": "Q3", "idempotency_key": "phone-p1"}
     first = _post(client, "/api/v1/projects/manage", body)
     again = _post(client, "/api/v1/projects/manage", body)
-    assert first.status_code == again.status_code == 200
+    assert first.status_code == again.status_code == 201
     assert first.json()["id"] == again.json()["id"]
     assert _project_count(client) == 1
 

@@ -16,7 +16,7 @@ def _overdue_pinned_task(client: TestClient) -> str:  # noqa: F811
     made = client.post(
         "/api/v1/items", json={"title": "Pay rent", "is_task": True, "due": due}, headers=H
     )
-    assert made.status_code == 200, made.text
+    assert made.status_code == 201, made.text
     item = made.json()["id"]
     assert (
         client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H).status_code == 200

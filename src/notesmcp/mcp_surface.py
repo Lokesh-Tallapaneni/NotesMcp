@@ -86,9 +86,13 @@ def _domain_error_codes() -> dict[str, int]:
 
 
 # One error shape everywhere: {"code", "message", "details"}. These are the codes and statuses:
-# every domain error class, then the codes of the web guards and the API-key gate.
+# every domain error class, the framework's own refusals, then the web guards and the key gate.
 ERROR_CODES: Final[dict[str, int]] = {
     **_domain_error_codes(),
+    "route_not_found": 404,
+    "method_not_allowed": 405,
+    "bad_request": 400,
+    "too_large": 413,
     "rate_limited": 429,
     "csrf_blocked": 403,
     "no_api_keys": 401,

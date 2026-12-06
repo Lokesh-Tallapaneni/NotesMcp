@@ -31,7 +31,7 @@ def test_no_views_exist_at_first(client: TestClient) -> None:  # noqa: F811
 
 def test_a_saved_view_keeps_its_name_and_state(client: TestClient) -> None:  # noqa: F811
     r = client.post("/api/v1/saved-views", json={"name": " Sprint ", "state": STATE}, headers=H)
-    assert r.status_code == 200
+    assert r.status_code == 201
     [view] = _views(client)
     assert view["name"] == "Sprint" and view["state"] == STATE and view["id"] == r.json()["id"]
 
@@ -82,7 +82,7 @@ def test_the_number_of_views_is_capped(client: TestClient) -> None:  # noqa: F81
             client.post(
                 "/api/v1/saved-views", json={"name": f"v{i}", "state": {}}, headers=H
             ).status_code
-            == 200
+            == 201
         )
     assert client.post(
         "/api/v1/saved-views", json={"name": "one-too-many", "state": {}}, headers=H
@@ -118,5 +118,5 @@ def test_a_state_that_is_not_an_object_is_refused_and_nothing_is_stored(
 
 def test_an_empty_object_state_is_still_a_valid_view(client: TestClient) -> None:  # noqa: F811
     r = client.post("/api/v1/saved-views", json={"name": "Everything", "state": {}}, headers=H)
-    assert r.status_code == 200
+    assert r.status_code == 201
     assert _views(client)[0]["state"] == {}

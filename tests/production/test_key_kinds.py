@@ -36,7 +36,7 @@ def _set_rule(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F8
 
 def _create_edit_archive(client: TestClient, headers: dict[str, str]) -> str:  # noqa: F811
     made = client.post("/api/v1/items", json={"title": "Plan", "is_task": True}, headers=headers)
-    assert made.status_code == 200
+    assert made.status_code == 201
     item = str(made.json()["id"])
     assert (
         client.patch(f"/api/v1/items/{item}", json={"title": "Plan B"}, headers=headers).status_code
@@ -87,7 +87,7 @@ def test_hold_rules_hold_agent_keys_but_not_person_keys(client: TestClient) -> N
                 archive.status_code == 403 and archive.json()["details"]["rule"] == "hold_deletes"
             )
         else:
-            assert note.status_code == 200 and archive.status_code == 200
+            assert note.status_code == 201 and archive.status_code == 200
 
 
 def test_a_person_key_can_review_agent_changes_one_by_one_and_all_at_once(

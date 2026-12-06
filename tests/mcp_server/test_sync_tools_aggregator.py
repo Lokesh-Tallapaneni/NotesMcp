@@ -152,4 +152,4 @@ async def test_sync_raises_when_source_not_configured(
     with pytest.raises(NotConfiguredError) as ei:
         await _SYNC_OPS[name](svc_without_remote_sources)
     assert ei.value.source == name
-    assert ei.value.status == 400
+    assert ei.value.status == 409

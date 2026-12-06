@@ -23,7 +23,7 @@ def _post(client: TestClient, path: str, **body: Any):  # noqa: F811
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
     r = _post(client, "create", name=name, parent_id=parent)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
 

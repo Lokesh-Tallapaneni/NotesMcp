@@ -14,7 +14,7 @@ def setup():
 def test_quick_capture(setup) -> None:
     c, _ = setup
     r = c.post("/api/v1/items", json={"title": "hello"})
-    assert r.status_code == 200
+    assert r.status_code == 201
     assert r.json()["title"] == "hello"
 
 

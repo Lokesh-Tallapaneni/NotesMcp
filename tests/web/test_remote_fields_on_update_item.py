@@ -73,7 +73,7 @@ def test_the_remote_write_routes_are_gone(
 def test_the_comment_route_stays(world_client: tuple[TestClient, _World]) -> None:
     client, world = world_client
     r = client.post("/api/v1/items/R1/comments", json={"body": "hi"}, headers=H)
-    assert r.status_code == 200 and world.gh.calls == [
+    assert r.status_code == 201 and world.gh.calls == [
         ("add_comment", {"external_id": "42", "body": "hi"})
     ]
 

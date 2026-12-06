@@ -125,5 +125,5 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(minted) == {"prefix", "label", "token", "kind"}
     listed = client.get(f"{API}/api-keys", headers=H).json()["keys"]
     assert any(k["prefix"] == minted["prefix"] for k in listed)
-    assert client.delete(f"{API}/api-keys/{minted['prefix']}", headers=H).json() == {"ok": True}
+    assert client.delete(f"{API}/api-keys/{minted['prefix']}", headers=H).status_code == 204
     assert "sources" in client.get(f"{API}/sources", headers=H).json()

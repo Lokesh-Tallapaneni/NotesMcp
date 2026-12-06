@@ -13,7 +13,7 @@ from tests.web.conftest import client  # noqa: F401
 def _make(client: TestClient, title: str, **body: object) -> str:  # noqa: F811
     due = body.pop("due", None)
     r = client.post("/api/v1/items", json={"title": title, "is_task": True, **body})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     item_id = str(r.json()["id"])
     if due is not None:
         assert client.patch(f"/api/v1/items/{item_id}", json={"due": due}).status_code == 200

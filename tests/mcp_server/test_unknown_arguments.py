@@ -58,7 +58,7 @@ def test_an_unknown_rest_body_key_is_a_422(client: TestClient) -> None:  # noqa:
 
 def test_a_known_rest_body_still_works(client: TestClient) -> None:  # noqa: F811
     r = client.post("/api/v1/items", json={"title": "x", "is_task": True}, headers=H)
-    assert r.status_code == 200 and r.json()["is_task"] is True
+    assert r.status_code == 201 and r.json()["is_task"] is True
 
 
 def test_held_by_rule_and_already_reviewed_are_documented_codes() -> None:

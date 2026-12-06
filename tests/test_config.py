@@ -407,7 +407,8 @@ def test_s3_backend_loads_when_all_present(monkeypatch: pytest.MonkeyPatch, tmp_
     assert s.s3_bucket == "my-bucket"
     assert s.s3_region == "us-east-1"
     assert s.s3_access_key_id == "AKIAXXXX"
-    assert s.s3_secret_access_key == "secret"
+    assert s.s3_secret_access_key is not None
+    assert s.s3_secret_access_key.get_secret_value() == "secret"
 
 
 # --- Google Drive backend validation ---

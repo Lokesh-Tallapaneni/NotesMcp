@@ -25,43 +25,33 @@
     "path:attachment_id*"
    ],
    "body": [],
-   "response": [
-    "ok"
-   ]
+   "response": []
   },
   "DELETE /api/v1/record-history/failures/{failure_id}": {
    "params": [
     "path:failure_id*"
    ],
    "body": [],
-   "response": [
-    "ok"
-   ]
+   "response": []
   },
   "DELETE /api/v1/saved-views/{view_id}": {
    "params": [
     "path:view_id*"
    ],
    "body": [],
-   "response": [
-    "ok"
-   ]
+   "response": []
   },
   "DELETE /api/v1/settings/api-keys/{prefix}": {
    "params": [
     "path:prefix*"
    ],
    "body": [],
-   "response": [
-    "ok"
-   ]
+   "response": []
   },
   "DELETE /api/v1/settings/sessions": {
    "params": [],
    "body": [],
-   "response": [
-    "ok"
-   ]
+   "response": []
   },
   "DELETE /api/v1/settings/sources/{name}": {
    "params": [
@@ -172,9 +162,7 @@
    "response": [
     "date",
     "days_from_today",
-    "iso",
-    "ok",
-    "reason"
+    "iso"
    ]
   },
   "GET /api/v1/events": {
@@ -740,13 +728,6 @@
    "body": [],
    "response": []
   },
-  "GET /api/v1/sources/azure/attachment/{attachment_id}": {
-   "params": [
-    "path:attachment_id*"
-   ],
-   "body": [],
-   "response": []
-  },
   "GET /api/v1/sources/sync-rules": {
    "params": [],
    "body": [],
@@ -1157,7 +1138,8 @@
   "POST /api/v1/agents/broadcast": {
    "params": [],
    "body": [
-    "body*"
+    "body*",
+    "idempotency_key"
    ],
    "response": [
     "sent_to",
@@ -1214,6 +1196,7 @@
    "params": [],
    "body": [
     "body*",
+    "idempotency_key",
     "reply_to",
     "to_prefix*"
    ],
@@ -1352,7 +1335,8 @@
    ],
    "body": [
     "content_base64*",
-    "file_name*"
+    "file_name*",
+    "idempotency_key"
    ],
    "response": [
     "added_by",
@@ -1420,6 +1404,7 @@
     "path:item_id*"
    ],
    "body": [
+    "idempotency_key",
     "title_suffix"
    ],
    "response": [
@@ -1462,6 +1447,7 @@
    "body": [
     "action*",
     "clear_parent",
+    "expected_updated_at",
     "idempotency_key",
     "name",
     "parent_id",
@@ -1491,7 +1477,8 @@
    ],
    "body": [
     "body*",
-    "health"
+    "health",
+    "idempotency_key"
    ],
    "response": [
     "author",
@@ -1548,6 +1535,7 @@
   "POST /api/v1/records": {
    "params": [],
    "body": [
+    "expected_updated_at",
     "project_id*",
     "record_id",
     "type_name*",
@@ -1577,7 +1565,6 @@
     "type_name*"
    ],
    "response": [
-    "error",
     "next_cursor",
     "rows",
     "total",
@@ -1610,6 +1597,7 @@
   "POST /api/v1/saved-views": {
    "params": [],
    "body": [
+    "idempotency_key",
     "name*",
     "state*"
    ],

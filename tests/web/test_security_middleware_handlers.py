@@ -58,7 +58,6 @@ def test_ip_denied_returns_403_json(client_with_ip_denied: TestClient) -> None:
         "code": "forbidden",
         "message": "ip_not_allowed",
         "details": {},
-        "error": "ip_not_allowed",
     }
 
 

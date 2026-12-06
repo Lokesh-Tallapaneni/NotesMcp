@@ -137,7 +137,7 @@ def test_only_an_admin_key_can_list_the_connected_keys(client: TestClient, scope
 def test_p4_write_key_can_write_but_not_trigger_admin_sync(client: TestClient) -> None:
     token = _mint(client, "writer", scope="write")
     assert (
-        client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token)).status_code == 200
+        client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token)).status_code == 201
     )
     r = client.post("/api/v1/sources/sync", json={"source": "local"}, headers=_bearer(token))
     assert r.status_code == 403

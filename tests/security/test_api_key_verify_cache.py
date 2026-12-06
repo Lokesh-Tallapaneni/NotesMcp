@@ -61,13 +61,14 @@ async def test_a_verify_in_flight_cannot_refill_the_cache_after_a_revoke(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     minted = await ak.mint(cache, label="soon revoked")
-    real_conn = cache._require_conn()
+    real_transaction = cache.transaction
 
     @asynccontextmanager
-    async def racing_connect() -> AsyncIterator[Any]:
-        yield _RevokeDuringVerify(real_conn, cache, minted.prefix)
+    async def racing_transaction(**kwargs: Any) -> AsyncIterator[Any]:
+        async with real_transaction(**kwargs) as conn:
+            yield _RevokeDuringVerify(conn, cache, minted.prefix)
 
-    monkeypatch.setattr(cache, "connect", racing_connect)
+    monkeypatch.setattr(cache, "transaction", racing_transaction)
     await ak.verify(cache, token=minted.token)
     monkeypatch.undo()
 

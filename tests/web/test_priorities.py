@@ -101,7 +101,7 @@ def test_a_saved_view_can_order_by_priority(client: TestClient) -> None:  # noqa
     ok = client.post(
         "/api/v1/saved-views", json={"name": "Hot first", "state": {"order": "priority"}}, headers=H
     )
-    assert ok.status_code == 200 and ok.json()["state"] == {"order": "priority"}
+    assert ok.status_code == 201 and ok.json()["state"] == {"order": "priority"}
     bad = client.post(
         "/api/v1/saved-views", json={"name": "Nope", "state": {"order": "urgency"}}, headers=H
     )

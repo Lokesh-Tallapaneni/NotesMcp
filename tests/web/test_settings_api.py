@@ -43,9 +43,12 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
     keys = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
     assert [(k["label"], k["scope"], k["revoked_at"]) for k in keys] == [("laptop", "read", None)]
     assert "token" not in keys[0]
-    assert authed_client.delete(
-        f"/api/v1/settings/api-keys/{minted['prefix']}", headers=_MARK
-    ).json() == {"ok": True}
+    assert (
+        authed_client.delete(
+            f"/api/v1/settings/api-keys/{minted['prefix']}", headers=_MARK
+        ).status_code
+        == 204
+    )
     assert authed_client.get("/api/v1/settings/api-keys").json()["keys"][0]["revoked_at"]
 
 
@@ -66,7 +69,7 @@ def test_api_key_mint_rejects_bad_input(authed_client: TestClient, body: dict) -
 @pytest.mark.parametrize("kind", ["agent", "person"])
 def test_api_key_mint_records_the_kind(authed_client: TestClient, kind: str) -> None:
     minted = authed_client.post("/api/v1/settings/api-keys", json={"label": "k", "kind": kind})
-    assert minted.status_code == 200 and minted.json()["kind"] == kind
+    assert minted.status_code == 201 and minted.json()["kind"] == kind
     (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
     assert key["kind"] == kind
 
@@ -81,7 +84,7 @@ def test_the_json_key_form_mints_a_person_key_and_lists_its_kind(authed_client: 
     r = authed_client.post(
         "/api/v1/settings/api-keys", json={"label": "my-phone", "scope": "write", "kind": "person"}
     )
-    assert r.status_code == 200
+    assert r.status_code == 201
     (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
     assert (key["label"], key["kind"]) == ("my-phone", "person")
 
@@ -275,7 +278,7 @@ def test_an_admin_key_may_use_the_settings_api_without_a_session(client: TestCli
         headers=headers,
         follow_redirects=False,
     )
-    assert minted.status_code == 200 and minted.json()["token"].startswith("nmcp_")
+    assert minted.status_code == 201 and minted.json()["token"].startswith("nmcp_")
 
 
 @pytest.mark.parametrize("scope", ["read", "write"])
@@ -300,7 +303,7 @@ def test_an_admin_key_may_revoke_a_key_without_a_session(client: TestClient) -> 
         headers=_bearer(client, "admin"),
         follow_redirects=False,
     )
-    assert r.status_code == 200
+    assert r.status_code == 204
     listed = client.get("/api/v1/settings/api-keys", headers=_bearer(client, "admin")).json()
     (row,) = [k for k in listed["keys"] if k["prefix"] == victim.prefix]
     assert row["revoked_at"]

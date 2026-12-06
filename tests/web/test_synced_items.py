@@ -132,7 +132,7 @@ def test_an_attachment_on_a_synced_item_is_listed_for_it(
     item = _synced_item(client)
     body = {"file_name": "note.txt", "content_base64": base64.b64encode(b"hello").decode()}
     r = client.post(f"{P}/items/{item}/attachments", json=body, headers=H)
-    assert r.status_code == 200
+    assert r.status_code == 201
     listed = client.get(f"{P}/items/{item}/attachments", headers=H).json()
     assert [a["file_name"] for a in listed["attachments"]] == ["note.txt"]
 

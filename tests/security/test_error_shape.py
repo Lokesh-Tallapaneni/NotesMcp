@@ -26,14 +26,13 @@ def test_only_error_response_builds_json_error_bodies() -> None:
 
 
 def test_a_gate_refusal_has_code_message_and_details() -> None:
-    response = error_response("forbidden", "address not allowed", 403, extra={"error": "x"})
+    response = error_response("forbidden", "address not allowed", 403, details={"rule": "x"})
     assert response.status_code == 403
     body = response.body if isinstance(response.body, bytes) else bytes(response.body)
     assert json.loads(body) == {
         "code": "forbidden",
         "message": "address not allowed",
-        "details": {},
-        "error": "x",
+        "details": {"rule": "x"},
     }
 
 

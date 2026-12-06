@@ -45,7 +45,7 @@ def test_the_single_purpose_routes_are_gone(client: TestClient, path: str) -> No
 
 def _manage(client: TestClient, **body: object) -> dict:
     r = client.post("/api/v1/projects/manage", json=body, headers=H)
-    assert r.status_code == 200, r.text
+    assert r.status_code == (201 if body.get("action") == "create" else 200), r.text
     return r.json()
 
 

@@ -56,7 +56,7 @@ def test_define_type_then_write_then_find_round_trips(client: TestClient) -> Non
     job = _write(
         client, project, "Job", {"title": "Backend Engineer", "company": company["record"]["id"]}
     )
-    assert job.status_code == 200 and job.json()["record"]["status"] == "applied"
+    assert job.status_code == 201 and job.json()["record"]["status"] == "applied"
     found = _find(client, project, "Job", include=["company"]).json()
     row = found["rows"][0]
     assert (found["total"], row["title"], row["company"]) == (1, "Backend Engineer", "Google")
@@ -75,10 +75,10 @@ def test_invalid_write_returns_422_with_details_errors_in_the_five_key_shape(
     assert errors[0]["options"] == ["applied", "interview", "offer", "rejected"]
 
 
-def test_report_mode_write_returns_200_with_violations(client: TestClient) -> None:  # noqa: F811
+def test_report_mode_write_returns_201_with_violations(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client, mode="report")
     response = _write(client, project, "Company", {"name": "x" * 201})
-    assert response.status_code == 200
+    assert response.status_code == 201
     assert [v["rule"] for v in response.json()["violations"]] == ["max_length"]
 
 
