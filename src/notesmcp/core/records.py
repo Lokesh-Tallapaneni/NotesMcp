@@ -160,7 +160,12 @@ class FieldDef:
         return data
 
     @classmethod
-    def from_json(cls, data: Mapping[str, Any]) -> FieldDef:
+    def from_json(cls, data: Mapping[str, Any], depth: int = 1) -> FieldDef:
+        _need(
+            depth <= limits.MAX_FIELD_DEPTH,
+            "fields",
+            f"nested at most {limits.MAX_FIELD_DEPTH} levels deep",
+        )
         _check_field_json(data)
         values: dict[str, Any] = {
             "name": data["name"],
@@ -169,12 +174,12 @@ class FieldDef:
             "long": bool(data.get("long", False)),
             "many": bool(data.get("many", False)),
             "options": tuple(data.get("options", ())),
-            "fields": tuple(cls.from_json(child) for child in data.get("fields", ())),
+            "fields": tuple(cls.from_json(child, depth + 1) for child in data.get("fields", ())),
         }
         if "default" in data:
             values["default"] = data["default"]
         if "item" in data:
-            values["item"] = cls.from_json(data["item"])
+            values["item"] = cls.from_json(data["item"], depth + 1)
         for attribute in _OPTIONAL_ATTRIBUTES:
             if attribute in data:
                 values[attribute] = data[attribute]
