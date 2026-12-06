@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 import httpx
 
@@ -28,6 +30,7 @@ class _S3Store(HttpBlobStoreBase):
         region: str,
         access_key_id: str,
         secret_access_key: str,
+        session_token: str | None = None,
         request_timeout: float = 30.0,
     ) -> None:
         # The same checks the settings form runs, for values that arrive from the environment.
@@ -47,37 +50,49 @@ class _S3Store(HttpBlobStoreBase):
         self._region = region
         self._access_key = access_key_id
         self._secret_key = secret_access_key
+        self._session_token = session_token or None
         self.identity: dict[str, str] = {"bucket": bucket, "key": self._key, "region": region}
-        self._host = f"{bucket}.s3.{region}.amazonaws.com"
-        self._url = f"https://{self._host}/{self._key}"
+        # A dotted bucket name breaks the TLS wildcard of a virtual-hosted name: use the path.
+        if "." in bucket:
+            self._host = f"s3.{region}.amazonaws.com"
+            self._path = f"/{bucket}/{self._key}"
+        else:
+            self._host = f"{bucket}.s3.{region}.amazonaws.com"
+            self._path = f"/{self._key}"
+        # The request carries the exact encoding the signature covers.
+        self._url = f"https://{self._host}{quote(self._path, safe='/~')}"
 
     def _new_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self._timeout)
 
     async def _send(self, method: str, payload: bytes) -> httpx.Response:
+        extra = {"x-amz-security-token": self._session_token} if self._session_token else {}
         signed = sign_request(
             method=method,
-            path=f"/{self._key}",
+            path=self._path,
             region=self._region,
             service="s3",
             access_key=self._access_key,
             secret_key=self._secret_key,
-            headers={"Host": self._host},
+            headers={"Host": self._host, **extra},
             payload=payload,
             amz_date=amz_datestamp(datetime.now(UTC)),
         )
+        headers = {**extra, **signed}
         return await self.call(
             lambda http: http.request(
-                method, self._url, headers=signed, content=payload if payload else None
+                method, self._url, headers=headers, content=payload if payload else None
             )
         )
 
     async def _probe(self, http: httpx.AsyncClient) -> httpx.Response:
-        return await self._send("GET", b"")
+        resp = await self._send("HEAD", b"")
+        # A HEAD answer has no body; a refused GET is small and names S3's reason.
+        return await self._send("GET", b"") if resp.status_code == 403 else resp
 
     def _check_probe(self, resp: httpx.Response) -> None:
         if resp.status_code == 403:
-            raise ConfigError("s3 auth failed (403 forbidden)")
+            raise ConfigError(_refusal_message(resp))
         if resp.status_code not in (200, 404):
             raise self.failed("probe", resp)
 
@@ -89,6 +104,14 @@ class _S3Store(HttpBlobStoreBase):
             return resp.content
         raise self.failed("download", resp)
 
+    async def size(self) -> int | None:
+        resp = await self._send("HEAD", b"")
+        if resp.status_code == 404:
+            return None
+        if resp.status_code == 200:
+            return int(resp.headers.get("Content-Length") or 0)
+        raise self.failed("head", resp)
+
     async def upload(self, data: bytes) -> None:
         resp = await self._send("PUT", data)
         if resp.status_code not in (200, 201):
@@ -96,3 +119,19 @@ class _S3Store(HttpBlobStoreBase):
 
     def describe(self) -> str:
         return f"s3:{self._bucket}/{self._key}"
+
+
+_ERROR_CODE = re.compile(r"<Code>([^<]+)</Code>")
+
+
+def _refusal_message(resp: httpx.Response) -> str:
+    """Why S3 refused: a permission it lacks, or keys it does not accept."""
+    match = _ERROR_CODE.search(resp.text)
+    code = match.group(1) if match else "Forbidden"
+    if code == "AccessDenied":
+        return (
+            "s3 access denied (403 AccessDenied): the key needs s3:GetObject on the object, and "
+            "s3:ListBucket on the bucket if the file may not exist yet (without it S3 answers a "
+            "missing file with access denied)"
+        )
+    return f"s3 auth failed (403 {code}): check the access key, secret key, session token, region"

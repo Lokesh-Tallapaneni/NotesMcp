@@ -77,6 +77,15 @@ class _GoogleDriveStore(HttpBlobStoreBase):
             raise self.failed("download", resp)
         return resp.content if resp.content else None
 
+    async def size(self) -> int | None:
+        resp = await self.call(
+            lambda http: http.get(f"/drive/v3/files/{self._file_id}", params={"fields": "size"})
+        )
+        if resp.status_code != 200:
+            raise self.failed("metadata", resp)
+        size = int(resp.json().get("size") or 0)
+        return size or None
+
     async def upload(self, data: bytes) -> None:
         resp = await self.call(
             lambda http: http.patch(

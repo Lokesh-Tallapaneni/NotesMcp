@@ -11,6 +11,7 @@ import pytest
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError
 from notesmcp.sources.blob import BlobSource
 
 
@@ -43,6 +44,10 @@ class FakeBlobStore:
         if self._payload is None:
             return None
         return json.dumps(self._payload, sort_keys=True).encode("utf-8")
+
+    async def size(self) -> int | None:
+        data = await self.download()
+        return None if data is None else len(data)
 
     async def upload(self, data: bytes) -> None:
         raise NotImplementedError
@@ -188,12 +193,20 @@ async def test_blob_health_check_green_on_download_ok(cache: UnifiedCache) -> No
 
 
 @pytest.mark.asyncio
-async def test_blob_health_check_red_on_download_error(cache: UnifiedCache) -> None:
-    store = FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
+async def test_blob_health_check_red_on_a_store_error(cache: UnifiedCache) -> None:
+    store = FakeBlobStore(None, raise_on_download=AdapterError(backend="fake", message="down"))
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     hc = await src.health_check()
     assert hc.healthy is False
-    assert hc.exc_class == "RuntimeError"
+    assert hc.exc_class == "AdapterError"
+
+
+@pytest.mark.asyncio
+async def test_blob_health_check_lets_a_programming_error_through(cache: UnifiedCache) -> None:
+    store = FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    with pytest.raises(RuntimeError):
+        await src.health_check()
 
 
 @pytest.mark.asyncio

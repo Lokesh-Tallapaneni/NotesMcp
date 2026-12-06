@@ -133,3 +133,21 @@ async def test_upload_patches_content() -> None:
 def test_satisfies_blob_store_protocol() -> None:
     store = _new_store("x")
     assert isinstance(store, _BlobStore)
+
+
+@respx.mock
+@pytest.mark.parametrize(("listed", "size"), [({"size": "4096"}, 4096), ({}, None)])
+async def test_size_asks_only_for_the_size_field(listed: dict[str, str], size: int | None) -> None:
+    asked: list[dict[str, str]] = []
+
+    def answer(request: object) -> Response:
+        params = dict(request.url.params)  # type: ignore[attr-defined]
+        asked.append(params)
+        return Response(200, json={"id": _FILE_ID, **listed})
+
+    respx.get(_PROBE_URL).mock(side_effect=answer)
+    store = _make_store()
+    await store.open()
+    assert await store.size() == size
+    await store.close()
+    assert asked[-1] == {"fields": "size"}

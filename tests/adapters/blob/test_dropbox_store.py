@@ -152,3 +152,22 @@ async def test_upload_posts_content() -> None:
 def test_satisfies_blob_store_protocol() -> None:
     store = _new_store("/x.json")
     assert isinstance(store, _BlobStore)
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("answer", "size"),
+    [
+        (Response(200, json={"size": 2048}), 2048),
+        (Response(409, json={"error_summary": "path/not_found/.."}), None),
+    ],
+)
+async def test_size_reads_metadata_without_downloading(answer: Response, size: int | None) -> None:
+    respx.post(_PROBE_URL).mock(return_value=Response(200))
+    meta = respx.post("https://api.dropboxapi.com/2/files/get_metadata").mock(return_value=answer)
+    download = respx.post("https://content.dropboxapi.com/2/files/download")
+    store = _make_store()
+    await store.open()
+    assert await store.size() == size
+    await store.close()
+    assert meta.called and not download.called

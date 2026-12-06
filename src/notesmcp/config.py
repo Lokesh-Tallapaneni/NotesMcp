@@ -278,6 +278,7 @@ class Settings(BaseSettings):
     s3_region: str | None = None
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
+    s3_session_token: str | None = None
     gdrive_client_id: str | None = None
     gdrive_client_secret: str | None = None
     gdrive_refresh_token: str | None = None

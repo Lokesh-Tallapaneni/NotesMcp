@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import httpx
+
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
@@ -104,6 +106,7 @@ class BlobSource(BaseSource):
             region=region,
             access_key_id=access_key_id,
             secret_access_key=secret_access_key,
+            session_token=creds.get("session_token"),
             request_timeout=settings.blob_request_timeout,
         )
         return cls(cache=cache, settings=settings, store=store, name="s3")
@@ -190,8 +193,8 @@ class BlobSource(BaseSource):
         t0 = datetime.now(UTC)
         try:
             await self._ensure_open()
-            await self._download_checked()
-        except Exception as e:
+            self._check_size(await self._store.size())
+        except (AdapterError, ConfigError, OSError, httpx.HTTPError) as e:
             return HealthCheck(
                 healthy=False,
                 latency_ms=ms_since(t0),
@@ -206,17 +209,20 @@ class BlobSource(BaseSource):
     async def _download_checked(self) -> bytes | None:
         """Download the document, refusing one over the size limit before it is parsed."""
         data = await self._store.download()
-        if data is not None and len(data) > MAX_BLOB_BYTES:
+        self._check_size(None if data is None else len(data))
+        return data
+
+    def _check_size(self, size: int | None) -> None:
+        if size is not None and size > MAX_BLOB_BYTES:
             raise AdapterError(
                 backend=self.name,
                 message=(
-                    f"cannot sync: the document is {len(data) / 1_048_576:.1f} MiB, over the "
+                    f"cannot sync: the document is {size / 1_048_576:.1f} MiB, over the "
                     f"{MAX_BLOB_BYTES // 1_048_576} MiB limit. Blob sources hold the whole vault "
                     "in memory and rewrite it on every change, so they are for small-vault use "
                     "only; move larger data to GitHub, Notion, Azure DevOps or Todoist."
                 ),
             )
-        return data
 
     async def _ensure_open(self) -> None:
         if self._opened:

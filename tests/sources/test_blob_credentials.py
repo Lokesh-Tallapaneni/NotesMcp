@@ -37,7 +37,14 @@ def test_dropbox_schema() -> None:
 def test_s3_schema() -> None:
     assert S3_CREDENTIAL_SCHEMA.source == "s3"
     keys = [f.key for f in S3_CREDENTIAL_SCHEMA.fields]
-    assert keys == ["bucket", "region", "access_key_id", "secret_access_key", "key"]
+    assert keys == [
+        "bucket",
+        "region",
+        "access_key_id",
+        "secret_access_key",
+        "key",
+        "session_token",
+    ]
 
 
 def test_gdrive_schema() -> None:
@@ -159,7 +166,7 @@ async def test_dropbox_connect_check_exchanges_the_token_and_probes(tmp_path: Pa
     respx.post("https://api.dropboxapi.com/2/users/get_current_account").mock(
         return_value=Response(200, json={})
     )
-    respx.post("https://content.dropboxapi.com/2/files/download").mock(
+    respx.post("https://api.dropboxapi.com/2/files/get_metadata").mock(
         return_value=Response(409, json={"error_summary": "path/not_found/"})
     )
     cache = UnifiedCache(path=str(tmp_path / "u.db"))

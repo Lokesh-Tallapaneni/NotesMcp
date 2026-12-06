@@ -34,7 +34,7 @@ async def test_failed_open_releases_the_http_client() -> None:
 
     store = _make_store()
     with respx.mock:
-        respx.get(_URL).mock(side_effect=httpx.ConnectError("no route"))
+        respx.head(_URL).mock(side_effect=httpx.ConnectError("no route"))
         with pytest.raises(AdapterError):
             await store.open()
     assert store._http is None
@@ -44,6 +44,7 @@ async def test_failed_open_releases_the_http_client() -> None:
 async def test_open_auth_failure_releases_the_http_client() -> None:
     store = _make_store()
     with respx.mock:
+        respx.head(_URL).mock(return_value=Response(403))
         respx.get(_URL).mock(return_value=Response(403))
         with pytest.raises(ConfigError):
             await store.open()
@@ -53,7 +54,7 @@ async def test_open_auth_failure_releases_the_http_client() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_open_probe_404_ok() -> None:
-    respx.get(_URL, name="probe").mock(return_value=Response(404))
+    respx.head(_URL, name="probe").mock(return_value=Response(404))
     store = _make_store()
     await store.open()
     await store.close()
@@ -62,7 +63,7 @@ async def test_open_probe_404_ok() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_open_probe_200_ok() -> None:
-    respx.get(_URL, name="probe").mock(return_value=Response(200, content=b"data"))
+    respx.head(_URL, name="probe").mock(return_value=Response(200))
     store = _make_store()
     await store.open()
     await store.close()
@@ -70,17 +71,27 @@ async def test_open_probe_200_ok() -> None:
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_open_probe_403_raises_config_error() -> None:
-    respx.get(_URL, name="probe").mock(return_value=Response(403))
+@pytest.mark.parametrize(
+    ("code", "says"),
+    [
+        ("AccessDenied", "s3:ListBucket"),
+        ("InvalidAccessKeyId", "403 InvalidAccessKeyId"),
+        ("SignatureDoesNotMatch", "403 SignatureDoesNotMatch"),
+    ],
+)
+async def test_open_probe_403_names_the_reason(code: str, says: str) -> None:
+    respx.head(_URL, name="probe").mock(return_value=Response(403))
+    body = f"<Error><Code>{code}</Code><Message>no</Message></Error>"
+    respx.get(_URL, name="why").mock(return_value=Response(403, text=body))
     store = _make_store()
-    with pytest.raises(ConfigError):
+    with pytest.raises(ConfigError, match=says):
         await store.open()
 
 
 @respx.mock
 @pytest.mark.asyncio
 async def test_open_probe_500_raises_adapter_error() -> None:
-    respx.get(_URL, name="probe").mock(return_value=Response(500))
+    respx.head(_URL, name="probe").mock(return_value=Response(500))
     store = _make_store()
     with pytest.raises(AdapterError):
         await store.open()
@@ -89,7 +100,8 @@ async def test_open_probe_500_raises_adapter_error() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_download_returns_bytes() -> None:
-    respx.get(_URL, name="get").mock(side_effect=[Response(200), Response(200, content=b"data")])
+    respx.head(_URL, name="probe").mock(return_value=Response(200))
+    respx.get(_URL, name="get").mock(return_value=Response(200, content=b"data"))
     store = _make_store()
     await store.open()
     result = await store.download()
@@ -100,7 +112,8 @@ async def test_download_returns_bytes() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_download_404_returns_none() -> None:
-    respx.get(_URL, name="get").mock(side_effect=[Response(200), Response(404)])
+    respx.head(_URL, name="probe").mock(return_value=Response(200))
+    respx.get(_URL, name="get").mock(return_value=Response(404))
     store = _make_store()
     await store.open()
     result = await store.download()
@@ -111,7 +124,7 @@ async def test_download_404_returns_none() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_upload_puts_object() -> None:
-    respx.get(_URL, name="probe").mock(return_value=Response(200))
+    respx.head(_URL, name="probe").mock(return_value=Response(200))
     put_route = respx.put(_URL, name="put").mock(return_value=Response(200))
     store = _make_store()
     await store.open()
@@ -126,9 +139,8 @@ async def test_upload_puts_object() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_request_is_sigv4_signed() -> None:
-    dl_route = respx.get(_URL, name="get").mock(
-        side_effect=[Response(404), Response(200, content=b"blob")]
-    )
+    respx.head(_URL, name="probe").mock(return_value=Response(404))
+    dl_route = respx.get(_URL, name="get").mock(return_value=Response(200, content=b"blob"))
     store = _make_store()
     await store.open()
     await store.download()
@@ -144,3 +156,59 @@ async def test_request_is_sigv4_signed() -> None:
 def test_satisfies_blob_store_protocol() -> None:
     store = _make_store()
     assert isinstance(store, _BlobStore)
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("answer", "size"),
+    [(Response(200, headers={"Content-Length": "1234"}), 1234), (Response(404), None)],
+)
+async def test_size_reads_the_object_head_without_downloading(
+    answer: Response, size: int | None
+) -> None:
+    head = respx.head(_URL, name="head").mock(return_value=answer)
+    get = respx.get(_URL, name="get").mock(return_value=Response(200, content=b"x" * 10))
+    store = _make_store()
+    await store.open()
+    assert await store.size() == size
+    await store.close()
+    assert head.call_count == 2 and not get.called
+
+
+@respx.mock
+async def test_a_session_token_is_sent_and_signed() -> None:
+    from notesmcp.adapters.blob.s3_store import _S3Store
+
+    route = respx.head(_URL).mock(return_value=Response(200))
+    store = _S3Store(
+        bucket="mybucket",
+        key="notesmcp.json",
+        region="us-east-1",
+        access_key_id=_AKID,
+        secret_access_key="secret",
+        session_token="tok123",
+    )
+    await store.open()
+    await store.close()
+    request = route.calls.last.request
+    assert request.headers["x-amz-security-token"] == "tok123"
+    assert "x-amz-security-token" in request.headers["authorization"]
+
+
+@respx.mock
+async def test_the_request_path_is_the_path_that_was_signed() -> None:
+    from notesmcp.adapters.blob.s3_store import _S3Store
+
+    route = respx.head(url__regex=r".*").mock(return_value=Response(200))
+    store = _S3Store(
+        bucket="my.dotted.bucket",
+        key="a (b)+c=d.json",
+        region="eu-west-1",
+        access_key_id=_AKID,
+        secret_access_key="secret",
+    )
+    await store.open()
+    await store.close()
+    url = route.calls.last.request.url
+    assert url.host == "s3.eu-west-1.amazonaws.com"
+    assert url.raw_path == b"/my.dotted.bucket/a%20%28b%29%2Bc%3Dd.json"

@@ -58,6 +58,9 @@ class FakeBlobStore:
     async def download(self) -> bytes | None:
         return None
 
+    async def size(self) -> int | None:
+        return None
+
 
 @pytest.fixture
 async def cache(tmp_path):

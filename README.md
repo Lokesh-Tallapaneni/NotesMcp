@@ -289,8 +289,9 @@ NOTESMCP_S3_ACCESS_KEY_ID=AKIA...
 NOTESMCP_S3_SECRET_ACCESS_KEY=your_secret
 # Optional:
 # NOTESMCP_S3_KEY=notesmcp.json
+# NOTESMCP_S3_SESSION_TOKEN=...   # only for temporary credentials (STS, SSO, assumed role)
 ```
-Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` on the object.
+Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` on the object, and `s3:ListBucket` on the bucket if the file may not exist yet: without it S3 answers a missing file with "access denied". A bucket name with dots is addressed by path so its TLS certificate matches.
 
 ```bash
 NOTESMCP_SOURCES=local,gdrive
