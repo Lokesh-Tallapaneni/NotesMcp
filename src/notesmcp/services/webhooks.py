@@ -85,7 +85,7 @@ async def remember_delivery(agg: AggregatorService, source: str, delivery_id: st
 
 async def delivery_seen(agg: AggregatorService, source: str, delivery_id: str) -> bool:
     """Whether this delivery id was accepted within the replay window; records nothing."""
-    return await agg.cache.webhook_delivery_seen(
+    return await agg.cache.has_webhook_delivery(
         source=source, delivery_id=delivery_id, not_before=datetime.now(UTC) - DELIVERY_TTL
     )
 

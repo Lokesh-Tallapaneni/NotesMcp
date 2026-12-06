@@ -220,7 +220,7 @@ async def _rows_loaded_by_set_parent(other_items: int) -> int:
     for n in range(other_items):
         await svc.add_item(title=f"filler {n}")
     loaded = 0
-    original = svc.cache.load_relationship_rows
+    original = svc.cache.list_relationship_rows
 
     async def counting():  # type: ignore[no-untyped-def]
         nonlocal loaded
@@ -228,7 +228,7 @@ async def _rows_loaded_by_set_parent(other_items: int) -> int:
         loaded += len(rows)
         return rows, edges
 
-    svc.cache.load_relationship_rows = counting  # type: ignore[method-assign]
+    svc.cache.list_relationship_rows = counting  # type: ignore[method-assign]
     await svc.set_parent(child.id, parent.id)
     return loaded
 

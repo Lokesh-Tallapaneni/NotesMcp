@@ -182,7 +182,7 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
             by_project[known][name] += n - (blocked_late.get(pid, 0) if name == "waiting" else 0)
     open_total = sum(t["open"] for t in by_project.values())
     overdue_total = sum(t["overdue"] for t in by_project.values())
-    for pid, done in (await agg.cache.tally_by("project_id")).items():
+    for pid, done in (await agg.cache.count_by("project_id")).items():
         by_project[pid if pid in project_rows else None]["done"] += done.done
 
     recent = await agg.recent_activity(limit=6)

@@ -110,7 +110,7 @@ class PostgresAdapter:
         is_remote = parts.hostname not in (None, "", "localhost", "127.0.0.1", "::1")
         return {"backend": _BACKEND, "identity": identity, "is_remote": is_remote}
 
-    async def schema_versions(self) -> list[int]:
+    async def list_schema_versions(self) -> list[int]:
         pool = self._require_pool()
         async with pool.connection() as conn, conn.cursor() as cur:
             await cur.execute("SELECT version FROM _schema_version ORDER BY version")

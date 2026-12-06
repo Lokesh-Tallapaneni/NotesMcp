@@ -313,8 +313,8 @@ async def find_records(
     *,
     record_id: str | None = None,
     filters: Sequence[RecordFilter] = (),
-    sort: str | None = None,
-    descending: bool = False,
+    order_by: str | None = None,
+    order: str = "asc",
     fields: Sequence[str] | None = None,
     include: Sequence[str] = (),
     limit: int = limits.RECORD_DEFAULT_LIMIT,
@@ -333,20 +333,29 @@ async def find_records(
     if record_id is not None:
         response = await _one(reader, handle, record_id, include)
     else:
-        _check_names(definition, [sort] if sort else [], "sort")
+        _check_names(definition, [order_by] if order_by else [], "order_by")
+        if order not in ("asc", "desc"):
+            raise RecordValidationError.single("order", "invalid_order", "asc or desc", order)
+        descending = order == "desc"
         _check_names(definition, fields or [], "fields")
         conditions = _check_filters(definition, filters)
         words = (q or "").strip()
         text_fields = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
         query = query_fingerprint(
-            "find_records", handle.row["id"], conditions, sort, descending, include_archived, words
+            "find_records",
+            handle.row["id"],
+            conditions,
+            order_by,
+            descending,
+            include_archived,
+            words,
         )
 
         offset, size = _page_start(cursor, query, limit)
         stored, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
-            sort=(sort, descending) if sort else None,
+            sort=(order_by, descending) if order_by else None,
             limit=size,
             offset=offset,
             include_archived=include_archived,

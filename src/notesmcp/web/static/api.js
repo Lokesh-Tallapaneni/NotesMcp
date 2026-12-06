@@ -121,7 +121,7 @@
     },
     queries: {
       findItems: function (queryString) { return get("/queries/find-items?" + queryString); },
-      search: function (text, limit, remote, compact) { return withQuery("/queries/find-items", { text: text, limit: limit, remote: remote, compact: compact ? true : null }); },
+      search: function (text, limit, remote, compact) { return withQuery("/queries/find-items", { q: text, limit: limit, remote: remote, compact: compact ? true : null }); },
       stats: function (days) { return get("/queries/stats" + (days === undefined ? "" : "?days=" + days)); },
       summarize: function (params) { return withQuery("/queries/summarize", params); },
       assignees: function () { return get("/queries/assignees"); },

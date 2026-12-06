@@ -115,7 +115,7 @@ async def _check_search_index(settings: Settings) -> FtsStatus | None:
     await cache.open()
     try:
         await cache.migrate()
-        return await cache.fts_status()
+        return await cache.get_fts_status()
     finally:
         await cache.close()
 
@@ -133,8 +133,8 @@ async def _check_unified_database(settings: Settings) -> int:
     try:
         await cache.open()
         await cache.migrate()
-        print(f"  schema versions: {await cache.schema_versions()}")
-        fts = await cache.fts_status()
+        print(f"  schema versions: {await cache.list_schema_versions()}")
+        fts = await cache.get_fts_status()
         print(f"  search index: {fts.indexed} of {fts.items} items indexed")
         write_problem = await cache.verify_write_path()
     except (OSError, sqlite3.Error, AdapterError) as exc:
@@ -188,7 +188,7 @@ async def run_doctor() -> int:
         # Legacy Postgres schema check until the Postgres store gets its own (WP9).
         adapter = await build_adapter(settings)
         try:
-            versions = await adapter.schema_versions()
+            versions = await adapter.list_schema_versions()
             print(f"  schema versions: {versions}")
         finally:
             await adapter.close()

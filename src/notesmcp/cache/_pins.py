@@ -31,7 +31,7 @@ class PinsMixin(CacheHost):
         conn = self._require_conn()
         await conn.execute("DELETE FROM pinned_items WHERE item_id = ?", (item_id,))
 
-    async def pinned_times(self) -> dict[str, str]:
+    async def get_pinned_times(self) -> dict[str, str]:
         """Item id to the time it was pinned, most recently pinned first."""
         conn = self._require_conn()
         async with conn.execute(

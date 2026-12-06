@@ -18,7 +18,7 @@ def _make(client: TestClient, title: str, tags: list[str] | None = None) -> str:
 
 
 def _found(client: TestClient, text: str) -> set[str]:  # noqa: F811
-    query = urlencode({"text": text, "limit": 50})
+    query = urlencode({"q": text, "limit": 50})
     response = client.get(f"/api/v1/queries/find-items?{query}", headers=H)
     assert response.status_code == 200
     return {item["title"] for item in response.json()["items"]}

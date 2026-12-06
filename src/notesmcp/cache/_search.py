@@ -100,7 +100,7 @@ def tidy_snippet(raw: str) -> str:
 class SearchMixin(CacheHost):
     """Full-text index maintenance and ranked search."""
 
-    async def fts_status(self) -> FtsStatus:
+    async def get_fts_status(self) -> FtsStatus:
         """Item rows vs documents in the search index (docsize holds one row per document)."""
         conn = self._require_conn()
         async with conn.execute("SELECT COUNT(*) AS n FROM items") as cur:

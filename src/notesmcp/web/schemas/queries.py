@@ -113,7 +113,7 @@ class ItemsListResponse(PageFields):
     items: list[ItemResponse]
     # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
     statuses: dict[str, TaskStatusResponse] | None = None
-    # A text search (find_items text=) adds the facts below; a plain listing leaves them out.
+    # A text search (find_items q=) adds the facts below; a plain listing leaves them out.
     searched_sources: list[SearchedSourceResponse] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

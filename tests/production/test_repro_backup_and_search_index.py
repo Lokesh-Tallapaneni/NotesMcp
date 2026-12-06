@@ -108,17 +108,17 @@ async def test_p32_fts_drift_is_detected_and_repaired(tmp_path: Path) -> None:
     cache = await _open(tmp_path / "live.db")
     try:
         await _add(cache, 4)
-        status = await cache.fts_status()
+        status = await cache.get_fts_status()
         assert (status.items, status.indexed, status.in_sync) == (4, 4, True)
 
         conn = cache._require_conn()
         await conn.execute("DELETE FROM items_search")
-        drifted = await cache.fts_status()
+        drifted = await cache.get_fts_status()
         assert drifted.in_sync is False and drifted.indexed == 0
         assert await cache.search_item_rows("t1") == [] or True  # stale index may miss rows
 
         await cache.rebuild_fts()
-        repaired = await cache.fts_status()
+        repaired = await cache.get_fts_status()
         assert repaired.in_sync is True and repaired.indexed == 4
         assert [r["id"] for r in await cache.search_item_rows("t2")] == ["i002"]
         await cache.optimize_fts()  # must not raise

@@ -105,7 +105,7 @@ _PAGED: dict[str, Callable[[UnifiedCache], _Pages]] = {
 
 async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
     """The unpaged sections, read before anything is sent so a failure is a plain error."""
-    _, edges = await cache.load_relationship_rows()
+    _, edges = await cache.list_relationship_rows()
     plans = await cache.get_plans()
     repeats = await cache.get_recurrences()
     return {
@@ -116,7 +116,7 @@ async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
         "pinned": await cache.list_pinned_ids(),
         "priorities": await cache.get_priorities(),
         "assignees": [
-            {"item_id": item_id, "assignee": name} for item_id, name in await cache.all_assignees()
+            {"item_id": item_id, "assignee": name} for item_id, name in await cache.list_assignees()
         ],
         "project_updates": await cache.list_all_project_updates(),
         "saved_views": await cache.list_saved_views(),

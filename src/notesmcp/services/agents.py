@@ -31,11 +31,11 @@ async def connected_keys(
     agg: AggregatorService, limit: int = 100, cursor: str | None = None
 ) -> dict[str, Any]:
     """Active API keys with their scope, last use and last change; the sums cover every key."""
-    changes = await agg.cache.last_change_by_actor()
+    changes = await agg.cache.get_last_change_by_actor()
     day = agg.local_day
     now = day.now()
-    today = await agg.cache.changes_by_actor_since(day.start_of(day.today()))
-    week = await agg.cache.changes_by_actor_since(now - timedelta(days=7))
+    today = await agg.cache.list_changes_by_actor_since(day.start_of(day.today()))
+    week = await agg.cache.list_changes_by_actor_since(now - timedelta(days=7))
     keys = [
         {
             "changes_today": today.get(k.prefix, 0),

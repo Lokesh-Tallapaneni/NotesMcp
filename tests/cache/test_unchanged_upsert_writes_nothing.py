@@ -40,9 +40,9 @@ def _fields(**over: Any) -> dict[str, Any]:
 
 async def test_an_identical_upsert_does_not_move_the_graph_version(cache: UnifiedCache) -> None:
     await cache.upsert_item(**_fields())
-    before = await cache.change_stamp()
+    before = await cache.get_change_stamp()
     await cache.upsert_item(**_fields())
-    assert await cache.change_stamp() == before
+    assert await cache.get_change_stamp() == before
 
 
 @pytest.mark.parametrize(

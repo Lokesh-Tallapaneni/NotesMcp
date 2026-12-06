@@ -169,7 +169,8 @@ async def archive_record_type(agg: _Agg, type_id: str) -> RecordTypeRowResponse:
         "Read records of one type in small pages: compact rows (the type's summary fields), "
         "total, truncated and next_cursor (pass it back as cursor). Optional: record_id for one "
         "full record; filters "
-        "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains; sort; fields; include "
+        "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains; order_by (a field) and order "
+        "(asc|desc); fields; include "
         "(a reference field to expand, or 'referenced_by'); q (words to find in text fields); "
         "limit (default 25)."
     ),
@@ -180,8 +181,8 @@ async def find_records(
     type_name: Annotated[str, Body(embed=True)],
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     filters: Annotated[list[Any] | None, Body(None, embed=True)] = None,
-    sort: Annotated[str | None, Body(None, embed=True)] = None,
-    descending: Annotated[bool, Body(False, embed=True)] = False,
+    order_by: Annotated[str | None, Body(None, embed=True)] = None,
+    order: Annotated[str, Body("asc", embed=True)] = "asc",
     fields: Annotated[list[str] | None, Body(None, embed=True)] = None,
     include: Annotated[list[str] | None, Body(None, embed=True)] = None,
     limit: Annotated[
@@ -198,8 +199,8 @@ async def find_records(
         type_name,
         record_id=record_id,
         filters=_filters(filters),
-        sort=sort,
-        descending=descending,
+        order_by=order_by,
+        order=order,
         fields=fields,
         include=include or (),
         limit=limit,

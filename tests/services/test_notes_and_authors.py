@@ -76,7 +76,7 @@ async def test_s04_the_creator_is_reported_for_agents_and_for_you(agg: Aggregato
         "is_agent": True,
     }
     assert (await item_view(agg, str(mine.id)))["created_by"]["is_agent"] is False
-    authors = await agg.cache.creators([str(mine.id), str(theirs.id), "missing"])
+    authors = await agg.cache.get_creators_by_ids([str(mine.id), str(theirs.id), "missing"])
     assert set(authors) == {str(mine.id), str(theirs.id)}
 
 

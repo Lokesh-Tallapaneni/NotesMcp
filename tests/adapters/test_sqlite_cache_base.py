@@ -1,4 +1,4 @@
-"""Tests for the shared SqliteCacheBase open/migrate/schema_versions surface."""
+"""Tests for the shared SqliteCacheBase open/migrate/list_schema_versions surface."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ async def test_migrate_empty_dir_creates_schema_version_table(tmp_path: Path) ->
     await cache.open()
     try:
         await cache.migrate()
-        assert await cache.schema_versions() == []
+        assert await cache.list_schema_versions() == []
     finally:
         await cache.close()
 
@@ -50,9 +50,9 @@ async def test_migrate_idempotent_when_run_twice_applies_each_version_once(
     await cache.open()
     try:
         await cache.migrate()
-        assert await cache.schema_versions() == [1, 2]
+        assert await cache.list_schema_versions() == [1, 2]
         await cache.migrate()
-        assert await cache.schema_versions() == [1, 2]
+        assert await cache.list_schema_versions() == [1, 2]
     finally:
         await cache.close()
 
@@ -78,7 +78,7 @@ async def test_schema_versions_returns_sorted_applied_versions(tmp_path: Path) -
     await cache.open()
     try:
         await cache.migrate()
-        assert await cache.schema_versions() == [1, 2, 3]
+        assert await cache.list_schema_versions() == [1, 2, 3]
     finally:
         await cache.close()
 
@@ -126,11 +126,11 @@ async def test_failure_after_script_before_version_row_leaves_db_as_before(
     try:
         with pytest.raises(AdapterError, match="migration 2 failed"):
             await cache.migrate()
-        assert await cache.schema_versions() == [1]
+        assert await cache.list_schema_versions() == [1]
         assert await _columns(cache, "t") == ["id"]
         fail["on"] = False
         await cache.migrate()
-        assert await cache.schema_versions() == [1, 2]
+        assert await cache.list_schema_versions() == [1, 2]
         assert await _columns(cache, "t") == ["id", "a", "b"]
     finally:
         await cache.close()
@@ -166,10 +166,10 @@ async def test_failure_in_the_middle_of_a_multi_statement_script_rolls_it_back(
     try:
         with pytest.raises(AdapterError, match="migration 2 failed"):
             await cache.migrate()
-        assert await cache.schema_versions() == [1]
+        assert await cache.list_schema_versions() == [1]
         assert await _columns(cache, "t") == ["id"]
         await cache.migrate()
-        assert await cache.schema_versions() == [1, 2]
+        assert await cache.list_schema_versions() == [1, 2]
         assert await _columns(cache, "t") == ["id", "a", "b"]
     finally:
         await cache.close()
@@ -198,7 +198,7 @@ async def test_trigger_bodies_and_explicit_transactions_in_a_script_apply(tmp_pa
         await conn.execute("INSERT INTO t (id) VALUES (7)")
         async with conn.execute("SELECT id FROM log") as cur:
             assert [row[0] async for row in cur] == [7]
-        assert await cache.schema_versions() == [1]
+        assert await cache.list_schema_versions() == [1]
     finally:
         await cache.close()
 
@@ -224,6 +224,6 @@ async def test_run_migration_sql_hook_is_invoked_per_version(tmp_path: Path) -> 
     try:
         await cache.migrate()
         assert [v for v, _ in seen] == [1, 2]
-        assert await cache.schema_versions() == [1, 2]
+        assert await cache.list_schema_versions() == [1, 2]
     finally:
         await cache.close()

@@ -158,18 +158,18 @@ async def test_a_task_completed_last_week_counts_only_in_last_week(agg: Aggregat
 
 async def _count_graph_reads(agg: AggregatorService, run: Any) -> int:
     reads = 0
-    original = agg.cache.load_relationship_rows
+    original = agg.cache.list_relationship_rows
 
     async def counting() -> Any:
         nonlocal reads
         reads += 1
         return await original()
 
-    agg.cache.load_relationship_rows = counting  # type: ignore[method-assign]
+    agg.cache.list_relationship_rows = counting  # type: ignore[method-assign]
     try:
         await run()
     finally:
-        agg.cache.load_relationship_rows = original  # type: ignore[method-assign]
+        agg.cache.list_relationship_rows = original  # type: ignore[method-assign]
     return reads
 
 

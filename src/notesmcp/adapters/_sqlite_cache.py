@@ -1,4 +1,4 @@
-"""aiosqlite open/close/migrate/schema_versions/transaction base under ``UnifiedCache``.
+"""aiosqlite open/close/migrate/list_schema_versions/transaction base under ``UnifiedCache``.
 
 Subclasses declare two ClassVars:
 - `_BACKEND`: backend name surfaced in `AdapterError`.
@@ -328,7 +328,7 @@ class SqliteCacheBase(CacheHost):
         for statement in _split_statements(sql):
             await conn.execute(statement)
 
-    async def schema_versions(self) -> list[int]:
+    async def list_schema_versions(self) -> list[int]:
         conn = self._require_conn()
         async with conn.execute("SELECT version FROM _schema_version ORDER BY version") as cur:
             return [row[0] async for row in cur]

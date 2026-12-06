@@ -16,7 +16,7 @@ async def pinned_ids(agg: AggregatorService) -> list[str]:
 async def pinned_among(svc: WriteService, ids: Iterable[str]) -> dict[str, str]:
     """Which of ``ids`` are pinned, and when, from one lookup."""
     wanted = set(ids)
-    return {i: at for i, at in (await svc.cache.pinned_times()).items() if i in wanted}
+    return {i: at for i, at in (await svc.cache.get_pinned_times()).items() if i in wanted}
 
 
 async def pin(agg: AggregatorService, item_id: str) -> None:

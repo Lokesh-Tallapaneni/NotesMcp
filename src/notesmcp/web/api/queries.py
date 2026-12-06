@@ -181,7 +181,7 @@ async def list_activity(
         "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
         "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
         "empty when not synced\n"
-        "- text: full-text search, best match first, with a `snippet` per item, "
+        "- q: full-text search, best match first, with a `snippet` per item, "
         "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
         "bring one in with import_item). remote=off|auto|always. No `total`."
     ),
@@ -216,10 +216,10 @@ async def find_items(
     pinned: bool | None = None,
     ids: list[str] | None = None,
     external_id: str | None = None,
-    text: str | None = None,
+    q: str | None = None,
     remote: str = "auto",
 ) -> ItemsListResponse:
-    """Filter items by the provided dimensions, or read them by ids, provider id or text."""
+    """Filter items by the provided dimensions, or read them by ids, provider id or words (q)."""
     params = {k: v for k, v in locals().items() if k != "svc"}
     return await serialize_item_rows(svc, await read_items(svc, params), compact)
 

@@ -172,24 +172,6 @@ class CatalogMixin(CacheHost):
         async with conn.execute("SELECT * FROM tags ORDER BY name") as cur:
             return [dict(row) async for row in cur]
 
-    async def source_map_for_ids(self, ids: list[str]) -> dict[str, str]:
-        """Return {item_id: source} for the given ids only.
-
-        Replaces the previous whole-table scan used purely to attach a source
-        label to a handful of already-loaded rows (dashboard recent-activity).
-        """
-        if not ids:
-            return {}
-        conn = self._require_conn()
-        found: dict[str, str] = {}
-        for chunk in chunks(ids):
-            placeholders = ",".join("?" * len(chunk))
-            async with conn.execute(
-                f"SELECT id, source FROM items WHERE id IN ({placeholders})", chunk
-            ) as cur:
-                found.update({str(r["id"]): str(r["source"]) async for r in cur})
-        return found
-
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
         conn = self._require_conn()
         async with conn.execute(

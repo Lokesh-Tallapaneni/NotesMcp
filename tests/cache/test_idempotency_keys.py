@@ -106,7 +106,7 @@ async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: 
     await upgraded.open()
     try:
         await upgraded.migrate()
-        assert 23 in await upgraded.schema_versions()
+        assert 23 in await upgraded.list_schema_versions()
         got = await upgraded.get_idempotency_record(kind="item", key="call-1", not_before=NOW)
         assert got == IdempotencyRecord(target_id="item-1", request_hash=None)
         assert (
@@ -131,6 +131,6 @@ async def test_upgrade_survives_a_stale_trigger_in_the_schema(tmp_path: Path) ->
     await upgraded.open()
     try:
         await upgraded.migrate()
-        assert 23 in await upgraded.schema_versions()
+        assert 23 in await upgraded.list_schema_versions()
     finally:
         await upgraded.close()

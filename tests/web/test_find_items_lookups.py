@@ -66,13 +66,13 @@ def test_more_than_100_ids_are_refused(client: TestClient) -> None:  # noqa: F81
 @pytest.mark.parametrize(
     ("params", "fields"),
     [
-        ({"ids": ["x"], "text": "a"}, ["ids", "text"]),
+        ({"ids": ["x"], "q": "a"}, ["ids", "q"]),
         ({"ids": ["x"], "project_id": "p"}, ["ids", "project_id"]),
-        ({"text": "a", "is_task": "true"}, ["text", "is_task"]),
-        ({"text": "a", "source": "local", "external_id": "1"}, ["text", "external_id"]),
+        ({"q": "a", "is_task": "true"}, ["q", "is_task"]),
+        ({"q": "a", "source": "local", "external_id": "1"}, ["q", "external_id"]),
         ({"external_id": "1", "done": "false", "source": "local"}, ["external_id", "done"]),
         ({"external_id": "1"}, ["external_id", "source"]),
-        ({"remote": "off"}, ["remote", "text"]),
+        ({"remote": "off"}, ["remote", "q"]),
     ],
     ids=lambda v: str(v)[:40],
 )

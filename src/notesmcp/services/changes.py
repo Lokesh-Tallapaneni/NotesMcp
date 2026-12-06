@@ -13,7 +13,7 @@ async def latest_changes(svc: WriteService, item_ids: list[str]) -> dict[str, di
     """The newest logged change per item id."""
     if not item_ids:
         return {}
-    return await svc.cache.latest_changes(item_ids)
+    return await svc.cache.get_latest_changes_by_ids(item_ids)
 
 
 async def record_refused_write(

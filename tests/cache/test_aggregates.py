@@ -36,7 +36,7 @@ async def test_a_malformed_due_date_does_not_fail_the_summary(cache: UnifiedCach
     await cache.upsert_item(id="bad", source="local", external_id=None, title="b", is_task=True)
     await _set(cache, "good", "due_at", "2026-11-18T09:00:00+00:00")
     await _set(cache, "bad", "due_at", "next tuesday")
-    rows = await cache.summarize(["due_week"], day_start=_DAY_START, zone="UTC")
+    rows = await cache.count_grouped(["due_week"], day_start=_DAY_START, zone="UTC")
     assert {r["group"][0]: r["count"] for r in rows} == {"2026-W47": 1, "No due date": 1}
 
 
@@ -55,5 +55,5 @@ async def test_weeks_are_iso_weeks_with_no_week_zero(
     await _set(cache, "t", "due_at", due)
     await _set(cache, "t", "done_at", due)
     for dimension in ("due_week", "done_week"):
-        rows = await cache.summarize([dimension], day_start=_DAY_START, zone="UTC")
+        rows = await cache.count_grouped([dimension], day_start=_DAY_START, zone="UTC")
         assert [r["group"][0] for r in rows] == [label]

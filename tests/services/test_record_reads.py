@@ -133,7 +133,8 @@ async def test_bad_operator_sort_include_fields_and_cursor_are_refused(
     cases: list[tuple[str, dict[str, Any]]] = [
         ("filters[0].op", {"filters": [RecordFilter("status", "like", "x")]}),
         ("filters[0].op", {"filters": [RecordFilter("applied_on", "contains", "x")]}),
-        ("sort", {"sort": "nope"}),
+        ("order_by", {"order_by": "nope"}),
+        ("order", {"order_by": "status", "order": "down"}),
         ("include", {"include": ["title"]}),
         ("fields", {"fields": ["nope"]}),
         ("cursor", {"cursor": "garbage"}),
@@ -145,13 +146,13 @@ async def test_bad_operator_sort_include_fields_and_cursor_are_refused(
         assert raised.value.field == field, kwargs
 
 
-async def test_sort_descending_by_a_scalar_field(agg: AggregatorService) -> None:
+async def test_order_desc_by_a_scalar_field(agg: AggregatorService) -> None:
     project = str((await agg.create_project("Books")).id)
     for name in ("Author", "Tag", "Book"):
         await record_types.define_type(agg, project, book_types()[name], author=AUTHOR)
     for title, year in [("A", 1990), ("B", 2010), ("C", 2000)]:
         await _write(agg, project, "Book", {"title": title, "year": year})
-    found = await _find(agg, project, "Book", sort="year", descending=True)
+    found = await _find(agg, project, "Book", order_by="year", order="desc")
     assert [r["title"] for r in found["items"]] == ["B", "C", "A"]
 
 

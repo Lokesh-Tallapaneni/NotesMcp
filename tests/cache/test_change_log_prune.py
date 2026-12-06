@@ -119,4 +119,4 @@ async def test_who_created_an_item_outlives_the_prune(cache: UnifiedCache) -> No
     )
     await _backdate(cache, "made", 400)
     await cache.prune_change_log()
-    assert (await cache.creators(["made"]))["made"]["actor"] == "my phone"
+    assert (await cache.get_creators_by_ids(["made"]))["made"]["actor"] == "my phone"

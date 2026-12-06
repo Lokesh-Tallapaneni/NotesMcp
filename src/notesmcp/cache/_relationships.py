@@ -268,13 +268,13 @@ class RelationshipsMixin(CacheHost):
         ) as cur:
             return [dict(r) async for r in cur]
 
-    async def load_link_pairs(self) -> list[tuple[str, str]]:
+    async def list_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
         conn = self._require_conn()
         async with conn.execute("SELECT from_item_id, to_item_id FROM item_links") as cur:
             return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
 
-    async def change_stamp(self) -> int:
+    async def get_change_stamp(self) -> int:
         """A number that moves only when the graph's inputs change: item columns it reads, edges.
 
         Kept by triggers in the database (see migration 0035), so a write from another connection
@@ -285,7 +285,7 @@ class RelationshipsMixin(CacheHost):
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
-    async def load_relationship_rows(
+    async def list_relationship_rows(
         self,
     ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         """Every non-archived item row (placeholders included) and every dependency edge."""

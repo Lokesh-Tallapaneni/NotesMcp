@@ -38,7 +38,7 @@ async def item_authors(svc: WriteService, ids: list[str]) -> dict[str, dict[str,
 
     if len(ids) > MAX_AUTHOR_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_AUTHOR_IDS} items at a time")
-    return await svc.cache.creators(ids)
+    return await svc.cache.get_creators_by_ids(ids)
 
 
 async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
@@ -109,7 +109,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         {"id": str(r["id"]), "title": r["title"], "is_task": bool(r["is_task"])}
         for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
     ]
-    author = (await svc.cache.creators([item_id])).get(item_id)
+    author = (await svc.cache.get_creators_by_ids([item_id])).get(item_id)
     out["created_by"] = author
     out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
     if not repeat:
@@ -136,4 +136,4 @@ async def set_my_name(agg: AggregatorService, name: object) -> dict[str, str]:
 
 async def recent_assignees(agg: AggregatorService) -> dict[str, list[str]]:
     """Names given to local items lately, newest first, for the assignee field's suggestions."""
-    return {"assignees": await agg.cache.recent_assignees(limit=20)}
+    return {"assignees": await agg.cache.list_recent_assignees(limit=20)}

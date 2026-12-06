@@ -48,13 +48,13 @@ class AssigneesMixin(CacheHost):
                 found.update({str(r["item_id"]): str(r["assignee"]) async for r in cur})
         return found
 
-    async def all_assignees(self) -> list[tuple[str, str]]:
+    async def list_assignees(self) -> list[tuple[str, str]]:
         """Every (item id, assignee) pair, for the export."""
         conn = self._require_conn()
         async with conn.execute("SELECT item_id, assignee FROM item_assignees") as cur:
             return [(str(r["item_id"]), str(r["assignee"])) async for r in cur]
 
-    async def recent_assignees(self, *, limit: int = 20) -> list[str]:
+    async def list_recent_assignees(self, *, limit: int = 20) -> list[str]:
         """Distinct assignees, most recently set first (case-insensitive distinct)."""
         conn = self._require_conn()
         async with conn.execute(

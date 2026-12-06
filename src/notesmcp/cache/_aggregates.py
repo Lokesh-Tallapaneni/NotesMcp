@@ -116,7 +116,7 @@ class AggregatesMixin(CacheHost):
         ) as cur:
             return {str(row["source"]): int(row["n"]) async for row in cur}
 
-    async def assigned_external_ids(self, source: str) -> set[str]:
+    async def list_assigned_external_ids(self, source: str) -> set[str]:
         """The ``external_id`` of every real item of ``source`` flagged assigned to me.
 
         Archived and snoozed items are included; only the ids are read, never the rows.
@@ -129,7 +129,7 @@ class AggregatesMixin(CacheHost):
         ) as cur:
             return {str(row["external_id"]) async for row in cur}
 
-    async def tally_by(
+    async def count_by(
         self, column: str, *, source: str | None = None, include_archived: bool = False
     ) -> dict[str, ItemTally]:
         """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted)."""
@@ -161,7 +161,7 @@ class AggregatesMixin(CacheHost):
                 async for r in cur
             }
 
-    async def tag_counts(
+    async def count_items_per_tag(
         self, *, source: str | None = None, include_archived: bool = True
     ) -> dict[str, int]:
         """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``."""
@@ -182,7 +182,7 @@ class AggregatesMixin(CacheHost):
         async with conn.execute(sql, params) as cur:
             return {str(r["tag_id"]): int(r["n"]) async for r in cur}
 
-    async def daily_counts(
+    async def count_by_day(
         self, column: str, *, since: datetime, zone: str, source: str | None = None
     ) -> dict[str, int]:
         """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``.
@@ -215,7 +215,7 @@ class AggregatesMixin(CacheHost):
         "done_week",
     )
 
-    async def summarize(
+    async def count_grouped(
         self,
         dimensions: list[str],
         *,

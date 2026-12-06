@@ -278,10 +278,10 @@ def test_assignee_and_target_ride_the_consolidated_routes() -> None:
 
 def test_search_is_find_items_with_text() -> None:
     assert one("NM.server.queries.search('a b', 8, 'off')") == _req(
-        "/queries/find-items?text=a%20b&limit=8&remote=off"
+        "/queries/find-items?q=a%20b&limit=8&remote=off"
     )
     assert one("NM.server.queries.search('x', 50, 'auto', true)") == _req(
-        "/queries/find-items?text=x&limit=50&remote=auto&compact=true"
+        "/queries/find-items?q=x&limit=50&remote=auto&compact=true"
     )
 
 

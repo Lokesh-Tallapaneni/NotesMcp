@@ -636,12 +636,12 @@
     "query:order_by",
     "query:pinned",
     "query:project_id",
+    "query:q",
     "query:ready_only",
     "query:remote",
     "query:source",
     "query:tag_ids",
     "query:tags",
-    "query:text",
     "query:updated_before",
     "query:with_status",
     "query:with_total"
@@ -1770,16 +1770,16 @@
    "params": [],
    "body": [
     "cursor",
-    "descending",
     "fields",
     "filters",
     "include",
     "include_archived",
     "limit",
+    "order",
+    "order_by",
     "project_id*",
     "q",
     "record_id",
-    "sort",
     "type_name*"
    ],
    "response": [

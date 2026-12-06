@@ -118,7 +118,7 @@ async def test_s05_a_postgres_backend_still_goes_through_its_adapter(
     opened: list[str] = []
 
     class _FakeAdapter:
-        async def schema_versions(self) -> list[int]:
+        async def list_schema_versions(self) -> list[int]:
             return [7]
 
         async def close(self) -> None:

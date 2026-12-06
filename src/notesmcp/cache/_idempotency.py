@@ -69,7 +69,7 @@ class IdempotencyMixin(CacheHost):
                 (kind, key, response),
             )
 
-    async def webhook_delivery_seen(
+    async def has_webhook_delivery(
         self, *, source: str, delivery_id: str, not_before: datetime
     ) -> bool:
         """Whether ``source`` already delivered ``delivery_id`` at or after ``not_before``."""

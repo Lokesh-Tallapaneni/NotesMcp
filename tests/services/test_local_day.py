@@ -273,7 +273,7 @@ async def test_daily_counts_honour_the_since_boundary_as_an_instant(make: Any) -
         clock.now = datetime(2026, 11, 13, 19, 0, tzinfo=UTC)
         await agg.add_item(title="after", is_task=False)
         since = datetime(2026, 11, 14, 0, 0, tzinfo=agg.local_day.zone)  # 18:30Z
-        counts = await agg.cache.daily_counts("created_at", since=since, zone="Asia/Kolkata")
+        counts = await agg.cache.count_by_day("created_at", since=since, zone="Asia/Kolkata")
         assert counts == {"2026-11-14": 1}
     finally:
         await agg.cache.close()
@@ -282,7 +282,7 @@ async def test_daily_counts_honour_the_since_boundary_as_an_instant(make: Any) -
 async def test_daily_counts_reject_an_unknown_column(make: Any) -> None:
     agg = await make("UTC", AFTER_IST_MIDNIGHT)
     with pytest.raises(ValidationError, match="cannot bucket"):
-        await agg.cache.daily_counts(
+        await agg.cache.count_by_day(
             "due_at", since=AFTER_IST_MIDNIGHT - timedelta(days=1), zone="UTC"
         )
 

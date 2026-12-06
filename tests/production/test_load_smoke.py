@@ -93,12 +93,12 @@ def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
 def test_deep_search_pages_cost_the_same_as_the_first(loaded: TestClient) -> None:
     headers = {"X-Requested-With": "NotesMCP"}
     first = time.monotonic()
-    loaded.get("/api/v1/queries/find-items?text=needle&limit=10", headers=headers)
+    loaded.get("/api/v1/queries/find-items?q=needle&limit=10", headers=headers)
     first = time.monotonic() - first
     cursor = offset_cursor(100, query_fingerprint("search", "needle", None))
     deep = time.monotonic()
     body = loaded.get(
-        f"/api/v1/queries/find-items?text=needle&limit=10&cursor={cursor}", headers=headers
+        f"/api/v1/queries/find-items?q=needle&limit=10&cursor={cursor}", headers=headers
     ).json()
     deep = time.monotonic() - deep
     assert len(body["items"]) == 10 and body["next_cursor"] is not None

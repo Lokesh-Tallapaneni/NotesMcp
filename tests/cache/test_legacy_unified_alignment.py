@@ -63,7 +63,7 @@ async def test_migrate_aligns_legacy_items_in_place(tmp_path: Path) -> None:
     await cache.open()
     try:
         await cache.migrate()  # must not raise
-        versions = await cache.schema_versions()
+        versions = await cache.list_schema_versions()
         assert max(versions) >= 7  # every shipped migration applied
         items_cols = await cache._column_names("items")
         assert "source" in items_cols

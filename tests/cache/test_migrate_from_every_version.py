@@ -21,7 +21,7 @@ async def test_fresh_database_applies_every_migration(tmp_path: Path) -> None:
     await cache.open()
     try:
         await cache.migrate()
-        assert await cache.schema_versions() == _VERSIONS
+        assert await cache.list_schema_versions() == _VERSIONS
     finally:
         await cache.close()
 
@@ -44,7 +44,7 @@ async def test_database_at_an_earlier_version_upgrades_to_the_latest(
     await old.open()
     try:
         await old.migrate()
-        assert await old.schema_versions() == [v for v in _VERSIONS if v <= stopped_at]
+        assert await old.list_schema_versions() == [v for v in _VERSIONS if v <= stopped_at]
     finally:
         await old.close()
 
@@ -52,7 +52,7 @@ async def test_database_at_an_earlier_version_upgrades_to_the_latest(
     await upgraded.open()
     try:
         await upgraded.migrate()
-        assert await upgraded.schema_versions() == _VERSIONS
+        assert await upgraded.list_schema_versions() == _VERSIONS
         assert await upgraded.verify_write_path() is None
     finally:
         await upgraded.close()

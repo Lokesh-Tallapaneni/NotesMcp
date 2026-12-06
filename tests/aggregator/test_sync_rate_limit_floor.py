@@ -44,7 +44,7 @@ class _Cache:
     async def find_item_rows(self, **_kwargs: Any) -> list[dict[str, Any]]:
         return []
 
-    async def assigned_external_ids(self, _source: str) -> set[str]:
+    async def list_assigned_external_ids(self, _source: str) -> set[str]:
         return set()
 
     async def set_source_sync_state(self, _name: str, **_state: Any) -> None:

@@ -18,14 +18,14 @@ async def tag_counts(
     svc: WriteService, *, source: str | None = None, include_archived: bool = True
 ) -> dict[str, int]:
     """``{tag_id: number of items}``."""
-    return await svc.cache.tag_counts(source=source, include_archived=include_archived)
+    return await svc.cache.count_items_per_tag(source=source, include_archived=include_archived)
 
 
 async def project_counts(
     svc: WriteService, *, include_archived: bool = False
 ) -> tuple[dict[str, int], dict[str, int]]:
     """``(total per project, open tasks per project)`` keyed by project id."""
-    tally = await svc.cache.tally_by("project_id", include_archived=include_archived)
+    tally = await svc.cache.count_by("project_id", include_archived=include_archived)
     return (
         {k: v.total for k, v in tally.items()},
         {k: v.open_tasks for k, v in tally.items()},
@@ -50,17 +50,17 @@ async def dashboard_aggregates(
     day = svc.local_day
     since = day.start_of(day.date_of(now) - timedelta(days=window_days))
     cache = svc.cache
-    by_source = await cache.tally_by("source", source=source)
+    by_source = await cache.count_by("source", source=source)
     return DashboardAggregates(
         items_total=sum(t.total for t in by_source.values()),
         open_tasks=sum(t.open_tasks for t in by_source.values()),
-        projects=await cache.tally_by("project_id", source=source),
-        tags=await cache.tag_counts(source=source, include_archived=False),
+        projects=await cache.count_by("project_id", source=source),
+        tags=await cache.count_items_per_tag(source=source, include_archived=False),
         by_source=by_source,
-        created_daily=await cache.daily_counts(
+        created_daily=await cache.count_by_day(
             "created_at", since=since, zone=day.zone_name, source=source
         ),
-        completed_daily=await cache.daily_counts(
+        completed_daily=await cache.count_by_day(
             "done_at", since=since, zone=day.zone_name, source=source
         ),
     )

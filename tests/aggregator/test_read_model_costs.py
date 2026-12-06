@@ -37,7 +37,7 @@ async def test_concurrent_callers_share_one_snapshot_rebuild(
     agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await agg.add_item(title="One", is_task=True)
-    loads = _count_calls(monkeypatch, agg.cache, "load_relationship_rows")
+    loads = _count_calls(monkeypatch, agg.cache, "list_relationship_rows")
     snapshots = await asyncio.gather(*(agg.relationship_snapshot() for _ in range(5)))
     assert len(loads) == 1
     assert all(s is snapshots[0] for s in snapshots)

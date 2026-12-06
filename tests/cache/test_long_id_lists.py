@@ -28,7 +28,7 @@ CALLS: dict[str, Callable[[UnifiedCache], Awaitable[Any]]] = {
     "get_recurrences": lambda c: c.get_recurrences(MANY),
     "get_plans": lambda c: c.get_plans(MANY),
     "get_plans up_to": lambda c: c.get_plans(MANY, up_to="2026-12-31"),
-    "source_map_for_ids": lambda c: c.source_map_for_ids(MANY),
+    "get_item_rows_by_ids": lambda c: c.get_item_rows_by_ids(MANY),
     "dismiss_changes_for_items": lambda c: c.dismiss_changes_for_items(MANY),
 }
 
@@ -42,5 +42,5 @@ async def test_forty_thousand_ids_do_not_exceed_the_variable_limit(
 
 async def test_a_chunked_read_still_finds_rows_in_every_chunk(cache: UnifiedCache) -> None:
     await cache.upsert_item(id="I039999", source="local", external_id=None, title="u")
-    sources = await cache.source_map_for_ids(MANY)
-    assert sources == {"I000001": "local", "I039999": "local"}
+    rows = await cache.get_item_rows_by_ids(MANY)
+    assert sorted(str(r["id"]) for r in rows) == ["I000001", "I039999"]

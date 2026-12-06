@@ -90,7 +90,7 @@ _LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
     "list": frozenset(),
     "ids": frozenset({"ids", "compact"}),
     "external": frozenset({"source", "external_id", "compact"}),
-    "text": frozenset({"text", "source", "limit", "cursor", "compact", "remote"}),
+    "text": frozenset({"q", "source", "limit", "cursor", "compact", "remote"}),
 }
 _DEFAULTS: dict[str, object] = {
     "limit": 100,
@@ -120,7 +120,7 @@ def lookup_mode(params: dict[str, Any]) -> LookupMode:
     """
     chosen = [
         (mode, name)
-        for mode, name in (("ids", "ids"), ("external", "external_id"), ("text", "text"))
+        for mode, name in (("ids", "ids"), ("external", "external_id"), ("text", "q"))
         if params.get(name) is not None
     ]
     if len(chosen) > 1:
@@ -133,7 +133,7 @@ def lookup_mode(params: dict[str, Any]) -> LookupMode:
     given = {name for name, value in params.items() if _is_set(name, value)}
     if mode == "list":
         if "remote" in given:
-            raise ValidationError(field="remote", reason="only applies together with text")
+            raise ValidationError(field="remote", reason="only applies together with q")
         return mode
     anchor = chosen[0][1]
     extra = sorted(given - _LOOKUP_ALLOWS[mode])
@@ -316,7 +316,7 @@ async def find_items_page(
 MAX_BATCH_IDS = 100
 
 # find_items arguments that pick a way of reading or shape rows, not list filters.
-_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "ids", "external_id", "text", "remote"})
+_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "ids", "external_id", "q", "remote"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,7 +351,7 @@ async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
     if mode == "text":
         return await _search(
             svc,
-            text=params["text"],
+            text=params["q"],
             limit=params["limit"],
             cursor=params["cursor"],
             source=params["source"],

@@ -333,7 +333,7 @@ class ChangesMixin(CacheHost):
         async with conn.execute(LIST_CHANGES_SQL.format(where=where), (*params, limit)) as cur:
             return [dict(r) async for r in cur]
 
-    async def changes_by_actor_since(self, since: datetime) -> dict[str, int]:
+    async def list_changes_by_actor_since(self, since: datetime) -> dict[str, int]:
         """``{actor_prefix: number of logged changes}`` made at or after ``since``."""
         conn = self._require_conn()
         async with conn.execute(
@@ -343,7 +343,7 @@ class ChangesMixin(CacheHost):
         ) as cur:
             return {str(r["actor_prefix"]): int(r["n"]) async for r in cur}
 
-    async def last_change_by_actor(self) -> dict[str, dict[str, Any]]:
+    async def get_last_change_by_actor(self) -> dict[str, dict[str, Any]]:
         """The most recent change made by each key prefix (for the "connected agents" panel)."""
         conn = self._require_conn()
         async with conn.execute(
@@ -365,7 +365,7 @@ class ChangesMixin(CacheHost):
         ) as cur:
             return [dict(r) async for r in cur]
 
-    async def latest_changes(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
+    async def get_latest_changes_by_ids(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
         """The most recent change per item, for list views that show who touched what."""
         if not item_ids:
             return {}
@@ -385,7 +385,7 @@ class ChangesMixin(CacheHost):
                     out[str(row["item_id"])] = dict(row)
         return out
 
-    async def creators(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
+    async def get_creators_by_ids(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Who created each item (from its ``add_item`` change): label and whether a key made it."""
         if not item_ids:
             return {}

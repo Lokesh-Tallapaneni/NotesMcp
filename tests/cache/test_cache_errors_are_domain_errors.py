@@ -38,7 +38,7 @@ async def test_a_bad_grouping_is_a_validation_error(
     cache: UnifiedCache, dimensions: list[str]
 ) -> None:
     with pytest.raises(ValidationError):
-        await cache.summarize(dimensions, day_start=datetime.now(UTC), zone="UTC")
+        await cache.count_grouped(dimensions, day_start=datetime.now(UTC), zone="UTC")
 
 
 async def test_an_item_without_a_source_is_a_validation_error(cache: UnifiedCache) -> None:

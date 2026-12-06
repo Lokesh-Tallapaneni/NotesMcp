@@ -110,7 +110,7 @@ def test_p7_compact_lists_trim_bodies_and_say_so(client: TestClient) -> None:
     ][0]
     assert len(full["body"]) == 5000 and full["body_truncated"] is False
     assert len(compact["body"]) <= 300 and compact["body_truncated"] is True
-    found = client.get("/api/v1/queries/find-items?text=big&compact=true", headers=HEADERS).json()[
+    found = client.get("/api/v1/queries/find-items?q=big&compact=true", headers=HEADERS).json()[
         "items"
     ][0]
     assert found["body_truncated"] is True and "snippet" in found

@@ -362,7 +362,7 @@ class SyncCollaborator:
         those buckets after a webhook still counts as "still assigned" rather
         than a phantom delta.
         """
-        return await self._cache.assigned_external_ids(name)
+        return await self._cache.list_assigned_external_ids(name)
 
     async def _emit_assigned_delta(self, name: str, prior: set[str]) -> None:
         """Diff assigned IDs against `prior`; publish if anything new appeared."""

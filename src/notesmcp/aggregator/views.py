@@ -141,7 +141,7 @@ class ViewsCollaborator:
         self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
     ) -> list[dict[str, Any]]:
         day = self._day
-        return await self._cache.summarize(
+        return await self._cache.count_grouped(
             dimensions,
             day_start=day.start_of(day.today()),
             zone=day.zone_name,
@@ -165,16 +165,16 @@ class ViewsCollaborator:
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         """Counts by source and project plus created/done per day, all computed in SQL."""
         since = self._clock() - timedelta(days=days)
-        by_source = await self._cache.tally_by("source", source=source)
-        by_project = await self._cache.tally_by("project_id", source=source)
+        by_source = await self._cache.count_by("source", source=source)
+        by_project = await self._cache.count_by("project_id", source=source)
         return {
             "total": await self._cache.count_items(source=source, include_archived=False),
             "by_source": {k: asdict(v) for k, v in by_source.items()},
             "by_project": {k: asdict(v) for k, v in by_project.items()},
-            "created_per_day": await self._cache.daily_counts(
+            "created_per_day": await self._cache.count_by_day(
                 "created_at", since=since, zone=self._day.zone_name, source=source
             ),
-            "done_per_day": await self._cache.daily_counts(
+            "done_per_day": await self._cache.count_by_day(
                 "done_at", since=since, zone=self._day.zone_name, source=source
             ),
             "done_unreviewed": await self._cache.count_unreviewed_completions(since),
@@ -195,17 +195,17 @@ class ViewsCollaborator:
         Rebuilt only when the database changed since the last build: reading and indexing every
         live item is most of the cost of the Today, Tasks, item and graph views.
         """
-        stamp = await self._cache.change_stamp()
+        stamp = await self._cache.get_change_stamp()
         if self._snapshot is not None and self._snapshot[0] == stamp:
             return self._snapshot[1]
         async with self._snapshot_build:
-            stamp = await self._cache.change_stamp()
+            stamp = await self._cache.get_change_stamp()
             if self._snapshot is not None and self._snapshot[0] == stamp:
                 return self._snapshot[1]
             return await self._build_snapshot(stamp)
 
     async def _build_snapshot(self, stamp: int) -> RelationshipSnapshot:
-        rows, edges = await self._cache.load_relationship_rows()
+        rows, edges = await self._cache.list_relationship_rows()
         nodes = [
             Node(
                 id=str(r["id"]),
@@ -224,7 +224,7 @@ class ViewsCollaborator:
         return snapshot
 
     async def link_pairs(self) -> list[tuple[str, str]]:
-        return await self._cache.load_link_pairs()
+        return await self._cache.list_link_pairs()
 
     async def item_relationships(
         self, item_id: ItemId, *, graph: Graph | None = None
@@ -508,7 +508,7 @@ class ViewsCollaborator:
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
         events = events[:limit]
-        latest = await self._cache.latest_changes([str(e.item_id) for e in events])
+        latest = await self._cache.get_latest_changes_by_ids([str(e.item_id) for e in events])
         return [
             replace(e, actor=str(latest[str(e.item_id)]["actor_label"]))
             if str(e.item_id) in latest

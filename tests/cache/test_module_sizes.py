@@ -37,7 +37,7 @@ def test_unified_cache_composes_every_component() -> None:
         SearchMixin,
     ):
         assert issubclass(UnifiedCache, mixin)
-    assert hasattr(UnifiedCache, "summarize") and hasattr(UnifiedCache, "search_item_rows")
+    assert hasattr(UnifiedCache, "count_grouped") and hasattr(UnifiedCache, "search_item_rows")
 
 
 def test_no_two_cache_mixins_define_the_same_name() -> None:

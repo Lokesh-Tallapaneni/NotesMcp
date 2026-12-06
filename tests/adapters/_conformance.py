@@ -131,7 +131,7 @@ class ConformanceTests:
         assert blocked.id in ids2
 
     async def test_schema_versions(self, adapter: Any) -> None:
-        versions = await adapter.schema_versions()
+        versions = await adapter.list_schema_versions()
         assert isinstance(versions, list)
         assert all(isinstance(v, int) for v in versions)
         assert versions == sorted(versions)

@@ -187,7 +187,7 @@ async def test_upgrading_marks_old_keys_as_agents_and_old_changes_by_the_old_rul
             "VALUES ('i1', 'update_item', ?, ?, '2026-01-01', '{\"title\": [\"a\", \"b\"]}')",
             (actor, actor),
         )
-    assert (await old.schema_versions())[-1] == 21
+    assert (await old.list_schema_versions())[-1] == 21
     await old.close()
 
     upgraded = UnifiedCache(path=str(db))

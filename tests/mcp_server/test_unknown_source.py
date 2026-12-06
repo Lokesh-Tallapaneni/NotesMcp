@@ -10,7 +10,7 @@ from tests.mcp_server._helpers import McpToolError, make_server, make_service, m
 
 CALLS: list[tuple[str, dict[str, Any]]] = [
     ("find_items", {"source": "nope"}),
-    ("find_items", {"text": "x", "source": "nope"}),
+    ("find_items", {"q": "x", "source": "nope"}),
     ("summarize_items", {"group_by": ["source"], "source": "nope"}),
     ("get_stats", {"source": "nope"}),
     ("find_items", {"source": "nope", "external_id": "1"}),

@@ -79,7 +79,7 @@ def test_an_archived_blocker_leaves_the_task_ready_not_blocked(client: TestClien
     _dep(client, "add", blocker, task)
     client.patch(f"{P}/items/{blocker}", json={"archived": True}, headers=H)
     assert task in _found(client, {"ready_only": "true", "is_task": "true"})
-    search = client.get(f"{P}/queries/find-items", params={"text": "Task is:blocked"}, headers=H)
+    search = client.get(f"{P}/queries/find-items", params={"q": "Task is:blocked"}, headers=H)
     assert task not in {str(i["id"]) for i in search.json()["items"]}
 
 
@@ -87,7 +87,7 @@ def test_a_live_blocker_keeps_the_task_blocked_and_not_ready(client: TestClient)
     blocker, task = _make(client, "Blocker"), _make(client, "Task")
     _dep(client, "add", blocker, task)
     assert task not in _found(client, {"ready_only": "true", "is_task": "true"})
-    search = client.get(f"{P}/queries/find-items", params={"text": "Task is:blocked"}, headers=H)
+    search = client.get(f"{P}/queries/find-items", params={"q": "Task is:blocked"}, headers=H)
     assert task in {str(i["id"]) for i in search.json()["items"]}
 
 
@@ -194,17 +194,13 @@ def test_a_search_hit_lists_the_item_tag_ids(client: TestClient) -> None:  # noq
     item = _make(client, "Findable zebra note")
     added = client.patch(f"{P}/items/{item}", json={"add_tags": ["striped"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
-    hits = client.get(f"{P}/queries/find-items", params={"text": "zebra"}, headers=H).json()[
-        "items"
-    ]
+    hits = client.get(f"{P}/queries/find-items", params={"q": "zebra"}, headers=H).json()["items"]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[tag_id]]
 
 
 def test_an_untagged_search_hit_has_no_tag_ids(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Findable giraffe note")
-    hits = client.get(f"{P}/queries/find-items", params={"text": "giraffe"}, headers=H).json()[
-        "items"
-    ]
+    hits = client.get(f"{P}/queries/find-items", params={"q": "giraffe"}, headers=H).json()["items"]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[]]
 
 

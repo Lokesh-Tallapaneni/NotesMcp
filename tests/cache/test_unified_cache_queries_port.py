@@ -193,7 +193,7 @@ async def test_a_failed_provider_tag_replacement_keeps_the_old_tags(cache: Unifi
 
 
 async def test_schema_versions_are_sorted_ints(cache: UnifiedCache) -> None:
-    versions = await cache.schema_versions()
+    versions = await cache.list_schema_versions()
     assert versions
     assert all(isinstance(v, int) for v in versions)
     assert versions == sorted(versions)

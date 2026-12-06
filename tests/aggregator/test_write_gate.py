@@ -193,7 +193,7 @@ async def test_a_reader_key_is_refused_every_settings_write_and_the_refusal_is_l
     with acting_as(READER), pytest.raises(ScopeError):
         await getattr(agg, op)(item, *args)
     assert _rows(await cache.list_item_changes(item), f"refused:{op}:write")
-    assert await cache.get_priorities([item]) == {} and await cache.pinned_times() == {}
+    assert await cache.get_priorities([item]) == {} and await cache.get_pinned_times() == {}
 
 
 async def test_the_event_for_a_settings_write_comes_after_commit(
