@@ -12,7 +12,7 @@ import respx
 
 from notesmcp.adapters import _http_base
 from notesmcp.adapters._http_base import HttpClientBase
-from notesmcp.adapters.notion.client import _NotionClient
+from notesmcp.adapters.notion.client import NotionClient
 from notesmcp.core.errors import AdapterError
 
 _BASE = "https://example.test"
@@ -125,7 +125,7 @@ async def test_a_notion_database_query_is_retried_after_its_429(waits: list[floa
                 httpx.Response(200, json={"results": [{"id": "p"}], "has_more": False}),
             ]
         )
-        client = _NotionClient(token="t", database_id="db")
+        client = NotionClient(token="t", database_id="db")
         await client.connect()
         pages = await client.query_database("db")
         await client.close()

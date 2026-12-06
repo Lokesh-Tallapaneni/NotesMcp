@@ -10,8 +10,8 @@ from veloce import JSONResponse, Middleware, RedirectResponse, Request, Response
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.api_key_middleware import _FORWARDED_HEADERS
 from notesmcp.security.middleware import (
-    _client_ip,
     _settings_store,
+    client_ip,
     has_valid_session,
     peer_host,
     resolve_master_key,
@@ -37,7 +37,7 @@ async def login_client_ip(request: Request) -> str:
     """
     store = _settings_store(request)
     trust_proxy = bool(store is not None and (await store.snapshot()).trust_proxy_headers)
-    return _client_ip(request, trust_proxy=trust_proxy)
+    return client_ip(request, trust_proxy=trust_proxy)
 
 
 def login_is_loopback(request: Request) -> bool:

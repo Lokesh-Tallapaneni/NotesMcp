@@ -8,8 +8,8 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
-from notesmcp.adapters.blob.s3_store import _S3Store
+from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
+from notesmcp.adapters.blob.s3_store import S3Store
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
@@ -72,7 +72,7 @@ async def test_an_azure_attachment_over_the_cap_is_refused(cache: UnifiedCache) 
     await src.close()
 
 
-def _s3(**overrides: str) -> _S3Store:
+def _s3(**overrides: str) -> S3Store:
     args = {
         "bucket": "my-notes.bucket",
         "key": "vault/notes.json",
@@ -81,7 +81,7 @@ def _s3(**overrides: str) -> _S3Store:
         "secret_access_key": "secret",
         **overrides,
     }
-    return _S3Store(**args)
+    return S3Store(**args)
 
 
 def test_a_valid_s3_bucket_and_region_are_accepted() -> None:
@@ -107,11 +107,11 @@ def test_an_s3_bucket_that_could_change_the_host_is_refused(bucket: str) -> None
 @pytest.mark.parametrize("file_id", ["../files", "a/b", "id?alt=media", "id#x", ""])
 def test_a_google_drive_file_id_must_be_a_drive_id(file_id: str) -> None:
     with pytest.raises(ConfigError):
-        _GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id=file_id)
+        GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id=file_id)
 
 
 def test_a_google_drive_file_id_is_accepted() -> None:
-    store = _GoogleDriveStore(
+    store = GoogleDriveStore(
         client_id="c", client_secret="s", refresh_token="r", file_id="1AbC_d-EfGh"
     )
     assert store.describe() == "gdrive:1AbC_d-EfGh"

@@ -68,7 +68,7 @@ def _rewrite_legacy_blob(name: str, settings: Settings) -> str:
     return target
 
 
-def _resolve_source_names(settings: Settings) -> list[str]:
+def resolve_source_names(settings: Settings) -> list[str]:
     """Resolve enabled source names from config.
 
     Precedence: explicit NOTESMCP_SOURCES > synth from NOTESMCP_STORAGE_BACKEND.
@@ -131,7 +131,7 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
             "NOTESMCP_POSTGRES_URL (see README 'Data store'). `notesmcp --doctor` still checks a "
             "Postgres schema."
         )
-    names = _resolve_source_names(settings)
+    names = resolve_source_names(settings)
     cache = UnifiedCache(
         path=str(settings.sqlite_path),
         attachments_path=settings.attachments_path,

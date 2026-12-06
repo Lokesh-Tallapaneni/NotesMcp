@@ -7,11 +7,11 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from notesmcp.adapters.github.client import _GitHubClient, github_auth_headers, parse_next_link
+from notesmcp.adapters.github.client import GitHubClient, github_auth_headers, parse_next_link
 
 
 def _recorded(headers: dict[str, str]) -> tuple[int | None, datetime | None]:
-    client = _GitHubClient(token="t")
+    client = GitHubClient(token="t")
     client._record_rate_limit(httpx.Response(200, headers=headers))
     return client.ratelimit_remaining, client.ratelimit_reset_wallclock
 

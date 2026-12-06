@@ -149,11 +149,11 @@ def test_xff_is_ignored_when_the_socket_peer_is_remote_even_with_the_proxy_flag(
 def test_dashboard_allowlist_ignores_forwarded_for_from_a_remote_peer() -> None:
     from types import SimpleNamespace
 
-    from notesmcp.security.middleware import _client_ip
+    from notesmcp.security.middleware import client_ip
 
     def req(host: str, xff: str) -> SimpleNamespace:
         return SimpleNamespace(client=_Peer(host), headers={"x-forwarded-for": xff})
 
-    assert _client_ip(req("203.0.113.9", "10.0.0.5"), trust_proxy=True) == "203.0.113.9"
-    assert _client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=True) == "10.0.0.5"
-    assert _client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=False) == "127.0.0.1"
+    assert client_ip(req("203.0.113.9", "10.0.0.5"), trust_proxy=True) == "203.0.113.9"
+    assert client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=True) == "10.0.0.5"
+    assert client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=False) == "127.0.0.1"

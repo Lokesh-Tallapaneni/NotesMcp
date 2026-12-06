@@ -26,7 +26,7 @@ def _is_sign_in_page(resp: httpx.Response) -> bool:
     return 200 <= resp.status_code < 300 and "text/html" in content_type.lower()
 
 
-class _AzureClient(HttpClientBase):
+class AzureClient(HttpClientBase):
     """Async httpx wrapper for the Azure DevOps REST API 7.1."""
 
     _BACKEND: ClassVar[str] = "azure"
@@ -255,3 +255,6 @@ class _AzureClient(HttpClientBase):
             body = self.parse_json(resp, what="batch work-item fetch")
             value = body.get("value") if isinstance(body, dict) else None
             yield list(value) if isinstance(value, list) else []
+
+
+__all__ = ["AzureClient"]

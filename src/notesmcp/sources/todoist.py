@@ -1,6 +1,6 @@
 """TodoistSource — SourceProvider wrapping the Sync API v1 client.
 
-Reuses the legacy `_TodoistClient` for auth, rate-limit accounting, and the
+Reuses the legacy `TodoistClient` for auth, rate-limit accounting, and the
 POST `/api/v1/sync` endpoint, then maps each item → `UnifiedCache.upsert_item`.
 Bypasses the legacy `_Cache` (which targets the now-deprecated `td_items`
 schema) and writes straight to the unified `items` table.
@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 
 from notesmcp.adapters._http_base import RateLimitedError
-from notesmcp.adapters.todoist.client import SyncTokenRejected, _TodoistClient
+from notesmcp.adapters.todoist.client import SyncTokenRejected, TodoistClient
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -94,7 +94,7 @@ class TodoistSource(BaseSource):
         self._settings = settings
         self._user_id = settings.todoist_user_id or ""
         self._zone = load_zone(settings.timezone)
-        self._client = _TodoistClient(
+        self._client = TodoistClient(
             token=settings.todoist_token or "",
             request_timeout=settings.todoist_request_timeout,
         )

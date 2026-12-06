@@ -8,7 +8,7 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.azure.client import _AzureClient
+from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
@@ -88,7 +88,7 @@ async def test_azure_state_discovery_treats_a_bad_body_as_not_answered(
 
 
 async def test_azure_work_item_batch() -> None:
-    client = _AzureClient(org="o", project="p", token="t")
+    client = AzureClient(org="o", project="p", token="t")
     await client.connect()
     with respx.mock(base_url="https://dev.azure.com/o/p/_apis") as mock:
         mock.get("/wit/workitems").mock(

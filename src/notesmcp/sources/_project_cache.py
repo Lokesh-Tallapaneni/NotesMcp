@@ -6,7 +6,7 @@ each synced item to it. Without a cache, every item upsert in a sync would
 re-run ``get_project_by_external`` + ``upsert_project`` — pure overhead since
 the owning project is stable across the loop.
 
-``_ProjectIdCache`` owns the one-line memo + indexed-lookup-or-mint pattern that
+``ProjectIdCache`` owns the one-line memo + indexed-lookup-or-mint pattern that
 ``azure.py``, ``github.py``, and ``notion.py`` previously open-coded. It is
 created once per ``SourceProvider`` instance and reused across syncs; the source
 calls ``ensure(external_id=..., display_name=...)`` everywhere it previously
@@ -23,7 +23,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.ids import new_project_id
 
 
-class _ProjectIdCache:
+class ProjectIdCache:
     """Per-instance memo over ``upsert_project`` keyed by external id.
 
     The first ``ensure(external_id=...)`` resolves an existing row via the
@@ -78,4 +78,4 @@ class _ProjectIdCache:
         self._ids.clear()
 
 
-__all__ = ["_ProjectIdCache"]
+__all__ = ["ProjectIdCache"]

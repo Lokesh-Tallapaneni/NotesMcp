@@ -1,4 +1,4 @@
-"""Google Drive implementation of the _BlobStore protocol."""
+"""Google Drive implementation of the BlobStore protocol."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ _FILE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @register_store("gdrive")
-class _GoogleDriveStore(HttpBlobStoreBase):
+class GoogleDriveStore(HttpBlobStoreBase):
     """Stores the dataset blob as a single Google Drive file."""
 
     name = "gdrive"
@@ -100,3 +100,6 @@ class _GoogleDriveStore(HttpBlobStoreBase):
 
     def describe(self) -> str:
         return f"gdrive:{self._file_id}"
+
+
+__all__ = ["GoogleDriveStore"]

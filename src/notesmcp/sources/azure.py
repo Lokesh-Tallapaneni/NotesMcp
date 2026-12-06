@@ -1,6 +1,6 @@
 """AzureSource — single org/project SourceProvider writing into UnifiedCache.
 
-Wraps the legacy `_AzureClient` for its PAT auth, WIQL query, batch work-item
+Wraps the legacy `AzureClient` for its PAT auth, WIQL query, batch work-item
 fetch, and rate-limit accounting, then maps each work item → unified
 `items` row. Bypasses the legacy `_Cache` (modelled for `az_items`) and writes
 straight to the unified table.
@@ -24,7 +24,7 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from notesmcp.adapters.azure.client import _AzureClient
+from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -49,7 +49,7 @@ from notesmcp.sources._helpers import (
 )
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._item_meta import ItemMeta, Person
-from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
@@ -177,7 +177,7 @@ class AzureSource(BaseSource):
         self._org = settings.azure_org or ""
         self._project = settings.azure_project or ""
         self._upn = settings.azure_upn or ""
-        self._client = _AzureClient(
+        self._client = AzureClient(
             org=self._org,
             project=self._project,
             token=settings.azure_token or "",
@@ -193,7 +193,7 @@ class AzureSource(BaseSource):
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         self._prune_skipped = False
-        self._projects = _ProjectIdCache(cache=cache, source=self.name)
+        self._projects = ProjectIdCache(cache=cache, source=self.name)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
             read=self._read_tags,

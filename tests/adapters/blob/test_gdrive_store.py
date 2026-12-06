@@ -1,4 +1,4 @@
-"""Tests for _GoogleDriveStore."""
+"""Tests for GoogleDriveStore."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob._store import _BlobStore
-from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
+from notesmcp.adapters.blob._store import BlobStore
+from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
 from notesmcp.core.errors import AdapterError, ConfigError
 
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -17,11 +17,11 @@ _DOWNLOAD_URL = f"https://www.googleapis.com/drive/v3/files/{_FILE_ID}"
 _UPLOAD_URL = f"https://www.googleapis.com/upload/drive/v3/files/{_FILE_ID}"
 
 
-def _new_store(file_id: str = _FILE_ID) -> _GoogleDriveStore:
-    return _GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id=file_id)
+def _new_store(file_id: str = _FILE_ID) -> GoogleDriveStore:
+    return GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id=file_id)
 
 
-def _make_store() -> _GoogleDriveStore:
+def _make_store() -> GoogleDriveStore:
     """A store whose token exchange succeeds; call inside an active respx mock."""
     respx.post(_TOKEN_URL).mock(
         return_value=Response(200, json={"access_token": "a", "expires_in": 3599})
@@ -132,7 +132,7 @@ async def test_upload_patches_content() -> None:
 
 def test_satisfies_blob_store_protocol() -> None:
     store = _new_store("x")
-    assert isinstance(store, _BlobStore)
+    assert isinstance(store, BlobStore)
 
 
 @respx.mock

@@ -22,7 +22,7 @@ class SyncTokenRejected(AdapterError):
         super().__init__(backend="todoist", message="todoist rejected the stored sync token")
 
 
-class _TodoistClient(HttpClientBase):
+class TodoistClient(HttpClientBase):
     """Async httpx wrapper for the Todoist Sync API (v1)."""
 
     _BACKEND: ClassVar[str] = "todoist"
@@ -134,3 +134,6 @@ class _TodoistClient(HttpClientBase):
                 message="todoist returned non-object sync response",
             )
         return body
+
+
+__all__ = ["SyncTokenRejected", "TodoistClient"]

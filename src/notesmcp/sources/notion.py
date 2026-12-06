@@ -1,11 +1,9 @@
 """NotionSource — single-database SourceProvider writing into UnifiedCache.
 
-Wraps the legacy `_NotionClient` for its paginated database-query helper and
-auth/rate-limit handling, then maps each Notion page → `UnifiedCache.upsert_item`.
-Bypasses the legacy `_Cache` (which targets the now-deprecated `nt_items` table)
-and writes straight to the unified `items` table.
+`NotionClient` (adapters.notion) supplies the paginated database query and the auth and
+rate-limit handling; each page is mapped to `UnifiedCache.upsert_item`.
 
-Property names follow the legacy adapter's convention: title is the first
+Property names: title is the first
 property whose `type == "title"` (default "Name"); `Body` and `Due` prefer the
 conventional name, then the first property of their type. Done is a checkbox
 named Done/Complete/Completed or a Status property with a "Done" option or a
@@ -31,7 +29,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from notesmcp.adapters.notion.client import _NotionClient
+from notesmcp.adapters.notion.client import NotionClient
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -54,7 +52,7 @@ from notesmcp.sources._helpers import (
     sync_tags,
 )
 from notesmcp.sources._item_meta import ItemMeta, Person
-from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
@@ -137,7 +135,7 @@ class NotionSource(BaseSource):
         self._token = settings.notion_token or ""
         self._user_id = settings.notion_user_id or ""
         self._database_id = settings.notion_database_id or ""
-        self._client = _NotionClient(
+        self._client = NotionClient(
             token=self._token,
             database_id=self._database_id,
             request_timeout=settings.notion_request_timeout,
@@ -163,7 +161,7 @@ class NotionSource(BaseSource):
         self._blocking_prop: str | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
-        self._projects = _ProjectIdCache(cache=cache, source=self.name)
+        self._projects = ProjectIdCache(cache=cache, source=self.name)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
             read=self._read_tags, write=self._write_tags, ensure_open=self._ensure_open

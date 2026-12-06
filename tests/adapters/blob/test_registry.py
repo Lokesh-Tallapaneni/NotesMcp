@@ -1,4 +1,4 @@
-"""Tests for the _BlobStore registry."""
+"""Tests for the BlobStore registry."""
 
 from __future__ import annotations
 

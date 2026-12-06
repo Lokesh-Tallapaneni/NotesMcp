@@ -10,7 +10,7 @@ import pytest
 import respx
 
 from notesmcp.adapters._http_base import HttpClientBase
-from notesmcp.adapters.github.client import _GitHubClient
+from notesmcp.adapters.github.client import GitHubClient
 from notesmcp.core.errors import AdapterError
 
 _BASE = "https://example.test"
@@ -98,7 +98,7 @@ async def test_github_reset_header_is_an_epoch() -> None:
                 },
             )
         )
-        client = _GitHubClient(token="t", owner="o", repo="r")
+        client = GitHubClient(token="t", owner="o", repo="r")
         client._clock = clock
         await client.open()
         assert client.ratelimit_reset_wallclock == reset

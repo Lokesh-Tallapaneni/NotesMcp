@@ -1,4 +1,4 @@
-"""Tests for _TodoistClient (auth probe + sync method)."""
+"""Tests for TodoistClient (auth probe + sync method)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters.todoist.client import _TodoistClient
+from notesmcp.adapters.todoist.client import TodoistClient
 from notesmcp.core.errors import AdapterError, ConfigError
 
 pytestmark = pytest.mark.asyncio
@@ -30,7 +30,7 @@ async def test_open_close_with_auth_probe_ok() -> None:
                 headers={"X-RateLimit-Remaining": "449"},
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         assert c.ratelimit_remaining == 449
         await c.close()
@@ -41,7 +41,7 @@ async def test_auth_probe_401_raises_config_error() -> None:
         mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(401, json={"error": "Auth required"})
         )
-        c = _TodoistClient(token="bad")
+        c = TodoistClient(token="bad")
         with pytest.raises(ConfigError, match="todoist auth failed"):
             await c.open()
 
@@ -51,7 +51,7 @@ async def test_auth_probe_403_raises_config_error() -> None:
         mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(403, json={"error": "Forbidden"})
         )
-        c = _TodoistClient(token="bad")
+        c = TodoistClient(token="bad")
         with pytest.raises(ConfigError, match="todoist auth failed"):
             await c.open()
 
@@ -61,7 +61,7 @@ async def test_auth_probe_5xx_raises_adapter_error() -> None:
         mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(503, text="upstream")
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         with pytest.raises(AdapterError):
             await c.open()
 
@@ -83,7 +83,7 @@ async def test_sync_pull_only_returns_full_response() -> None:
                 },
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         # Second sync call returns a richer response.
         mock.post("/api/v1/sync", name="sync").mock(
@@ -124,7 +124,7 @@ async def test_sync_write_translates_command_error() -> None:
                 },
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         # Server returns 200 but command failed in sync_status.
         mock.post("/api/v1/sync", name="write").mock(
@@ -168,7 +168,7 @@ async def test_sync_5xx_raises_adapter_error() -> None:
                 },
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         mock.post("/api/v1/sync", name="bad").mock(return_value=httpx.Response(502))
         with pytest.raises(AdapterError, match="upstream error: 502"):
@@ -193,7 +193,7 @@ async def test_sync_429_raises_adapter_error() -> None:
                 },
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         mock.post("/api/v1/sync", name="rate").mock(return_value=httpx.Response(429))
         with pytest.raises(AdapterError, match="rate limit"):
@@ -219,7 +219,7 @@ async def test_sync_rate_limit_zero_refuses_call() -> None:
                 headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "9999"},
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         with pytest.raises(AdapterError, match="rate limit exhausted"):
             await c.sync(sync_token="*")
@@ -243,7 +243,7 @@ async def test_sync_connection_error_raises_adapter_error() -> None:
                 },
             )
         )
-        c = _TodoistClient(token="t1")
+        c = TodoistClient(token="t1")
         await c.open()
         mock.post("/api/v1/sync", name="boom").mock(side_effect=httpx.ConnectError("boom"))
         with pytest.raises(AdapterError, match="cannot reach Todoist"):

@@ -1,4 +1,4 @@
-"""Tests for _AzureClient (auth probe)."""
+"""Tests for AzureClient (auth probe)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.adapters.azure.client import _AzureClient
+from notesmcp.adapters.azure.client import AzureClient
 from notesmcp.core.errors import AdapterError, ConfigError
 
 pytestmark = pytest.mark.asyncio
@@ -23,7 +23,7 @@ async def test_open_close_auth_probe_ok() -> None:
                 headers={"X-RateLimit-Remaining": "200"},
             )
         )
-        c = _AzureClient(org="myorg", project="myproj", token="pat")
+        c = AzureClient(org="myorg", project="myproj", token="pat")
         await c.open()
         assert c.ratelimit_remaining == 200
         await c.close()
@@ -32,7 +32,7 @@ async def test_open_close_auth_probe_ok() -> None:
 async def test_auth_probe_401_raises_config_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
         mock.get("/wit/fields", name="probe").mock(return_value=httpx.Response(401, text="sign in"))
-        c = _AzureClient(org="myorg", project="myproj", token="bad")
+        c = AzureClient(org="myorg", project="myproj", token="bad")
         with pytest.raises(ConfigError, match="azure auth failed"):
             await c.open()
 
@@ -40,7 +40,7 @@ async def test_auth_probe_401_raises_config_error() -> None:
 async def test_a_missing_org_or_project_is_not_named_in_the_message() -> None:
     with respx.mock(base_url=_BASE) as mock:
         mock.get("/wit/fields", name="probe").mock(return_value=httpx.Response(404, json={}))
-        c = _AzureClient(org="myorg", project="myproj", token="pat")
+        c = AzureClient(org="myorg", project="myproj", token="pat")
         with pytest.raises(ConfigError) as refused:
             await c.open()
     assert "myorg" not in str(refused.value) and "myproj" not in str(refused.value)
@@ -51,7 +51,7 @@ async def test_auth_probe_404_raises_config_error() -> None:
         mock.get("/wit/fields", name="probe").mock(
             return_value=httpx.Response(404, json={"message": "not found"})
         )
-        c = _AzureClient(org="myorg", project="myproj", token="pat")
+        c = AzureClient(org="myorg", project="myproj", token="pat")
         with pytest.raises(ConfigError, match="org/project not found"):
             await c.open()
 
@@ -59,7 +59,7 @@ async def test_auth_probe_404_raises_config_error() -> None:
 async def test_auth_probe_5xx_raises_adapter_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
         mock.get("/wit/fields", name="probe").mock(return_value=httpx.Response(503, text="down"))
-        c = _AzureClient(org="myorg", project="myproj", token="pat")
+        c = AzureClient(org="myorg", project="myproj", token="pat")
         with pytest.raises(AdapterError):
             await c.open()
 
@@ -69,7 +69,7 @@ async def test_auth_probe_5xx_raises_adapter_error() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _opened_client(mock: respx.MockRouter) -> _AzureClient:
+def _opened_client(mock: respx.MockRouter) -> AzureClient:
     """Register auth probe and return an un-opened client; caller must await open()."""
     mock.get("/wit/fields", name="probe").mock(
         return_value=httpx.Response(
@@ -78,7 +78,7 @@ def _opened_client(mock: respx.MockRouter) -> _AzureClient:
             headers={"X-RateLimit-Remaining": "500"},
         )
     )
-    return _AzureClient(org="myorg", project="myproj", token="pat")
+    return AzureClient(org="myorg", project="myproj", token="pat")
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +161,7 @@ async def test_rate_limit_zero_refuses_request() -> None:
                 headers={"X-RateLimit-Remaining": "0"},
             )
         )
-        c = _AzureClient(org="myorg", project="myproj", token="pat")
+        c = AzureClient(org="myorg", project="myproj", token="pat")
         await c.open()
         with pytest.raises(AdapterError, match="exhausted"):
             await c.get("/wit/workitems")
@@ -286,6 +286,6 @@ async def test_auth_probe_203_raises_config_error() -> None:
                 203, text=_SIGN_IN_HTML, headers={"Content-Type": "text/html"}
             )
         )
-        c = _AzureClient(org="myorg", project="myproj", token="expired")
+        c = AzureClient(org="myorg", project="myproj", token="expired")
         with pytest.raises(ConfigError, match="expired"):
             await c.open()

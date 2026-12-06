@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 
 from notesmcp.adapters._http_errors import extract_error_message
-from notesmcp.adapters.github.client import _GitHubClient
+from notesmcp.adapters.github.client import GitHubClient
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -43,7 +43,7 @@ from notesmcp.sources._helpers import (
     sync_tags,
 )
 from notesmcp.sources._item_meta import ItemMeta, Person
-from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
@@ -76,12 +76,12 @@ class GitHubSource(BaseSource):
         self._token = settings.github_token or ""
         self._login = settings.github_login or ""
         self._owners_raw = settings.github_owners or ""
-        self._client = _GitHubClient(
+        self._client = GitHubClient(
             token=self._token, request_timeout=settings.github_request_timeout, clock=clock
         )
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
-        self._projects = _ProjectIdCache(cache=cache, source="github")
+        self._projects = ProjectIdCache(cache=cache, source="github")
         self._owner_kinds: dict[str, str] = {}
         self._synced_repos: list[str] = []
         self._failed_repos: dict[str, str] = {}

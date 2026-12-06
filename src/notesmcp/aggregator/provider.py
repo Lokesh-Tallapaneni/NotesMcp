@@ -13,15 +13,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, TypedDict, runtime_checkable
 
-from notesmcp.core.models import LOCAL_SOURCE, is_local  # re-export from new home (F2a)
+from notesmcp.core.models import LOCAL_SOURCE, is_local  # re-exported for the aggregator
 from notesmcp.credentials.schema import CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
 
-SourceName = str  # narrow later if needed; kept as a str alias here for
-# back-compat — the enum `core.models.SourceName` is the domain type.
+# A registered provider name; registry-only providers have no `core.models.SourceName` member.
+SourceName = str
 HealthLight = Literal["green", "amber", "red", "grey"]
 # The state word each non-green light reports; every other light is "ok".
 HEALTH_STATE: dict[str, str] = {"red": "failing", "amber": "stale"}

@@ -1,4 +1,4 @@
-"""Tests for _DropboxStore."""
+"""Tests for DropboxStore."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob._store import _BlobStore
-from notesmcp.adapters.blob.dropbox_store import _DropboxStore
+from notesmcp.adapters.blob._store import BlobStore
+from notesmcp.adapters.blob.dropbox_store import DropboxStore
 from notesmcp.core.errors import AdapterError, ConfigError
 
 _PROBE_URL = "https://api.dropboxapi.com/2/users/get_current_account"
@@ -20,11 +20,11 @@ _TOKEN_URL = "https://api.dropboxapi.com/oauth2/token"
 _PATH = "/notesmcp.json"
 
 
-def _new_store(path: str = _PATH) -> _DropboxStore:
-    return _DropboxStore(app_key="k", app_secret="s", refresh_token="r", path=path)
+def _new_store(path: str = _PATH) -> DropboxStore:
+    return DropboxStore(app_key="k", app_secret="s", refresh_token="r", path=path)
 
 
-def _make_store() -> _DropboxStore:
+def _make_store() -> DropboxStore:
     """A store whose token exchange succeeds; call inside an active respx mock."""
     respx.post(_TOKEN_URL).mock(
         return_value=Response(200, json={"access_token": "a", "expires_in": 14400})
@@ -151,7 +151,7 @@ async def test_upload_posts_content() -> None:
 
 def test_satisfies_blob_store_protocol() -> None:
     store = _new_store("/x.json")
-    assert isinstance(store, _BlobStore)
+    assert isinstance(store, BlobStore)
 
 
 @respx.mock

@@ -76,7 +76,7 @@ async def test_check_sources_reports_per_source_and_returns_failure_count(
     )
 
     monkeypatch.setattr(
-        "notesmcp.doctor._resolve_source_names",
+        "notesmcp.doctor.resolve_source_names",
         lambda settings: ["github", "notion"],
     )
     outcomes = {
@@ -135,7 +135,7 @@ async def test_check_sources_marks_unconfigured_without_failing(
     await _prime_credentials(db, "test-key", {"github": {"token": "ghp_x"}})
 
     monkeypatch.setattr(
-        "notesmcp.doctor._resolve_source_names",
+        "notesmcp.doctor.resolve_source_names",
         lambda settings: ["github", "notion"],
     )
     outcomes = {"github": HealthCheck(healthy=True, latency_ms=3, exc_class=None)}

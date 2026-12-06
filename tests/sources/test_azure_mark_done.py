@@ -21,7 +21,7 @@ class _RealRules(HttpClientBase):
 
 
 class _FakeAzureClient:
-    """Capture-only stand-in for `_AzureClient` for write-path assertions."""
+    """Capture-only stand-in for `AzureClient` for write-path assertions."""
 
     def __init__(self) -> None:
         self.patched: list[tuple[str, list[dict[str, Any]]]] = []

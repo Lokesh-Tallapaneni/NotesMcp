@@ -45,7 +45,7 @@ class BaseSource:
         body: bytes,
         secret: str | None,
     ) -> WebhookResult:
-        """Reject a delivery: most sources receive no webhooks (GitHub overrides this)."""
+        """Reject a delivery: a source that receives webhooks overrides this."""
         return WebhookResult(
             accepted=False,
             triggered_sync=False,

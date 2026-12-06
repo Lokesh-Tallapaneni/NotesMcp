@@ -1,4 +1,4 @@
-"""Tests for _S3Store."""
+"""Tests for S3Store."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob._store import _BlobStore
-from notesmcp.adapters.blob.s3_store import _S3Store
+from notesmcp.adapters.blob._store import BlobStore
+from notesmcp.adapters.blob.s3_store import S3Store
 from notesmcp.core.errors import AdapterError, ConfigError
 
 _BUCKET = "mybucket"
@@ -18,8 +18,8 @@ _SECRET = "secret"
 _URL = f"https://{_BUCKET}.s3.{_REGION}.amazonaws.com/{_KEY}"
 
 
-def _make_store() -> _S3Store:
-    return _S3Store(
+def _make_store() -> S3Store:
+    return S3Store(
         bucket=_BUCKET,
         key=_KEY,
         region=_REGION,
@@ -155,7 +155,7 @@ async def test_request_is_sigv4_signed() -> None:
 
 def test_satisfies_blob_store_protocol() -> None:
     store = _make_store()
-    assert isinstance(store, _BlobStore)
+    assert isinstance(store, BlobStore)
 
 
 @respx.mock
@@ -177,10 +177,10 @@ async def test_size_reads_the_object_head_without_downloading(
 
 @respx.mock
 async def test_a_session_token_is_sent_and_signed() -> None:
-    from notesmcp.adapters.blob.s3_store import _S3Store
+    from notesmcp.adapters.blob.s3_store import S3Store
 
     route = respx.head(_URL).mock(return_value=Response(200))
-    store = _S3Store(
+    store = S3Store(
         bucket="mybucket",
         key="notesmcp.json",
         region="us-east-1",
@@ -197,10 +197,10 @@ async def test_a_session_token_is_sent_and_signed() -> None:
 
 @respx.mock
 async def test_the_request_path_is_the_path_that_was_signed() -> None:
-    from notesmcp.adapters.blob.s3_store import _S3Store
+    from notesmcp.adapters.blob.s3_store import S3Store
 
     route = respx.head(url__regex=r".*").mock(return_value=Response(200))
-    store = _S3Store(
+    store = S3Store(
         bucket="my.dotted.bucket",
         key="a (b)+c=d.json",
         region="eu-west-1",

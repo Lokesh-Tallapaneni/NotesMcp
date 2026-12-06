@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp import bootstrap
-from notesmcp.bootstrap import _resolve_source_names
+from notesmcp.bootstrap import resolve_source_names
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 
@@ -61,7 +61,7 @@ def _resolve(sources: str | None, backend: str | None) -> list[str] | type[Confi
         kwargs["storage_backend"] = backend
     settings = Settings.model_construct(**kwargs) if backend else Settings(**kwargs)
     try:
-        return _resolve_source_names(settings)
+        return resolve_source_names(settings)
     except ConfigError:
         return ConfigError
 

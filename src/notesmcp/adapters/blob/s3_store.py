@@ -1,4 +1,4 @@
-"""Amazon S3 implementation of the _BlobStore protocol (SigV4-signed)."""
+"""Amazon S3 implementation of the BlobStore protocol (SigV4-signed)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from notesmcp.registry.builtins import check_s3_bucket, check_s3_region
 
 
 @register_store("s3")
-class _S3Store(HttpBlobStoreBase):
+class S3Store(HttpBlobStoreBase):
     """Stores the dataset blob as a single S3 object."""
 
     name = "s3"
@@ -135,3 +135,6 @@ def _refusal_message(resp: httpx.Response) -> str:
             "missing file with access denied)"
         )
     return f"s3 auth failed (403 {code}): check the access key, secret key, session token, region"
+
+
+__all__ = ["S3Store"]

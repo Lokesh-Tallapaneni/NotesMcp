@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
-from notesmcp.bootstrap import _resolve_source_names, build_adapter, build_service
+from notesmcp.bootstrap import build_adapter, build_service, resolve_source_names
 from notesmcp.config import Settings
 
 
@@ -22,7 +22,7 @@ def test_default_sources_is_all_eight(tmp_path: Path) -> None:
     env_clear = {k: v for k, v in os.environ.items() if not k.startswith("NOTESMCP_")}
     with patch.dict(os.environ, env_clear, clear=True):
         s = Settings(sqlite_path=tmp_path / "notes.db")
-        names = _resolve_source_names(s)
+        names = resolve_source_names(s)
     assert set(names) == {
         "local",
         "github",
@@ -43,7 +43,7 @@ def test_explicit_legacy_sqlite_backend_returns_local_only(tmp_path: Path) -> No
     }
     with patch.dict(os.environ, env, clear=True):
         s = Settings(storage_backend="sqlite", sqlite_path=tmp_path / "notes.db")
-        names = _resolve_source_names(s)
+        names = resolve_source_names(s)
     assert names == ["local"]
 
 
@@ -53,7 +53,7 @@ def test_explicit_sources_env_honored(tmp_path: Path) -> None:
     }
     with patch.dict(os.environ, env, clear=True):
         s = Settings(sources="local,github", sqlite_path=tmp_path / "notes.db")
-        names = _resolve_source_names(s)
+        names = resolve_source_names(s)
     assert names == ["local", "github"]
 
 
@@ -118,7 +118,7 @@ def test_a_backend_set_in_the_env_file_counts(
 ) -> None:
     _no_notesmcp_env(monkeypatch, tmp_path)
     (tmp_path / ".env").write_text("NOTESMCP_STORAGE_BACKEND=sqlite\n", encoding="utf-8")
-    assert _resolve_source_names(Settings()) == ["local"]
+    assert resolve_source_names(Settings()) == ["local"]
 
 
 @pytest.mark.usefixtures("config_toml")
@@ -128,7 +128,7 @@ def test_a_backend_set_in_config_toml_counts(
     _no_notesmcp_env(monkeypatch, tmp_path)
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path))
     (tmp_path / "config.toml").write_text('storage_backend = "sqlite"\n', encoding="utf-8")
-    assert _resolve_source_names(Settings()) == ["local"]
+    assert resolve_source_names(Settings()) == ["local"]
 
 
 def test_sources_and_a_backend_in_the_env_file_conflict(
@@ -141,4 +141,4 @@ def test_sources_and_a_backend_in_the_env_file_conflict(
         "NOTESMCP_SOURCES=local\nNOTESMCP_STORAGE_BACKEND=sqlite\n", encoding="utf-8"
     )
     with pytest.raises(ConfigError, match="conflict"):
-        _resolve_source_names(Settings())
+        resolve_source_names(Settings())

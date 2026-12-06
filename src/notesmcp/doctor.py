@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from notesmcp.bootstrap import _resolve_source_names, build_adapter
+from notesmcp.bootstrap import build_adapter, resolve_source_names
 from notesmcp.cache.unified import FtsStatus, UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, CredentialsUnreadableError
@@ -58,7 +58,7 @@ async def _check_sources(settings: Settings) -> int:
     if not settings.sources and settings.storage_backend == "postgres":
         print(f"  storage_backend={settings.storage_backend}, skipping source health")
         return 0
-    names = _resolve_source_names(settings)
+    names = resolve_source_names(settings)
     cache = UnifiedCache(
         path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
     )

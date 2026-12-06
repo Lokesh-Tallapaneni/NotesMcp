@@ -1,4 +1,4 @@
-"""Dropbox implementation of the _BlobStore protocol."""
+"""Dropbox implementation of the BlobStore protocol."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _CONTENT = "https://content.dropboxapi.com"
 
 
 @register_store("dropbox")
-class _DropboxStore(HttpBlobStoreBase):
+class DropboxStore(HttpBlobStoreBase):
     """Stores the dataset blob as a single file in Dropbox."""
 
     name = "dropbox"
@@ -116,3 +116,6 @@ def _error_summary(resp: httpx.Response) -> str:
         return ""
     summary = body.get("error_summary") if isinstance(body, dict) else None
     return summary if isinstance(summary, str) else ""
+
+
+__all__ = ["DropboxStore"]

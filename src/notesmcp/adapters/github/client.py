@@ -30,7 +30,7 @@ def github_auth_headers(token: str) -> dict[str, str]:
     }
 
 
-class _GitHubClient(HttpClientBase):
+class GitHubClient(HttpClientBase):
     """Async httpx wrapper for the GitHub REST API; ``owner``/``repo`` only pick the auth probe."""
 
     _BACKEND: ClassVar[str] = "github"
@@ -213,3 +213,6 @@ def parse_next_link(header: str | None) -> str | None:
             if attr.strip() == 'rel="next"':
                 return url
     return None
+
+
+__all__ = ["GitHubClient", "github_auth_headers", "parse_next_link"]

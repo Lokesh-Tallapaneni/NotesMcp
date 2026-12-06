@@ -118,7 +118,7 @@ def _is_disabled() -> bool:
     return env_flag(_DISABLE_ENV)
 
 
-def _client_ip(request: Request, *, trust_proxy: bool) -> str:
+def client_ip(request: Request, *, trust_proxy: bool) -> str:
     """Return the client IP the allowlist should check.
 
     Declared proxies (``NOTESMCP_TRUSTED_PROXIES``) are always believed; ``trust_proxy=True``
@@ -215,7 +215,7 @@ _OPEN_TO_REMOTE_WITHOUT_SESSION = ("/setup", "/settings/logout")
 def _check(request: Request, cfg: AppSettings) -> None:
     """Raise Forbidden or SessionExpired if `request` fails any active check."""
     path = request.url.path
-    ip = _client_ip(request, trust_proxy=cfg.trust_proxy_headers)
+    ip = client_ip(request, trust_proxy=cfg.trust_proxy_headers)
     if not ip_allowed(ip, cfg.allowed_ips):
         raise Forbidden(reason="ip_not_allowed")
     if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
@@ -281,6 +281,7 @@ def build_gate(store: AppSettingsStore) -> Gate:
 
 __all__ = [
     "build_gate",
+    "client_ip",
     "forbidden_response",
     "resolve_master_key",
     "session_expired_response",

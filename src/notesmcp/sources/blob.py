@@ -34,7 +34,7 @@ from notesmcp.sources._time import ms_since, parse_iso
 from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
-    from notesmcp.adapters.blob._store import _BlobStore
+    from notesmcp.adapters.blob._store import BlobStore
     from notesmcp.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class BlobSource(BaseSource):
         *,
         cache: UnifiedCache,
         settings: Settings | None = None,
-        store: _BlobStore,
+        store: BlobStore,
         name: str = "blob",
     ) -> None:
         self.name = name
@@ -73,12 +73,12 @@ class BlobSource(BaseSource):
         cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         DROPBOX_CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.adapters.blob.dropbox_store import _DropboxStore
+        from notesmcp.adapters.blob.dropbox_store import DropboxStore
 
         # validate_required raised CredentialValidationError above if any
         # required field was None — cast narrows for mypy without an assert
         # that would vanish under `python -O`.
-        store = _DropboxStore(
+        store = DropboxStore(
             app_key=cast(str, creds["app_key"]),
             app_secret=cast(str, creds["app_secret"]),
             refresh_token=cast(str, creds["refresh_token"]),
@@ -92,7 +92,7 @@ class BlobSource(BaseSource):
         cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         S3_CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.adapters.blob.s3_store import _S3Store
+        from notesmcp.adapters.blob.s3_store import S3Store
 
         # validate_required already rejected None for these — cast narrows
         # for mypy.
@@ -100,7 +100,7 @@ class BlobSource(BaseSource):
         region = cast(str, creds["region"])
         access_key_id = cast(str, creds["access_key_id"])
         secret_access_key = cast(str, creds["secret_access_key"])
-        store = _S3Store(
+        store = S3Store(
             bucket=bucket,
             key=creds.get("key") or "notesmcp.json",
             region=region,
@@ -116,10 +116,10 @@ class BlobSource(BaseSource):
         cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
     ) -> BlobSource:
         GDRIVE_CREDENTIAL_SCHEMA.validate_required(creds)
-        from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
+        from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
 
         # validate_required already rejected None — cast narrows for mypy.
-        store = _GoogleDriveStore(
+        store = GoogleDriveStore(
             client_id=cast(str, creds["client_id"]),
             client_secret=cast(str, creds["client_secret"]),
             refresh_token=cast(str, creds["refresh_token"]),

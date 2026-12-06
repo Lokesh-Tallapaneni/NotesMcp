@@ -6,9 +6,9 @@ import httpx
 import pytest
 
 from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
-from notesmcp.adapters.blob.dropbox_store import _DropboxStore
-from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
-from notesmcp.adapters.blob.s3_store import _S3Store
+from notesmcp.adapters.blob.dropbox_store import DropboxStore
+from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
+from notesmcp.adapters.blob.s3_store import S3Store
 from notesmcp.core.errors import AdapterError, ConfigError
 
 
@@ -29,9 +29,9 @@ def _patch_transport(monkeypatch: pytest.MonkeyPatch, handler) -> None:
 
 def _stores() -> list[HttpBlobStoreBase]:
     return [
-        _DropboxStore(app_key="k", app_secret="s", refresh_token="r", path="/n.json"),
-        _GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id="f1"),
-        _S3Store(bucket="b", key="k", region="eu-west-1", access_key_id="a", secret_access_key="s"),
+        DropboxStore(app_key="k", app_secret="s", refresh_token="r", path="/n.json"),
+        GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id="f1"),
+        S3Store(bucket="b", key="k", region="eu-west-1", access_key_id="a", secret_access_key="s"),
     ]
 
 

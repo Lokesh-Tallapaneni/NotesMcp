@@ -99,7 +99,7 @@ async def test_settings_and_env_credentials_resolve_from_the_spec(
     clean_env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = _settings(clean_env)
-    assert bootstrap._resolve_source_names(settings) == ["local", "acme"]
+    assert bootstrap.resolve_source_names(settings) == ["local", "acme"]
     assert settings.stale_secs("acme") == 120
     assert settings.ratelimit_floor("acme") == 5
     view = settings.provider("acme")

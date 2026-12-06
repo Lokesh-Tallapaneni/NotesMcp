@@ -15,7 +15,7 @@ _BASE_URL = "https://api.notion.com"
 _NOTION_VERSION = "2022-06-28"
 
 
-class _NotionClient(HttpClientBase):
+class NotionClient(HttpClientBase):
     """Async httpx wrapper for the Notion API."""
 
     _BACKEND: ClassVar[str] = "notion"
@@ -124,3 +124,6 @@ class _NotionClient(HttpClientBase):
                     backend=self._BACKEND,
                     message="notion paginate: has_more=true but next_cursor=null",
                 )
+
+
+__all__ = ["NotionClient"]

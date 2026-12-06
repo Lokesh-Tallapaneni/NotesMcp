@@ -16,7 +16,7 @@ from notesmcp.sources.blob import BlobSource
 
 
 class FakeBlobStore:
-    """In-memory _BlobStore that returns a fixed JSON payload."""
+    """In-memory BlobStore that returns a fixed JSON payload."""
 
     name = "fake"
 

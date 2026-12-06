@@ -12,8 +12,8 @@ import respx
 from httpx import Response
 
 from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
-from notesmcp.adapters.blob.dropbox_store import _DropboxStore
-from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
+from notesmcp.adapters.blob.dropbox_store import DropboxStore
+from notesmcp.adapters.blob.gdrive_store import GoogleDriveStore
 from notesmcp.core.errors import AdapterError, ConfigError
 
 
@@ -35,14 +35,14 @@ class _Case:
 
     def build(self, clock: _Clock) -> HttpBlobStoreBase:
         if self.name == "dropbox":
-            return _DropboxStore(
+            return DropboxStore(
                 app_key="key",
                 app_secret="secret",
                 refresh_token="refresh",
                 path="/n.json",
                 clock=clock,
             )
-        return _GoogleDriveStore(
+        return GoogleDriveStore(
             client_id="key",
             client_secret="secret",
             refresh_token="refresh",

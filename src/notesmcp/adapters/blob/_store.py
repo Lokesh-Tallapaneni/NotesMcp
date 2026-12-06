@@ -6,7 +6,7 @@ from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
-class _BlobStore(Protocol):
+class BlobStore(Protocol):
     """A remote store holding one opaque blob (the serialized dataset)."""
 
     name: str  # e.g. "dropbox" | "s3" | "gdrive"
@@ -21,3 +21,6 @@ class _BlobStore(Protocol):
 
     async def upload(self, data: bytes) -> None: ...
     def describe(self) -> str: ...
+
+
+__all__ = ["BlobStore"]

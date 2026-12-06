@@ -302,14 +302,14 @@ async def settings_security_put(
     require_master_key_for_dashboard: Annotated[bool, Body(embed=True)],
     trust_proxy_headers: Annotated[bool, Body(embed=True)],
 ) -> SecuritySettingsResponse:
-    from notesmcp.security.middleware import _client_ip
+    from notesmcp.security.middleware import client_ip
 
     cfg = build_security_settings(
         allowed_origins=allowed_origins,
         allowed_ips=allowed_ips,
         require_master_key_for_dashboard=require_master_key_for_dashboard,
         trust_proxy_headers=trust_proxy_headers,
-        client_ip=_client_ip(request, trust_proxy=trust_proxy_headers),
+        client_ip=client_ip(request, trust_proxy=trust_proxy_headers),
     )
     await _store(request).save(cfg)
     return _security_payload(cfg)

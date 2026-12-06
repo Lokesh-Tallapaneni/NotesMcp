@@ -21,7 +21,6 @@ KNOWN_PRIVATE = {
     "cache/unified.py:notesmcp.adapters._sqlite_cache",
     "config.py:notesmcp.sources._registry",
     "credentials/trial.py:notesmcp.sources._registry",
-    "doctor.py:notesmcp.bootstrap._resolve_source_names",
     "doctor.py:notesmcp.sources._registry",
     "services/_shared.py:notesmcp.aggregator._row",
     "services/guards.py:notesmcp.sources._registry",

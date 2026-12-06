@@ -112,10 +112,10 @@ def test_a_validator_must_raise_value_error_to_count() -> None:
 
 
 def test_the_s3_store_refuses_the_same_values() -> None:
-    from notesmcp.adapters.blob.s3_store import _S3Store
+    from notesmcp.adapters.blob.s3_store import S3Store
 
     with pytest.raises(ConfigError, match="bucket name is not valid"):
-        _S3Store(
+        S3Store(
             bucket="a..b", key="k", region="eu-west-1", access_key_id="a", secret_access_key="s"
         )
 
