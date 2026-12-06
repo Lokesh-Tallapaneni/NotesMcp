@@ -345,9 +345,10 @@
     }
     var btn = e.target.closest("#due-btn");
     if (!btn) return;
-    NM.pickDate(btn, { value: v.item.due_at ? v.item.due_at.slice(0, 10) : "", writesTo: v.source === "local" ? "" : v.source }).then(function (c) {
+    NM.pickDate(btn, { value: v.item.due_at ? NM.dayKey(new Date(v.item.due_at)) : "", writesTo: v.source === "local" ? "" : v.source }).then(function (c) {
       if (!c) return;
-      save(c.clear ? { clear_due: true } : { due: new Date(c.date + "T12:00:00Z").toISOString() }, c.clear ? "Due date cleared" : "Due date saved");
+      // A plain date is that calendar day in the server's zone (the server reads it so).
+      save(c.clear ? { clear_due: true } : { due: c.date }, c.clear ? "Due date cleared" : "Due date saved");
     });
   });
   function planChoice() {
