@@ -93,10 +93,12 @@ def test_the_guard_ignores_function_body_imports_only() -> None:
 
 
 def test_loaders_are_typed_imports_not_module_path_strings() -> None:
-    # importlib with a module string is invisible to mypy and rename tools.
+    # importlib with a module string is invisible to mypy and rename tools. Discovery is the one
+    # exception: it scans for spec modules it cannot name in advance.
     uses = {
         name
         for name, tree in _registry_trees()
+        if name != "discovery.py"
         for node in ast.walk(tree)
         if isinstance(node, ast.Import | ast.ImportFrom)
         and any(
