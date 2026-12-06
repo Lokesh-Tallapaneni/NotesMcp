@@ -14,7 +14,7 @@ KNOWN_PRIVATE = {
     "adapters/_sqlite_cache.py:notesmcp.cache._protocols",
     "aggregator/overlay_writes.py:notesmcp.cache._priorities",
     "aggregator/registry.py:notesmcp.sources._registry",
-    "aggregator/writes.py:notesmcp.cache._priorities",
+    "aggregator/item_writes.py:notesmcp.cache._priorities",
     "bootstrap.py:notesmcp.aggregator._stub",
     "cache/_protocols.py:notesmcp.adapters._sqlite_cache",
     "cache/unified.py:notesmcp.adapters._sqlite_cache",

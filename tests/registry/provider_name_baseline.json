@@ -21,7 +21,6 @@
   "files": {
     "aggregator/overlay_writes.py": 2,
     "aggregator/views.py": 1,
-    "aggregator/writes.py": 5,
     "bootstrap.py": 3,
     "config.py": 2,
     "core/search_query.py": 1,

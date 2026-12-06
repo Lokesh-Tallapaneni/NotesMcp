@@ -165,8 +165,7 @@ class ProviderWrites(WriteBase):
     ) -> None:
         """Push a status string to the remote source's native state machine.
 
-        Status semantics differ per source (github = state_reason, azure =
-        System.State, notion = Status property option). The local cache row
+        Each provider maps the string to its own state field. The local cache row
         has no status column, so after the remote write returns we fire a
         non-blocking on-access sync for that source — that way the cache's
         derived ``done`` / ``open`` state catches up without the caller
