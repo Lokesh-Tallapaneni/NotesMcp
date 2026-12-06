@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -10,6 +11,14 @@ from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery  # 
 
 # SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
 NO_LIMIT = -1
+# Ids bound per statement; SQLite refuses more than 32,766 variables in one.
+ID_CHUNK = 500
+
+
+def chunks(ids: Sequence[str], size: int = ID_CHUNK) -> Iterator[list[str]]:
+    """``ids`` in consecutive lists of at most ``size``, so each fits in one statement."""
+    for start in range(0, len(ids), size):
+        yield list(ids[start : start + size])
 
 
 def utc_iso(moment: datetime) -> str:

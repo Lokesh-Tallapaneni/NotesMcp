@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._search import reindex_tag_items
+from notesmcp.cache._types import chunks
 from notesmcp.core.errors import AdapterError, ConflictError
 
 if TYPE_CHECKING:
@@ -159,11 +160,14 @@ class CatalogMixin(CacheHost):
         if not ids:
             return {}
         conn = self._require_conn()
-        placeholders = ",".join("?" * len(ids))
-        async with conn.execute(
-            f"SELECT id, source FROM items WHERE id IN ({placeholders})", ids
-        ) as cur:
-            return {str(r["id"]): str(r["source"]) async for r in cur}
+        found: dict[str, str] = {}
+        for chunk in chunks(ids):
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                f"SELECT id, source FROM items WHERE id IN ({placeholders})", chunk
+            ) as cur:
+                found.update({str(r["id"]): str(r["source"]) async for r in cur})
+        return found
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
         conn = self._require_conn()

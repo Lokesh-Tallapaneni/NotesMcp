@@ -7,7 +7,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.cache._types import IdempotencyRecord
+from notesmcp.cache._types import IdempotencyRecord, chunks
 from notesmcp.security.scope import is_agent
 
 if TYPE_CHECKING:
@@ -265,12 +265,14 @@ class ChangesMixin(CacheHost):
         if not item_ids:
             return
         conn = self._require_conn()
-        marks = ",".join("?" * len(item_ids))
-        await conn.execute(
-            "UPDATE item_changes SET reviewed_at = ?, review_state = 'dismissed' "
-            f"WHERE reviewed_at IS NULL AND item_id IN ({marks})",
-            (datetime.now(UTC).isoformat(), *item_ids),
-        )
+        now = datetime.now(UTC).isoformat()
+        for chunk in chunks(item_ids):
+            marks = ",".join("?" * len(chunk))
+            await conn.execute(
+                "UPDATE item_changes SET reviewed_at = ?, review_state = 'dismissed' "
+                f"WHERE reviewed_at IS NULL AND item_id IN ({marks})",
+                (now, *chunk),
+            )
 
     async def list_changes(
         self, *, limit: int = 50, offset: int = 0, since: datetime | None = None

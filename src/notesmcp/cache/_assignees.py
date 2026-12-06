@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from notesmcp.cache._types import chunks
+
 _MY_NAME_KEY = "my_name"
 
 
@@ -35,12 +37,15 @@ class AssigneesMixin:
         if not item_ids:
             return {}
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT item_id, assignee FROM item_assignees "
-            f"WHERE item_id IN ({','.join('?' * len(item_ids))})",
-            list(item_ids),
-        ) as cur:
-            return {str(r["item_id"]): str(r["assignee"]) async for r in cur}
+        found: dict[str, str] = {}
+        for chunk in chunks(item_ids):
+            async with conn.execute(
+                "SELECT item_id, assignee FROM item_assignees "
+                f"WHERE item_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ) as cur:
+                found.update({str(r["item_id"]): str(r["assignee"]) async for r in cur})
+        return found
 
     async def all_assignees(self) -> list[tuple[str, str]]:
         """Every (item id, assignee) pair, for the export."""

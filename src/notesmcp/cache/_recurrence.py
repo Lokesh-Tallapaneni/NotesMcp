@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from notesmcp.cache._types import chunks
+
 
 class RecurrenceMixin:
     """Set, clear and read repeat rules and the spawned follow-ups."""
@@ -33,12 +35,15 @@ class RecurrenceMixin:
         if item_ids is not None and not item_ids:
             return {}
         sql = "SELECT item_id, rule FROM item_recurrence"
-        params: list[str] = []
-        if item_ids is not None:
-            sql += f" WHERE item_id IN ({','.join('?' * len(item_ids))})"
-            params = list(item_ids)
-        async with conn.execute(sql, params) as cur:
-            return {str(r["item_id"]): str(r["rule"]) async for r in cur}
+        if item_ids is None:
+            async with conn.execute(sql) as cur:
+                return {str(r["item_id"]): str(r["rule"]) async for r in cur}
+        found: dict[str, str] = {}
+        for chunk in chunks(item_ids):
+            where = f" WHERE item_id IN ({','.join('?' * len(chunk))})"
+            async with conn.execute(sql + where, chunk) as cur:
+                found.update({str(r["item_id"]): str(r["rule"]) async for r in cur})
+        return found
 
     async def record_spawn(self, item_id: str, next_id: str) -> None:
         """Remember the follow-up created when ``item_id`` was completed."""

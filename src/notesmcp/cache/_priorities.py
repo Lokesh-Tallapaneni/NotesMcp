@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from notesmcp.cache._types import chunks
+
 PRIORITY_LEVELS = ("urgent", "high", "medium", "low")
 
 
@@ -35,9 +37,12 @@ class PrioritiesMixin:
         if item_ids is not None and not item_ids:
             return {}
         sql = "SELECT item_id, level FROM item_priorities"
-        params: list[str] = []
-        if item_ids is not None:
-            sql += f" WHERE item_id IN ({','.join('?' * len(item_ids))})"
-            params = list(item_ids)
-        async with conn.execute(sql, params) as cur:
-            return {str(r["item_id"]): str(r["level"]) async for r in cur}
+        if item_ids is None:
+            async with conn.execute(sql) as cur:
+                return {str(r["item_id"]): str(r["level"]) async for r in cur}
+        found: dict[str, str] = {}
+        for chunk in chunks(item_ids):
+            where = f" WHERE item_id IN ({','.join('?' * len(chunk))})"
+            async with conn.execute(sql + where, chunk) as cur:
+                found.update({str(r["item_id"]): str(r["level"]) async for r in cur})
+        return found
