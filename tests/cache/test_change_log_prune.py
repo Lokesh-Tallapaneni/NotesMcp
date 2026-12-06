@@ -51,8 +51,7 @@ async def test_old_entries_go_on_the_next_prune_and_recent_ones_stay(cache: Unif
     await _log(cache, "recent")
     await _backdate(cache, "old", 91)
     await _backdate(cache, "recent", 89)
-    for n in range(200):  # a prune runs every 200th write
-        await _log(cache, f"filler{n}")
+    await cache.prune_change_log()
     kept = await _items(cache)
     assert "old" not in kept
     assert "recent" in kept
@@ -76,17 +75,17 @@ async def test_an_old_agent_change_nobody_reviewed_is_kept(cache: UnifiedCache) 
         )
     await _backdate(cache, "agent-unreviewed", 120)
     await _backdate(cache, "agent-reviewed", 120)
-    for n in range(200):
-        await _log(cache, f"filler{n}")
+    await cache.prune_change_log()
     kept = await _items(cache)
     assert "agent-unreviewed" in kept
     assert "agent-reviewed" not in kept
 
 
-async def test_nothing_is_pruned_before_the_200th_write(cache: UnifiedCache) -> None:
+async def test_a_write_never_prunes_the_scheduled_job_does(cache: UnifiedCache) -> None:
     await _log(cache, "old")
     await _backdate(cache, "old", 400)
-    await _log(cache, "next")
+    for n in range(250):
+        await _log(cache, f"filler{n}")
     assert "old" in await _items(cache)
 
 

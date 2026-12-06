@@ -11,24 +11,27 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractContextManager, asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._delegate import Delegate
+from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.remote_reads import RemoteReads
+from notesmcp.aggregator.scheduled_jobs import ScheduledJobs
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.sync_hooks import SyncHooks
 from notesmcp.aggregator.views import ViewsCollaborator
 from notesmcp.aggregator.write_base import _provider_title
 from notesmcp.aggregator.writes import WritesCollaborator
+from notesmcp.core import limits
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
-from notesmcp.hooks.contract import HookContext, HookSpec
-from notesmcp.hooks.discovery import discover_hooks
+from notesmcp.hooks.contract import HookContext, HookSpec, JobContext, JobSpec, Maintenance
+from notesmcp.hooks.discovery import discover_hooks, discover_jobs
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import (
     require_scope,
@@ -106,6 +109,15 @@ class AggregatorService:
             writes=self._writes,
             events=self._events,
         )
+        self._jobs = ScheduledJobs(
+            tuple(
+                s
+                for s in discover_jobs()
+                if settings.hook_enabled(s.name, default=s.default_enabled)
+            ),
+            cache=cache,
+            context=self._job_context,
+        )
 
     def _hook_context(self, spec: HookSpec) -> HookContext:
         """What a sync hook may use: reads, live updates, the change log and wikilinks."""
@@ -133,6 +145,40 @@ class AggregatorService:
             refresh_wikilinks=self._writes.refresh_wikilinks,
             source_title=_provider_title,
         )
+
+    def _job_context(self, spec: JobSpec, now: datetime) -> JobContext:
+        """What a scheduled job may use: housekeeping that keeps this server's retention."""
+        cache, settings = self._cache, self._settings
+
+        async def purge_archived(at: datetime) -> int:
+            return await purge_expired(self, now=at)
+
+        async def purge_idempotency_keys(at: datetime) -> int:
+            return await cache.purge_idempotency_keys(
+                before=at - timedelta(days=settings.idempotency_ttl_days)
+            )
+
+        async def prune_record_failures(at: datetime) -> None:
+            cutoff = at - timedelta(days=settings.records_failure_retention_days)
+            await cache.prune_record_failures(
+                older_than=cutoff.isoformat(), keep=limits.MAX_RECORD_FAILURES
+            )
+
+        return JobContext(
+            name=spec.name,
+            logger=logging.LoggerAdapter(logger, {"job": spec.name}),
+            now=now,
+            maintenance=Maintenance(
+                purge_archived=purge_archived,
+                prune_change_log=cache.prune_change_log,
+                purge_idempotency_keys=purge_idempotency_keys,
+                prune_record_failures=prune_record_failures,
+            ),
+        )
+
+    async def run_due_jobs(self, now: datetime) -> list[str]:
+        """Run the scheduled jobs due at ``now`` (the background loop calls this every tick)."""
+        return await self._jobs.run_due(now)
 
     async def drain_sync_hooks(self) -> None:
         """Wait for the sync hooks started so far (tests, and before a clean shutdown)."""

@@ -189,7 +189,6 @@ class WriteBase(WriteGate):
                 target_id=target_id,
                 request_hash=request_hash,
                 now=now,
-                expire_before=now - self._idempotency_ttl,
                 response=response,
             )
             return response
@@ -222,7 +221,6 @@ class WriteBase(WriteGate):
             target_id=target_id,
             request_hash=request_hash,
             now=now,
-            expire_before=now - self._idempotency_ttl,
         )
 
     async def _require_local(self, item_id: str) -> dict[str, Any]:

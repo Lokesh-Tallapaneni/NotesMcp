@@ -217,13 +217,13 @@ async def test_start_stop_clean(tmp_path) -> None:  # type: ignore[no-untyped-de
 async def test_a_failing_archive_purge_does_not_stop_the_syncs(  # type: ignore[no-untyped-def]
     tmp_path, monkeypatch, caplog
 ) -> None:
-    from notesmcp.aggregator import background_sync
+    from notesmcp.aggregator import service as service_module
     from notesmcp.aggregator.background_sync import BackgroundSync
 
     async def broken_purge(service, *, now):  # type: ignore[no-untyped-def]
         raise PermissionError("attachment is locked")
 
-    monkeypatch.setattr(background_sync, "purge_expired", broken_purge)
+    monkeypatch.setattr(service_module, "purge_expired", broken_purge)
     stale = datetime.now(UTC) - timedelta(seconds=2000)
     src = _FakeSource("github", last_sync_at=stale)
     svc, cache = await _make_service(
@@ -232,6 +232,6 @@ async def test_a_failing_archive_purge_does_not_stop_the_syncs(  # type: ignore[
     try:
         await BackgroundSync(service=svc)._tick()
         assert src.sync_calls == 1
-        assert "archive_purge_failed" in caplog.text
+        assert "scheduled_job_failed" in caplog.text
     finally:
         await cache.close()

@@ -1,6 +1,25 @@
-"""Sync hooks: each file here declares a ``HookSpec`` that runs after a sync (``on_sync``)."""
+"""Hooks and scheduled jobs: each file here declares a HookSpec (on_sync) or a JobSpec (every)."""
 
 from notesmcp.core.sync_changes import SyncChanges
-from notesmcp.hooks.contract import HookContext, HookSpec, SyncFinished, on_sync
+from notesmcp.hooks.contract import (
+    HookContext,
+    HookSpec,
+    JobContext,
+    JobSpec,
+    Maintenance,
+    SyncFinished,
+    every,
+    on_sync,
+)
 
-__all__ = ["HookContext", "HookSpec", "SyncChanges", "SyncFinished", "on_sync"]
+__all__ = [
+    "HookContext",
+    "HookSpec",
+    "JobContext",
+    "JobSpec",
+    "Maintenance",
+    "SyncChanges",
+    "SyncFinished",
+    "every",
+    "on_sync",
+]

@@ -181,6 +181,18 @@ class RecordHistoryMixin(CacheHost):
             (project_id, project_id, keep),
         )
 
+    @writes
+    async def prune_record_failures(self, *, older_than: str, keep: int) -> None:
+        """``prune_failures`` for every project: by age, then all but the newest ``keep``."""
+        conn = self._require_conn()
+        await conn.execute("DELETE FROM record_failures WHERE last_at < ?", (older_than,))
+        await conn.execute(
+            "DELETE FROM record_failures WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() "
+            "OVER (PARTITION BY project_id ORDER BY last_at DESC, id DESC) AS pos "
+            "FROM record_failures) WHERE pos > ?)",
+            (keep,),
+        )
+
     async def list_failures(
         self, project_id: str, type_name: str | None, *, limit: int, offset: int = 0
     ) -> tuple[list[dict[str, Any]], int]:

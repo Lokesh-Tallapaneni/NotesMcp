@@ -47,7 +47,6 @@ def _notify(listener: Callable[[dict[str, Any]], None], event: dict[str, Any]) -
 class ChangesMixin(CacheHost):
     """Sync checkpoints and the item change log with its review queue."""
 
-    _change_writes: int
     _change_listener: Callable[[dict[str, Any]], None] | None
 
     async def get_sync_checkpoint(self, key: str) -> str | None:
@@ -121,7 +120,7 @@ class ChangesMixin(CacheHost):
         by_agent: bool,
         diff: dict[str, Any] | None = None,
     ) -> None:
-        """Append one row to the change log; rows older than 90 days are pruned now and then.
+        """Append one row to the change log (the ``prune_change_log`` job drops old ones).
 
         A reviewable change made in the same request, by the same key, to the same item as an
         earlier one still awaiting review is folded into that row, so one ``update_item`` that
@@ -164,13 +163,10 @@ class ChangesMixin(CacheHost):
             ),
         )
         self._announce_change(item_id, op, actor_label, by_agent)
-        self._change_writes += 1
-        if self._change_writes % 200 == 0:
-            await self.prune_change_log(now)
 
     @writes
     async def prune_change_log(self, now: datetime | None = None) -> None:
-        """Drop change entries older than 90 days; the server also runs it at startup.
+        """Drop change entries older than 90 days: at startup and as a scheduled job.
 
         Kept regardless of age: a change still waiting in Review (same test as the review queue)
         and each item's ``add_item`` entry, which is where "created by" comes from.

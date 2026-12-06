@@ -11,9 +11,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.scope import with_request_id
@@ -67,13 +67,18 @@ class BackgroundSync:
 
     async def _tick(self) -> None:
         now = self._service.clock()
-        # Maintenance must not block syncs: a failed purge is logged and the sources still run.
+        # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
+        # beside them, and a failing job is logged without stopping a sync.
+        await asyncio.gather(
+            self._run_jobs(now),
+            *(self._sync_one(name) for name in self._service.due_sources(now)),
+        )
+
+    async def _run_jobs(self, now: datetime) -> None:
         try:
-            await purge_expired(self._service, now=now)
+            await self._service.run_due_jobs(now)
         except Exception:
-            logger.exception("archive_purge_failed")
-        # Sources are independent, so their network syncs overlap, as sync_all does.
-        await asyncio.gather(*(self._sync_one(name) for name in self._service.due_sources(now)))
+            logger.exception("scheduled_jobs_failed")
 
     async def _sync_one(self, name: str) -> None:
         try:

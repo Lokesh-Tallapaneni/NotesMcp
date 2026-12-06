@@ -110,7 +110,6 @@ class UnifiedCache(
         keep_migration_backups: int = 3,
     ) -> None:
         super().__init__(path=Path(path), keep_migration_backups=keep_migration_backups)
-        self._change_writes = 0
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
         self._source_stores: dict[str, SourceStore] = {}

@@ -47,11 +47,12 @@ class IdempotencyMixin(CacheHost):
         target_id: str,
         request_hash: str,
         now: datetime,
-        expire_before: datetime,
         response: str | None = None,
     ) -> None:
-        """Remember ``key`` -> ``target_id`` (and the answer, when replayed as stored)."""
-        await self.purge_idempotency_keys(before=expire_before)
+        """Remember ``key`` -> ``target_id`` (and the answer, when replayed as stored).
+
+        Expired keys are never returned; the ``purge_idempotency_keys`` job deletes them.
+        """
         conn = self._require_conn()
         await conn.execute(
             "INSERT INTO idempotency_keys (kind, key, target_id, request_hash, created_at) "

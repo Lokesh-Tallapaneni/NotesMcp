@@ -1,11 +1,11 @@
-"""What a sync hook is and what it is given: one ``HookSpec`` per hook file in ``hooks/``."""
+"""What a hook or a scheduled job is and what it is given: declared by the files in ``hooks/``."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from notesmcp.core.sync_changes import SyncChanges
@@ -91,4 +91,78 @@ def on_sync(
     return declare
 
 
-__all__ = ["HookContext", "HookRun", "HookSpec", "SyncFinished", "on_sync"]
+@dataclass(frozen=True, slots=True)
+class Maintenance:
+    """Housekeeping a job may run at ``now``; each keeps this server's retention settings."""
+
+    # Archived items past their time in the archive; returns how many went.
+    purge_archived: Callable[[datetime], Awaitable[int]]
+    # Change-log entries older than 90 days (Review's and "created by" entries stay).
+    prune_change_log: Callable[[datetime], Awaitable[None]]
+    # Idempotency keys past their TTL; returns how many went.
+    purge_idempotency_keys: Callable[[datetime], Awaitable[int]]
+    # Rejected record writes past their retention, and beyond the cap per project.
+    prune_record_failures: Callable[[datetime], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class JobContext:
+    """What a scheduled job may use, built by the aggregator: never the raw cache."""
+
+    name: str
+    logger: logging.LoggerAdapter[logging.Logger]
+    now: datetime
+    maintenance: Maintenance
+
+
+JobRun = Callable[[JobContext], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class JobSpec:
+    """A job run from the background loop once ``every`` has passed since its last run."""
+
+    name: str
+    every: timedelta
+    run: JobRun
+    timeout_secs: float = 60.0
+    default_enabled: bool = False
+
+
+def every(
+    *,
+    name: str,
+    minutes: int = 0,
+    hours: int = 0,
+    timeout_secs: float = 60.0,
+    default_enabled: bool = False,
+) -> Callable[[JobRun], JobSpec]:
+    """Declare a scheduled job; the decorated name becomes its ``JobSpec``."""
+    interval = timedelta(minutes=minutes, hours=hours)
+    if interval <= timedelta(0):
+        raise ValueError(f"job {name!r} needs a positive interval")
+
+    def declare(run: JobRun) -> JobSpec:
+        return JobSpec(
+            name=name,
+            every=interval,
+            run=run,
+            timeout_secs=timeout_secs,
+            default_enabled=default_enabled,
+        )
+
+    return declare
+
+
+__all__ = [
+    "HookContext",
+    "HookRun",
+    "HookSpec",
+    "JobContext",
+    "JobRun",
+    "JobSpec",
+    "Maintenance",
+    "SyncFinished",
+    "every",
+    "on_sync",
+]

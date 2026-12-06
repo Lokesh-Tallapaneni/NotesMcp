@@ -128,7 +128,8 @@ async def log_failure(
     except NotFoundError:
         return
     actor = current_actor()
-    cutoff = agg.local_day.now() - timedelta(days=agg.settings.records_failure_retention_days)
+    # last_at is stored in UTC, so the cutoff is compared in UTC too.
+    cutoff = agg.clock() - timedelta(days=agg.settings.records_failure_retention_days)
     async with agg.cache.transaction():
         await agg.cache.upsert_failure(
             project_id=project_id,

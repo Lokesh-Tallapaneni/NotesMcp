@@ -27,7 +27,7 @@ async def cache() -> AsyncIterator[UnifiedCache]:
 
 async def _record(cache: UnifiedCache, kind: str, key: str, target: str, at: datetime) -> None:
     await cache.record_idempotency_key(
-        kind=kind, key=key, target_id=target, request_hash="h", now=at, expire_before=at - TTL
+        kind=kind, key=key, target_id=target, request_hash="h", now=at
     )
 
 
@@ -51,11 +51,18 @@ async def test_a_record_older_than_the_cutoff_is_not_returned(cache: UnifiedCach
     assert await cache.get_idempotency_record(kind="item", key="k", not_before=later - TTL) is None
 
 
-async def test_recording_purges_expired_keys_and_keeps_live_ones(cache: UnifiedCache) -> None:
+async def test_recording_leaves_expired_keys_to_the_purge_and_never_returns_them(
+    cache: UnifiedCache,
+) -> None:
     await _record(cache, "item", "old", "a", NOW)
-    await _record(cache, "item", "young", "b", NOW + timedelta(days=10))
-    await _record(cache, "project", "new", "c", NOW + TTL + timedelta(days=1))
-    assert await _keys(cache) == {("item", "young"), ("project", "new")}
+    later = NOW + TTL + timedelta(days=1)
+    await _record(cache, "project", "new", "c", later)
+    assert await _keys(cache) == {("item", "old"), ("project", "new")}
+    assert (
+        await cache.get_idempotency_record(kind="item", key="old", not_before=later - TTL) is None
+    )
+    assert await cache.purge_idempotency_keys(before=later - TTL) == 1
+    assert await _keys(cache) == {("project", "new")}
 
 
 async def test_an_expired_key_can_be_recorded_again(cache: UnifiedCache) -> None:
@@ -64,7 +71,7 @@ async def test_an_expired_key_can_be_recorded_again(cache: UnifiedCache) -> None
         "UPDATE idempotency_keys SET created_at = ?", ((NOW - TTL * 2).isoformat(),)
     )
     await cache.record_idempotency_key(
-        kind="item", key="k", target_id="second", request_hash="h2", now=NOW, expire_before=NOW
+        kind="item", key="k", target_id="second", request_hash="h2", now=NOW
     )
     got = await cache.get_idempotency_record(kind="item", key="k", not_before=NOW - TTL)
     assert got == IdempotencyRecord(target_id="second", request_hash="h2")
