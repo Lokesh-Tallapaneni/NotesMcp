@@ -1,44 +1,54 @@
-"""Source status for the header icon, the health check and Azure attachment fetching."""
+"""Source status for the header icon, the health check and remote attachment fetching."""
 
 from __future__ import annotations
 
 import logging
 import os
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, Protocol, cast
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import HEALTH_STATE, HealthCheck
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry import Capability, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
 
 logger = logging.getLogger(__name__)
 
-_AZURE_ATTACHMENT_ID = re.compile(
-    r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
-)
-
 
 class InvalidAttachmentId(NotesMCPError):
-    """The attachment id is not a UUID."""
+    """The attachment id is not one the provider issues."""
 
     code: ClassVar[str] = "invalid_attachment_id"
     status: ClassVar[int] = 400
 
 
+class AttachmentsUnsupported(NotesMCPError):
+    """The provider has no attachments to fetch."""
+
+    code: ClassVar[str] = "attachments_unsupported"
+    status: ClassVar[int] = 404
+
+
+class AttachmentSourceUnconfigured(NotesMCPError):
+    """The provider whose attachment was asked for is not configured."""
+
+    code: ClassVar[str] = "source_unconfigured"
+    status: ClassVar[int] = 503
+
+
 class AzureUnconfigured(NotesMCPError):
-    """The Azure source is not configured."""
+    """The Azure source is not configured (the code the Azure-named alias route answers)."""
 
     code: ClassVar[str] = "azure_unconfigured"
     status: ClassVar[int] = 503
 
 
 class AttachmentFetchFailed(NotesMCPError):
-    """Azure refused or failed the attachment download."""
+    """The provider refused or failed the attachment download."""
 
     code: ClassVar[str] = "attachment_fetch_failed"
     status: ClassVar[int] = 502
@@ -219,24 +229,43 @@ async def disconnect_source(
     )
 
 
-async def fetch_azure_attachment(agg: AggregatorService, attachment_id: str) -> tuple[bytes, str]:
-    """Download an Azure attachment with the configured PAT and decide its served content type.
+class AttachmentFetcher(Protocol):
+    """A configured provider that declares ``Capability.FETCH_ATTACHMENT``."""
 
-    Azure labels most downloads ``application/octet-stream``, which browsers will not render in
-    ``<img>``, so well-known image magic bytes are sniffed. SVG is deliberately not sniffed:
-    same-origin SVG with inline script is an XSS vector for anyone who can write a work item.
+    async def fetch_attachment(self, attachment_id: str) -> tuple[bytes, str]: ...
+
+
+class AttachmentIdChecker(Protocol):
+    """The provider class's check of an attachment id (a reason when it is not one)."""
+
+    @staticmethod
+    def check_attachment_id(attachment_id: str) -> str | None: ...
+
+
+async def fetch_attachment(
+    agg: AggregatorService, name: str, attachment_id: str
+) -> tuple[bytes, str]:
+    """Download a provider's attachment with its stored credentials and decide the content type.
+
+    Providers often label downloads ``application/octet-stream``, which browsers will not render
+    in ``<img>``, so well-known image magic bytes are sniffed. SVG is deliberately not sniffed:
+    same-origin SVG with inline script is an XSS vector for anyone who can write a remote item.
     """
-    from notesmcp.sources.azure import AzureSource
-
-    agg.require_source("azure")
-    if not _AZURE_ATTACHMENT_ID.fullmatch(attachment_id):
-        raise InvalidAttachmentId("expected a UUID")
-    source = agg.get_source("azure")
-    if not isinstance(source, AzureSource):
-        raise AzureUnconfigured("azure source not configured")
+    agg.require_source(name)
+    if not lookup.is_registered(name) or Capability.FETCH_ATTACHMENT not in lookup.capabilities(
+        name
+    ):
+        raise AttachmentsUnsupported(f"{name} has no attachments to fetch")
+    checker = cast(AttachmentIdChecker, lookup.load_source_class(name))
+    reason = checker.check_attachment_id(attachment_id)
+    if reason is not None:
+        raise InvalidAttachmentId(reason)
+    if not agg.is_configured(name):
+        raise AttachmentSourceUnconfigured(f"{name} source not configured")
+    source = cast(AttachmentFetcher, agg.get_source(name))
     try:
         content, _ = await source.fetch_attachment(attachment_id)
     except Exception as exc:
-        logger.exception("azure_attachment_fetch_failed")
+        logger.exception("attachment_fetch_failed", extra={"source": name})
         raise AttachmentFetchFailed("upstream fetch failed") from exc
     return content, sniff_image_type(content) or "application/octet-stream"

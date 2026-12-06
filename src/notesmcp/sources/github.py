@@ -41,6 +41,7 @@ from notesmcp.sources._helpers import (
     resolve_or_mint,
     sync_tags,
 )
+from notesmcp.sources._item_meta import ItemMeta, Person
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -746,21 +747,23 @@ def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
     label list. The web view surfaces these so the GitHub-source item page
     has parity with the Azure one.
     """
-    meta: dict[str, Any] = {}
     state = issue.get("state")
-    if isinstance(state, str) and state:
-        meta["state"] = state
+    assignees = issue.get("assignees") or []
+    logins = (
+        [a.get("login") for a in assignees if isinstance(a, dict) and a.get("login")]
+        if isinstance(assignees, list)
+        else []
+    )
+    meta = ItemMeta(
+        state=state if isinstance(state, str) else None,
+        assignee=Person(display_name=logins[0], unique_name=logins[0]) if logins else None,
+        item_type="Pull Request" if issue.get("pull_request") is not None else "Issue",
+    ).payload()
     state_reason = issue.get("state_reason")
     if isinstance(state_reason, str) and state_reason:
         meta["reason"] = state_reason
-    assignees = issue.get("assignees") or []
-    if isinstance(assignees, list):
-        logins = [a.get("login") for a in assignees if isinstance(a, dict) and a.get("login")]
-        if logins:
-            primary = logins[0]
-            meta["assignee"] = {"displayName": primary, "uniqueName": primary}
-            if len(logins) > 1:
-                meta["co_assignees"] = logins[1:]
+    if len(logins) > 1:
+        meta["co_assignees"] = logins[1:]
     user = issue.get("user")
     if isinstance(user, dict) and user.get("login"):
         meta["created_by"] = {"displayName": user["login"], "uniqueName": user["login"]}
@@ -770,10 +773,6 @@ def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
     comments = issue.get("comments")
     if isinstance(comments, int):
         meta["comments"] = comments
-    if issue.get("pull_request") is not None:
-        meta["work_item_type"] = "Pull Request"
-    else:
-        meta["work_item_type"] = "Issue"
     return meta
 
 

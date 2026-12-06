@@ -19,6 +19,7 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -45,6 +46,7 @@ from notesmcp.sources._helpers import (
     sync_tags,
 )
 from notesmcp.sources._html import html_to_markdown
+from notesmcp.sources._item_meta import ItemMeta, Person
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -105,11 +107,52 @@ def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
     return f"/api/v1/sources/azure/attachment/{guid}{qs}", alt
 
 
+def _file_name(url: str) -> str:
+    for part in urlsplit(url).query.split("&"):
+        if part.startswith("fileName="):
+            return unquote(part.split("=", 1)[1])
+    return ""
+
+
+def _optional_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class AzureSource(BaseSource):
     name = SourceName.AZURE.value
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = AZURE_SPEC.credentials
+
+    @staticmethod
+    def extract_attachments(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Attached files, opened through the signed-in proxy so the PAT never reaches a browser."""
+        out: list[dict[str, Any]] = []
+        for relation in payload.get("relations") or []:
+            if not isinstance(relation, Mapping) or relation.get("rel") != "AttachedFile":
+                continue
+            url = str(relation.get("url") or "")
+            match = _ATTACHMENT_ID.search(urlsplit(url).path)
+            if match is None:
+                continue
+            attrs = relation.get("attributes") or {}
+            out.append(
+                {
+                    "name": str(attrs.get("name") or _file_name(url) or "attachment"),
+                    "size": _optional_int(attrs.get("resourceSize")),
+                    "href": f"/api/v1/sources/azure/attachment/{match.group(0).lower()}",
+                    "from": "azure",
+                }
+            )
+        return out
+
+    @staticmethod
+    def check_attachment_id(attachment_id: str) -> str | None:
+        """Why ``attachment_id`` is not an Azure attachment id, or None when it is one."""
+        return None if _ATTACHMENT_ID.fullmatch(attachment_id) else "expected a UUID"
 
     @classmethod
     async def from_credentials(
@@ -573,9 +616,7 @@ class AzureSource(BaseSource):
 
 
 _META_FIELD_MAP: dict[str, str] = {
-    "System.State": "state",
     "System.Reason": "reason",
-    "System.WorkItemType": "work_item_type",
     "System.AreaPath": "area_path",
     "System.IterationPath": "iteration_path",
     "System.Tags": "tags",
@@ -597,14 +638,25 @@ def _extract_metadata(fields: dict[str, Any], wi: dict[str, Any]) -> dict[str, A
     pairs — the raw upstream object includes avatar URLs and descriptor
     strings we don't render and don't want to bloat the cache with.
     """
-    meta: dict[str, Any] = {}
+    assigned = fields.get("System.AssignedTo")
+    meta = ItemMeta(
+        state=fields.get("System.State") or None,
+        item_type=fields.get("System.WorkItemType") or None,
+        assignee=(
+            Person(
+                display_name=assigned.get("displayName"),
+                unique_name=assigned.get("uniqueName"),
+            )
+            if isinstance(assigned, dict)
+            else None
+        ),
+    ).payload()
     for raw_key, out_key in _META_FIELD_MAP.items():
         value = fields.get(raw_key)
         if value is None or value == "":
             continue
         meta[out_key] = value
     for raw_key, out_key in (
-        ("System.AssignedTo", "assignee"),
         ("System.CreatedBy", "created_by"),
         ("System.ChangedBy", "changed_by"),
     ):

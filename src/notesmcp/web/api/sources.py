@@ -1,11 +1,12 @@
-"""Source management surface: one read, one sync, and the Azure attachment proxy.
+"""Source management surface: one read, one sync, and the remote attachment proxy.
 
 * ``GET /api/v1/sources`` is the one read (an MCP tool too): ``detail`` is summary (the list),
   status (one source's snapshot) or health (a live ping of one source); status and health need
   ``name``.
 * ``POST /api/v1/sources/sync`` is the one sync (an MCP tool too): an optional ``source``
   (omitted or "all" syncs every source) and a ``wait`` flag.
-* ``/api/v1/sources/azure/attachment/{id}`` serves embedded Azure images.
+* ``/api/v1/sources/{name}/attachment/{id}`` serves a provider's attachment (embedded Azure
+  images); ``/api/v1/sources/azure/attachment/{id}`` is kept as its alias.
 
 Per-backend synchronous ``/api/v1/sources/{name}/sync`` + ``/sync-status`` live in
 ``web/api/backends.py``: one place per concrete backend, so a grep for
@@ -79,33 +80,28 @@ async def health(agg: _Agg) -> HealthResponse:
     )
 
 
-@router.get(
-    "/azure/attachment/{attachment_id}",
-    responses={
-        400: {"model": ErrorResponse, "description": "attachment_id not a UUID"},
-        502: {"model": ErrorResponse, "description": "upstream Azure fetch failed"},
-        503: {"model": ErrorResponse, "description": "azure source not configured"},
-    },
+_ATTACHMENT_REFUSALS = (
+    service.InvalidAttachmentId,
+    service.AttachmentsUnsupported,
+    service.AttachmentSourceUnconfigured,
+    service.AttachmentFetchFailed,
 )
-async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
-    """Stream an Azure DevOps work-item attachment with the configured PAT.
 
-    Embedded ``<img>`` tags in Azure descriptions get rewritten to this path at ingestion; the
-    request is re-issued with auth so the browser can render images that would otherwise 401.
-    """
+
+async def _attachment_response(
+    agg: AggregatorService, name: str, attachment_id: str, *, unconfigured_code: str | None = None
+) -> Response:
     try:
-        content, content_type = await service.fetch_azure_attachment(agg, attachment_id)
-    except (
-        service.InvalidAttachmentId,
-        service.AzureUnconfigured,
-        service.AttachmentFetchFailed,
-    ) as refused:
-        # This route's error body has never carried ``details``.
-        return JSONResponse(
-            {"code": refused.code, "message": str(refused)}, status_code=refused.status
-        )
+        content, content_type = await service.fetch_attachment(agg, name, attachment_id)
+    except _ATTACHMENT_REFUSALS as refused:
+        code = refused.code
+        if unconfigured_code and isinstance(refused, service.AttachmentSourceUnconfigured):
+            code = unconfigured_code
+        # These routes' error bodies have never carried ``details``.
+        return JSONResponse({"code": code, "message": str(refused)}, status_code=refused.status)
     # CSP `sandbox` neutralises any script that gets through; nosniff stops the browser
-    # re-sniffing into something more permissive; `private` because the bytes are tied to the PAT.
+    # re-sniffing into something more permissive; `private` because the bytes are tied to the
+    # stored credentials.
     return Response(
         body=content,
         content_type=content_type,
@@ -115,6 +111,39 @@ async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get(
+    "/azure/attachment/{attachment_id}",
+    responses={
+        400: {"model": ErrorResponse, "description": "attachment_id not a UUID"},
+        502: {"model": ErrorResponse, "description": "upstream Azure fetch failed"},
+        503: {"model": ErrorResponse, "description": "azure source not configured"},
+    },
+)
+async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
+    """Stream an Azure DevOps work-item attachment (alias of the per-source route).
+
+    Embedded ``<img>`` tags in Azure descriptions get rewritten to this path at ingestion; the
+    request is re-issued with auth so the browser can render images that would otherwise 401.
+    """
+    return await _attachment_response(
+        agg, "azure", attachment_id, unconfigured_code=service.AzureUnconfigured.code
+    )
+
+
+@router.get(
+    "/{name}/attachment/{attachment_id}",
+    responses={
+        400: {"model": ErrorResponse, "description": "not an attachment id the source issues"},
+        404: {"model": ErrorResponse, "description": "the source has no attachments to fetch"},
+        502: {"model": ErrorResponse, "description": "upstream fetch failed"},
+        503: {"model": ErrorResponse, "description": "the source is not configured"},
+    },
+)
+async def source_attachment(agg: _Agg, name: str, attachment_id: str) -> Response:
+    """Stream a remote item's attachment with the source's stored credentials."""
+    return await _attachment_response(agg, name, attachment_id)
 
 
 # A sync request waits this long for the provider, then answers "running" and lets the sync

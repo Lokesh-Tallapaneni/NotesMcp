@@ -267,6 +267,22 @@
       "details": {}
     }
   },
+  "notesmcp.services.sources.AttachmentSourceUnconfigured": {
+    "status": 503,
+    "body": {
+      "code": "source_unconfigured",
+      "message": "notion source not configured",
+      "details": {}
+    }
+  },
+  "notesmcp.services.sources.AttachmentsUnsupported": {
+    "status": 404,
+    "body": {
+      "code": "attachments_unsupported",
+      "message": "local has no attachments to fetch",
+      "details": {}
+    }
+  },
   "notesmcp.services.sources.AzureUnconfigured": {
     "status": 503,
     "body": {

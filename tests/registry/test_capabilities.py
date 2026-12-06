@@ -2,7 +2,7 @@
 
 A verb counts as implemented when the class defines it somewhere other than ``BaseSource``
 (whose ``handle_webhook`` only refuses). Every verb is awaited by the aggregator, so it must be
-a coroutine function.
+a coroutine function; the pure hooks in ``SYNC_HOOKS`` must not be.
 """
 
 from __future__ import annotations
@@ -21,7 +21,14 @@ from notesmcp.aggregator.writes import REMOTE_OPS
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
 from notesmcp.registry.builtins import BUILTINS
-from notesmcp.registry.spec import CAPABILITY_VERBS, Capability, Display, ProviderSpec, SyncPolicy
+from notesmcp.registry.spec import (
+    CAPABILITY_VERBS,
+    SYNC_HOOKS,
+    Capability,
+    Display,
+    ProviderSpec,
+    SyncPolicy,
+)
 from notesmcp.sources.base import BaseSource
 
 ALL_VERBS = frozenset(v for verbs in CAPABILITY_VERBS.values() for v in verbs)
@@ -47,6 +54,9 @@ def contract_violations(spec: ProviderSpec, cls: type[Any]) -> list[str]:
                 problems.append(f"{spec.name}: declares {capability.value} but lacks {verb}")
             elif present and not declared:
                 problems.append(f"{spec.name}: implements {verb} without {capability.value}")
+            elif present and verb in SYNC_HOOKS:
+                if inspect.iscoroutinefunction(getattr(cls, verb)):
+                    problems.append(f"{spec.name}: {verb} is a hook and must not be async")
             elif present and not inspect.iscoroutinefunction(getattr(cls, verb)):
                 problems.append(f"{spec.name}: {verb} is not async")
     return problems
