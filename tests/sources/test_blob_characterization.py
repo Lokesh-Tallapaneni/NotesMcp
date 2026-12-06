@@ -15,6 +15,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.blob.source import BlobSource, DropboxSource, GDriveSource, S3Source
+from tests.providers._context import source_context
 from tests.sources.test_blob_source import FakeBlobStore, _item_row, _payload
 
 _DROPBOX = {
@@ -68,7 +69,7 @@ async def test_backend_info_names_the_store_and_where_the_file_is(
     creds: dict[str, str | None],
     identity: dict[str, str],
 ) -> None:
-    source = await cls.from_credentials(settings=Settings(), cache=cache, creds=creds)
+    source = await cls.from_context(source_context(cache, name, creds=creds))
     info = await source.backend_info()
     assert info["backend"] == name
     assert info["is_remote"] is True
@@ -84,7 +85,7 @@ async def test_backend_info_never_shows_a_secret(
     creds: dict[str, str | None],
     identity: dict[str, str],
 ) -> None:
-    source = await cls.from_credentials(settings=Settings(), cache=cache, creds=creds)
+    source = await cls.from_context(source_context(cache, name, creds=creds))
     info = await source.backend_info()
     flat = " ".join(str(v) for v in info["identity"].values())
     for secret in ("sl.", "ya29", "AKIA", "wJalr", "Bearer"):
@@ -93,7 +94,7 @@ async def test_backend_info_never_shows_a_secret(
 
 async def test_synced_items_carry_the_store_name_as_their_source(cache: UnifiedCache) -> None:
     store = FakeBlobStore(_payload([_item_row(id="A")]))
-    await BlobSource(cache=cache, store=store, name="dropbox").sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox"), store).sync(since=None, identity=None)
     assert len(await cache.find_item_rows(source="dropbox", include_archived=True)) == 1
     assert await cache.find_item_rows(source="blob", include_archived=True) == []
 
@@ -105,10 +106,10 @@ async def test_sync_keeps_every_timestamp_of_an_item(cache: UnifiedCache) -> Non
         "due_at": "2026-06-01T09:00:00+00:00",
         "snoozed_until": "2026-06-05T07:00:00+00:00",
     }
-    await BlobSource(cache=cache, store=FakeBlobStore(_payload([row]))).sync(
+    await BlobSource(source_context(cache, "dropbox"), FakeBlobStore(_payload([row]))).sync(
         since=None, identity=None
     )
-    cached = await cache.get_item_by_external(source="blob", external_id="A")
+    cached = await cache.get_item_by_external(source="dropbox", external_id="A")
     assert cached is not None
     stamps = {k: str(cached[k])[:16] for k in ("done_at", "due_at", "snoozed_until")}
     assert stamps == {
@@ -120,9 +121,9 @@ async def test_sync_keeps_every_timestamp_of_an_item(cache: UnifiedCache) -> Non
 
 async def test_an_archived_item_in_the_file_is_cached_archived(cache: UnifiedCache) -> None:
     store = FakeBlobStore(_payload([_item_row(id="A", archived=1), _item_row(id="B")]))
-    await BlobSource(cache=cache, store=store).sync(since=None, identity=None)
-    visible = {str(r["external_id"]) for r in await cache.find_item_rows(source="blob")}
-    everything = await cache.find_item_rows(source="blob", include_archived=True)
+    await BlobSource(source_context(cache, "dropbox"), store).sync(since=None, identity=None)
+    visible = {str(r["external_id"]) for r in await cache.find_item_rows(source="dropbox")}
+    everything = await cache.find_item_rows(source="dropbox", include_archived=True)
     assert visible == {"B"}
     assert {str(r["external_id"]) for r in everything} == {"A", "B"}
 
@@ -131,7 +132,7 @@ async def test_synced_items_are_found_by_search(cache: UnifiedCache) -> None:
     store = FakeBlobStore(
         _payload([_item_row(id="A", title="alpha unique keyword"), _item_row(id="B", title="beta")])
     )
-    await BlobSource(cache=cache, store=store).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox"), store).sync(since=None, identity=None)
     hits = await cache.search_item_rows("unique")
     assert [str(r["external_id"]) for r in hits] == ["A"]
 
@@ -144,7 +145,7 @@ async def test_sync_never_uploads_to_the_store(cache: UnifiedCache) -> None:
             self.uploads += 1
 
     store = _NoUpload(_payload([_item_row(id="A")]))
-    await BlobSource(cache=cache, store=store).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox"), store).sync(since=None, identity=None)
     assert store.uploads == 0
 
 
@@ -159,15 +160,17 @@ async def test_sync_never_uploads_to_the_store(cache: UnifiedCache) -> None:
 async def test_writes_to_a_blob_item_are_refused_as_read_only(
     cache: UnifiedCache, verb: str, args: tuple[Any, ...]
 ) -> None:
-    source = BlobSource(cache=cache, store=FakeBlobStore(_payload([_item_row(id="A")])))
+    source = BlobSource(
+        source_context(cache, "dropbox"), FakeBlobStore(_payload([_item_row(id="A")]))
+    )
     await source.sync(since=None, identity=None)
     svc = AggregatorService(
         cache=cache,
-        sources={"blob": source},
+        sources={"dropbox": source},
         settings=Settings(),
         credential_store=CredentialStore(cache=cache, master_key=None),
     )
-    row = await cache.get_item_by_external(source="blob", external_id="A")
+    row = await cache.get_item_by_external(source="dropbox", external_id="A")
     assert row is not None
     with pytest.raises(ReadOnlyError):
         await getattr(svc, verb)(ItemId(str(row["id"])), *args)

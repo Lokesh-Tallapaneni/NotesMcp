@@ -1,4 +1,4 @@
-"""Tests for BlobSource credential schemas + from_credentials classmethods."""
+"""The blob backends' credential schemas and how each builds from its context."""
 
 from __future__ import annotations
 
@@ -15,8 +15,11 @@ from notesmcp.sources.blob.source import (
     DROPBOX_CREDENTIAL_SCHEMA,
     GDRIVE_CREDENTIAL_SCHEMA,
     S3_CREDENTIAL_SCHEMA,
-    BlobSource,
+    DropboxSource,
+    GDriveSource,
+    S3Source,
 )
+from tests.providers._context import source_context
 
 
 def test_dropbox_schema() -> None:
@@ -53,20 +56,23 @@ def test_gdrive_schema() -> None:
     assert keys == ["client_id", "client_secret", "refresh_token", "file_id"]
 
 
-async def test_dropbox_from_credentials(tmp_path: Path) -> None:
+async def test_dropbox_from_context(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
-        src = await BlobSource.from_credentials_dropbox(
-            settings=Settings(),
-            cache=cache,
-            creds={
-                "app_key": "k",
-                "app_secret": "s",
-                "refresh_token": "r",
-                "path": "/note.json",
-            },
+        src = await DropboxSource.from_context(
+            source_context(
+                cache,
+                "dropbox",
+                Settings(),
+                creds={
+                    "app_key": "k",
+                    "app_secret": "s",
+                    "refresh_token": "r",
+                    "path": "/note.json",
+                },
+            )
         )
         assert src.name == "dropbox"
     finally:
@@ -79,36 +85,42 @@ async def test_s3_missing_required(tmp_path: Path) -> None:
     await cache.migrate()
     try:
         with pytest.raises(CredentialValidationError) as ei:
-            await BlobSource.from_credentials_s3(
-                settings=Settings(),
-                cache=cache,
-                creds={
-                    "bucket": "b",
-                    "region": None,
-                    "access_key_id": "k",
-                    "secret_access_key": "s",
-                    "key": None,
-                },
+            await S3Source.from_context(
+                source_context(
+                    cache,
+                    "s3",
+                    Settings(),
+                    creds={
+                        "bucket": "b",
+                        "region": None,
+                        "access_key_id": "k",
+                        "secret_access_key": "s",
+                        "key": None,
+                    },
+                )
             )
         assert ei.value.field == "region"
     finally:
         await cache.close()
 
 
-async def test_gdrive_from_credentials(tmp_path: Path) -> None:
+async def test_gdrive_from_context(tmp_path: Path) -> None:
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
-        src = await BlobSource.from_credentials_gdrive(
-            settings=Settings(),
-            cache=cache,
-            creds={
-                "client_id": "c",
-                "client_secret": "s",
-                "refresh_token": "refresh_t",
-                "file_id": "fid",
-            },
+        src = await GDriveSource.from_context(
+            source_context(
+                cache,
+                "gdrive",
+                Settings(),
+                creds={
+                    "client_id": "c",
+                    "client_secret": "s",
+                    "refresh_token": "refresh_t",
+                    "file_id": "fid",
+                },
+            )
         )
         assert src.name == "gdrive"
     finally:
@@ -121,10 +133,13 @@ async def test_dropbox_without_an_app_secret_is_rejected(tmp_path: Path) -> None
     await cache.migrate()
     try:
         with pytest.raises(CredentialValidationError) as ei:
-            await BlobSource.from_credentials_dropbox(
-                settings=Settings(),
-                cache=cache,
-                creds={"app_key": "k", "app_secret": None, "refresh_token": "r", "path": None},
+            await DropboxSource.from_context(
+                source_context(
+                    cache,
+                    "dropbox",
+                    Settings(),
+                    creds={"app_key": "k", "app_secret": None, "refresh_token": "r", "path": None},
+                )
             )
         assert ei.value.field == "app_secret"
     finally:
@@ -142,10 +157,13 @@ async def test_dropbox_sync_with_a_revoked_refresh_token_records_the_cause(
     await cache.open()
     await cache.migrate()
     try:
-        src = await BlobSource.from_credentials_dropbox(
-            settings=Settings(),
-            cache=cache,
-            creds={"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": None},
+        src = await DropboxSource.from_context(
+            source_context(
+                cache,
+                "dropbox",
+                Settings(),
+                creds={"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": None},
+            )
         )
         result = await src.sync(since=None, identity=None)
         status = await src.sync_status()
@@ -173,10 +191,13 @@ async def test_dropbox_connect_check_exchanges_the_token_and_probes(tmp_path: Pa
     await cache.open()
     await cache.migrate()
     try:
-        src = await BlobSource.from_credentials_dropbox(
-            settings=Settings(),
-            cache=cache,
-            creds={"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": None},
+        src = await DropboxSource.from_context(
+            source_context(
+                cache,
+                "dropbox",
+                Settings(),
+                creds={"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": None},
+            )
         )
         health = await src.health_check()
     finally:

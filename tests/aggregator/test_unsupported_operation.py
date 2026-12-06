@@ -121,11 +121,11 @@ async def test_aggregator_set_body_on_azure_raises_read_only(cache: UnifiedCache
 
 @pytest.mark.asyncio
 async def test_aggregator_mark_done_on_blob_raises_read_only(cache: UnifiedCache) -> None:
-    src = BlobSource(cache=cache, settings=Settings(), store=FakeBlobStore())  # type: ignore[arg-type]
-    svc = _make_svc(cache, {"local": _NoopLocal(), "blob": src})
+    src = BlobSource(source_context(cache, "dropbox", Settings()), FakeBlobStore())  # type: ignore[arg-type]
+    svc = _make_svc(cache, {"local": _NoopLocal(), "dropbox": src})
     await cache.upsert_item(
         id="B1",
-        source="blob",
+        source="dropbox",
         external_id="abc",
         title="blob row",
         body="",
@@ -134,4 +134,4 @@ async def test_aggregator_mark_done_on_blob_raises_read_only(cache: UnifiedCache
     )
     with pytest.raises(ReadOnlyError) as ei:
         await svc.mark_done("B1")  # type: ignore[arg-type]
-    assert ei.value.source == "blob"
+    assert ei.value.source == "dropbox"
