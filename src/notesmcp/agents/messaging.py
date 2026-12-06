@@ -55,6 +55,10 @@ MAX_WAIT_SECS: Final[int] = 60
 MAX_UNACKED_PER_PAIR: Final[int] = limits.MAX_UNACKED_PER_PAIR
 # Read messages stay this long so an agent can recover context; unread ones are never dropped.
 ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
+# An agent not seen for this long is left out of the roster and broadcasts (each keyless stdio
+# session registers its own prefix, so old ones would otherwise stay forever).
+ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
+DISPLAY_NAME_MAX: Final[int] = 64
 DEFAULT_LIST_LIMIT: Final[int] = limits.DEFAULT_MESSAGE_PAGE
 MAX_LIST_LIMIT: Final[int] = limits.MAX_MESSAGE_PAGE
 LOOPBACK_PREFIX: Final[str] = "__local__"
@@ -99,6 +103,12 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
     if not display_name or not display_name.strip():
         raise ValidationError(field="display_name", reason="display_name must be non-empty")
     display_name = display_name.strip()
+    # Other agents read this name, so it stays a short, printable label.
+    if len(display_name) > DISPLAY_NAME_MAX or not display_name.isprintable():
+        raise ValidationError(
+            field="display_name",
+            reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
+        )
     now = _now_iso()
     async with cache.connect() as conn:
         await conn.execute(
@@ -545,14 +555,20 @@ async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
         return (await cur.fetchone()) is not None
 
 
-async def list_agents(cache: UnifiedCache) -> list[Agent]:
-    """Every registered agent whose key still works, most-recently-seen first."""
+async def list_agents(
+    cache: UnifiedCache, *, seen_within: timedelta | None = ACTIVE_AGENT_WINDOW
+) -> list[Agent]:
+    """Registered agents whose key still works and that were seen within ``seen_within``
+    (``None``: any time), most-recently-seen first."""
+    now = datetime.now(UTC)
+    since = (now - seen_within).isoformat() if seen_within is not None else ""
     async with (
         cache.connect() as conn,
         conn.execute(
             "SELECT prefix, display_name, registered_at, last_seen_at FROM agents "
-            f"WHERE prefix NOT IN ({_DEAD_KEYS_SQL}) ORDER BY last_seen_at DESC",
-            (_now_iso(),),
+            f"WHERE prefix NOT IN ({_DEAD_KEYS_SQL}) AND last_seen_at >= ? "
+            "ORDER BY last_seen_at DESC",
+            (now.isoformat(), since),
         ) as cur,
     ):
         rows = [dict(row) async for row in cur]
@@ -658,8 +674,10 @@ async def recent_messages(
 
 
 __all__ = [
+    "ACTIVE_AGENT_WINDOW",
     "AGENT_MESSAGE_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
+    "DISPLAY_NAME_MAX",
     "LOOPBACK_PREFIX",
     "MAX_BODY_BYTES",
     "MAX_LIST_LIMIT",
