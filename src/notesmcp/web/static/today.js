@@ -7,7 +7,7 @@
 
   function taskRow(t, actions) {
     var meta = [];
-    if (t.status === "overdue") meta.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
+    if (t.status === "overdue") meta.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
     else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
     meta.push(NM.srcTag(t.source, t.ref));
     if (t.project_name) meta.push(NM.esc(t.project_name));

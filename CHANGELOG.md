@@ -74,6 +74,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- The Sources page and the sidebar show a sync's age in the largest unit ("2 d ago", not "2880 min ago"); the snooze menu and the date picker close through the same code as the other menus (UI-010).
 - A source credential set in `.env` or `config.toml` is used. It used to pass the startup check and then be ignored, leaving the source "not configured"; the Settings page also reports such a value as overriding the saved one.
 - "Sync all" from the command palette reports failed, partly synced and unconfigured sources instead of calling them all synced, in the same words as the Sources page (UI-010).
 - Filtering by assignee treats `%` and `_` literally, so `ann_b` no longer also matches `annxb` (CACHE-023).

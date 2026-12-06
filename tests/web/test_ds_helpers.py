@@ -1571,3 +1571,32 @@ def test_every_sync_toast_goes_through_the_one_summary() -> None:
         text = (DS.parent / name).read_text(encoding="utf-8")
         assert "NM.toast(NM.syncSummary(" in text, name
         assert 'Sync running in the background"); return' not in text, name
+
+
+@pytest.mark.parametrize(
+    ("secs", "bare", "text"),
+    [
+        (30, False, "just now"),
+        (600, True, "10 min"),
+        (600, False, "10 min ago"),
+        (7200, False, "2 h ago"),
+        (172800, False, "2 d ago"),
+    ],
+)
+def test_a_sync_age_reads_in_the_largest_unit(secs: int, bare: bool, text: str) -> None:
+    """A two-day-old sync used to read "2880 min ago" on the Sources page (UI-010)."""
+    assert run_ds(f"NM.agoSecs({secs}, {json.dumps(bare)})") == text
+
+
+def test_no_page_counts_minutes_or_overdue_days_by_hand() -> None:
+    for path in sorted(DS.parent.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        assert '/ 60)) + " min' not in text, path.name
+        assert '" day" + (t.days_overdue' not in text, path.name
+
+
+def test_every_popover_shares_one_dismissal() -> None:
+    """Snooze and the date picker each carried their own outside-click and Escape code (UI-010)."""
+    pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
+    assert pickers.count('addEventListener("mousedown", away, true)') == 1
+    assert pickers.count("NM.popover(") == 2

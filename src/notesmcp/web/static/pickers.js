@@ -26,7 +26,9 @@
     menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, top)) + "px";
   };
   /* Show a filled menu: place it, focus its first button, close on an outside click or Escape and give focus
-     back to ``opts.anchor``; the arrow keys move between its buttons. Returns ``stop(restoreFocus)``. */
+     back to ``opts.anchor``; the arrow keys move between its buttons unless ``opts.arrows`` is false.
+     ``opts.onClose`` hears a dismissal (outside click, Escape). Returns ``stop(restoreFocus)``.
+     Every popover (menus, snooze, date picker) goes through here. */
   NM.popover = function (menu, opts) {
     document.body.appendChild(menu);
     var at = opts.at(menu);
@@ -39,12 +41,14 @@
       menu.remove();
       if (restore && opts.anchor && opts.anchor.focus) opts.anchor.focus();
     }
-    function away(e) { if (!menu.contains(e.target)) stop(true); }
+    function dismiss() { stop(true); if (opts.onClose) opts.onClose(); }
+    function away(e) { if (!menu.contains(e.target)) dismiss(); }
     function keys(e) {
       var k = items.indexOf(document.activeElement);
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(true); }
-      else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); items[(k + 1) % items.length].focus(); }
-      else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); items[(k - 1 + items.length) % items.length].focus(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismiss(); }
+      else if (opts.arrows === false || !items.length) return;
+      else if (e.key === "ArrowDown") { e.preventDefault(); items[(k + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(k - 1 + items.length) % items.length].focus(); }
     }
     document.addEventListener("mousedown", away, true);
     document.addEventListener("keydown", keys, true);
@@ -74,19 +78,13 @@
       menu.innerHTML = '<div class="menu-head">Snooze until</div>' + NM.snoozeChoices().map(function (c, i) {
         return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
       }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + NM.todayKey() + '"></label>';
-      document.body.appendChild(menu);
-      var r = anchor.getBoundingClientRect();
-      NM.placeMenu(menu, r.left, r.bottom + 6);
       var choices = NM.snoozeChoices();
-      function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); menu.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
-      function away(e) { if (!menu.contains(e.target)) done(null); }
-      function keys(e) {
-        var items = Array.prototype.slice.call(menu.querySelectorAll("button.menu-item"));
-        var i = items.indexOf(document.activeElement);
-        if (e.key === "Escape") { e.preventDefault(); done(null); }
-        else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-      }
+      var stop = NM.popover(menu, {
+        anchor: anchor,
+        at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; },
+        onClose: function () { resolve(null); }
+      });
+      function done(v) { stop(true); resolve(v); }
       menu.addEventListener("click", function (e) {
         var b = e.target.closest("button.menu-item");
         if (b) done({ until: choices[parseInt(b.getAttribute("data-i"), 10)].until });
@@ -95,9 +93,6 @@
         if (!this.value) return;
         done({ until: NM.atInZone(this.value, 8, 30) });
       });
-      document.addEventListener("mousedown", away, true);
-      document.addEventListener("keydown", keys, true);
-      menu.querySelector("button.menu-item").focus();
     });
   };
 
@@ -117,15 +112,11 @@
       var typed = null, timer = null, seq = 0;
       var box = document.createElement("div");
       box.id = "date-menu"; box.className = "menu date-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Due date");
-      document.body.appendChild(box);
-      function place() {
-        var r = anchor.getBoundingClientRect();
-        box.style.top = Math.max(8, Math.min(window.innerHeight - box.offsetHeight - 8, r.bottom + 6)) + "px";
-        box.style.left = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, r.left)) + "px";
-      }
-      function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); box.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
-      function away(e) { if (!box.contains(e.target)) done(null); }
-      function keys(e) { if (e.key === "Escape") { e.preventDefault(); done(null); } }
+      function below() { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; }
+      // The calendar re-renders its buttons, so the arrow keys stay with the browser here.
+      var stop = NM.popover(box, { anchor: anchor, at: below, arrows: false, onClose: function () { resolve(null); } });
+      function place() { var at = below(); NM.placeMenu(box, at.left, at.top); }
+      function done(v) { stop(true); resolve(v); }
       function calendar() {
         var first = new Date(view.getFullYear(), view.getMonth(), 1);
         var start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
@@ -166,8 +157,6 @@
         if (step) { view = new Date(view.getFullYear(), view.getMonth() + parseInt(step.getAttribute("data-dp-step"), 10), 1); paint(true); return; }
         if (e.target.closest("[data-dp-clear]")) done({ clear: true });
       });
-      document.addEventListener("mousedown", away, true);
-      document.addEventListener("keydown", keys, true);
       paint(false);
       box.querySelector("#dp-text").focus();
     });

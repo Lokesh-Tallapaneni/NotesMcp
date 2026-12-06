@@ -675,14 +675,14 @@
       fitted.forEach(paintChart);
     }, 120);
   });
-  NM.ago = function (iso) {
-    if (!iso) return "";
-    var s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return "just now";
-    if (s < 3600) return Math.floor(s / 60) + " min ago";
-    if (s < 86400) return Math.floor(s / 3600) + " h ago";
-    return Math.floor(s / 86400) + " d ago";
+  /* How long ago, from an age in seconds: "12 min ago", "3 h ago"; ``bare`` drops " ago". */
+  NM.agoSecs = function (secs, bare) {
+    var s = Math.max(0, secs), tail = bare ? "" : " ago";
+    if (s < 60) return bare ? "now" : "just now";
+    if (s < 3600) return Math.floor(s / 60) + " min" + tail;
+    return (s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " d") + tail;
   };
+  NM.ago = function (iso) { return iso ? NM.agoSecs((Date.now() - new Date(iso).getTime()) / 1000) : ""; };
   /* The time until a moment, for an expiry: "in 29 days", or "expired". */
   NM.until = function (iso) {
     if (!iso) return "";
@@ -1142,7 +1142,7 @@
     host.innerHTML = list
       .map(function (s) {
         var words = NM.sourceState(s), shape = words.shape;
-        var note = words.note || (s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min" : s.is_remote ? "" : "live");
+        var note = words.note || (s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs, true) : s.is_remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
           '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
