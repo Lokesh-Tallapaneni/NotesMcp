@@ -1,0 +1,1843 @@
+{
+ "routes": {
+  "DELETE /api/v1/archive": {
+   "params": [
+    "query:confirm"
+   ],
+   "body": [],
+   "response": [
+    "deleted",
+    "skipped"
+   ]
+  },
+  "DELETE /api/v1/archive/items": {
+   "params": [
+    "query:ids"
+   ],
+   "body": [],
+   "response": [
+    "deleted",
+    "skipped"
+   ]
+  },
+  "DELETE /api/v1/attachments/{attachment_id}": {
+   "params": [
+    "path:attachment_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "DELETE /api/v1/record-history/failures/{failure_id}": {
+   "params": [
+    "path:failure_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "DELETE /api/v1/saved-views/{view_id}": {
+   "params": [
+    "path:view_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "DELETE /api/v1/settings/api-keys/{prefix}": {
+   "params": [
+    "path:prefix*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "DELETE /api/v1/settings/sessions": {
+   "params": [],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "DELETE /api/v1/settings/sources/{name}": {
+   "params": [
+    "path:name*",
+    "query:purge_items"
+   ],
+   "body": [],
+   "response": [
+    "configured",
+    "env_overrides",
+    "items_kept",
+    "items_purged",
+    "ok",
+    "removed_fields"
+   ]
+  },
+  "GET /": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /activity": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /agents": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/activity/feed": {
+   "params": [
+    "query:days",
+    "query:limit",
+    "query:offset"
+   ],
+   "body": [],
+   "response": [
+    "events",
+    "names",
+    "next_offset",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/agents/connected-keys": {
+   "params": [],
+   "body": [],
+   "response": [
+    "changes_week",
+    "keys",
+    "live_now",
+    "pending_review",
+    "toolset"
+   ]
+  },
+  "GET /api/v1/agents/list": {
+   "params": [],
+   "body": [],
+   "response": [
+    "agents",
+    "peers",
+    "you"
+   ]
+  },
+  "GET /api/v1/agents/messages": {
+   "params": [
+    "query:before_message_id",
+    "query:limit",
+    "query:with_prefix"
+   ],
+   "body": [],
+   "response": [
+    "messages",
+    "next_cursor"
+   ]
+  },
+  "GET /api/v1/agents/rules": {
+   "params": [],
+   "body": [],
+   "response": [
+    "rules"
+   ]
+  },
+  "GET /api/v1/agents/whoami": {
+   "params": [],
+   "body": [],
+   "response": [
+    "display_name",
+    "kind",
+    "prefix",
+    "registered",
+    "scope"
+   ]
+  },
+  "GET /api/v1/attachments/{attachment_id}/file": {
+   "params": [
+    "path:attachment_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/dates/parse": {
+   "params": [
+    "query:text"
+   ],
+   "body": [],
+   "response": [
+    "date",
+    "days_from_today",
+    "iso",
+    "ok",
+    "reason"
+   ]
+  },
+  "GET /api/v1/events": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/export": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/graph": {
+   "params": [
+    "query:clusters",
+    "query:project_id",
+    "query:view"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/health": {
+   "params": [],
+   "body": [],
+   "response": [
+    "database",
+    "idempotency_ttl_days",
+    "instance_id",
+    "not_configured",
+    "sources",
+    "status"
+   ]
+  },
+  "GET /api/v1/inbox/changes": {
+   "params": [
+    "query:limit",
+    "query:offset"
+   ],
+   "body": [],
+   "response": [
+    "changes",
+    "count",
+    "names",
+    "next_offset"
+   ]
+  },
+  "GET /api/v1/items/{item_id}": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "blocked_by",
+    "blockers",
+    "item",
+    "last_changed",
+    "project_name",
+    "relationships",
+    "tag_names"
+   ]
+  },
+  "GET /api/v1/items/{item_id}/attachments": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "attachments"
+   ]
+  },
+  "GET /api/v1/items/{item_id}/comments": {
+   "params": [
+    "path:item_id*",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "comments",
+    "item_id",
+    "source"
+   ]
+  },
+  "GET /api/v1/items/{item_id}/history": {
+   "params": [
+    "path:item_id*",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "changes",
+    "item_id"
+   ]
+  },
+  "GET /api/v1/items/{item_id}/links": {
+   "params": [
+    "path:item_id*",
+    "query:offset_incoming",
+    "query:offset_outgoing"
+   ],
+   "body": [],
+   "response": [
+    "incoming",
+    "next_offsets",
+    "outgoing",
+    "totals",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/items/{item_id}/relationships": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "ancestors",
+    "children",
+    "holds_up",
+    "is_blocked",
+    "item_id",
+    "progress_done",
+    "progress_overdue",
+    "progress_total",
+    "root_blockers",
+    "waits_on"
+   ]
+  },
+  "GET /api/v1/items/{item_id}/view": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "can",
+    "created_by",
+    "days_overdue",
+    "external_id",
+    "external_url",
+    "item",
+    "last_changed",
+    "links",
+    "mentioned_in",
+    "meta",
+    "placeholder",
+    "plan",
+    "priority",
+    "project_name",
+    "relationships",
+    "remote_attachments",
+    "rendered_body",
+    "repeat",
+    "source",
+    "status",
+    "tag_names"
+   ]
+  },
+  "GET /api/v1/media": {
+   "params": [
+    "query:url*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/nav/about": {
+   "params": [],
+   "body": [],
+   "response": [
+    "notes",
+    "release"
+   ]
+  },
+  "GET /api/v1/nav/counts": {
+   "params": [],
+   "body": [],
+   "response": [
+    "inbox",
+    "notes",
+    "review",
+    "sources",
+    "sources_attention",
+    "tasks",
+    "timezone",
+    "timezone_source",
+    "today",
+    "unsorted"
+   ]
+  },
+  "GET /api/v1/palette": {
+   "params": [
+    "query:q"
+   ],
+   "body": [],
+   "response": [
+    "items"
+   ]
+  },
+  "GET /api/v1/projects": {
+   "params": [
+    "query:include_archived",
+    "query:limit",
+    "query:offset"
+   ],
+   "body": [],
+   "response": [
+    "next_offset",
+    "projects",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/projects/{project_id}": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": [
+    "archived",
+    "created_at",
+    "id",
+    "name",
+    "parent_id",
+    "updated_at"
+   ]
+  },
+  "GET /api/v1/projects/{project_id}/updates": {
+   "params": [
+    "path:project_id*",
+    "query:limit",
+    "query:offset"
+   ],
+   "body": [],
+   "response": [
+    "next_offset",
+    "updates"
+   ]
+  },
+  "GET /api/v1/projects/{project_id}/view": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": [
+    "blocking",
+    "burnup",
+    "counts",
+    "days_to_target",
+    "health",
+    "health_reported",
+    "next_due",
+    "notes",
+    "project",
+    "target_at",
+    "tasks",
+    "updates"
+   ]
+  },
+  "GET /api/v1/queries/agent-context": {
+   "params": [
+    "query:compact",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "assigned_to_me",
+    "counts",
+    "due_today",
+    "generated_at",
+    "inbox",
+    "overdue",
+    "partial",
+    "recently_done",
+    "snoozed_waking_today",
+    "sources",
+    "stale"
+   ]
+  },
+  "GET /api/v1/queries/assignees": {
+   "params": [],
+   "body": [],
+   "response": [
+    "assignees"
+   ]
+  },
+  "GET /api/v1/queries/find-items": {
+   "params": [
+    "query:archived_only",
+    "query:assigned_to_me",
+    "query:compact",
+    "query:created_after",
+    "query:cursor",
+    "query:done",
+    "query:done_after",
+    "query:due_after",
+    "query:due_before",
+    "query:external_id",
+    "query:has_due",
+    "query:ids",
+    "query:include_archived",
+    "query:include_snoozed",
+    "query:is_task",
+    "query:limit",
+    "query:no_project",
+    "query:offset",
+    "query:order",
+    "query:order_by",
+    "query:pinned",
+    "query:project_id",
+    "query:ready_only",
+    "query:remote",
+    "query:source",
+    "query:tag_ids",
+    "query:tags",
+    "query:text",
+    "query:updated_before",
+    "query:with_status",
+    "query:with_total"
+   ],
+   "body": [],
+   "response": [
+    "did_you_mean",
+    "did_you_mean_count",
+    "items",
+    "next_cursor",
+    "next_offset",
+    "remote_hits",
+    "remote_status",
+    "searched_sources",
+    "statuses",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/queries/recent-activity": {
+   "params": [
+    "query:limit",
+    "query:offset"
+   ],
+   "body": [],
+   "response": [
+    "events",
+    "next_offset",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/queries/review": {
+   "params": [
+    "query:compact",
+    "query:limit",
+    "query:since*"
+   ],
+   "body": [],
+   "response": [
+    "completed",
+    "created",
+    "stale",
+    "still_open",
+    "totals",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/queries/stats": {
+   "params": [
+    "query:days",
+    "query:source"
+   ],
+   "body": [],
+   "response": [
+    "by_project",
+    "by_source",
+    "created_per_day",
+    "done_per_day",
+    "done_unreviewed",
+    "total"
+   ]
+  },
+  "GET /api/v1/queries/summarize": {
+   "params": [
+    "query:group_by*",
+    "query:is_task",
+    "query:source"
+   ],
+   "body": [],
+   "response": [
+    "group_by",
+    "rows"
+   ]
+  },
+  "GET /api/v1/queries/today": {
+   "params": [],
+   "body": [],
+   "response": [
+    "due_today",
+    "overdue",
+    "planned_today",
+    "recently_done",
+    "snoozed_waking_today",
+    "totals",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/record-history/failures": {
+   "params": [
+    "query:limit",
+    "query:offset",
+    "query:project_id*",
+    "query:type_name"
+   ],
+   "body": [],
+   "response": [
+    "entries",
+    "next_offset",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/record-history/versions": {
+   "params": [
+    "query:project_id*",
+    "query:type_name*"
+   ],
+   "body": [],
+   "response": [
+    "versions"
+   ]
+  },
+  "GET /api/v1/record-history/violations": {
+   "params": [
+    "query:limit",
+    "query:offset",
+    "query:path",
+    "query:project_id*",
+    "query:rule",
+    "query:type_name*"
+   ],
+   "body": [],
+   "response": [
+    "next_offset",
+    "rows",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/record-search": {
+   "params": [
+    "query:limit",
+    "query:q"
+   ],
+   "body": [],
+   "response": [
+    "rows",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/record-types": {
+   "params": [
+    "query:project_id*",
+    "query:type_name"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/record-types/overview": {
+   "params": [],
+   "body": [],
+   "response": [
+    "projects"
+   ]
+  },
+  "GET /api/v1/records/{record_id}": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": [
+    "id",
+    "links",
+    "project",
+    "record",
+    "referenced_by",
+    "references",
+    "title",
+    "type",
+    "violations"
+   ]
+  },
+  "GET /api/v1/saved-views": {
+   "params": [],
+   "body": [],
+   "response": [
+    "views"
+   ]
+  },
+  "GET /api/v1/settings/api-keys": {
+   "params": [],
+   "body": [],
+   "response": [
+    "keys"
+   ]
+  },
+  "GET /api/v1/settings/connect-ai": {
+   "params": [],
+   "body": [],
+   "response": [
+    "clients"
+   ]
+  },
+  "GET /api/v1/settings/master-key": {
+   "params": [],
+   "body": [],
+   "response": [
+    "path",
+    "source"
+   ]
+  },
+  "GET /api/v1/settings/mcp": {
+   "params": [],
+   "body": [],
+   "response": [
+    "core_tools",
+    "http_config",
+    "stdio_config",
+    "toolset"
+   ]
+  },
+  "GET /api/v1/settings/me": {
+   "params": [],
+   "body": [],
+   "response": [
+    "name"
+   ]
+  },
+  "GET /api/v1/settings/security": {
+   "params": [],
+   "body": [],
+   "response": [
+    "allowed_ips",
+    "allowed_origins",
+    "require_master_key_for_dashboard",
+    "trust_proxy_headers"
+   ]
+  },
+  "GET /api/v1/settings/sign-in-password": {
+   "params": [],
+   "body": [],
+   "response": [
+    "set"
+   ]
+  },
+  "GET /api/v1/settings/sources": {
+   "params": [],
+   "body": [],
+   "response": [
+    "locked",
+    "sources"
+   ]
+  },
+  "GET /api/v1/sources": {
+   "params": [
+    "query:detail",
+    "query:name"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/sources/azure/attachment/{attachment_id}": {
+   "params": [
+    "path:attachment_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/sources/sync-rules": {
+   "params": [],
+   "body": [],
+   "response": [
+    "archive_retention_days",
+    "background_sync",
+    "env_var",
+    "interval_secs"
+   ]
+  },
+  "GET /api/v1/sources/{name}/attachment/{attachment_id}": {
+   "params": [
+    "path:attachment_id*",
+    "path:name*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/sources/{name}/sync-status": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [],
+   "response": [
+    "error",
+    "items_total",
+    "last_sync_at",
+    "name",
+    "next_retry_after",
+    "ratelimit_remaining",
+    "ratelimit_resets_at",
+    "warnings"
+   ]
+  },
+  "GET /api/v1/tags": {
+   "params": [
+    "query:offset"
+   ],
+   "body": [],
+   "response": [
+    "next_offset",
+    "tags",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/tasks/by-project": {
+   "params": [],
+   "body": [],
+   "response": [
+    "open_tasks",
+    "projects"
+   ]
+  },
+  "GET /api/v1/tasks/statuses": {
+   "params": [
+    "query:ids"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/tasks/view": {
+   "params": [
+    "query:assignee",
+    "query:include_done",
+    "query:limit",
+    "query:offset",
+    "query:q"
+   ],
+   "body": [],
+   "response": [
+    "counts",
+    "done_total",
+    "next_offset",
+    "now",
+    "tab_counts",
+    "tasks",
+    "total",
+    "truncated"
+   ]
+  },
+  "GET /api/v1/today/close": {
+   "params": [],
+   "body": [],
+   "response": [
+    "date",
+    "done",
+    "slipped",
+    "tomorrow"
+   ]
+  },
+  "GET /api/v1/today/view": {
+   "params": [],
+   "body": [],
+   "response": [
+    "act_now",
+    "back_from_snooze",
+    "by_project",
+    "created_per_day",
+    "date",
+    "done_per_day",
+    "holding_up",
+    "overdue_hidden",
+    "overdue_total",
+    "pinned_notes",
+    "planned",
+    "planned_evening",
+    "recent",
+    "rest_of_week",
+    "week"
+   ]
+  },
+  "GET /api/v1/tree": {
+   "params": [
+    "query:attention",
+    "query:limit",
+    "query:loose",
+    "query:offset",
+    "query:parent_id"
+   ],
+   "body": [],
+   "response": [
+    "loose",
+    "loose_total",
+    "next_offset",
+    "nodes",
+    "parent_id",
+    "total"
+   ]
+  },
+  "GET /archive": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /console": {
+   "params": [
+    "query:q"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /dashboard": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /health": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /healthz": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /inbox": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /insights": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /item/{item_id}": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /map": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /metrics": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /notes": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /project/{project_id}": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /projects": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /projects/{project_id}": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /readyz": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /record/{record_id}": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /records": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /records/{project_id}/{type_name}": {
+   "params": [
+    "path:project_id*",
+    "path:type_name*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /records/{project_id}/{type_name}/schema": {
+   "params": [
+    "path:project_id*",
+    "path:type_name*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /review": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /search": {
+   "params": [
+    "query:q"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /settings": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /settings/connect": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /settings/login": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /settings/security": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /settings/security/api-keys": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /settings/security/master-key": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /setup": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /source/{name}": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /sources": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /tag/{name}": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "GET /tags": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /tasks": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /today": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /tree": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /upcoming": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /welcome": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "PATCH /api/v1/items/{item_id}": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [
+    "add_labels",
+    "add_tags",
+    "archived",
+    "assignee",
+    "body",
+    "clear_due",
+    "clear_project",
+    "done",
+    "due",
+    "expected_updated_at",
+    "force",
+    "is_task",
+    "parent_id",
+    "pinned",
+    "plan",
+    "plan_evening",
+    "priority",
+    "project_id",
+    "remove_labels",
+    "remove_tags",
+    "repeat",
+    "snoozed_until",
+    "status",
+    "title"
+   ],
+   "response": [
+    "archived",
+    "assignee",
+    "body",
+    "body_truncated",
+    "created_at",
+    "done",
+    "done_at",
+    "due_at",
+    "id",
+    "is_task",
+    "parent_id",
+    "pinned",
+    "pinned_at",
+    "project_id",
+    "snippet",
+    "snoozed_until",
+    "source",
+    "tag_ids",
+    "tag_names",
+    "title",
+    "updated_at",
+    "warnings"
+   ]
+  },
+  "POST /api/v1/agents/ack": {
+   "params": [],
+   "body": [
+    "message_id*"
+   ],
+   "response": [
+    "acked_at",
+    "body",
+    "created_at",
+    "from_prefix",
+    "id",
+    "reply_to",
+    "to_prefix"
+   ]
+  },
+  "POST /api/v1/agents/broadcast": {
+   "params": [],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "sent_to",
+    "skipped"
+   ]
+  },
+  "POST /api/v1/agents/drain": {
+   "params": [],
+   "body": [
+    "max_messages"
+   ],
+   "response": [
+    "messages",
+    "truncated"
+   ]
+  },
+  "POST /api/v1/agents/recv": {
+   "params": [],
+   "body": [
+    "after_message_id",
+    "from_prefix",
+    "wait_secs"
+   ],
+   "response": [
+    "messages",
+    "next_cursor"
+   ]
+  },
+  "POST /api/v1/agents/register": {
+   "params": [],
+   "body": [
+    "display_name*"
+   ],
+   "response": [
+    "display_name",
+    "last_seen_at",
+    "peers",
+    "prefix",
+    "registered_at",
+    "welcome"
+   ]
+  },
+  "POST /api/v1/agents/rules": {
+   "params": [],
+   "body": [
+    "enabled*",
+    "rule*"
+   ],
+   "response": [
+    "rules"
+   ]
+  },
+  "POST /api/v1/agents/send": {
+   "params": [],
+   "body": [
+    "body*",
+    "reply_to",
+    "to_prefix*"
+   ],
+   "response": [
+    "acked_at",
+    "body",
+    "created_at",
+    "from_prefix",
+    "id",
+    "reply_to",
+    "to_prefix"
+   ]
+  },
+  "POST /api/v1/bulk/apply": {
+   "params": [],
+   "body": [
+    "archived_only",
+    "assigned_to_me",
+    "created_after",
+    "done",
+    "done_after",
+    "due_after",
+    "due_before",
+    "has_due",
+    "include_archived",
+    "include_snoozed",
+    "is_task",
+    "limit",
+    "no_project",
+    "offset",
+    "order",
+    "order_by",
+    "pinned",
+    "project_id",
+    "ready_only",
+    "source",
+    "tag_ids",
+    "tags",
+    "updated_before"
+   ],
+   "response": [
+    "applied",
+    "applied_ids",
+    "duration_ms",
+    "matched",
+    "skipped",
+    "skipped_items"
+   ]
+  },
+  "POST /api/v1/dependencies/manage": {
+   "params": [],
+   "body": [
+    "action*",
+    "blocked_id*",
+    "blocker_id*",
+    "expected_updated_at"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/inbox/changes/accept-all": {
+   "params": [],
+   "body": [],
+   "response": [
+    "accepted"
+   ]
+  },
+  "POST /api/v1/inbox/changes/{change_id}/accept": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/inbox/changes/{change_id}/revert": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/items": {
+   "params": [],
+   "body": [
+    "body",
+    "due",
+    "idempotency_key",
+    "is_task",
+    "priority",
+    "project_id",
+    "tags",
+    "title"
+   ],
+   "response": [
+    "archived",
+    "assignee",
+    "body",
+    "body_truncated",
+    "created_at",
+    "done",
+    "done_at",
+    "due_at",
+    "id",
+    "is_task",
+    "parent_id",
+    "pinned",
+    "pinned_at",
+    "project_id",
+    "snippet",
+    "snoozed_until",
+    "source",
+    "tag_ids",
+    "tag_names",
+    "title",
+    "updated_at",
+    "warnings"
+   ]
+  },
+  "POST /api/v1/items/authors": {
+   "params": [],
+   "body": [
+    "ids*"
+   ],
+   "response": [
+    "authors"
+   ]
+  },
+  "POST /api/v1/items/{item_id}/attachments": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [
+    "content_base64*",
+    "file_name*"
+   ],
+   "response": [
+    "added_by",
+    "created_at",
+    "file_name",
+    "id",
+    "inline",
+    "item_id",
+    "mime_type",
+    "size_bytes",
+    "source",
+    "upstream_url",
+    "url"
+   ]
+  },
+  "POST /api/v1/items/{item_id}/body/task": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [
+    "checked*",
+    "expected_updated_at",
+    "line*"
+   ],
+   "response": [
+    "archived",
+    "assignee",
+    "body",
+    "body_truncated",
+    "created_at",
+    "done",
+    "done_at",
+    "due_at",
+    "id",
+    "is_task",
+    "parent_id",
+    "pinned",
+    "pinned_at",
+    "project_id",
+    "snippet",
+    "snoozed_until",
+    "source",
+    "tag_ids",
+    "tag_names",
+    "title",
+    "updated_at",
+    "warnings"
+   ]
+  },
+  "POST /api/v1/items/{item_id}/comments": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [
+    "body*",
+    "expected_updated_at",
+    "idempotency_key"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/items/{item_id}/duplicate": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [
+    "title_suffix"
+   ],
+   "response": [
+    "archived",
+    "assignee",
+    "body",
+    "body_truncated",
+    "created_at",
+    "done",
+    "done_at",
+    "due_at",
+    "id",
+    "is_task",
+    "parent_id",
+    "pinned",
+    "pinned_at",
+    "project_id",
+    "snippet",
+    "snoozed_until",
+    "source",
+    "tag_ids",
+    "tag_names",
+    "title",
+    "updated_at",
+    "warnings"
+   ]
+  },
+  "POST /api/v1/links/manage": {
+   "params": [],
+   "body": [
+    "action*",
+    "from_item_id*",
+    "link_type",
+    "to_item_id*"
+   ],
+   "response": []
+  },
+  "POST /api/v1/projects/manage": {
+   "params": [],
+   "body": [
+    "action*",
+    "clear_parent",
+    "idempotency_key",
+    "name",
+    "parent_id",
+    "project_id",
+    "target"
+   ],
+   "response": []
+  },
+  "POST /api/v1/projects/unarchive": {
+   "params": [],
+   "body": [
+    "project_id*"
+   ],
+   "response": [
+    "archived",
+    "created_at",
+    "id",
+    "moved_to_root",
+    "name",
+    "parent_id",
+    "updated_at"
+   ]
+  },
+  "POST /api/v1/projects/{project_id}/updates": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [
+    "body*",
+    "health"
+   ],
+   "response": [
+    "author",
+    "body",
+    "created_at",
+    "health",
+    "id",
+    "project_id"
+   ]
+  },
+  "POST /api/v1/queries/import-remote": {
+   "params": [],
+   "body": [
+    "external_id*",
+    "source*"
+   ],
+   "response": [
+    "archived",
+    "assignee",
+    "body",
+    "body_truncated",
+    "created_at",
+    "done",
+    "done_at",
+    "due_at",
+    "id",
+    "is_task",
+    "parent_id",
+    "pinned",
+    "pinned_at",
+    "project_id",
+    "snippet",
+    "snoozed_until",
+    "source",
+    "tag_ids",
+    "tag_names",
+    "title",
+    "updated_at",
+    "warnings"
+   ]
+  },
+  "POST /api/v1/record-types/manage": {
+   "params": [],
+   "body": [
+    "action*",
+    "confirm_breaking",
+    "definition",
+    "mode",
+    "project_id",
+    "type_id"
+   ],
+   "response": []
+  },
+  "POST /api/v1/records": {
+   "params": [],
+   "body": [
+    "project_id*",
+    "record_id",
+    "type_name*",
+    "upsert",
+    "values*"
+   ],
+   "response": [
+    "created",
+    "record",
+    "violations"
+   ]
+  },
+  "POST /api/v1/records/find": {
+   "params": [],
+   "body": [
+    "cursor",
+    "descending",
+    "fields",
+    "filters",
+    "include",
+    "include_archived",
+    "limit",
+    "project_id*",
+    "q",
+    "record_id",
+    "sort",
+    "type_name*"
+   ],
+   "response": [
+    "error",
+    "next_cursor",
+    "rows",
+    "total",
+    "truncated"
+   ]
+  },
+  "POST /api/v1/records/manage": {
+   "params": [],
+   "body": [
+    "action*",
+    "record_id*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/records/{record_id}/links": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [
+    "action",
+    "item_id*",
+    "link_type"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/saved-views": {
+   "params": [],
+   "body": [
+    "name*",
+    "state*"
+   ],
+   "response": [
+    "id",
+    "name",
+    "state"
+   ]
+  },
+  "POST /api/v1/settings/api-keys": {
+   "params": [],
+   "body": [
+    "expires_days",
+    "kind",
+    "label*",
+    "scope"
+   ],
+   "response": [
+    "kind",
+    "label",
+    "prefix",
+    "token"
+   ]
+  },
+  "POST /api/v1/settings/connect-ai": {
+   "params": [],
+   "body": [
+    "client*"
+   ],
+   "response": [
+    "client",
+    "format",
+    "key_prefix",
+    "note",
+    "text",
+    "title",
+    "where"
+   ]
+  },
+  "POST /api/v1/settings/connect-phone": {
+   "params": [],
+   "body": [],
+   "response": [
+    "address",
+    "key_prefix",
+    "link",
+    "note",
+    "other_addresses",
+    "qr_svg",
+    "reachable"
+   ]
+  },
+  "POST /api/v1/settings/master-key": {
+   "params": [],
+   "body": [
+    "confirm*",
+    "current*",
+    "new_key*"
+   ],
+   "response": [
+    "ok",
+    "relogin"
+   ]
+  },
+  "POST /api/v1/settings/sources/{name}": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [
+    "clear",
+    "values*"
+   ],
+   "response": [
+    "cleared",
+    "env_overrides",
+    "latency_ms",
+    "ok",
+    "warnings"
+   ]
+  },
+  "POST /api/v1/sources/sync": {
+   "params": [],
+   "body": [
+    "source",
+    "wait"
+   ],
+   "response": [
+    "results"
+   ]
+  },
+  "POST /api/v1/sources/{name}/sync": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [],
+   "response": [
+    "duration_ms",
+    "error",
+    "items_deleted",
+    "items_upserted",
+    "ok",
+    "outcome"
+   ]
+  },
+  "POST /api/v1/tags/manage": {
+   "params": [],
+   "body": [
+    "action*",
+    "name*",
+    "new_name"
+   ],
+   "response": [
+    "action",
+    "changed",
+    "name",
+    "new_name"
+   ]
+  },
+  "POST /settings/login": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "POST /settings/logout": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "POST /settings/{source}": {
+   "params": [
+    "path:source*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "POST /setup": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "POST /webhooks/{source}": {
+   "params": [
+    "path:source*"
+   ],
+   "body": [],
+   "response": [
+    "detail",
+    "ok"
+   ]
+  },
+  "PUT /api/v1/settings/me": {
+   "params": [],
+   "body": [
+    "name*"
+   ],
+   "response": [
+    "name"
+   ]
+  },
+  "PUT /api/v1/settings/security": {
+   "params": [],
+   "body": [
+    "allowed_ips*",
+    "allowed_origins*",
+    "require_master_key_for_dashboard*",
+    "trust_proxy_headers*"
+   ],
+   "response": [
+    "allowed_ips",
+    "allowed_origins",
+    "require_master_key_for_dashboard",
+    "trust_proxy_headers"
+   ]
+  },
+  "PUT /api/v1/settings/sign-in-password": {
+   "params": [],
+   "body": [
+    "confirm*",
+    "current",
+    "new_password*"
+   ],
+   "response": [
+    "ok",
+    "relogin"
+   ]
+  }
+ },
+ "mcp_tools": [
+  "add_comment",
+  "add_item",
+  "agent_ack",
+  "agent_broadcast",
+  "agent_context",
+  "agent_drain_inbox",
+  "agent_list_agents",
+  "agent_list_messages",
+  "agent_recv",
+  "agent_register",
+  "agent_send",
+  "agent_whoami",
+  "bulk_apply",
+  "duplicate",
+  "find_items",
+  "find_records",
+  "get_comments",
+  "get_item",
+  "get_item_relationships",
+  "get_project",
+  "health",
+  "import_remote",
+  "item_history",
+  "link_record",
+  "list_links",
+  "list_projects",
+  "list_tags",
+  "manage_dependency",
+  "manage_link",
+  "manage_project",
+  "manage_tag",
+  "recent_activity",
+  "record_types",
+  "review",
+  "sources",
+  "stats",
+  "summarize",
+  "sync",
+  "today",
+  "update_item",
+  "write_record"
+ ]
+}
