@@ -313,12 +313,21 @@ class Settings(BaseSettings):
     azure_ratelimit_floor: int = 50
     todoist_ratelimit_floor: int = 50
 
+    def stale_secs(self, source: str) -> int:
+        """Staleness budget: the provider's SyncPolicy, or ``<family>_stale_secs`` when set."""
+        policy = lookup.get(source).sync.stale_secs
+        return self._set_or(f"{lookup.family(source)}_stale_secs", policy)
+
     def ratelimit_floor(self, source: str) -> int:
-        """Requests to keep in reserve for ``source``; 0 for a source that reports no limit."""
-        value = type(self).model_fields.get(f"{source}_ratelimit_floor") and getattr(
-            self, f"{source}_ratelimit_floor"
-        )
-        return int(value or 0)
+        """Requests to keep in reserve: the provider's SyncPolicy, or ``<name>_ratelimit_floor``."""
+        policy = lookup.get(source).sync.ratelimit_floor
+        return self._set_or(f"{source}_ratelimit_floor", policy)
+
+    def _set_or(self, field_name: str, policy: int) -> int:
+        # Only a value from some settings source overrides; field defaults are not a choice.
+        if field_name in self.model_fields_set:
+            return int(getattr(self, field_name))
+        return policy
 
     def provider(self, name: str) -> ProviderSettings:
         """A read-only view of a remote provider's settings; the flat fields stay the storage."""
@@ -335,7 +344,7 @@ class Settings(BaseSettings):
         return ProviderSettings(
             name=name,
             request_timeout=float(getattr(self, f"{family}_request_timeout")),
-            stale_secs=int(getattr(self, f"{family}_stale_secs")),
+            stale_secs=self.stale_secs(name),
             ratelimit_floor=self.ratelimit_floor(name),
             cache_path=Path(getattr(self, f"{family}_cache_path")),
             credentials=MappingProxyType(credentials),

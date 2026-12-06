@@ -19,7 +19,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import NotConfiguredError
+from notesmcp.core.errors import ConfigError, NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.api.backends import HANDLERS
 
@@ -130,7 +130,7 @@ async def svc_without_remote_sources(tmp_path) -> AsyncIterator[AggregatorServic
         await cache.close()
 
 
-@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
+@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion"])
 async def test_sync_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
@@ -142,6 +142,12 @@ async def test_sync_routes_through_aggregator(
     assert result["items_deleted"] == 1
     assert result["duration_ms"] == 42
     assert svc_all_sources._sources[name].sync_calls == 1  # type: ignore[attr-defined]
+
+
+async def test_a_source_named_blob_is_not_a_provider(svc_all_sources: AggregatorService) -> None:
+    # Bootstrap splits a legacy "blob" into dropbox/s3/gdrive, so only a fake can carry the name.
+    with pytest.raises(ConfigError, match="unknown provider 'blob'"):
+        await _SYNC_OPS["blob"](svc_all_sources)
 
 
 @pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])

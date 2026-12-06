@@ -38,13 +38,13 @@ async def service_for(tmp_path: Path) -> AsyncIterator[ServiceFor]:
 
 
 async def test_a_failed_source_is_still_failing_after_a_restart(service_for: ServiceFor) -> None:
-    first = service_for(_Source("boom", explode=True))
-    assert (await first.sync_source("boom")).outcome == "failed"
+    first = service_for(_Source("github", explode=True))
+    assert (await first.sync_source("github")).outcome == "failed"
 
-    restarted = service_for(_Source("boom", explode=True))
+    restarted = service_for(_Source("github", explode=True))
     await restarted.restore_sync_states()
 
-    status = await restarted.source_status("boom")
+    status = await restarted.source_status("github")
     assert status.last_error is not None and "KeyError" in status.last_error
     (card,) = await restarted.list_sources()
     assert card.health == "red"
@@ -53,29 +53,29 @@ async def test_a_failed_source_is_still_failing_after_a_restart(service_for: Ser
 async def test_a_good_sync_time_survives_a_restart_without_an_error(
     service_for: ServiceFor,
 ) -> None:
-    source = _Source("fine", explode=False)
-    assert (await service_for(source).sync_source("fine")).outcome == "ok"
+    source = _Source("notion", explode=False)
+    assert (await service_for(source).sync_source("notion")).outcome == "ok"
     synced_at = (await source.sync_status()).last_sync_at
 
-    restarted = service_for(_Source("fine", explode=False))
+    restarted = service_for(_Source("notion", explode=False))
     await restarted.restore_sync_states()
 
-    status = await restarted.source_status("fine")
+    status = await restarted.source_status("notion")
     assert status.last_sync_at == synced_at
     assert status.last_error is None
 
 
 async def test_a_later_good_sync_clears_the_stored_error(service_for: ServiceFor) -> None:
-    source = _Source("flaky", explode=True)
+    source = _Source("azure", explode=True)
     svc = service_for(source)
-    await svc.sync_source("flaky")
+    await svc.sync_source("azure")
     source._explode = False
     source._last_error = None
-    assert (await svc.sync_source("flaky")).outcome == "ok"
+    assert (await svc.sync_source("azure")).outcome == "ok"
 
-    restarted = service_for(_Source("flaky", explode=False))
+    restarted = service_for(_Source("azure", explode=False))
     await restarted.restore_sync_states()
-    assert (await restarted.source_status("flaky")).last_error is None
+    assert (await restarted.source_status("azure")).last_error is None
 
 
 async def test_a_never_synced_source_restores_nothing(service_for: ServiceFor) -> None:

@@ -34,10 +34,6 @@ logger = logging.getLogger(__name__)
 # from queuing redundant syncs behind the per-source lock.
 ON_ACCESS_KICK_THROTTLE_SECS = 10
 
-# Remote sources without their own `<source>_stale_secs` setting.
-DEFAULT_STALE_SECS = 900
-_STALE_SETTING_ALIASES = {"dropbox": "blob", "s3": "blob", "gdrive": "blob"}
-
 
 class SyncCollaborator:
     """Owns sync scheduling, per-source locking, staleness kicks, webhook dispatch."""
@@ -136,15 +132,14 @@ class SyncCollaborator:
             logger.info("rebuilt_source", extra={"source": name})
 
     def stale_secs_for(self, name: str) -> int:
-        """Staleness budget: `<source>_stale_secs`, the shared blob setting, or a default.
+        """Staleness budget from the provider's SyncPolicy or its set flat field.
 
-        Local storage never goes stale; an explicit 0 setting turns background sync off.
+        Local storage never goes stale; an explicit 0 setting turns background sync off; an
+        unregistered name is a ``ConfigError``.
         """
         if is_local(name):
             return 0
-        setting = f"{_STALE_SETTING_ALIASES.get(name, name)}_stale_secs"
-        value = getattr(self._settings, setting, None)
-        return DEFAULT_STALE_SECS if value is None else int(value)
+        return self._settings.stale_secs(name)
 
     def is_stale_at(self, name: str, status: SourceStatus, *, now: datetime) -> bool:
         """True if `status.last_sync_at` is older than the source's stale budget.
