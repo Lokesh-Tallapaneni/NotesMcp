@@ -521,6 +521,18 @@ async def drain_inbox(
     ]
 
 
+async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
+    """Whether any message addressed to ``prefix`` is still unacked."""
+    async with (
+        cache.connect() as conn,
+        conn.execute(
+            "SELECT 1 FROM agent_messages WHERE to_prefix=? AND acked_at IS NULL LIMIT 1",
+            (prefix,),
+        ) as cur,
+    ):
+        return (await cur.fetchone()) is not None
+
+
 async def list_agents(cache: UnifiedCache) -> list[Agent]:
     """Every registered agent whose key still works, most-recently-seen first."""
     async with (
@@ -633,6 +645,7 @@ __all__ = [
     "Message",
     "ack",
     "drain_inbox",
+    "has_unacked",
     "list_agents",
     "list_messages",
     "recent_messages",

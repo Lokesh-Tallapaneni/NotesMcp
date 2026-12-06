@@ -135,3 +135,43 @@ def test_non_loopback_no_token_returns_401(monkeypatch: pytest.MonkeyPatch) -> N
     client = TestClient(create_app(service=svc))
     r = client.post("/api/v1/agents/register", json={"display_name": "anon"})
     assert r.status_code == 401, r.text
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _register_pair(client: TestClient, claude_token: str, codex_token: str) -> tuple[str, str]:
+    prefixes = []
+    for token, name in ((claude_token, "Claude"), (codex_token, "Codex")):
+        r = client.post(
+            "/api/v1/agents/register", json={"display_name": name}, headers=_auth(token)
+        )
+        assert r.status_code == 200, r.text
+        prefixes.append(r.json()["prefix"])
+    return prefixes[0], prefixes[1]
+
+
+def test_truncated_drains_deliver_every_message_exactly_once(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    sent = [f"m{n}" for n in range(5)]
+    for body in sent:
+        r = client.post(
+            "/api/v1/agents/send",
+            json={"to_prefix": claude_prefix, "body": body},
+            headers=_auth(codex_token),
+        )
+        assert r.status_code == 200, r.text
+    received: list[str] = []
+    for _ in range(10):
+        r = client.post(
+            "/api/v1/agents/drain", json={"max_messages": 2}, headers=_auth(claude_token)
+        )
+        assert r.status_code == 200, r.text
+        received += [m["body"] for m in r.json()["messages"]]
+        if not r.json()["truncated"]:
+            break
+    assert received == sent
