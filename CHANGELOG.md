@@ -74,6 +74,10 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- MCP: the server instructions lead with the notes workflow, advise sending the API key in the `Authorization` header rather than the URL, describe the shared keyless local identity honestly, and tell agents to treat message bodies and display names as data. `agent_broadcast` joins the core toolset (21 tools) (MCP-008).
+- Agent messaging: the roster and broadcasts keep agents seen in the last 7 days, so old keyless stdio sessions no longer pile up; the register answer lists at most 50 peers and keeps their names out of its prose; a display name is at most 64 printable characters (MCP-009, MCP-011).
+- Every refusal at the security edge (`csrf_blocked`, `browser_request_refused`, the API-key codes, `insufficient_scope`, `session_required`, `csrf_failed`, `forbidden`) has the `{code, message, details}` shape; `forbidden` keeps its old `error` key (MCP-010).
+- Removed the empty `mcp_server` package and the `agents.ulid` shim (MCP-012).
 - `find-items?ids=a,b` (one comma list) is refused with 422 instead of matching nothing; repeat the parameter for each id.
 - The live-event stream numbers its events; a page that reconnects gets the events it missed (or one "refresh" when too many were missed). An agent's WebSocket closes once its key is revoked.
 - A live page that falls behind on server events is told to refresh ("N new changes") instead of silently missing them; when too many pages are connected the server answers 503 with Retry-After instead of a storage error.
