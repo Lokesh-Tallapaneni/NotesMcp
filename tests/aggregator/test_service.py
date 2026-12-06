@@ -12,9 +12,10 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     """Test double matching the SourceProvider Protocol."""
 
     identity = ""

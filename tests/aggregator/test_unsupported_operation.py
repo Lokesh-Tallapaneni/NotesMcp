@@ -19,10 +19,11 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.base import BaseSource
 from notesmcp.sources.blob import BlobSource
 
 
-class _NoopLocal:
+class _NoopLocal(BaseSource):
     name = "local"
     is_remote = False
 

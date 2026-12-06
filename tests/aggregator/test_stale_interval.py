@@ -15,11 +15,12 @@ from notesmcp.config import Settings
 from notesmcp.core.models import is_local
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources._registry import all_sources
+from notesmcp.sources.base import BaseSource
 
 _REMOTE = [e.name for e in all_sources() if not is_local(e.name)]
 
 
-class _StaleSource:
+class _StaleSource(BaseSource):
     is_remote = True
     identity = ""
 

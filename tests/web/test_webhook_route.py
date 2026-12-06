@@ -25,6 +25,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 from notesmcp.web.app import create_app
 
 _FAKE_SCHEMA = CredentialSchema(
@@ -43,7 +44,7 @@ _FAKE_SCHEMA = CredentialSchema(
 
 
 @dataclass
-class _FakeSource:
+class _FakeSource(BaseSource):
     """Test double exposing the webhook surface and a no-op sync."""
 
     name: str = "github"

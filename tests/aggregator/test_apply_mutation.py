@@ -21,9 +21,10 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 
 
-class _NoopLocal:
+class _NoopLocal(BaseSource):
     name = "local"
     is_remote = False
 

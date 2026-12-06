@@ -10,9 +10,10 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 
 
-class _FakeSource:
+class _FakeSource(BaseSource):
     def __init__(
         self,
         name: str,

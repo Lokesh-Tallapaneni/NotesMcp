@@ -21,10 +21,11 @@ from notesmcp.core.errors import NotConfiguredError, ReadOnlyError
 from notesmcp.core.ids import as_item_id
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 
 
-class _WritableSource:
+class _WritableSource(BaseSource):
     name: str
     is_remote: bool = True
     identity = ""
@@ -70,7 +71,7 @@ class _ReadOnlyRemoteSource(_WritableSource):
         raise NotImplementedError
 
 
-class _LocalSource:
+class _LocalSource(BaseSource):
     name = "local"
     is_remote = False
     identity = ""

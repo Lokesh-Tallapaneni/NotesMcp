@@ -10,9 +10,10 @@ import pytest
 from notesmcp.aggregator.provider import SourceStatus, SyncResult
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.core.errors import RateLimitFloorReached
+from notesmcp.sources.base import BaseSource
 
 
-class _Source:
+class _Source(BaseSource):
     is_remote = True
     name = "github"
 

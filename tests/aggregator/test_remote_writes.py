@@ -21,9 +21,10 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, NotConfiguredError, ReadOnlyError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.base import BaseSource
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     """Test double matching the read surface of SourceProvider."""
 
     name: str
