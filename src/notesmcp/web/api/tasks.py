@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from veloce import APIRouter
 
-from veloce import APIRouter, Depends
-
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services import tasks as tasks_service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     TasksByProjectResponse,
     TaskStatusesResponse,
@@ -21,11 +18,9 @@ ui_router = APIRouter(prefix="/tasks", tags=["tasks"])
 routers = (router,)
 ui_routers = (ui_router,)
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("/statuses")
-async def api_task_statuses(agg: _Agg, ids: str = "") -> TaskStatusesResponse:
+async def api_task_statuses(agg: Agg, ids: str = "") -> TaskStatusesResponse:
     """Status per task id (``ids`` is a comma-separated list), for rows that show a status icon."""
     wanted = [i for i in (part.strip() for part in ids.split(",")) if i]
     found = await tasks_service.task_statuses(agg, wanted)
@@ -33,14 +28,14 @@ async def api_task_statuses(agg: _Agg, ids: str = "") -> TaskStatusesResponse:
 
 
 @router.get("/by-project")
-async def api_tasks_by_project(agg: _Agg) -> TasksByProjectResponse:
+async def api_tasks_by_project(agg: Agg) -> TasksByProjectResponse:
     """Open, overdue, waiting and dated task counts and the next due task, per project."""
     return TasksByProjectResponse(**await tasks_service.tasks_by_project(agg))
 
 
 @ui_router.get("/view")
 async def api_tasks_view(
-    agg: _Agg,
+    agg: Agg,
     include_done: bool = False,
     limit: int = tasks_service.TASKS_PAGE_MAX,
     cursor: str | None = None,

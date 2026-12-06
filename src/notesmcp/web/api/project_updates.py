@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends, Request
+from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.security.scope import current_actor
 from notesmcp.services import project_updates as service
 from notesmcp.web.api._responses import (
@@ -14,17 +13,15 @@ from notesmcp.web.api._responses import (
     create_once,
     request_idempotency_key,
 )
-from notesmcp.web.deps import get_aggregator, needs_scope
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import ProjectUpdateResponse, ProjectUpdatesResponse
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("/{project_id}/updates")
 async def list_updates(
-    agg: _Agg, project_id: str, limit: int = 50, cursor: str | None = None
+    agg: Agg, project_id: str, limit: int = 50, cursor: str | None = None
 ) -> ProjectUpdatesResponse:
     """Status updates on a project, newest first."""
     page = await service.list_updates(agg, project_id, limit, cursor)
@@ -36,7 +33,7 @@ async def list_updates(
 @router.post("/{project_id}/updates", dependencies=[needs_scope("write")])
 async def post_update(
     request: Request,
-    agg: _Agg,
+    agg: Agg,
     project_id: str,
     body: Annotated[str, Body(embed=True)],
     health: Annotated[str | None, Body(None, embed=True)] = None,

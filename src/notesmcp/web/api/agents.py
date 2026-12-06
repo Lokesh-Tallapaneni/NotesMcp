@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends, Request
+from veloce import APIRouter, Body, Request
 
 from notesmcp.agents.messaging import ACTIVE_AGENT_WINDOW, MAX_LIST_LIMIT
 from notesmcp.agents.messaging import (
@@ -46,7 +46,6 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.messaging import (
     send as msg_send,
 )
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
@@ -64,7 +63,7 @@ from notesmcp.web.api._responses import (
     request_idempotency_key,
 )
 from notesmcp.web.deps import (
-    get_aggregator,
+    Agg,
     get_cache_and_wake,
     get_event_publisher,
     get_identity,
@@ -145,7 +144,7 @@ async def register_agent(
 )
 async def send_message(
     request: Request,
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     to_prefix: Annotated[str, Body(embed=True)],
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(embed=True)] = None,
@@ -219,7 +218,7 @@ async def get_current_agent(request: Request) -> AgentWhoamiResponse:
 )
 async def broadcast_message(
     request: Request,
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     body: Annotated[str, Body(embed=True)],
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentBroadcastResponse:
@@ -397,7 +396,7 @@ async def drain_messages(
 
 @router.get("/connected-keys")
 async def api_connected_keys(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     limit: int = 100,
     cursor: str | None = None,
 ) -> ConnectedKeysResponse:

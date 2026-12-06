@@ -4,15 +4,14 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.security.scope import require_scope
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     LinkedItemResponse,
     LinkResponse,
@@ -45,7 +44,7 @@ def _parse_link_type(raw: str | None) -> LinkType:
     ),
 )
 async def create_link(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
     link_type: Annotated[str | None, Body(None, embed=True)] = None,
@@ -67,7 +66,7 @@ async def create_link(
     status_code=204,
 )
 async def delete_link(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     from_item_id: str,
     to_item_id: str,
     link_type: str,
@@ -89,7 +88,7 @@ async def delete_link(
     ),
 )
 async def list_links(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     item_id: str,
     limit: int = 100,
     cursor: str | None = None,

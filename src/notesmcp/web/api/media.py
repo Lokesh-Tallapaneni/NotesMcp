@@ -4,20 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Depends, Query, Response
+from veloce import APIRouter, Query, Response
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError
 from notesmcp.services import remote_media
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 
 router = APIRouter(prefix="/media", tags=["media"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("")
-async def remote_image(agg: _Agg, url: Annotated[str, Query()]) -> Response:
+async def remote_image(agg: Agg, url: Annotated[str, Query()]) -> Response:
     """A PNG, JPEG, GIF or WebP from a public web address, fetched here and passed on."""
     if not agg.settings.remote_images:
         raise NotFoundError("images from other sites are turned off")

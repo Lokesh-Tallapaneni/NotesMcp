@@ -15,7 +15,6 @@ from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_names, require_text
 from notesmcp.services import pins, plans, priorities, recurrence
 from notesmcp.services._shared import require_item
-from notesmcp.services.types import WriteService
 
 
 def parse_expected(value: str | None) -> datetime | None:
@@ -30,7 +29,9 @@ def parse_expected(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def with_expected(svc: WriteService, value: str | None) -> tuple[WriteService, dict[str, Any]]:
+def with_expected(
+    svc: AggregatorService, value: str | None
+) -> tuple[AggregatorService, dict[str, Any]]:
     """The service to call and the ``expected_updated_at`` keyword for a guarded write."""
     expected = parse_expected(value)
     if expected is None:
@@ -45,7 +46,7 @@ def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
         raise ValidationError(field="due", reason=DATE_HELP) from exc
 
 
-def _parse_snooze(snoozed_until: str | None, svc: WriteService) -> datetime | None:
+def _parse_snooze(snoozed_until: str | None, svc: AggregatorService) -> datetime | None:
     """The time to snooze until, or None to wake the item; a time that is not ahead is refused."""
     if snoozed_until is None:
         return None
@@ -56,7 +57,7 @@ def _parse_snooze(snoozed_until: str | None, svc: WriteService) -> datetime | No
 
 
 async def _set_archived(
-    svc: WriteService, item_id: ItemId, archived: bool, expected_updated_at: str | None
+    svc: AggregatorService, item_id: ItemId, archived: bool, expected_updated_at: str | None
 ) -> None:
     if archived:
         target, checked = with_expected(svc, expected_updated_at)
@@ -66,7 +67,7 @@ async def _set_archived(
 
 
 async def _check_before_applying(
-    svc: WriteService,
+    svc: AggregatorService,
     item_id: ItemId,
     *,
     project_id: str | None,
@@ -82,7 +83,7 @@ async def _check_before_applying(
 
 
 async def _check_overlays(
-    svc: WriteService,
+    svc: AggregatorService,
     item_id: ItemId,
     *,
     pinned: bool | None,
@@ -125,7 +126,7 @@ def _provider_ops(
 
 
 async def _check_provider_fields(
-    svc: WriteService,
+    svc: AggregatorService,
     item_id: ItemId,
     *,
     assignee: str | None,
@@ -230,7 +231,7 @@ async def _write_provider_fields(
 
 
 async def update_item_fields(
-    svc: WriteService,
+    svc: AggregatorService,
     item_id: str,
     *,
     title: str | None,

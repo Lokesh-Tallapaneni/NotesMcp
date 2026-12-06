@@ -14,13 +14,13 @@ import logging
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from veloce import APIRouter, Body, Depends, Request, Response
+from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     ErrorResponse,
     HealthCheckResponse,
@@ -44,9 +44,6 @@ health_router = APIRouter(prefix="/health", tags=["sources"])
 routers = (router, health_router)
 
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
-
 # --- Browser / dashboard helpers -------------------------------------------
 
 
@@ -59,7 +56,7 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
         "instance_id (the same value means the same server)."
     ),
 )
-async def get_health(agg: _Agg) -> HealthResponse:
+async def get_health(agg: Agg) -> HealthResponse:
     """Database and per-source health."""
     report = asdict(await service.health_report(agg))
     return HealthResponse(
@@ -94,7 +91,7 @@ async def _attachment_response(agg: AggregatorService, name: str, attachment_id:
         502: {"model": ErrorResponse, "description": "upstream fetch failed"},
     },
 )
-async def source_attachment(agg: _Agg, name: str, attachment_id: str) -> Response:
+async def source_attachment(agg: Agg, name: str, attachment_id: str) -> Response:
     """Stream a remote item's attachment with the source's stored credentials."""
     return await _attachment_response(agg, name, attachment_id)
 
@@ -147,7 +144,7 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
         "failing, never_synced, not_configured)."
     ),
 )
-async def list_sources(agg: _Agg) -> SourcesListResponse:
+async def list_sources(agg: Agg) -> SourcesListResponse:
     """Every configured source as a card."""
     cards = await agg.list_sources()
     return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
@@ -161,7 +158,7 @@ async def list_sources(agg: _Agg) -> SourcesListResponse:
         "One source's snapshot: cache counts, last sync and state, without calling the provider."
     ),
 )
-async def get_source(agg: _Agg, name: str) -> SourceStatusResponse:
+async def get_source(agg: Agg, name: str) -> SourceStatusResponse:
     """One source's status from the cache."""
     service.require_known_source(agg, name)
     return serialize_source_status(await agg.source_status(name))
@@ -174,7 +171,7 @@ async def get_source(agg: _Agg, name: str) -> SourceStatusResponse:
     mcp_annotations={"openWorldHint": True},
     mcp_description="A live API ping of one source (needs an admin key).",
 )
-async def check_source_health(agg: _Agg, name: str) -> HealthCheckResponse:
+async def check_source_health(agg: Agg, name: str) -> HealthCheckResponse:
     """Ping the provider behind one source."""
     # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
     # dependency, so MCP callers are covered too).
@@ -202,7 +199,7 @@ async def check_source_health(agg: _Agg, name: str) -> HealthCheckResponse:
 )
 async def sync_sources(
     request: Request,
-    agg: _Agg,
+    agg: Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
     wait: Annotated[bool, Body(True, embed=True)] = True,
 ) -> SyncResultsMapResponse:
@@ -222,7 +219,7 @@ async def sync_sources(
 
 
 @router.get("/sync-rules")
-async def api_sync_rules(agg: _Agg) -> SyncRulesResponse:
+async def api_sync_rules(agg: Agg) -> SyncRulesResponse:
     """How syncing is configured (read-only; changed with NOTESMCP_* settings)."""
     settings = agg.settings
     return SyncRulesResponse(

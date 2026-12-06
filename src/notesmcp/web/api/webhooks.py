@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from veloce import APIRouter, JSONResponse, Request, Response
 
-from veloce import APIRouter, Depends, JSONResponse, Request, Response
-
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services import webhooks as service
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse, OkDetailResponse
 
 router = APIRouter(tags=["webhooks"])
@@ -32,7 +29,7 @@ root_routers = (router,)
 async def webhook_receiver(
     request: Request,
     source: str,
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
 ) -> Response:
     """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
     body = await request.body()

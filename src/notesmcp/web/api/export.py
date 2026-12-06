@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Annotated
 
-from veloce import APIRouter, Depends, StreamingResponse
+from veloce import APIRouter, StreamingResponse
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services import export as service
-from notesmcp.web.deps import get_aggregator, needs_scope
+from notesmcp.web.deps import Agg, needs_scope
 
 router = APIRouter(prefix="/export", tags=["data"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("", dependencies=[needs_scope("read")])
-async def export_everything(agg: _Agg) -> StreamingResponse:
+async def export_everything(agg: Agg) -> StreamingResponse:
     """The workspace as one JSON download (read scope), read at one point in time and streamed.
 
     Items, projects, tags, dependencies, links, pins, priorities, assignees, project updates,

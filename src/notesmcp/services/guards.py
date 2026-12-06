@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotConfiguredError, NotesMCPError
-from notesmcp.services.types import WriteService
 
 
 class UnknownSourceError(NotesMCPError):
@@ -15,7 +15,7 @@ class UnknownSourceError(NotesMCPError):
     status: ClassVar[int] = 404
 
 
-def require_source(svc: WriteService, name: str | None, *, enabled: bool = False) -> None:
+def require_source(svc: AggregatorService, name: str | None, *, enabled: bool = False) -> None:
     """Refuse a source filter that names no enabled source.
 
     A name no source type has is ``unknown_source``. A real source type that is not enabled

@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from veloce import APIRouter
 
-from veloce import APIRouter, Depends
-
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services import nav as nav_service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import NavAboutResponse, NavCountsResponse
 
 router = APIRouter(prefix="/nav", tags=["nav"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("/counts")
-async def api_nav_counts(agg: _Agg) -> NavCountsResponse:
+async def api_nav_counts(agg: Agg) -> NavCountsResponse:
     """Sidebar badges and the per-source status list."""
     return NavCountsResponse(**await nav_service.nav_counts(agg))
 

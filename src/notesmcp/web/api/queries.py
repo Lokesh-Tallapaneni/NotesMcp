@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
@@ -24,7 +23,7 @@ from notesmcp.services.pagination import (
     query_fingerprint,
     read_offset_cursor,
 )
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
@@ -59,7 +58,7 @@ router = APIRouter(prefix="/queries", tags=["queries"])
         "find_items with the same filter."
     ),
 )
-async def get_today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
+async def get_today(svc: Agg) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
     buckets = await svc.today()
     capped = cap_buckets(
@@ -87,7 +86,7 @@ async def get_today(svc: Annotated[WriteService, Depends(get_service)]) -> Today
     ),
 )
 async def get_review(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     since: str,
     limit: int = MAX_LIMIT,
     compact: bool = False,
@@ -118,7 +117,7 @@ async def get_review(
     ),
 )
 async def list_activity(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     limit: int = 10,
     cursor: str | None = None,
 ) -> RecentActivityResponse:
@@ -169,7 +168,7 @@ async def list_activity(
     ),
 )
 async def find_items(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str | None = None,
     tag_ids: list[str] | None = None,
     is_task: bool | None = None,
@@ -217,7 +216,7 @@ async def find_items(
     ),
 )
 async def summarize_items(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     group_by: list[str],
     source: str | None = None,
     is_task: bool | None = None,
@@ -230,7 +229,7 @@ async def summarize_items(
 
 @router.get("/assignees")
 async def assignees(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
 ) -> AssigneesResponse:
     """Names given to local items lately, newest first (suggestions for the assignee field)."""
     return AssigneesResponse(**await item_service.recent_assignees(agg))
@@ -246,7 +245,7 @@ async def assignees(
     ),
 )
 async def get_stats(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     source: str | None = None,
     days: int = 14,
 ) -> StatsResponse:
@@ -269,7 +268,7 @@ async def get_stats(
     ),
 )
 async def import_item(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     source: Annotated[str, Body(embed=True)],
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
@@ -293,7 +292,7 @@ async def import_item(
     ),
 )
 async def get_agent_context(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     limit: int | None = None,
     compact: bool = False,
 ) -> AgentContextResponse:

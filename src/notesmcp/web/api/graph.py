@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from veloce import APIRouter
 
-from veloce import APIRouter, Depends
-
-from notesmcp.aggregator import AggregatorService
 from notesmcp.services import graph as graph_service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     GraphViewResponse,
     MapClustersResponse,
@@ -18,12 +15,10 @@ from notesmcp.web.schemas import (
 
 router = APIRouter(prefix="/graph", tags=["graph"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("")
 async def api_graph_view(
-    agg: _Agg,
+    agg: Agg,
     limit: int = graph_service.GRAPH_PAGE_MAX,
     cursor: str | None = None,
 ) -> GraphViewResponse:
@@ -35,13 +30,13 @@ map_router = APIRouter(prefix="/map", tags=["graph"])
 
 
 @map_router.get("")
-async def api_map_view(agg: _Agg, project_id: str | None = None) -> MapViewResponse:
+async def api_map_view(agg: Agg, project_id: str | None = None) -> MapViewResponse:
     """The Map: items with dependencies, compact; ``project_id`` narrows it (``none``: loose)."""
     return MapViewResponse(**await graph_service.map_view(agg, project_id=project_id))
 
 
 @map_router.get("/clusters")
-async def api_map_clusters(agg: _Agg) -> MapClustersResponse:
+async def api_map_clusters(agg: Agg) -> MapClustersResponse:
     """One entry per project instead of nodes, for a graph too large to draw."""
     return MapClustersResponse(**await graph_service.map_clusters(agg))
 
@@ -51,7 +46,7 @@ tree_router = APIRouter(prefix="/tree", tags=["graph"])
 
 @tree_router.get("")
 async def api_tree_level(
-    agg: _Agg,
+    agg: Agg,
     parent_id: str | None = None,
     loose: bool = False,
     attention: bool = False,

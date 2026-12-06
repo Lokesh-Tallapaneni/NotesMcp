@@ -33,6 +33,7 @@ from veloce import request as current_request
 from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.ulid import new_ulid
 from notesmcp.credentials.master_key import MasterKey
@@ -48,7 +49,6 @@ from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services.catalog import source_catalog_json
 from notesmcp.services.sources import health_report
-from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX, UI_PREFIX
@@ -291,7 +291,7 @@ async def _static_cache_headers(
     return response
 
 
-def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
+def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
     Registration order = request order; response order is reversed. Veloce
@@ -514,7 +514,7 @@ async def _bind_call_id(request: Request) -> None:
     bind_request_id(str(rid) if rid else f"{kind}-{new_ulid()[-12:].lower()}")
 
 
-def _mount_routers(app: Veloce, service: WriteService) -> None:
+def _mount_routers(app: Veloce, service: AggregatorService) -> None:
     """Register error handlers + include the router tree.
 
     Every ``@router`` handler in ``web/pages`` and ``web/api`` is mounted via the
@@ -533,7 +533,7 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
 
 def create_app(
     *,
-    service: WriteService,
+    service: AggregatorService,
     settings: Settings | None = None,
     master_key: MasterKey | None = None,
 ) -> Veloce:

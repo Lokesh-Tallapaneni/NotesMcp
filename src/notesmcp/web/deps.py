@@ -17,13 +17,13 @@ The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from veloce import Depends, Request
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
 from notesmcp.security.scope import current_actor, require_scope
-from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
 
 if TYPE_CHECKING:
@@ -48,13 +48,13 @@ def needs_scope(scope: str) -> Any:
     return Depends(check)
 
 
-def get_service(request: Request) -> WriteService:
+def get_aggregator(request: Request) -> AggregatorService:
     """Return the app-scoped ``AggregatorService``."""
     return app_state.service(request.app)
 
 
-# One resolver under both names, so Veloce resolves the service once per request.
-get_aggregator = get_service
+# The one spelling a route uses for the service: ``agg: Agg``.
+Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 _UNKEYED_ACTORS = frozenset({"local", "anonymous"})
@@ -103,11 +103,10 @@ def get_event_publisher(request: Request) -> EventPublisher:
 
 
 __all__ = [
-    "WriteService",
+    "Agg",
     "get_aggregator",
     "get_cache_and_wake",
     "get_event_publisher",
     "get_identity",
-    "get_service",
     "needs_scope",
 ]

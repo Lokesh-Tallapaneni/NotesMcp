@@ -9,13 +9,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends, Request
+from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.web.api._responses import answer_created, request_idempotency_key
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import OkResponse
 
 router = APIRouter(prefix="/items", tags=["remote"])
@@ -34,7 +33,7 @@ router = APIRouter(prefix="/items", tags=["remote"])
 )
 async def create_comment(
     request: Request,
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     item_id: str,
     body: Annotated[str, Body(embed=True)],
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,

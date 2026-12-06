@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import as_item_id
 from notesmcp.services.item_updates import with_expected
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import WriteService, get_service
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import DependencyResponse
 
 router = APIRouter(prefix="/dependencies", tags=["dependencies"])
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/dependencies", tags=["dependencies"])
     ),
 )
 async def create_dependency(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
@@ -51,7 +51,7 @@ async def create_dependency(
     status_code=204,
 )
 async def delete_dependency(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     blocker_id: str,
     blocked_id: str,
     expected_updated_at: str | None = None,

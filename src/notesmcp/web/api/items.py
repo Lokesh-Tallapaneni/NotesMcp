@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends, Request
+from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
@@ -34,7 +34,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     CommentResponse,
     CommentsResponse,
@@ -58,7 +58,7 @@ ui_routers = (ui_router,)
 
 
 async def _written(
-    svc: WriteService, item: Item, body: str | None, notes: list[str] | None = None
+    svc: AggregatorService, item: Item, body: str | None, notes: list[str] | None = None
 ) -> ItemResponse:
     """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
     warnings = (await svc.wikilink_warnings(body) if body else []) + (notes or [])
@@ -86,7 +86,7 @@ _EXPECTED_HELP = (
     ),
 )
 async def get_item(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     item_id: str,
 ) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, and dependency edges."""
@@ -127,7 +127,7 @@ async def get_item(
     ),
 )
 async def list_item_history(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     item_id: str,
     limit: int = 50,
     cursor: str | None = None,
@@ -171,7 +171,7 @@ MAX_COMMENTS = 100  # every provider's comment read stops here
     ),
 )
 async def list_comments(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     item_id: str,
     limit: int = 50,
 ) -> CommentsResponse:
@@ -200,7 +200,7 @@ async def list_comments(
     ),
 )
 async def get_item_relationships(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    agg: Agg,
     item_id: str,
 ) -> RelationshipsResponse:
     """Hierarchy and dependency explanation for one item."""
@@ -223,7 +223,7 @@ async def get_item_relationships(
 )
 async def create_item(
     request: Request,
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -261,7 +261,7 @@ async def create_item(
 )
 async def duplicate_item(
     request: Request,
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     item_id: str,
     title_suffix: Annotated[str, Body(" (copy)", embed=True)] = " (copy)",
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
@@ -289,7 +289,7 @@ async def duplicate_item(
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
 @router.post("/{item_id}/body/task")
 async def toggle_body_task(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
     checked: Annotated[bool, Body(embed=True)],
@@ -330,7 +330,7 @@ async def toggle_body_task(
     ),
 )
 async def update_item(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     request: Request,
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
@@ -420,9 +420,7 @@ async def update_item(
 
 
 @ui_router.get("/{item_id}/view")
-async def api_item_view(
-    item_id: str, svc: Annotated[WriteService, Depends(get_service)]
-) -> ItemViewResponse:
+async def api_item_view(item_id: str, svc: Agg) -> ItemViewResponse:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
     view = await item_view(svc, item_id)
     [shown] = await serialize_rows(svc, [view["item"]])
@@ -434,7 +432,7 @@ async def api_item_view(
 
 @router.post("/authors")
 async def api_item_authors(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     ids: Annotated[list[str], Body(embed=True)],
 ) -> ItemAuthorsResponse:
     """Who created each of up to 200 items (label, and whether an agent key did)."""

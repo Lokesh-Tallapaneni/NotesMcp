@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import quote
 
-from veloce import APIRouter, Body, Depends, Request, Response
+from veloce import APIRouter, Body, Request, Response
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.paths import attachment_file_url
 from notesmcp.security.scope import current_actor
 from notesmcp.services import attachments as service
@@ -17,19 +16,17 @@ from notesmcp.web.api._responses import (
     create_once,
     request_idempotency_key,
 )
-from notesmcp.web.deps import get_aggregator, needs_scope
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import AttachmentResponse, AttachmentsListResponse
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
 items_router = APIRouter(prefix="/items", tags=["attachments"])
 routers = (router, items_router)
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @items_router.get("/{item_id}/attachments")
 async def list_item_attachments(
-    agg: _Agg, item_id: str, limit: int = 100, cursor: str | None = None
+    agg: Agg, item_id: str, limit: int = 100, cursor: str | None = None
 ) -> AttachmentsListResponse:
     """The files attached to an item, with the URL each is served from."""
     size = clip_limit(limit)
@@ -48,7 +45,7 @@ async def list_item_attachments(
 @items_router.post("/{item_id}/attachments", dependencies=[needs_scope("write")])
 async def upload_attachment(
     request: Request,
-    agg: _Agg,
+    agg: Agg,
     item_id: str,
     file_name: Annotated[str, Body(embed=True)],
     content_base64: Annotated[str, Body(embed=True)],
@@ -81,7 +78,7 @@ async def upload_attachment(
 
 
 @router.get("/{attachment_id}/file")
-async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
+async def serve_attachment(agg: Agg, attachment_id: str) -> Response:
     """The attachment's bytes: inline for images and PDFs, a download for everything else."""
     row, body = await service.read(agg, attachment_id)
     inline = row["mime_type"] in service.INLINE_TYPES
@@ -100,7 +97,7 @@ async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
 
 
 @router.delete("/{attachment_id}", dependencies=[needs_scope("write")], status_code=204)
-async def delete_attachment(agg: _Agg, attachment_id: str) -> None:
+async def delete_attachment(agg: Agg, attachment_id: str) -> None:
     """Remove an attachment and its stored file."""
     await service.remove(agg, attachment_id)
 

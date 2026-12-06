@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from veloce import APIRouter, Depends
+from veloce import APIRouter
 
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.web.deps import WriteService, get_service
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import DateParseResponse
 
 router = APIRouter(prefix="/dates", tags=["dates"])
 
 
 @router.get("/parse")
-async def parse_date(
-    svc: Annotated[WriteService, Depends(get_service)], text: str = ""
-) -> DateParseResponse:
+async def parse_date(svc: Agg, text: str = "") -> DateParseResponse:
     """Read a date typed in plain words ("next thu", "2026-12-01") for the date picker preview.
 
     ``date`` and ``days_from_today`` are calendar days in the server's configured time zone.

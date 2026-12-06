@@ -11,7 +11,7 @@ import hashlib
 import logging
 from typing import Annotated, Any
 
-from veloce import APIRouter, Body, Depends, Request
+from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
@@ -31,7 +31,7 @@ from notesmcp.services.settings import (
 )
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created, if_match, send_etag
-from notesmcp.web.deps import get_aggregator, needs_scope
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     ApiKeyRowResponse,
     ApiKeysResponse,
@@ -56,14 +56,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 # --- sources ----------------------------------------------------------------------------------
 
 
 @router.get("/sources")
-async def settings_sources(svc: _Agg) -> SettingsSourcesResponse:
+async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
     """One card per enabled source: its credential fields and whether each is set."""
     store = svc.credential_store
     locked = store.is_locked
@@ -94,7 +92,7 @@ async def settings_sources(svc: _Agg) -> SettingsSourcesResponse:
 
 @router.post("/sources/{name}")
 async def settings_save_source(
-    svc: _Agg,
+    svc: Agg,
     name: str,
     values: Annotated[dict[str, str], Body(embed=True)],
     clear: Annotated[list[str] | None, Body(None, embed=True)] = None,
@@ -121,7 +119,7 @@ async def settings_save_source(
 
 @router.delete("/sources/{name}")
 async def settings_disconnect_source(
-    svc: _Agg,
+    svc: Agg,
     name: str,
     purge_items: bool = False,
 ) -> DisconnectSourceResponse:
@@ -172,7 +170,7 @@ def _fields_to_clear(
 
 
 @router.get("/mcp")
-async def settings_mcp(request: Request, svc: _Agg) -> McpSettingsResponse:
+async def settings_mcp(request: Request, svc: Agg) -> McpSettingsResponse:
     """The published tool profile and ready-to-paste client configs (read-only: set at startup)."""
     from notesmcp.mcp_surface import CORE_TOOLS
 
@@ -205,7 +203,7 @@ async def settings_connect_ai_clients() -> ConnectClientsResponse:
 
 @router.post("/connect-ai")
 async def settings_connect_ai(
-    request: Request, svc: _Agg, client: Annotated[str, Body(embed=True)]
+    request: Request, svc: Agg, client: Annotated[str, Body(embed=True)]
 ) -> ConnectAiResponse:
     """Create a key for one AI tool; the setup text carries it, shown once."""
     chosen = connect.client_for(client)
@@ -227,7 +225,7 @@ async def settings_connect_ai(
 
 
 @router.post("/connect-phone")
-async def settings_connect_phone(request: Request, svc: _Agg) -> ConnectPhoneResponse:
+async def settings_connect_phone(request: Request, svc: Agg) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
 
     No key is made when a phone cannot reach the server (it listens on this computer only). A key
@@ -338,12 +336,12 @@ async def settings_security_put(
 
 
 @router.get("/me")
-async def settings_me_get(svc: _Agg) -> MyNameResponse:
+async def settings_me_get(svc: Agg) -> MyNameResponse:
     return MyNameResponse(**await item_service.my_name(svc))
 
 
 @router.put("/me", dependencies=[needs_scope("write")])
-async def settings_me_put(svc: _Agg, name: Annotated[str, Body(embed=True)]) -> MyNameResponse:
+async def settings_me_put(svc: Agg, name: Annotated[str, Body(embed=True)]) -> MyNameResponse:
     return MyNameResponse(**await item_service.set_my_name(svc, name))
 
 
@@ -352,7 +350,7 @@ async def settings_me_put(svc: _Agg, name: Annotated[str, Body(embed=True)]) -> 
 
 @router.get("/api-keys")
 async def settings_keys_list(
-    svc: _Agg, limit: int = 100, cursor: str | None = None
+    svc: Agg, limit: int = 100, cursor: str | None = None
 ) -> ApiKeysResponse:
     """Every key minted on this server, revoked and expired ones included."""
     keys = await key_service.list_keys(svc)
@@ -380,7 +378,7 @@ async def settings_keys_list(
 
 @router.post("/api-keys")
 async def settings_keys_mint(
-    svc: _Agg,
+    svc: Agg,
     label: Annotated[str, Body(embed=True)],
     scope: Annotated[str, Body(embed=True)] = "write",
     expires_days: Annotated[int | None, Body(None, embed=True)] = None,
@@ -396,7 +394,7 @@ async def settings_keys_mint(
 
 
 @router.delete("/api-keys/{prefix}", status_code=204)
-async def settings_keys_revoke(svc: _Agg, prefix: str) -> None:
+async def settings_keys_revoke(svc: Agg, prefix: str) -> None:
     if not await key_service.revoke(svc, prefix=prefix):
         from notesmcp.core.errors import NotFoundError
 
@@ -462,7 +460,7 @@ async def settings_master_key_get(request: Request) -> MasterKeyInfoResponse:
 @router.post("/master-key")
 async def settings_master_key_rotate(
     request: Request,
-    svc: _Agg,
+    svc: Agg,
     current: Annotated[str, Body(embed=True)],
     new_key: Annotated[str, Body(embed=True)],
     confirm: Annotated[str, Body(embed=True)],

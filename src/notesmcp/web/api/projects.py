@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends, Request
+from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.scope import require_scope
@@ -21,7 +20,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     ProjectResponse,
     ProjectRestoreResponse,
@@ -46,7 +45,7 @@ ui_routers = (ui_router,)
     ),
 )
 async def list_projects(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     include_archived: bool = False,
     limit: int = 100,
     cursor: str | None = None,
@@ -70,7 +69,7 @@ async def list_projects(
     mcp_description="Read one project: name, parent, archived flag, target date, timestamps.",
 )
 async def get_project(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str,
 ) -> ProjectResponse:
     """A single project."""
@@ -94,7 +93,7 @@ def _tagged(row: ProjectResponse) -> ProjectResponse:
 )
 async def create_project(
     request: Request,
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     name: Annotated[str, Body(embed=True)],
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
@@ -122,7 +121,7 @@ async def create_project(
 )
 async def update_project(
     request: Request,
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str,
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -159,7 +158,7 @@ async def update_project(
 )
 async def archive_project(
     request: Request,
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse:
@@ -176,7 +175,7 @@ async def archive_project(
 # HTTP-only: restore an archived project (the MCP surface keeps archive final).
 @router.post("/{project_id}/restore")
 async def restore_project(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str,
 ) -> ProjectRestoreResponse:
     """Restore ``project_id`` only; under an archived parent it comes back at the top level."""
@@ -189,9 +188,7 @@ async def restore_project(
 
 
 @ui_router.get("/{project_id}/view")
-async def api_project_view(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)], project_id: str
-) -> ProjectViewResponse:
+async def api_project_view(agg: Agg, project_id: str) -> ProjectViewResponse:
     """One project's counts, blockers, next due items, open tasks and notes."""
     return ProjectViewResponse(**await projects_service.project_view(agg, project_id))
 

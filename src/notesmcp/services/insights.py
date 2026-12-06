@@ -8,21 +8,21 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import ItemTally
-from notesmcp.services.types import WriteService
 
 __all__ = ["DashboardAggregates", "dashboard_aggregates", "project_counts", "tag_counts"]
 
 
 async def tag_counts(
-    svc: WriteService, *, source: str | None = None, include_archived: bool = True
+    svc: AggregatorService, *, source: str | None = None, include_archived: bool = True
 ) -> dict[str, int]:
     """``{tag_id: number of items}``."""
     return await svc.cache.count_items_per_tag(source=source, include_archived=include_archived)
 
 
 async def project_counts(
-    svc: WriteService, *, include_archived: bool = False
+    svc: AggregatorService, *, include_archived: bool = False
 ) -> tuple[dict[str, int], dict[str, int]]:
     """``(total per project, open tasks per project)`` keyed by project id."""
     tally = await svc.cache.count_by("project_id", include_archived=include_archived)
@@ -44,7 +44,7 @@ class DashboardAggregates:
 
 
 async def dashboard_aggregates(
-    svc: WriteService, *, source: str | None, now: datetime, window_days: int
+    svc: AggregatorService, *, source: str | None, now: datetime, window_days: int
 ) -> DashboardAggregates:
     """Everything the dashboard counts, without materialising items; days are local days."""
     day = svc.local_day

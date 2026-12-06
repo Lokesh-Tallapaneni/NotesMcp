@@ -6,7 +6,7 @@ import difflib
 import re
 from dataclasses import dataclass
 
-from notesmcp.services.types import WriteService
+from notesmcp.aggregator import AggregatorService
 
 _VOCABULARY_ROWS = 2000
 _WORD = re.compile(r"[^\W_]{4,}")
@@ -22,7 +22,7 @@ class SearchedSource:
 
 
 async def did_you_mean(
-    svc: WriteService, text: str, source: str | None
+    svc: AggregatorService, text: str, source: str | None
 ) -> tuple[str | None, int | None]:
     """A close spelling of a single misspelled word, if it finds results; else (None, None)."""
     words = [w for w in text.split() if ":" not in w and not w.startswith("#") and len(w) >= 4]
@@ -41,7 +41,7 @@ async def did_you_mean(
     return None, None
 
 
-async def searched_sources(svc: WriteService, only: str | None) -> list[SearchedSource]:
+async def searched_sources(svc: AggregatorService, only: str | None) -> list[SearchedSource]:
     """Which sources the index covers and how fresh each one is."""
     out: list[SearchedSource] = []
     for card in await svc.list_sources(with_counts=False):

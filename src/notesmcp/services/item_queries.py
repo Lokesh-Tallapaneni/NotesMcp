@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, cast
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import NotFoundError, ValidationError
@@ -31,7 +32,6 @@ from notesmcp.services.pagination import (
 )
 from notesmcp.services.search import SearchedSource, did_you_mean, searched_sources
 from notesmcp.services.tasks import statuses_for
-from notesmcp.services.types import WriteService
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +143,7 @@ def lookup_mode(params: dict[str, Any]) -> LookupMode:
 
 
 async def resolve_tag_ids(
-    svc: WriteService,
+    svc: AggregatorService,
     tag_ids: list[str] | None,
     tags: list[str] | None,
     *,
@@ -237,7 +237,7 @@ _NOT_IN_FINGERPRINT = frozenset({"svc", "limit", "cursor", "with_total"})
 
 
 async def find_items_page(
-    svc: WriteService,
+    svc: AggregatorService,
     *,
     project_id: str | None,
     tag_ids: list[str] | None,
@@ -336,7 +336,7 @@ class ItemRows:
     did_you_mean_count: int | None = None
 
 
-async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
+async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows:
     """Run ``find_items``: a filtered list, or a read by ids, by provider id or by text.
 
     ``params`` holds every find_items argument by name.
@@ -371,7 +371,7 @@ async def read_items(svc: WriteService, params: dict[str, Any]) -> ItemRows:
     )
 
 
-async def _read_by_ids(svc: WriteService, ids: list[str]) -> ItemRows:
+async def _read_by_ids(svc: AggregatorService, ids: list[str]) -> ItemRows:
     """Items in the order given; unknown ids are skipped."""
     if len(ids) > MAX_BATCH_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
@@ -379,7 +379,7 @@ async def _read_by_ids(svc: WriteService, ids: list[str]) -> ItemRows:
     return ItemRows(items=items, limit=MAX_BATCH_IDS, total=len(items))
 
 
-async def _read_by_external(svc: WriteService, source: str, external_id: str) -> ItemRows:
+async def _read_by_external(svc: AggregatorService, source: str, external_id: str) -> ItemRows:
     """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
     require_source(svc, source, enabled=True)
     item = await svc.find_item_by_external(source, external_id)
@@ -388,7 +388,7 @@ async def _read_by_external(svc: WriteService, source: str, external_id: str) ->
 
 
 async def _search(
-    svc: WriteService,
+    svc: AggregatorService,
     *,
     text: str,
     limit: int,

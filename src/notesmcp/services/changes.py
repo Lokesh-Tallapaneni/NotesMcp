@@ -6,10 +6,9 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.scope import Actor, is_agent
-from notesmcp.services.types import WriteService
 
 
-async def latest_changes(svc: WriteService, item_ids: list[str]) -> dict[str, dict[str, Any]]:
+async def latest_changes(svc: AggregatorService, item_ids: list[str]) -> dict[str, dict[str, Any]]:
     """The newest logged change per item id."""
     if not item_ids:
         return {}

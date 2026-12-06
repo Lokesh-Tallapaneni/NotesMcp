@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import Tag
 from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import WriteService, get_service
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     TagCountResponse,
     TagsListResponse,
@@ -33,7 +34,7 @@ _LIST_TAGS_PAGE_SIZE = 200
     ),
 )
 async def list_tags(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     limit: int = _LIST_TAGS_PAGE_SIZE,
     cursor: str | None = None,
 ) -> TagsListResponse:
@@ -53,7 +54,7 @@ async def list_tags(
     )
 
 
-async def _with_count(svc: WriteService, tag: Tag) -> TagCountResponse:
+async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:
     counts = await tag_counts(svc, include_archived=True)
     return TagCountResponse(id=str(tag.id), name=tag.name, item_count=counts.get(str(tag.id), 0))
 
@@ -65,7 +66,7 @@ async def _with_count(svc: WriteService, tag: Tag) -> TagCountResponse:
     mcp_description="Create an unused tag (201); an existing name answers that tag (200).",
 )
 async def create_tag(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> TagCountResponse:
     """Create a local tag."""
@@ -86,7 +87,7 @@ async def create_tag(
     ),
 )
 async def rename_tag(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     tag_id: str,
     name: Annotated[str, Body(embed=True)],
 ) -> TagCountResponse:
@@ -105,7 +106,7 @@ async def rename_tag(
     ),
 )
 async def merge_tags(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     tag_id: str,
     into_id: Annotated[str, Body(embed=True)],
 ) -> TagCountResponse:
@@ -125,7 +126,7 @@ async def merge_tags(
     status_code=204,
 )
 async def delete_tag(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     tag_id: str,
 ) -> None:
     """Delete a local tag."""

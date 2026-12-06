@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 
-from notesmcp.aggregator import BulkResult
+from notesmcp.aggregator import AggregatorService, BulkResult
 from notesmcp.aggregator.source_card import SourceCard
 from notesmcp.aggregator.sync import SourceStatus
 from notesmcp.core.models import Item, Project
@@ -24,7 +24,6 @@ from notesmcp.providers.contract import SyncResult
 from notesmcp.services.agent_context import AgentContext
 from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
-from notesmcp.services.types import WriteService
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
     AgentContextResponse,
@@ -100,7 +99,7 @@ def serialize_item(
 
 
 async def serialize_rows(
-    svc: WriteService, items: Sequence[Item], compact: bool = False
+    svc: AggregatorService, items: Sequence[Item], compact: bool = False
 ) -> list[ItemResponse]:
     """Item rows with their tag names and pins, read once for the whole list."""
     from notesmcp.services.pins import pinned_among, tag_names_among
@@ -117,7 +116,7 @@ async def serialize_rows(
 
 
 async def serialize_buckets(
-    svc: WriteService, buckets: Mapping[str, Sequence[Item]], compact: bool = False
+    svc: AggregatorService, buckets: Mapping[str, Sequence[Item]], compact: bool = False
 ) -> dict[str, list[ItemResponse]]:
     """Several named item lists with their tag names and pins, read once for all of them."""
     flat = [item for bucket in buckets.values() for item in bucket]
@@ -131,7 +130,7 @@ async def serialize_buckets(
 
 
 async def serialize_item_rows(
-    svc: WriteService, rows: ItemRows, compact: bool = False
+    svc: AggregatorService, rows: ItemRows, compact: bool = False
 ) -> ItemsListResponse:
     """The ``find_items`` response for every way of reading: one row shape for all of them."""
     responses = await serialize_rows(svc, rows.items, compact)
@@ -190,7 +189,7 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
 
 
 async def serialize_agent_context(
-    svc: WriteService, ctx: AgentContext, *, compact: bool = False
+    svc: AggregatorService, ctx: AgentContext, *, compact: bool = False
 ) -> AgentContextResponse:
     rows = await serialize_buckets(
         svc,

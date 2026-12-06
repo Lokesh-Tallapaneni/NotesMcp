@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlencode
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import Project
 from notesmcp.services._shared import project_path
-from notesmcp.services.types import WriteService
 
 # Commands the palette can run: id, label, hint. The client knows how to perform each id.
 COMMANDS: tuple[tuple[str, str, str], ...] = (
@@ -44,7 +44,7 @@ def _commands(fragment: str) -> list[dict[str, str]]:
     ]
 
 
-async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
+async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]]:
     """Entries for a palette query (``#tag``, ``project:x``, ``source:x``, ``>cmd``, ``@who``).
 
     Capped at 30 after de-duplicating by (kind, href); item and note entries carry the item id.

@@ -5,14 +5,11 @@ HTTP-only: agents learn what is wrong from the error of a write, people read it 
 
 from __future__ import annotations
 
-from typing import Annotated
+from veloce import APIRouter
 
-from veloce import APIRouter, Depends
-
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.services import record_history
-from notesmcp.web.deps import get_aggregator, needs_scope
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     RecordFailuresResponse,
     RecordVersionsResponse,
@@ -21,12 +18,10 @@ from notesmcp.web.schemas import (
 
 router = APIRouter(prefix="/record-history", tags=["records"])
 
-_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
-
 
 @router.get("/versions")
 async def record_versions(
-    agg: _Agg,
+    agg: Agg,
     project_id: str,
     type_name: str,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
@@ -48,7 +43,7 @@ async def record_versions(
 
 @router.get("/violations")
 async def record_violations(
-    agg: _Agg,
+    agg: Agg,
     project_id: str,
     type_name: str,
     rule: str | None = None,
@@ -65,7 +60,7 @@ async def record_violations(
 
 @router.get("/failures")
 async def record_failures(
-    agg: _Agg,
+    agg: Agg,
     project_id: str,
     type_name: str | None = None,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
@@ -79,7 +74,7 @@ async def record_failures(
 
 
 @router.delete("/failures/{failure_id}", dependencies=[needs_scope("write")], status_code=204)
-async def dismiss_record_failure(agg: _Agg, failure_id: str) -> None:
+async def dismiss_record_failure(agg: Agg, failure_id: str) -> None:
     """Remove one entry from the failure log."""
     await record_history.dismiss_failure(agg, failure_id)
 

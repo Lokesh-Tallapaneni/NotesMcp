@@ -14,10 +14,9 @@ from notesmcp.services._shared import (
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.inbox import actor_kind
 from notesmcp.services.recurrence import remote_repeat
-from notesmcp.services.types import WriteService
 
 
-async def item_exists(svc: WriteService, item_id: str) -> bool:
+async def item_exists(svc: AggregatorService, item_id: str) -> bool:
     """Whether ``item_id`` names an item the item page can show (archived ones included)."""
     from notesmcp.core.errors import NotFoundError
     from notesmcp.core.ids import as_item_id
@@ -32,7 +31,7 @@ async def item_exists(svc: WriteService, item_id: str) -> bool:
 MAX_AUTHOR_IDS = 200
 
 
-async def item_authors(svc: WriteService, ids: list[str]) -> dict[str, dict[str, Any]]:
+async def item_authors(svc: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
     """Who created each of up to 200 items, from the change log."""
     from notesmcp.core.errors import ValidationError
 
@@ -41,7 +40,7 @@ async def item_authors(svc: WriteService, ids: list[str]) -> dict[str, dict[str,
     return await svc.cache.get_creators_by_ids(ids)
 
 
-async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
+async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     """Everything the item page shows: item, rendered body, relationships, links, history.
 
     ``item`` and ``relationships`` are domain objects; the route shapes them for the wire.

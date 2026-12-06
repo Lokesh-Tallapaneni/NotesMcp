@@ -4,16 +4,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypedDict
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     BulkResultResponse,
     ItemQueryRequest,
@@ -53,7 +52,7 @@ class _Pick(TypedDict):
 )
 async def bulk_update_items(
     action: Annotated[_Action, Body(embed=True)],
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     ids: Annotated[list[str] | None, Body(None, embed=True)] = None,
     query: Annotated[ItemQueryRequest | None, Body(None, embed=True)] = None,
     until: Annotated[str | None, Body(None, embed=True)] = None,
