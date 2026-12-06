@@ -268,6 +268,8 @@
 
   document.addEventListener("submit", function (e) {
     var f = e.target;
+    // Other forms (Sign out in the shell) must still submit.
+    if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "password-form", "master-form"].indexOf(f.id) >= 0)) return;
     e.preventDefault();
     say("");
     if (f.hasAttribute("data-source")) {

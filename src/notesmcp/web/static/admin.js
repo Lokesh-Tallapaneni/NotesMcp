@@ -317,6 +317,8 @@
   });
   document.addEventListener("submit", function (e) {
     var f = e.target;
+    // Other forms (Sign out in the shell) must still submit.
+    if (!(f.id === "create" || f.hasAttribute("data-rename") || f.hasAttribute("data-move-form") || f.hasAttribute("data-tagrename"))) return;
     e.preventDefault();
     if (f.id === "create") {
       var name = f.elements.name.value.trim();

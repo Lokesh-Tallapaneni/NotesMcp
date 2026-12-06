@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -54,6 +55,27 @@ async def test_s06_account_row_signs_out_this_browser_and_says_so(unlocked: Serv
     assert out["row_before_sign_in"] is True and out["row_after"] is True
     assert "You are signed out." in out["notice"] and out["cookies_after"] == []
     assert out["remembered"] is True
+
+
+def _sign_out_from(server: Server, path: str) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next={quote(path, safe='/')}")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url(lambda url: "/settings/login" not in url)
+        page.locator("#account").get_by_role("button", name="Sign out").click()
+        page.wait_for_url("**/settings/login?signed_out=1", timeout=5000)
+        url = page.url
+        browser.close()
+    return url
+
+
+@pytest.mark.parametrize("path", ["/settings", "/settings?tab=sources", "/projects", "/tags", "/activity"])
+async def test_sign_out_works_on_pages_with_their_own_forms(unlocked: Server, path: str) -> None:
+    url = await asyncio.to_thread(_in_browser_thread, lambda: _sign_out_from(unlocked, path))
+    assert url.endswith("/settings/login?signed_out=1")
 
 
 def _session_ended(server: Server) -> dict[str, Any]:
