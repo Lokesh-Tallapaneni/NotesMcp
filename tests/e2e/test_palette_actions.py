@@ -25,9 +25,9 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.locator("#title")).to_have_value("Palette target")
         page.keyboard.press("Control+k")
         expect(page.locator("#palette-list .pal-group", has_text="Actions")).to_be_visible()
-        out["actions"] = [
-            r.inner_text().split("\n")[0] for r in page.locator("#palette-list .pal-row").all()
-        ][:12]
+        # One read of every row: the palette re-renders as its data arrives.
+        rows = page.locator("#palette-list .pal-row").all_inner_texts()
+        out["actions"] = [text.split("\n")[0] for text in rows][:12]
         # a typed fragment narrows the actions
         page.locator("#palette-input").fill("mov")
         expect(page.locator("#palette-list .pal-row", has_text="Move to project")).to_be_visible()
@@ -57,9 +57,8 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.get_by_role("button", name="Reopen")).to_be_visible()
         page.keyboard.press("Control+k")
         expect(page.locator("#palette-list .pal-row", has_text="Reopen")).to_be_visible()
-        out["after_done"] = [
-            r.inner_text().split("\n")[0] for r in page.locator("#palette-list .pal-row").all()
-        ][:3]
+        rows = page.locator("#palette-list .pal-row").all_inner_texts()
+        out["after_done"] = [text.split("\n")[0] for text in rows][:3]
         # typing words that are not actions still offers the Search page
         page.locator("#palette-input").fill("zzz nothing")
         expect(page.locator("#palette-list .pal-row", has_text="See all results")).to_be_visible()

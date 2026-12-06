@@ -120,9 +120,10 @@ def _flow(base: str) -> dict[str, Any]:
         out["chip_text"] = chip.inner_text()
         page.keyboard.press("Control+k")
         expect(page.locator("#palette-list .pal-group", has_text="Actions")).to_be_visible()
-        out["actions"] = [
-            r.inner_text().split("\n")[0] for r in page.locator("#palette-list .pal-row").all()
-        ]
+        # One read of every row: the palette re-renders as its data arrives, so rows read one at
+        # a time can vanish between the count and the read.
+        rows = page.locator("#palette-list .pal-row").all_inner_texts()
+        out["actions"] = [text.split("\n")[0] for text in rows]
         page.keyboard.press("Escape")
         page.goto(f"{base}/tasks")
         expect(page.locator(".task", has_text="A fake task").first).to_be_visible()
