@@ -341,7 +341,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
 | `read_only` | 400 | the item lives in a source that does not allow this write |
-| `source_not_configured` | 400 | the source has no credentials |
+| `source_not_configured` | 400 | the source is not enabled on this server, or is enabled without saved credentials |
 | `not_aggregator` | 400 | the feature needs the multi-source server |
 | `unknown_source` | 404 | no source with that name |
 | `adapter_error` | 503 | the provider or database failed |
@@ -368,10 +368,10 @@ keys at the top level instead of `details`:
 |---|---|---|
 | `webhook_rejected` | 400 | the source refused the delivery (for example a bad signature) |
 | `webhook_too_large` | 413 | the body is over the limit; `limit` is the size in bytes |
-| `source_unconfigured` | 503 | the webhook or attachment request names a source that is not configured |
+| `source_unconfigured` | 503 | the webhook or attachment request names a source that is enabled but has no saved credentials (a source that is not enabled is the 400 `source_not_configured` above) |
 | `webhook_secret_required` | 503 | the source declares a webhook secret and none is set; `details.source` |
 | `invalid_attachment_id` | 400 | the attachment id is not one the source accepts (Azure: a UUID) |
-| `attachments_unsupported` | 404 | the source does not serve attachment downloads |
+| `attachments_unsupported` | 404 | the source is enabled but does not serve attachment downloads |
 | `azure_unconfigured` | 503 | the Azure source is not configured (the Azure-named route) |
 | `attachment_fetch_failed` | 502 | the source refused or failed the attachment download |
 
