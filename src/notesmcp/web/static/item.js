@@ -27,13 +27,12 @@
     host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
   }
 
-  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", never_synced: "has not synced yet", not_configured: "is not connected" };
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;
     document.querySelectorAll("#edit-body, #meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
     if (!on) return;
-    var name = NM.SOURCE_NAMES[view.source] || view.source;
+    var name = NM.srcName(view.source);
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
     box.innerHTML = '<h2 class="h2" id="na-h">' + NM.title(view.item.title) + ' <span class="meta">not synced</span></h2><p class="u-my-8-12">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
       '<div class="s-58703f1">' + (NM.safeUrl(view.external_url) ? '<a class="btn" href="' + NM.esc(NM.safeUrl(view.external_url)) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
@@ -43,15 +42,15 @@
     var box = $("remote-att"), files = view.remote_attachments || [];
     box.hidden = !files.length;
     if (!files.length) { box.innerHTML = ""; return; }
-    box.innerHTML = '<h3 class="meta s-cafd282">From ' + NM.esc(NM.SOURCE_NAMES[view.source] || view.source) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
-      return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.SOURCE_NAMES[f.from] || f.from) + "</div></div></div>";
-    }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(NM.SOURCE_NAMES[view.source] || view.source) + " sign-in never reaches the browser.</p>";
+    box.innerHTML = '<h3 class="meta s-cafd282">From ' + NM.esc(NM.srcName(view.source)) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
+      return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.srcName(f.from)) + "</div></div></div>";
+    }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(NM.srcName(view.source)) + " sign-in never reaches the browser.</p>";
   }
   var sourceState = null;
   /* An item from a source that is not connected cannot be changed: say so on the control instead of failing on click. */
   function applySourceState() {
     var off = sourceState === "not_configured" && v && v.source !== "local";
-    var why = "Connect " + (NM.SOURCE_NAMES[v && v.source] || (v && v.source)) + " to change this.";
+    var why = "Connect " + NM.srcName(v && v.source) + " to change this.";
     document.querySelectorAll("#actions [data-do], #cm-send").forEach(function (el) {
       if (off) { if (!el.disabled) { el.disabled = true; el.setAttribute("data-source-off", ""); el.title = why; } }
       else if (el.hasAttribute("data-source-off")) { el.disabled = false; el.removeAttribute("data-source-off"); el.removeAttribute("title"); }
@@ -64,11 +63,12 @@
       var s = d.sources.filter(function (x) { return x.name === view.source; })[0];
       sourceState = s ? s.state : null;
       applySourceState();
-      if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
-      var name = NM.SOURCE_NAMES[s.name] || s.name;
+      var words = s ? NM.sourceState(s) : null;
+      if (!words || !words.why) { box.hidden = true; return; }
+      var name = NM.srcName(s.name);
       var age = s.last_sync_age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.last_sync_age_secs * 1000).toISOString());
       box.hidden = false;
-      box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "not_configured" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
+      box.innerHTML = "<span><b>" + NM.esc(name) + " " + words.why + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "not_configured" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
     }).catch(function () { box.hidden = true; });
   }
 
@@ -118,7 +118,7 @@
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
-    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(NM.SOURCE_NAMES[v.source] || v.source) + " ↗</a>";
+    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(NM.srcName(v.source)) + " ↗</a>";
     if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
     if (it.is_task) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
@@ -158,7 +158,7 @@
     if (v.source === "local") { $("comments").hidden = true; return; }
     NM.server.items.comments(id).then(function (c) {
       $("comments").hidden = false;
-      $("cm-note").textContent = "Posts to " + (NM.SOURCE_NAMES[v.source] || v.source) + " as you";
+      $("cm-note").textContent = "Posts to " + (NM.srcName(v.source)) + " as you";
       $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
         return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';

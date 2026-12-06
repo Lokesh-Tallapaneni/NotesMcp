@@ -15,7 +15,10 @@ class El {
   addEventListener(name, fn) { this["on_" + name] = fn; }
 }
 const store = new Map();
-const document = { addEventListener: on, querySelector: () => null, querySelectorAll: () => [],
+// The shell's <meta name=...> elements, as the server renders them (DS_META: {name: content}).
+const metas = JSON.parse(process.env.DS_META || "{}");
+const metaFor = (sel) => { const m = /^meta\[name="([^"]+)"\]$/.exec(sel); return m && m[1] in metas ? { content: metas[m[1]] } : null; };
+const document = { addEventListener: on, querySelector: metaFor, querySelectorAll: () => [],
   getElementById: () => null, hidden: false, createElement: (t) => new El(t), body: new El("body"), documentElement: new El("html") };
 Object.assign(document.body.attrs, JSON.parse(process.env.DS_BODY_ATTRS || "{}"));
 const window = { addEventListener: on, assigned: [],

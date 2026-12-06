@@ -385,13 +385,19 @@
     return { promise: promise, cancel: function () { cancelled = true; xhr.abort(); }, wasCancelled: function () { return cancelled; } };
   };
 
-  /* The one table of sources: display name and the two-letter code shown in a row. */
-  var SOURCES = {
-    azure: ["Azure DevOps", "AZ"], github: ["GitHub", "GH"], todoist: ["Todoist", "TD"], notion: ["Notion", "NT"],
-    dropbox: ["Dropbox", "DB"], s3: ["Amazon S3", "S3"], gdrive: ["Google Drive", "GD"], local: ["Local notes", "MD"]
+  /* The providers and source states the server knows, from the shell's source-catalog meta (the registry).
+     Without it (or with a broken one) a source is shown by its raw name. */
+  var catalogRead = null;
+  NM.catalog = function () {
+    if (catalogRead) return catalogRead;
+    var meta = document.querySelector('meta[name="source-catalog"]'), parsed = null;
+    try { parsed = meta && meta.content ? JSON.parse(meta.content) : null; } catch (e) { parsed = null; }
+    var providers = {};
+    ((parsed && parsed.providers) || []).forEach(function (p) { if (p && p.name) providers[p.name] = p; });
+    catalogRead = { providers: providers, states: parsed && Array.isArray(parsed.states) ? parsed.states : null };
+    return catalogRead;
   };
-  NM.SOURCE_NAMES = {};
-  Object.keys(SOURCES).forEach(function (k) { if (k !== "local") NM.SOURCE_NAMES[k] = SOURCES[k][0]; });
+  NM.provider = function (name) { return NM.catalog().providers[name] || null; };
 
   /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
@@ -425,7 +431,7 @@
     if ((code === "conflict" || status === 409) && !(data && data.message)) return said("conflict");
     if (data && data.code === "source_not_configured") {
       var named = /source '([^']+)'/.exec(data.message || "");
-      return "Connect " + (named ? (NM.SOURCE_NAMES[named[1]] || named[1]) : "that source") + " to do this. Open Settings, then Connect.";
+      return "Connect " + (named ? NM.srcName(named[1]) : "that source") + " to do this. Open Settings, then Connect.";
     }
     var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
     var tooLong = /^(\w+): must be <= (\d+) bytes \(got (\d+)\)/.exec(own || "");
@@ -511,7 +517,26 @@
     );
   };
 
-  NM.srcName = function (name) { return SOURCES[name] ? SOURCES[name][0] : name; };
+  NM.srcName = function (name) { var p = NM.provider(name); return p && p.title ? p.title : name; };
+
+  /* The words for each source state, in one table. label: the Sources page; note: the sidebar; why: after the
+     source's name on an item; attention: after its name in the "needs you" banner. A state the server lists
+     (catalog "states") that this table lacks reads as itself, never as healthy. */
+  var STATE_WORDS = {
+    ok: { label: "Healthy", note: "", why: "", attention: "", shape: "done" },
+    stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", shape: "waiting" },
+    failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", shape: "overdue" },
+    never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", shape: "waiting" },
+    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", shape: "placeholder" }
+  };
+  NM.sourceState = function (s) {
+    var state = String((s && s.state) || ""), listed = NM.catalog().states;
+    var words = Object.prototype.hasOwnProperty.call(STATE_WORDS, state) && (!listed || listed.indexOf(state) !== -1) ? STATE_WORDS[state] : null;
+    if (words && state === "ok" && !(s && s.is_remote)) return { label: "Local", note: "", why: "", attention: "", shape: "open", known: true };
+    if (words) return { label: words.label, note: words.note, why: words.why, attention: words.attention, shape: words.shape, known: true };
+    var said = state.replace(/_/g, " ").trim() || "unknown";
+    return { label: said.charAt(0).toUpperCase() + said.slice(1), note: said, why: "is " + said, attention: " is " + said + ".", shape: "waiting", known: false };
+  };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   };
@@ -708,7 +733,8 @@
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
   };
   NM.srcCode = function (name) {
-    return SOURCES[name] ? SOURCES[name][1] : String(name || "").slice(0, 2).toUpperCase();
+    var p = NM.provider(name);
+    return p && p.short_code ? p.short_code : String(name || "").slice(0, 2).toUpperCase();
   };
   /* Which sources exist: rendered into <body data-sources> by the server, so the first paint already
      knows; refreshNav keeps it current. With only one, a chip says nothing, so it is left out. */
@@ -716,14 +742,15 @@
     var raw = document.body && document.body.getAttribute ? document.body.getAttribute("data-sources") : null;
     return raw == null ? null : raw.split(",").filter(Boolean);
   })();
-  /* Todoist and Notion ids are internal numbers or uuids, not references a person uses. */
-  var HIDE_REF = { todoist: 1, notion: 1 };
   NM.srcTag = function (name, ref) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
     if (!NM.sourceNames || NM.sourceNames.length < 2) return "";
-    if (HIDE_REF[name]) ref = "";
+    // Some providers' ids are internal numbers or uuids, not references a person uses.
+    var p = NM.provider(name);
+    if (p && p.hide_ref) ref = "";
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
-    return '<span class="src-tag" role="img" aria-label="' + NM.esc(name) + '" data-tip="' + NM.esc(name) + '">' + NM.esc(NM.srcName(name)) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    var title = NM.esc(NM.srcName(name));
+    return '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
@@ -1104,14 +1131,13 @@
       el.textContent = NM.countLabel(key, n);
     });
   }
-  var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", never_synced: "not synced yet", not_configured: "needs setup" };
   function renderSources(list) {
     var host = document.getElementById("side-sources");
     if (!host) return;
     host.innerHTML = list
       .map(function (s) {
-        var shape = s.state === "failing" ? "overdue" : s.state === "not_configured" ? "placeholder" : s.state === "stale" || s.state === "never_synced" ? "waiting" : s.is_remote ? "done" : "open";
-        var note = SRC_NOTE[s.state] || (s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min" : s.is_remote ? "" : "live");
+        var words = NM.sourceState(s), shape = words.shape;
+        var note = words.note || (s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min" : s.is_remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
           '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"

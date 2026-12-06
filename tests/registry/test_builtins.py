@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -30,7 +29,6 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE = json.loads(
     Path(__file__).with_name("credential_schema_baseline.json").read_text(encoding="utf-8")
 )
-DS_JS = (ROOT / "src" / "notesmcp" / "web" / "static" / "ds.js").read_text(encoding="utf-8")
 SPECS = {spec.name: spec for spec in BUILTINS}
 IDS = list(SPECS)
 
@@ -47,18 +45,6 @@ heavy = sorted(
 print(heavy)
 sys.exit(1 if heavy else 0)
 """
-
-
-def _js_sources() -> dict[str, str]:
-    block = re.search(r"var SOURCES = \{(.*?)\};", DS_JS, re.S)
-    assert block
-    return dict(re.findall(r'(\w+): \["[^"]+", "([A-Z0-9]{2})"\]', block.group(1)))
-
-
-def _js_hide_ref() -> set[str]:
-    block = re.search(r"var HIDE_REF = \{([^}]*)\};", DS_JS)
-    assert block
-    return set(re.findall(r"(\w+): 1", block.group(1)))
 
 
 def test_the_names_are_todays_registry_in_order() -> None:
@@ -117,19 +103,6 @@ def test_ratelimit_floor_equals_the_settings_default(name: str) -> None:
     assert SPECS[name].sync.ratelimit_floor == (field.default if field else 0)
 
 
-@pytest.mark.parametrize("name", IDS)
-def test_short_code_equals_ds_js(name: str) -> None:
-    assert SPECS[name].display.short_code == _js_sources()[name]
-
-
-def test_ds_js_lists_exactly_the_registry() -> None:
-    assert set(_js_sources()) == set(IDS)
-
-
-def test_hide_ref_equals_ds_js() -> None:
-    assert {s.name for s in BUILTINS if s.display.hide_ref} == _js_hide_ref()
-
-
 def test_families() -> None:
     assert {n: lookup.family(n) for n in IDS} == {
         "local": "local",
@@ -157,7 +130,7 @@ def test_webhook_specs_match_todays_handlers() -> None:
 
 def test_titles_equal_the_old_registry() -> None:
     assert {s.name: s.title for s in BUILTINS} == {
-        "local": "Local",
+        "local": "Local notes",
         "github": "GitHub",
         "notion": "Notion",
         "azure": "Azure DevOps",

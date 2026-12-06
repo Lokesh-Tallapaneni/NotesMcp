@@ -29,9 +29,9 @@
   }
   function freshness(list) {
     return list.map(function (x) {
-      var tone = x.state === "ok" ? "var(--positive)" : x.state === "stale" || x.state === "never_synced" ? "var(--wait)" : "var(--signal)";
+      var words = NM.sourceState(x), tone = words.shape === "done" || words.shape === "open" ? "var(--positive)" : words.shape === "waiting" ? "var(--wait)" : "var(--signal)";
       var age = x.last_sync_age_secs == null ? "" : x.state === "ok" ? " · synced " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString()) : " · data from " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString());
-      return '<span class="meta s-4676fd4"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (x.state === "ok" ? "" : " · " + NM.esc(x.state)) + age + "</span>";
+      return '<span class="meta s-4676fd4"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (words.note ? " · " + NM.esc(words.note) : "") + age + "</span>";
     }).join("");
   }
   function hitInfo(i) { return (found && found.statuses && found.statuses[i.id]) || null; }
