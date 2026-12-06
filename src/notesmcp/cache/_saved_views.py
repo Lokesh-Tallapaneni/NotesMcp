@@ -6,17 +6,16 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
 from notesmcp.core.ulid import new_ulid
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
-class SavedViewsMixin:
+
+class SavedViewsMixin(CacheHost):
     """Create, list and delete saved views."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def save_view(self, name: str, state: dict[str, Any]) -> dict[str, Any] | None:
         """Store a view; ``None`` when a view with that name (any case) already exists."""

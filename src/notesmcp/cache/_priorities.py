@@ -5,19 +5,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
-
 from notesmcp.cache._types import chunks
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 PRIORITY_LEVELS = ("urgent", "high", "medium", "low")
 
 
-class PrioritiesMixin:
+class PrioritiesMixin(CacheHost):
     """Set, clear and read item priorities."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def set_priority(self, item_id: str, level: str | None) -> None:
         """Set an item's priority; ``None`` clears it."""

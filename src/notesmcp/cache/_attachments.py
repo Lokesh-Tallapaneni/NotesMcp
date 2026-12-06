@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 _COLUMNS = (
     "id, item_id, source, external_id, file_name, mime_type, size_bytes, upstream_url, "
@@ -12,12 +15,8 @@ _COLUMNS = (
 )
 
 
-class AttachmentsMixin:
+class AttachmentsMixin(CacheHost):
     """Create, list, read and delete attachment rows."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def add_attachment(
         self,

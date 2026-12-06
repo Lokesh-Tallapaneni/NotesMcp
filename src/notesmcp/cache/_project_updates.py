@@ -5,17 +5,16 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
 from notesmcp.core.ulid import new_ulid
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
-class ProjectUpdatesMixin:
+
+class ProjectUpdatesMixin(CacheHost):
     """Per-project target date and update log."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def set_project_target(self, project_id: str, target_at: datetime | None) -> None:
         """Set the project's target date; ``None`` clears it."""

@@ -5,15 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
-class PinsMixin:
+class PinsMixin(CacheHost):
     """Pin, unpin and list pinned item ids."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def pin_item(self, item_id: str) -> None:
         """Pin an item (a no-op when it is already pinned)."""

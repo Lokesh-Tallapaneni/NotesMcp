@@ -5,17 +5,16 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
-
 from notesmcp.cache._types import chunks
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
-class RecurrenceMixin:
+
+class RecurrenceMixin(CacheHost):
     """Set, clear and read repeat rules and the spawned follow-ups."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def set_recurrence(self, item_id: str, rule: str | None) -> None:
         """Store the rule key (``weeks:2``); ``None`` clears it."""

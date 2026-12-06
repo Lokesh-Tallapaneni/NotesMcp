@@ -7,21 +7,20 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
 from notesmcp.core.ulid import new_ulid
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-class RecordHistoryMixin:
+class RecordHistoryMixin(CacheHost):
     """SQL for ``record_type_versions``, ``record_violations`` and ``record_failures``."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def list_type_versions(self, type_id: str) -> list[dict[str, Any]]:
         """Every saved version of a type, newest first."""

@@ -6,8 +6,6 @@ import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-import aiosqlite
-
 from notesmcp.cache._types import (
     contains_pattern,
     fold_function,
@@ -16,6 +14,11 @@ from notesmcp.cache._types import (
     utc_iso,
 )
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 Projection = Literal["row", "summary", "title", "count", "count_by_project"]
 # "summary" is every column but body and raw_payload: list read models never show them, and
@@ -44,12 +47,8 @@ MIN_MENTION_LENGTH = 4
 _WORD = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
-class ItemRowsMixin:
+class ItemRowsMixin(CacheHost):
     """``find_item_rows``: every item list in the app goes through this one query."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def find_item_rows(
         self,

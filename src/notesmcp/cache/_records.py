@@ -14,6 +14,11 @@ from notesmcp.cache._types import chunks
 from notesmcp.core.errors import AdapterError, ConflictError, ValidationError
 from notesmcp.core.ulid import new_ulid
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
+
 _COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
 
 
@@ -75,12 +80,8 @@ def _where(
     return " AND ".join(clauses), params
 
 
-class RecordsMixin:
+class RecordsMixin(CacheHost):
     """SQL for record types, records, references and record-to-item links."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def _one(self, sql: str, params: Sequence[Any]) -> aiosqlite.Row | None:
         async with self._require_conn().execute(sql, params) as cur:

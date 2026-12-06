@@ -4,15 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import aiosqlite
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
-class AgentRulesMixin:
+class AgentRulesMixin(CacheHost):
     """Read and set the agent rules; unset rules fall back to their defaults."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def get_agent_rules(self) -> dict[str, bool]:
         """Every stored rule as ``{rule: enabled}`` (callers merge in the defaults)."""
