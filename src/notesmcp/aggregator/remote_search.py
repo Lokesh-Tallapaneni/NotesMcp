@@ -12,7 +12,12 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from notesmcp.aggregator.provider import RemoteHit, RemoteSearchableSource, SourceProvider
+from notesmcp.aggregator.provider import (
+    RemoteHit,
+    RemoteSearchableSource,
+    SourceProvider,
+    searchable,
+)
 from notesmcp.aggregator.sync import below_ratelimit_floor
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -61,9 +66,9 @@ async def remote_search(
     for name, source in sources.items():
         if wanted is not None and name not in wanted:
             continue
-        if not isinstance(source, RemoteSearchableSource):
+        if not searchable(source, name):
             continue
-        status = await source.sync_status()
+        status = await sources[name].sync_status()
         floor = settings.ratelimit_floor(name)
         if below_ratelimit_floor(status, floor, now=clock()):
             result.sources[name] = "skipped_ratelimit"

@@ -11,10 +11,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, TypedDict, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    ClassVar,
+    Literal,
+    Protocol,
+    TypedDict,
+    TypeGuard,
+    runtime_checkable,
+)
 
 from notesmcp.core.models import LOCAL_SOURCE, is_local  # re-exported for the aggregator
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry import lookup
+from notesmcp.registry.spec import Capability
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -170,6 +180,13 @@ class RemoteSearchableSource(Protocol):
     async def import_remote(self, external_id: str) -> str: ...
 
 
+def searchable(source: object, name: str) -> TypeGuard[RemoteSearchableSource]:
+    """The registry declares remote search for ``name`` and ``source`` implements it."""
+    return lookup.has_capability(name, Capability.REMOTE_SEARCH) and isinstance(
+        source, RemoteSearchableSource
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Comment:
     """One comment on a provider item."""
@@ -260,4 +277,5 @@ __all__ = [
     "WebhookAcceptingSource",
     "WebhookResult",
     "is_local",
+    "searchable",
 ]

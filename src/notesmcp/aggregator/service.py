@@ -24,10 +24,10 @@ from notesmcp.aggregator.provider import (
     CommentReadableSource,
     HealthCheck,
     HealthLight,
-    RemoteSearchableSource,
     SourceCard,
     SourceProvider,
     SourceStatus,
+    searchable,
 )
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.aggregator.sync import SyncCollaborator
@@ -39,6 +39,8 @@ from notesmcp.core.ids import ItemId
 from notesmcp.core.models import (
     is_local,
 )
+from notesmcp.registry import lookup
+from notesmcp.registry.spec import Capability
 from notesmcp.security.scope import (
     current_actor,
     current_request_id,
@@ -403,7 +405,9 @@ class AggregatorService:
         provider = self._sources.get(source)
         if provider is None or is_unconfigured(provider):
             raise NotConfiguredError(source)
-        if not isinstance(provider, CommentReadableSource):
+        if not lookup.has_capability(source, Capability.COMMENT_READ) or not isinstance(
+            provider, CommentReadableSource
+        ):
             raise ValidationError(field="source", reason=f"{source} does not support comments")
         found: list[Comment] = await provider.list_comments(
             external_id=str(row["external_id"]),
@@ -482,10 +486,8 @@ class AggregatorService:
         """Store one provider item in the cache like a synced one; returns the local item id."""
         require_scope("write")
         provider = self._sources.get(source)
-        if not isinstance(provider, RemoteSearchableSource):
-            importable = sorted(
-                name for name, p in self._sources.items() if isinstance(p, RemoteSearchableSource)
-            )
+        if not searchable(provider, source):
+            importable = sorted(name for name, p in self._sources.items() if searchable(p, name))
             raise ValidationError(
                 field="source",
                 reason=(
@@ -507,7 +509,7 @@ class AggregatorService:
         return item_id
 
     def has_remote_search(self) -> bool:
-        return any(isinstance(s, RemoteSearchableSource) for s in self._sources.values())
+        return any(searchable(s, name) for name, s in self._sources.items())
 
     resolve_titles = Delegate("_views", ViewsCollaborator.resolve_titles)
 

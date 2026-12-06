@@ -22,6 +22,7 @@ from notesmcp.aggregator.provider import (
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
 from notesmcp.registry import lookup
+from notesmcp.registry.spec import Capability
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -394,9 +395,10 @@ class SyncCollaborator:
                 changed_item_ids=[],
                 detail=f"unknown source: {source}",
             )
-        # Only a provider that is not a BaseSource can lack handle_webhook: report
-        # accepted=False rather than probing for the method.
-        if not isinstance(src, WebhookAcceptingSource):
+        # The registry decides; every BaseSource has a handle_webhook that would refuse anyway.
+        if not lookup.has_capability(source, Capability.WEBHOOK) or not isinstance(
+            src, WebhookAcceptingSource
+        ):
             return WebhookResult(
                 accepted=False,
                 triggered_sync=False,
