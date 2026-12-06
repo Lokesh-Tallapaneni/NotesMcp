@@ -11,7 +11,16 @@ CACHE = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "cache"
 
 @pytest.mark.parametrize(
     "name",
-    ["unified", "_aggregates", "_catalog", "_changes", "_idempotency", "_item_rows", "_relationships", "_search"],
+    [
+        "unified",
+        "_aggregates",
+        "_catalog",
+        "_changes",
+        "_idempotency",
+        "_item_rows",
+        "_relationships",
+        "_search",
+    ],
 )
 def test_each_cache_component_stays_under_the_size_budget(name: str) -> None:
     lines = (CACHE / f"{name}.py").read_text(encoding="utf-8").count("\n")
