@@ -123,7 +123,7 @@ async def _sync_one(
     request: Request, agg: AggregatorService, name: str, wait: bool
 ) -> SyncResultResponse:
     """Sync one source; its result if quick (and ``wait``), else outcome ``running``."""
-    agg.require_source(name)
+    service.require_known_source(agg, name)
     task = _spawn_bg(request.app, agg.sync_source(name))
     result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     return _RUNNING if result is None else serialize_sync_result(result)

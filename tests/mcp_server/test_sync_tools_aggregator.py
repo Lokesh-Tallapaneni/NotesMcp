@@ -73,7 +73,7 @@ async def svc_all_sources(tmp_path) -> AsyncIterator[AggregatorService]:
             "todoist": _NoopSource("todoist"),
             "azure": _NoopSource("azure"),
             "notion": _NoopSource("notion"),
-            "blob": _NoopSource("blob"),
+            "dropbox": _NoopSource("dropbox"),
         },
         settings=settings,
         credential_store=CredentialStore(cache=cache, master_key=None),
@@ -118,7 +118,7 @@ async def test_sync_routes_through_aggregator(
     assert svc_all_sources._sources[name].sync_calls == 1  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
+@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "dropbox"])
 async def test_sync_status_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
@@ -129,7 +129,7 @@ async def test_sync_status_routes_through_aggregator(
     assert status["error"] is None
 
 
-@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
+@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "dropbox"])
 async def test_sync_raises_when_source_not_configured(
     svc_without_remote_sources: AggregatorService, name: str
 ) -> None:

@@ -68,7 +68,13 @@ def test_live_health_is_read_under_the_source(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("path", ["/api/v1/sources/nosuch", "/api/v1/sources/nosuch/health"])
-def test_an_unknown_source_is_refused(client: TestClient, path: str) -> None:
+def test_an_unknown_source_is_not_found(client: TestClient, path: str) -> None:
+    r = client.get(path, headers=H)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text[:160]
+
+
+@pytest.mark.parametrize("path", ["/api/v1/sources/github", "/api/v1/sources/github/health"])
+def test_a_known_source_that_is_not_set_up_is_a_conflict(client: TestClient, path: str) -> None:
     r = client.get(path, headers=H)
     assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
@@ -81,8 +87,13 @@ def test_one_route_syncs_everything_or_one_source(client: TestClient) -> None:
     assert one.status_code == 200 and "local" in one.json()["results"]
 
 
-def test_syncing_an_unknown_source_is_refused(client: TestClient) -> None:
+def test_syncing_an_unknown_source_is_not_found(client: TestClient) -> None:
     r = client.post("/api/v1/sources/sync", json={"source": "nosuch"}, headers=H)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text[:160]
+
+
+def test_syncing_a_source_that_is_not_set_up_is_a_conflict(client: TestClient) -> None:
+    r = client.post("/api/v1/sources/sync", json={"source": "github"}, headers=H)
     assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
 

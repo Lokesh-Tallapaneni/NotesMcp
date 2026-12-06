@@ -152,7 +152,7 @@ class AggregatorService:
         return self._clock
 
     def require_source(self, name: str) -> SourceProvider:
-        """Return the registered source, or raise NotConfiguredError (400) if there is none."""
+        """Return the enabled source, or raise NotConfiguredError (409) if it is not enabled."""
         if name not in self._sources:
             raise NotConfiguredError(name)
         return self._sources[name]
