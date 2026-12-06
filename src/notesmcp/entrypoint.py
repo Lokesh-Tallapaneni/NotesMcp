@@ -29,10 +29,10 @@ import argparse
 import asyncio
 import logging
 import sys
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import uvicorn
 
@@ -238,15 +238,26 @@ def build_server(app: Any, *, host: str, port: int, service: AggregatorService) 
     return _StreamClosingServer(config)
 
 
+T = TypeVar("T")
+
+
+def _run(main: Coroutine[Any, Any, T], *, selector: bool = False) -> T:
+    """Run ``main`` on a fresh loop; ``selector`` picks the Selector loop on Windows (psycopg3).
+
+    A loop factory, not the event-loop policy API, which Python 3.14 deprecates.
+    """
+    if selector and sys.platform == "win32":
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            return runner.run(main)
+    return asyncio.run(main)
+
+
 def _run_web() -> None:
     """Start the full web application.
 
     On Windows flips the event loop to Selector so psycopg3 async works.
     The stdio reader is not used in this mode, so losing Proactor is fine.
     """
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
     settings.log_timezone()
@@ -283,7 +294,7 @@ def _run_web() -> None:
             await service.stop_background_sync()
             await service.cache.close()
 
-    asyncio.run(_serve())
+    _run(_serve(), selector=True)
 
 
 # --- maintenance commands -----------------------------------------------------
@@ -380,7 +391,7 @@ def _run_doctor() -> None:
     """Print resolved settings (redacted) + run migrations, then exit."""
     from notesmcp.doctor import run_doctor
 
-    sys.exit(asyncio.run(run_doctor()))
+    sys.exit(_run(run_doctor(), selector=True))
 
 
 __all__ = ["main"]

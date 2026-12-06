@@ -76,8 +76,8 @@ class Item:
     created_at: datetime
     updated_at: datetime
     archived: bool
-    # Provenance: configured source name; defaults to "local" for single-backend flows.
-    source: str = "local"
+    # Provenance: the source the item came from; required, so a new adapter cannot leave it out.
+    source: str
     parent_id: ItemId | None = None
     # Stand-in for a referenced upstream item that has not synced yet.
     is_placeholder: bool = False

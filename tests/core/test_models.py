@@ -12,6 +12,7 @@ def _now() -> datetime:
 
 def test_item_minimal_construction() -> None:
     item = Item(
+        source="local",
         id=ItemId("01HXYZ" + "A" * 20),
         title="ship the thing",
         body="",
@@ -79,6 +80,7 @@ def test_item_query_defaults() -> None:
 
 def _minimal_item() -> Item:
     return Item(
+        source="local",
         id=ItemId("01HXYZ" + "A" * 20),
         title="t",
         body="",
@@ -93,3 +95,10 @@ def _minimal_item() -> Item:
         updated_at=_now(),
         archived=False,
     )
+
+
+def test_an_item_must_name_its_source() -> None:
+    import dataclasses
+
+    spec = next(f for f in dataclasses.fields(Item) if f.name == "source")
+    assert spec.default is dataclasses.MISSING

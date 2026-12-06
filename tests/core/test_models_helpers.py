@@ -29,6 +29,7 @@ def _item(
 ) -> Item:
     created = created_at or _now()
     return Item(
+        source="local",
         id=ItemId("01HXYZ" + "A" * 20),
         title="t",
         body="",

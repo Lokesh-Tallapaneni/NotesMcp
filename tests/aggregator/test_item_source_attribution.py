@@ -139,6 +139,7 @@ def test_item_source_defaults_to_local_for_ad_hoc_construction() -> None:
 
     now = datetime.now(UTC)
     item = Item(
+        source="local",
         id=ItemId("01HX000000000000000000D001"),
         title="local-only",
         body="",
