@@ -73,6 +73,9 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         "state": "ok",
         "error": None,
         "warnings": [],
+        "title": "GitHub",
+        "short_code": "GH",
+        "hide_ref": False,
     }
 
 

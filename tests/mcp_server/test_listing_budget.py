@@ -68,7 +68,7 @@ TOOL_MAX_CHARS = {
     "list_messages": 1_650,
     "list_projects": 1_600,
     "list_record_types": 1_350,
-    "list_sources": 1_450,
+    "list_sources": 1_500,
     "list_tags": 1_250,
     "merge_tags": 800,
     "receive_messages": 1_700,
