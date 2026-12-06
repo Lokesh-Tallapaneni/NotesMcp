@@ -71,8 +71,7 @@ def test_tools_advertise_the_reviewed_hints(annotations: dict[str, dict[str, Any
     wrong += [
         f"{t}: read-only hints"
         for t in READ_ONLY
-        if (annotations[t]["readOnlyHint"], annotations[t]["destructiveHint"])
-        != (True, False)
+        if (annotations[t]["readOnlyHint"], annotations[t]["destructiveHint"]) != (True, False)
         or annotations[t]["idempotentHint"] is not True
     ]
     wrong += [
