@@ -393,13 +393,21 @@ class ViewsCollaborator:
             limit=limit,
         )
 
-    async def today(self, *, source: str | None = None, limit: int = NO_LIMIT) -> TodayBuckets:
-        """The day's buckets; ``limit`` caps the overdue and due-today lists (nothing else)."""
+    async def today(
+        self, *, source: str | None = None, limit: int = NO_LIMIT, overdue_limit: int | None = None
+    ) -> TodayBuckets:
+        """The day's buckets; ``limit`` caps the overdue and due-today lists (nothing else).
+
+        ``overdue_limit`` caps only the overdue list, for a page that counts the rest in SQL.
+        """
         today = self._day.today()
         start = self._day.start_of(today)
         tomorrow = self._day.start_of(today + timedelta(days=1))
         yesterday = self._day.start_of(today - timedelta(days=1))
-        overdue = await self.find_items(self._overdue_query(limit=limit), source=source)
+        overdue = await self.find_items(
+            self._overdue_query(limit=limit if overdue_limit is None else overdue_limit),
+            source=source,
+        )
         due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
         snoozed_waking_today = await self.find_items(
             ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=NO_LIMIT),

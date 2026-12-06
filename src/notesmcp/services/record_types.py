@@ -191,13 +191,11 @@ async def _all_records(agg: AggregatorService, type_id: str) -> list[dict[str, A
             return found
 
 
-async def _new_keys(
-    agg: AggregatorService, type_id: str, type_def: RecordTypeDef
-) -> dict[str, str | None]:
+def _new_keys(records: list[dict[str, Any]], type_def: RecordTypeDef) -> dict[str, str | None]:
     """The key every record would have under ``type_def``; two records may not share one."""
     keys: dict[str, str | None] = {}
     owner: dict[str, str] = {}
-    for record in await _all_records(agg, type_id):
+    for record in records:
         key = normalize_key(type_def, record["data"])
         if key is not None and key in owner:
             raise ConflictError(
@@ -210,13 +208,13 @@ async def _new_keys(
     return keys
 
 
-async def _validate_all(
-    agg: AggregatorService, type_id: str, type_def: RecordTypeDef
+def _validate_all(
+    records: list[dict[str, Any]], type_def: RecordTypeDef
 ) -> dict[str, list[dict[str, Any]]]:
     """What every record breaking ``type_def`` breaks, by record id."""
     model = compile_record_model(type_def)
     broken: dict[str, list[dict[str, Any]]] = {}
-    for record in await _all_records(agg, type_id):
+    for record in records:
         errors = validate_record(type_def, record["data"], model=model).errors
         if errors:
             broken[record["id"]] = [e.as_dict() for e in errors]
@@ -275,11 +273,12 @@ async def edit_type(
         changes = _diff(old, type_def)
         breaking = [sentence for is_breaking, sentence in changes if is_breaking]
         summary = "; ".join(sentence for _, sentence in changes) or "No changes"
-        broken = await _validate_all(agg, type_id, type_def)
+        records = await _all_records(agg, type_id)
+        broken = _validate_all(records, type_def)
         _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
         rekey = None
         if old.key_fields != type_def.key_fields:
-            rekey = await _new_keys(agg, type_id, type_def)
+            rekey = _new_keys(records, type_def)
         updated = await agg.cache.update_record_type(
             type_id,
             schema_json=json.dumps(type_def.to_json()),

@@ -247,3 +247,28 @@ async def test_a_reference_repeated_in_a_list_is_looked_up_once(
     monkeypatch.setattr(agg.cache, "get_record", counting)
     await _write(agg, project, "Shortlist", {"label": "x", "companies": [company] * 40})
     assert seen.count(company) == 1
+
+
+async def test_a_key_change_reads_the_types_records_once(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = await _jobs(agg)
+    for n in range(3):
+        await _write(agg, project, "Company", {"name": f"Acme {n}", "website": f"https://{n}.io"})
+    company = await record_types.require_type(agg, project, "Company")
+    real = agg.cache.list_records
+    reads: list[str] = []
+
+    async def spy(type_id: str, **kw: Any) -> Any:
+        reads.append(type_id)
+        return await real(type_id, **kw)
+
+    monkeypatch.setattr(agg.cache, "list_records", spy)
+    fields = tuple(
+        replace(f, required=True) if f.name == "website" else f for f in company.definition.fields
+    )
+    rekeyed = replace(company.definition, fields=fields, key_fields=("website",))
+    await record_types.edit_type(
+        agg, company.row["id"], rekeyed, author=AUTHOR, confirm_breaking=True
+    )
+    assert reads == [company.row["id"]]

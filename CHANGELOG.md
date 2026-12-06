@@ -70,6 +70,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **Today and Close the day read only what they show**: Today's project and week totals are SQL counts and it reads the 100 overdue tasks it lists rather than all of them; Close the day reads tasks due by tomorrow and planned ones instead of every open task; editing a record type's key reads its records once instead of twice. The figures are unchanged (tests compare them with the old full reads).
 - **Search refuses what can never match**: `source:githb` names the enabled sources and suggests the closest one instead of returning nothing, and contradictory pairs such as `is:open is:done`, `is:task is:note` or `is:done is:stale` are refused instead of one side silently winning.
 - **Combined search filters keep every part**: merging the query syntax with a caller's filters kept only 18 of the filter fields, so a project, pinned, archived, due-window or tag-id filter passed alongside `is:` text was dropped; and a caller's `is_task=False` lost to the syntax's `True`.
 - **Repeat rules**: `weekdays:N` is refused (every weekday has no interval; stored rules are rewritten to `weekdays:1` by migration 0041, which is how they always behaved), and the next due date jumps straight to the right period instead of stepping one at a time (a daily task due years ago took over half a second).

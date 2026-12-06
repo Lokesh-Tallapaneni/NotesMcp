@@ -11,7 +11,7 @@ import aiosqlite
 from notesmcp.cache._types import fold_function, instant, search_filters_sql, utc_iso
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
-Projection = Literal["row", "summary", "title", "count"]
+Projection = Literal["row", "summary", "title", "count", "count_by_project"]
 # "summary" is every column but body and raw_payload: list read models never show them, and
 # loading thousands of bodies is most of a list's cost.
 # A local item's free-text assignee lives beside it (item_assignees); one primary-key lookup a row.
@@ -28,7 +28,9 @@ _PROJECTIONS: dict[Projection, str] = {
     "summary": SUMMARY_COLUMNS,
     "title": "title",
     "count": "COUNT(*) AS n",
+    "count_by_project": "project_id AS grp, COUNT(*) AS n",
 }
+_COUNTS: frozenset[Projection] = frozenset({"count", "count_by_project"})
 
 
 MIN_MENTION_LENGTH = 4
@@ -206,7 +208,9 @@ class ItemRowsMixin:
             params.extend(after)
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
-        if projection != "count":
+        if projection == "count_by_project":
+            sql.append("GROUP BY project_id")
+        if projection not in _COUNTS:
             # id is the tie-breaker: a stable total order, so a cursor never skips or repeats rows.
             sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
             sql.append("LIMIT ? OFFSET ?")
@@ -241,6 +245,11 @@ class ItemRowsMixin:
         """How many rows ``find_item_rows(**filters)`` matches, counted in SQL without paging."""
         rows = await self.find_item_rows(projection="count", **filters)
         return int(rows[0]["n"])
+
+    async def count_item_rows_by_project(self, **filters: Any) -> dict[str | None, int]:
+        """``count_item_rows`` per project id (None: no project), in one grouped query."""
+        rows = await self.find_item_rows(projection="count_by_project", **filters)
+        return {None if r["grp"] is None else str(r["grp"]): int(r["n"]) for r in rows}
 
     async def list_item_titles(self, *, limit: int) -> list[str]:
         """Titles of the most recently updated visible items, without loading whole rows."""
