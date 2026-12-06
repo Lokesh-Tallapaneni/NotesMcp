@@ -1405,11 +1405,10 @@
    ],
    "response": [
     "applied",
-    "applied_ids",
     "duration_ms",
     "matched",
-    "skipped",
-    "skipped_items"
+    "results",
+    "skipped"
    ]
   },
   "POST /api/v1/dependencies": {

@@ -39,6 +39,7 @@ internal object Endpoints {
     const val PROJECTS = "$API/projects"
     const val TAGS = "$API/tags"
 
+    const val BULK_APPLY = "$API/bulk/apply"
     const val RECORDS = "$API/records"
     const val RECORDS_FIND = "$API/records/find"
     const val RECORD_TYPES_OVERVIEW = "$API/record-types/overview"

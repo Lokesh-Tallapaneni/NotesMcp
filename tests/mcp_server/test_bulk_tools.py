@@ -13,7 +13,7 @@ from tests.mcp_server._helpers import make_service
 pytestmark = pytest.mark.asyncio
 
 
-_BULK_RESULT_KEYS = {"matched", "applied", "applied_ids", "skipped", "skipped_items", "duration_ms"}
+_BULK_RESULT_KEYS = {"matched", "applied", "skipped", "duration_ms", "results"}
 
 
 async def _seed_local_task(svc, item_id: str) -> None:
@@ -43,7 +43,7 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
     assert payload["matched"] == 2
     assert payload["applied"] == 2
     assert payload["skipped"] == 0
-    assert payload["skipped_items"] == []
+    assert all(r["ok"] for r in payload["results"])
 
 
 async def test_bulk_archive_tool_response_keys() -> None:

@@ -45,7 +45,11 @@ from notesmcp.web.schemas.agents import (
 )
 from notesmcp.web.schemas.archive import PurgeResponse
 from notesmcp.web.schemas.attachments import AttachmentResponse, AttachmentsListResponse
-from notesmcp.web.schemas.bulk import BulkResultResponse, SkippedItemResponse
+from notesmcp.web.schemas.bulk import (
+    BulkItemError,
+    BulkItemResultResponse,
+    BulkResultResponse,
+)
 from notesmcp.web.schemas.common import (
     ErrorResponse,
     OkDetailResponse,
@@ -247,6 +251,8 @@ __all__ = [
     "AttachmentsListResponse",
     "BackFromSnoozeResponse",
     "BackendSyncResponse",
+    "BulkItemError",
+    "BulkItemResultResponse",
     "BulkResultResponse",
     "BurnupPointResponse",
     "ChangeEntryResponse",
@@ -372,7 +378,6 @@ __all__ = [
     "SettingsSourceCardResponse",
     "SettingsSourceFieldResponse",
     "SettingsSourcesResponse",
-    "SkippedItemResponse",
     "SlippedEntryResponse",
     "SourceCardResponse",
     "SourceStatusResponse",

@@ -265,7 +265,9 @@ async def test_bulk_complete_skips_blocked_tasks_instead_of_failing() -> None:
     )
     assert out["matched"] == 2
     assert out["applied"] + out["skipped"] == 2
-    assert all(item["reason"] == "blocked" for item in out["skipped_items"])
+    assert all(
+        r["error"]["code"] == "blocked_by_dependencies" for r in out["results"] if not r["ok"]
+    )
 
 
 # --- agents ---------------------------------------------------------------------------------

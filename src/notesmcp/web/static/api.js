@@ -53,6 +53,10 @@
       upload: function (itemId, body, onProgress) { return NM.upload(P + "/items/" + enc(itemId) + "/attachments", body, onProgress); },
       remove: function (id) { return send("DELETE", "/attachments/" + enc(id)); }
     },
+    bulk: {
+      // One action on many items: {action, ids | query, ...}; answers a result per item with its value before.
+      apply: function (body) { return post("/bulk/apply", body); }
+    },
     dates: {
       parse: function (text) { return get("/dates/parse?text=" + enc(text)); }
     },

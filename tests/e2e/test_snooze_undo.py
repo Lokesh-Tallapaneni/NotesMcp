@@ -32,11 +32,11 @@ def _view(page: Any, item_id: str) -> dict[str, Any]:
 
 
 def _record_snooze_edit(request: Any, calls: list[str]) -> None:
-    """Note each PATCH that changes snoozed_until as the old per-verb path it replaced."""
-    body = request.post_data_json if request.method == "PATCH" else None
-    if isinstance(body, dict) and "snoozed_until" in body:
-        verb = "unsnooze" if body["snoozed_until"] is None else "snooze"
-        calls.append(f"{request.url.split('/api/v1')[-1]}/{verb}")
+    """Note each bulk snooze or wake as ``/items/{id}/snooze`` or ``/items/{id}/unsnooze``."""
+    body = request.post_data_json if request.url.endswith("/api/v1/bulk/apply") else None
+    if isinstance(body, dict) and body.get("action") in ("snooze", "wake"):
+        verb = "unsnooze" if body["action"] == "wake" else "snooze"
+        calls.extend(f"/items/{item_id}/{verb}" for item_id in body["ids"])
 
 
 def _choose_tomorrow(page: Any) -> None:

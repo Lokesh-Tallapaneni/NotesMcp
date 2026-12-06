@@ -24,6 +24,8 @@ from notesmcp.services.types import WriteService
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
     AgentContextResponse,
+    BulkItemError,
+    BulkItemResultResponse,
     BulkResultResponse,
     ItemResponse,
     ItemsListResponse,
@@ -33,7 +35,6 @@ from notesmcp.web.schemas import (
     RelationshipsResponse,
     RemoteHitResponse,
     SearchedSourceResponse,
-    SkippedItemResponse,
     SourceCardResponse,
     SourceStatusResponse,
     SyncResultResponse,
@@ -228,12 +229,19 @@ def serialize_bulk_result(result: BulkResult) -> BulkResultResponse:
         matched=result.matched,
         applied=result.applied,
         skipped=result.skipped,
-        skipped_items=[
-            SkippedItemResponse(item_id=s.item_id, source=s.source, reason=s.reason)
-            for s in result.skipped_items
-        ],
         duration_ms=result.duration_ms,
-        applied_ids=list(result.applied_ids),
+        results=[
+            BulkItemResultResponse(
+                id=r.item_id,
+                source=r.source,
+                ok=r.ok,
+                error=BulkItemError(code=r.error, message=r.message or r.error)
+                if r.error is not None
+                else None,
+                previous=r.previous,
+            )
+            for r in result.results
+        ],
     )
 
 

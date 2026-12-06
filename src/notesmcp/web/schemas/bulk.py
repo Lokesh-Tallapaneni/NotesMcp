@@ -1,26 +1,34 @@
-"""Bulk operations over a filtered set of items."""
+"""Bulk operations over items picked by id or by a filter."""
 
 from __future__ import annotations
 
-from pydantic import Field
+from typing import Any
 
 from notesmcp.web.schemas._base import WireModel
 
 
-class SkippedItemResponse(WireModel):
-    """One item skipped during a bulk_* operation."""
+class BulkItemError(WireModel):
+    """Why one item was not changed: the same code and message a single-item call gives."""
 
-    item_id: str
+    code: str
+    message: str
+
+
+class BulkItemResultResponse(WireModel):
+    """One item of a bulk call: changed (``previous`` holds the value before) or not (``error``)."""
+
+    id: str
     source: str
-    reason: str
+    ok: bool
+    error: BulkItemError | None = None
+    previous: dict[str, Any] | None = None
 
 
 class BulkResultResponse(WireModel):
-    """Outcome of a bulk_snooze / bulk_archive / bulk_tag / bulk_update_items call."""
+    """Outcome of bulk_update_items: one result per picked item, plus the counts."""
 
     matched: int
     applied: int
     skipped: int
-    skipped_items: list[SkippedItemResponse]
     duration_ms: int
-    applied_ids: list[str] = Field(default=[])
+    results: list[BulkItemResultResponse]

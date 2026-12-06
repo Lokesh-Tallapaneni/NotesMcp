@@ -19,8 +19,19 @@ private val lenientJson = Json { ignoreUnknownKeys = true }
 object ErrorMapper {
     fun fromResponse(status: Int, body: String, retryAfter: String?): AppError = when {
         status == HTTP_TOO_MANY -> AppError.RateLimited(retryAfter?.toLongOrNull() ?: DEFAULT_RETRY_SECONDS)
+        status == HTTP_NOT_IMPLEMENTED -> clientError(status, parseBody(body))
         status >= SERVER_ERROR_FROM -> AppError.ServerTrouble(status)
         else -> clientError(status, parseBody(body))
+    }
+
+    /** Why one item of a bulk call did not change, from its error code and message. */
+    fun fromItemError(code: String, message: String): AppError = when (code) {
+        "read_only" -> AppError.ReadOnlyItem
+        "blocked_by_dependencies" -> AppError.Blocked(0)
+        "not_found" -> AppError.NotFound
+        "time_budget", "ratelimit_floor" -> AppError.RateLimited(DEFAULT_RETRY_SECONDS)
+        "not_a_task" -> AppError.Validation(null, message)
+        else -> AppError.Refused(code, message)
     }
 
     fun fromException(error: Throwable): AppError = when (error) {
@@ -29,17 +40,24 @@ object ErrorMapper {
         else -> AppError.Unknown(error)
     }
 
+    /** A 404 without one of our codes comes from a server (or proxy) that lacks the route. */
+    private fun notFound(body: ErrorBodyDto): AppError =
+        if (body.code.isEmpty() || body.code == "route_not_found") AppError.RouteMissing else AppError.NotFound
+
     private fun clientError(status: Int, body: ErrorBodyDto): AppError = when (status) {
         HTTP_UNAUTHORIZED -> AppError.Unauthorized
         HTTP_FORBIDDEN -> forbidden(body)
-        HTTP_NOT_FOUND -> if (body.code == "not_found") AppError.NotFound else AppError.RouteMissing
+        HTTP_NOT_FOUND -> notFound(body)
         HTTP_CONFLICT -> conflict(body)
-        HTTP_BAD_REQUEST -> if (body.code == "read_only") AppError.ReadOnlyItem else validation(body)
-        HTTP_UNPROCESSABLE -> validation(body)
+        HTTP_PRECONDITION_FAILED -> AppError.Conflict(body.message)
+        HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE -> validation(body)
+        HTTP_NOT_IMPLEMENTED -> AppError.Refused(body.code, body.message)
         else -> AppError.BadResponse("HTTP $status")
     }
 
     private fun conflict(body: ErrorBodyDto): AppError = when (body.code) {
+        "read_only" -> AppError.ReadOnlyItem
+        "source_not_configured" -> AppError.Refused(body.code, body.message)
         "blocked_by_dependencies" ->
             AppError.Blocked((body.details["blocker_ids"] as? JsonArray)?.size ?: 0)
         "cycle_detected" -> AppError.Cycle
@@ -54,7 +72,7 @@ object ErrorMapper {
     }
 
     private fun validation(body: ErrorBodyDto): AppError {
-        recordErrors(body)?.let { return AppError.RecordRejected(it) }
+        if (body.code == "record_invalid") recordErrors(body)?.let { return AppError.RecordRejected(it) }
         val field = (body.details["field"] as? JsonPrimitive)?.contentOrNull
         val reason = (body.details["reason"] as? JsonPrimitive)?.contentOrNull ?: body.message
         return AppError.Validation(field, reason)
@@ -75,23 +93,13 @@ object ErrorMapper {
 
     private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
+    /** Every server error is `{code, message, details}`; anything else (a proxy page) reads as empty. */
     private fun parseBody(body: String): ErrorBodyDto = try {
-        lenientJson.decodeFromString(ErrorBodyDto.serializer(), body).let { it.copy(message = readableMessage(it)) }
+        lenientJson.decodeFromString(ErrorBodyDto.serializer(), body)
     } catch (_: SerializationException) {
         ErrorBodyDto()
     } catch (_: IllegalArgumentException) {
         ErrorBodyDto()
-    }
-
-    /** The message the server gave, whichever of its three shapes carried it. */
-    private fun readableMessage(body: ErrorBodyDto): String =
-        body.message.ifBlank { body.error.orEmpty() }.ifBlank { detailText(body.detail) }
-
-    private fun detailText(detail: kotlinx.serialization.json.JsonElement?): String = when (detail) {
-        is JsonPrimitive -> detail.contentOrNull.orEmpty()
-        is JsonArray -> detail.firstNotNullOfOrNull { (it as? kotlinx.serialization.json.JsonObject)?.get("msg") }
-            .let { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
-        else -> ""
     }
 
     private const val HTTP_BAD_REQUEST = 400
@@ -99,6 +107,8 @@ object ErrorMapper {
     private const val HTTP_FORBIDDEN = 403
     private const val HTTP_NOT_FOUND = 404
     private const val HTTP_CONFLICT = 409
+    private const val HTTP_PRECONDITION_FAILED = 412
     private const val HTTP_UNPROCESSABLE = 422
     private const val HTTP_TOO_MANY = 429
+    private const val HTTP_NOT_IMPLEMENTED = 501
 }

@@ -101,9 +101,11 @@ async def test_bulk_snooze_skips_remote_items(svc) -> None:
     assert result.matched == 15
     assert result.applied == 10
     assert result.skipped == 5
-    assert len(result.skipped_items) == 5
-    assert all(s.reason == "read_only" for s in result.skipped_items)
-    assert all(s.source == "github" for s in result.skipped_items)
+    refused = [r for r in result.results if not r.ok]
+    assert len(refused) == 5
+    assert all(r.error == "read_only" for r in refused)
+    assert all(r.source == "github" for r in refused)
+    assert all(r.previous == {"snoozed_until": None} for r in result.results if r.ok)
 
 
 @pytest.mark.asyncio
@@ -124,7 +126,7 @@ async def test_bulk_archive_empty_match_is_noop(svc) -> None:
     assert result.matched == 0
     assert result.applied == 0
     assert result.skipped == 0
-    assert result.skipped_items == ()
+    assert all(r.ok for r in result.results)
 
 
 @pytest.mark.asyncio
@@ -194,7 +196,7 @@ async def test_bulk_snooze_respects_source_filter(svc) -> None:
     assert result.matched == 3
     assert result.applied == 3
     assert result.skipped == 0
-    assert result.skipped_items == ()
+    assert all(r.ok for r in result.results)
 
 
 @pytest.mark.asyncio
@@ -214,7 +216,7 @@ async def test_bulk_archive_does_not_silently_truncate_at_default_limit(svc) -> 
 
 
 @pytest.mark.asyncio
-async def test_skipped_items_capped_at_50(svc) -> None:
+async def test_every_item_gets_a_result(svc) -> None:
     for i in range(60):
         await _seed_item(svc, item_id=f"G{i:02d}", source="github")
 
@@ -224,7 +226,7 @@ async def test_skipped_items_capped_at_50(svc) -> None:
     assert result.matched == 60
     assert result.applied == 0
     assert result.skipped == 60
-    assert len(result.skipped_items) == 50
+    assert len(result.results) == 60 and not any(r.ok for r in result.results)
 
 
 async def test_a_provider_failure_skips_that_item_and_the_batch_goes_on(svc) -> None:
@@ -245,8 +247,8 @@ async def test_a_provider_failure_skips_that_item_and_the_batch_goes_on(svc) -> 
 
     svc._writes.mark_done = mark_done
     result = await svc.bulk_complete(query=ItemQuery(is_task=True))
-    reasons = {s.item_id: s.reason for s in result.skipped_items}
-    assert set(result.applied_ids) == {"L1", "L3"}
+    reasons = {r.item_id: r.error for r in result.results if not r.ok}
+    assert {r.item_id for r in result.results if r.ok} == {"L1", "L3"}
     assert reasons == {
         "L2": "adapter_error",
         "G1": "ratelimit_floor",
@@ -271,6 +273,6 @@ async def test_a_bulk_run_past_its_time_budget_skips_the_rest(svc: AggregatorSer
     result = await svc.bulk_complete(query=ItemQuery(is_task=True))
     assert result.matched == 4 and result.applied + result.skipped == 4
     assert 0 < result.applied < 4
-    assert {s.reason for s in result.skipped_items} == {TIME_BUDGET_REASON}
+    assert {r.error for r in result.results if not r.ok} == {TIME_BUDGET_REASON}
     done = {i for i in ids if (await svc.cache.get_item_row(i) or {}).get("done")}
-    assert done == set(result.applied_ids)
+    assert done == {r.item_id for r in result.results if r.ok}

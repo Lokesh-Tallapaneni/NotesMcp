@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator._stub import is_unconfigured
-from notesmcp.aggregator.bulk import BulkCollaborator, BulkResult, BulkSkip
+from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
@@ -343,9 +343,15 @@ class AggregatorService:
 
     bulk_snooze = Delegate("_bulk", BulkCollaborator.bulk_snooze)
 
+    bulk_wake = Delegate("_bulk", BulkCollaborator.bulk_wake)
+
     bulk_archive = Delegate("_bulk", BulkCollaborator.bulk_archive)
 
+    bulk_restore = Delegate("_bulk", BulkCollaborator.bulk_restore)
+
     bulk_complete = Delegate("_bulk", BulkCollaborator.bulk_complete)
+
+    bulk_reopen = Delegate("_bulk", BulkCollaborator.bulk_reopen)
 
     bulk_move = Delegate("_bulk", BulkCollaborator.bulk_move)
 
@@ -562,6 +568,6 @@ __all__ = [
     "AgentContext",
     "AgentContextCounts",
     "AggregatorService",
+    "BulkItemResult",
     "BulkResult",
-    "BulkSkip",
 ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from typing import Any
 
 from veloce import TestClient
 
@@ -32,12 +33,16 @@ def _make(client: TestClient, title: str, **fields: object) -> str:  # noqa: F81
     return str(client.post("/api/v1/items", json=body, headers=H).json()["id"])
 
 
-def _archive(client: TestClient, query: dict[str, object]) -> dict[str, object]:  # noqa: F811
+def _archive(client: TestClient, query: dict[str, object]) -> dict[str, Any]:  # noqa: F811
     response = client.post(
         "/api/v1/bulk/apply", json={"action": "archive", "query": query}, headers=H
     )
     assert response.status_code == 200, response.text
     return dict(response.json())
+
+
+def _applied(body: dict[str, Any]) -> list[str]:
+    return [r["id"] for r in body["results"] if r["ok"]]
 
 
 def test_bulk_apply_reads_no_project_like_find_items(client: TestClient) -> None:  # noqa: F811
@@ -48,13 +53,13 @@ def test_bulk_apply_reads_no_project_like_find_items(client: TestClient) -> None
         "/api/v1/queries/find-items", params={"no_project": "true"}, headers=H
     ).json()
     assert [i["id"] for i in listed["items"]] == [inbox]
-    assert _archive(client, {"no_project": True})["applied_ids"] == [inbox]
+    assert _applied(_archive(client, {"no_project": True})) == [inbox]
 
 
 def test_bulk_apply_reads_tag_names_like_find_items(client: TestClient) -> None:  # noqa: F811
     tagged = _make(client, "tagged", tags=["errand"])
     _make(client, "plain")
-    assert _archive(client, {"tags": ["errand"]})["applied_ids"] == [tagged]
+    assert _applied(_archive(client, {"tags": ["errand"]})) == [tagged]
 
 
 def test_bulk_apply_refuses_an_unknown_tag_name(client: TestClient) -> None:  # noqa: F811

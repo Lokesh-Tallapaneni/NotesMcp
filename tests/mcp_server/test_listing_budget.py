@@ -32,7 +32,7 @@ TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
     "broadcast_message": 950,
-    "bulk_update_items": 3_950,
+    "bulk_update_items": 4_200,
     "check_source_health": 900,
     "create_comment": 1_100,
     "create_dependency": 1_100,

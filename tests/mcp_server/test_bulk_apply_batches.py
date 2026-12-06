@@ -22,7 +22,7 @@ async def test_query_limit_takes_only_the_first_matches() -> None:
     out = await mcp_call(
         server, "bulk_update_items", action="tag", query={"is_task": True, "limit": 2}, add=["x"]
     )
-    assert out["matched"] == 2 and out["applied"] == 2 and len(out["applied_ids"]) == 2
+    assert out["matched"] == 2 and out["applied"] == 2 and len(out["results"]) == 2
 
 
 async def test_without_a_limit_every_match_is_applied() -> None:
@@ -30,7 +30,7 @@ async def test_without_a_limit_every_match_is_applied() -> None:
     out = await mcp_call(
         server, "bulk_update_items", action="tag", query={"is_task": True}, add=["x"]
     )
-    assert out["matched"] == 5 and sorted(out["applied_ids"]) == sorted(
+    assert out["matched"] == 5 and sorted(r["id"] for r in out["results"] if r["ok"]) == sorted(
         i["id"] for i in (await mcp_call(server, "find_items", tags=["x"]))["items"]
     )
 
@@ -54,8 +54,8 @@ async def test_held_items_are_skipped_and_the_rest_still_apply() -> None:
     with acting_as(AGENT):
         result = await svc.bulk_archive(query=ItemQuery())
     assert result.matched == 2 and result.applied == 0 and result.skipped == 2
-    assert {s.reason for s in result.skipped_items} == {"held_by_rule"}
-    assert {s.item_id for s in result.skipped_items} == {str(note.id), str(task.id)}
+    assert {r.error for r in result.results} == {"held_by_rule"}
+    assert {r.item_id for r in result.results} == {str(note.id), str(task.id)}
 
 
 async def test_with_no_rule_the_agent_bulk_archive_applies() -> None:

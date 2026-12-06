@@ -12,7 +12,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
-from tests.e2e._item_routes import ITEM_EDITS, only_patch  # noqa: E402
+from tests.e2e._item_routes import ITEM_EDITS, only_edits  # noqa: E402
 from tests.e2e.test_connect_wizard import PASSPHRASE, Server, unlocked  # noqa: E402, F401
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 
@@ -88,7 +88,7 @@ def _session_ended(server: Server) -> dict[str, Any]:
         page.goto(f"{server.base_url}/today")
         page.route(
             ITEM_EDITS,
-            only_patch(
+            only_edits(
                 lambda r: r.fulfill(
                     status=401,
                     content_type="application/json",

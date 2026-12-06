@@ -16,8 +16,8 @@ from notesmcp.aggregator.provider import SourceCard, SyncResult
 from notesmcp.aggregator.service import (
     AgentContext,
     AgentContextCounts,
+    BulkItemResult,
     BulkResult,
-    BulkSkip,
 )
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
@@ -112,20 +112,34 @@ def test_serialize_sync_result_passthrough() -> None:
     }
 
 
-def test_serialize_bulk_result_skipped_items_shape() -> None:
+def test_serialize_bulk_result_shape() -> None:
     result = BulkResult(
         matched=2,
         applied=1,
         skipped=1,
-        skipped_items=(BulkSkip(item_id="42", source="github", reason="read_only"),),
         duration_ms=7,
+        results=(
+            BulkItemResult(item_id="41", source="local", ok=True, previous={"archived": False}),
+            BulkItemResult(
+                item_id="42", source="github", ok=False, error="read_only", message="read only"
+            ),
+        ),
     )
     out = serialize_bulk_result(result).model_dump()
     assert out["matched"] == 2
     assert out["applied"] == 1
     assert out["skipped"] == 1
     assert out["duration_ms"] == 7
-    assert out["skipped_items"] == [{"item_id": "42", "source": "github", "reason": "read_only"}]
+    assert out["results"] == [
+        {"id": "41", "source": "local", "ok": True, "error": None, "previous": {"archived": False}},
+        {
+            "id": "42",
+            "source": "github",
+            "ok": False,
+            "error": {"code": "read_only", "message": "read only"},
+            "previous": None,
+        },
+    ]
 
 
 async def test_serialize_agent_context_empty() -> None:

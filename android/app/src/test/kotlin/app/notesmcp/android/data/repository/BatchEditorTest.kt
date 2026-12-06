@@ -1,14 +1,25 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.BulkApi
+import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.domain.edit.ItemAction
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -31,8 +42,39 @@ class BatchEditorTest {
     }
 
     private var refreshes = 0
+    private var sendNow = false
+    private lateinit var server: MockWebServer
+    private lateinit var bulk: BulkApi
 
-    private fun batch(editor: ItemEditor) = DefaultBatchEditor(editor) { refreshes++ }
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = "nmcp_abc.secret"
+        }
+        bulk = BulkApi(ApiClient(OkHttpClient(), connection, dispatchers))
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun batch(editor: ItemEditor) = DefaultBatchEditor(editor, bulk, { sendNow }) { refreshes++ }
+
+    private fun answer(vararg results: String) = server.enqueue(
+        MockResponse().setBody(
+            """{"matched":${results.size},"applied":0,"skipped":0,"duration_ms":1,"results":[${results.joinToString(",")}]}"""
+        )
+    )
 
     @Test
     fun `every item gets its own call and the lists are re-read once`() = runTest {
@@ -77,5 +119,61 @@ class BatchEditorTest {
         val result = batch(editor).perform(listOf("a", "a", "b"), ItemAction.Pin)
         assertEquals(2, result.succeeded)
         assertEquals(2, editor.seen.size)
+    }
+
+    @Test
+    fun `online an action with a bulk form is one call for every item`() = runTest {
+        sendNow = true
+        val editor = FakeEditor()
+        answer(
+            """{"id":"a","source":"local","ok":true,"previous":{"archived":false}}""",
+            """{"id":"b","source":"github","ok":false,"error":{"code":"read_only","message":"GitHub is read only"}}"""
+        )
+        val result = batch(editor).perform(listOf("a", "b", "a"), ItemAction.Archive)
+        val request = server.takeRequest()
+        assertEquals("POST /api/v1/bulk/apply", "${request.method} ${request.path}")
+        assertEquals("""{"action":"archive","ids":["a","b"]}""", request.body.readUtf8())
+        assertTrue(editor.seen.isEmpty())
+        assertEquals(1, result.succeeded)
+        assertEquals(mapOf("b" to AppError.ReadOnlyItem), result.failures)
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `the bulk form carries what the action needs, and null clears`() = runTest {
+        sendNow = true
+        val sent = listOf(
+            ItemAction.ClearDue to """{"action":"set_due","ids":["a"],"until":null}""",
+            ItemAction.MoveToProject(null) to """{"action":"move","ids":["a"],"project_id":null}""",
+            ItemAction.AddTag(" #Ops ") to """{"action":"tag","ids":["a"],"add":["Ops"]}""",
+            ItemAction.Unsnooze to """{"action":"wake","ids":["a"]}"""
+        )
+        sent.forEach { (action, body) ->
+            answer("""{"id":"a","source":"local","ok":true}""")
+            batch(FakeEditor()).perform(listOf("a"), action)
+            assertEquals(body, server.takeRequest().body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `offline or without a bulk form each item is its own call`() = runTest {
+        val offline = FakeEditor()
+        batch(offline).perform(listOf("a", "b"), ItemAction.Archive)
+        assertEquals(setOf("a", "b"), offline.seen.toSet())
+        sendNow = true
+        val pinned = FakeEditor()
+        batch(pinned).perform(listOf("a", "b"), ItemAction.Pin)
+        assertEquals(setOf("a", "b"), pinned.seen.toSet())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a bulk call that fails as a whole fails every item and re-reads nothing`() = runTest {
+        sendNow = true
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        val result = batch(FakeEditor()).perform(listOf("a", "b"), ItemAction.Complete())
+        assertEquals(0, result.succeeded)
+        assertEquals(setOf("a", "b"), result.failures.keys)
+        assertEquals(0, refreshes)
     }
 }

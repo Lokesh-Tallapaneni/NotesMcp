@@ -33,7 +33,10 @@ def test_a_note_in_the_set_is_skipped_and_every_task_is_still_completed(
     assert response.status_code == 200
     body = response.json()
     assert (body["matched"], body["applied"], body["skipped"]) == (3, 2, 1)
-    assert body["skipped_items"] == [{"item_id": note, "source": "local", "reason": "not_a_task"}]
+    refused = [r for r in body["results"] if not r["ok"]]
+    assert [(r["id"], r["source"], r["error"]["code"]) for r in refused] == [
+        (note, "local", "not_a_task")
+    ]
     assert _done(client, first) and _done(client, second)
     assert not _done(client, note)
 
@@ -66,6 +69,6 @@ def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:
     )
     assert added.status_code == 201
     body = _complete_all(client, {"project_id": project}).json()
-    reasons = {s["item_id"]: s["reason"] for s in body["skipped_items"]}
-    assert reasons == {blocked: "blocked"}
+    reasons = {r["id"]: r["error"]["code"] for r in body["results"] if not r["ok"]}
+    assert reasons == {blocked: "blocked_by_dependencies"}
     assert not _done(client, blocked)
