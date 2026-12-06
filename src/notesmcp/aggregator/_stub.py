@@ -9,7 +9,7 @@ to avoid raising the exception every cycle — see _run_sync.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import ClassVar
 
@@ -17,6 +17,11 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry.spec import CAPABILITY_VERBS
+
+# Verbs the aggregator finds by isinstance on a capability protocol (comment reads, remote
+# search): the stub leaves them out so an unconfigured source never looks capable.
+ABSENT_ON_STUB = frozenset({"list_comments", "search_remote", "import_remote"})
 
 # Class-level placeholder so the Protocol's CREDENTIAL_SCHEMA: ClassVar slot is
 # satisfied for static analysis. Each instance overrides it with the real
@@ -49,6 +54,18 @@ class UnconfiguredSource:
     def identity(self) -> str:
         return ""
 
+    def identity_matches(self, value: str) -> bool:
+        return False
+
+    def note_sync_failure(self, error: str) -> None:
+        return None
+
+    def restore_sync_state(self, *, last_sync_at: datetime | None, last_error: str | None) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         raise NotConfiguredError(self.name)
 
@@ -73,48 +90,6 @@ class UnconfiguredSource:
         # render a "needs configuration" tile rather than a red "auth failed".
         return HealthCheck(healthy=False, latency_ms=0, exc_class="NotConfiguredError")
 
-    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def set_due(
-        self, *, external_id: str, external_url: str | None, due_at: datetime | None
-    ) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def set_assignee(
-        self, *, external_id: str, external_url: str | None, assignee: str | None
-    ) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def set_remote_status(
-        self, *, external_id: str, external_url: str | None, status: str
-    ) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def add_remote_label(
-        self, *, external_id: str, external_url: str | None, label: str
-    ) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def set_repeat(
-        self, *, external_id: str, external_url: str | None, phrase: str | None
-    ) -> None:
-        raise NotConfiguredError(self.name)
-
-    async def remove_remote_label(
-        self, *, external_id: str, external_url: str | None, label: str
-    ) -> None:
-        raise NotConfiguredError(self.name)
-
     async def handle_webhook(
         self,
         *,
@@ -132,9 +107,23 @@ class UnconfiguredSource:
         )
 
 
+def _refusing(verb: str) -> Callable[..., Awaitable[None]]:
+    async def refuse(self: UnconfiguredSource, **_: object) -> None:
+        raise NotConfiguredError(self.name)
+
+    refuse.__name__ = refuse.__qualname__ = verb
+    return refuse
+
+
+# Every other capability verb is generated, so a new verb cannot be forgotten here.
+for _verb in sorted({v for verbs in CAPABILITY_VERBS.values() for v in verbs}):
+    if _verb not in ABSENT_ON_STUB and _verb not in vars(UnconfiguredSource):
+        setattr(UnconfiguredSource, _verb, _refusing(_verb))
+
+
 def is_unconfigured(source: object) -> bool:
     """True for the placeholder standing in for a source with no saved credentials."""
     return isinstance(source, UnconfiguredSource)
 
 
-__all__ = ["UnconfiguredSource"]
+__all__ = ["ABSENT_ON_STUB", "UnconfiguredSource", "is_unconfigured"]

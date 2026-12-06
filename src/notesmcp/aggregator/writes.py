@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from notesmcp.aggregator._change_log import (
     _logged_write,
@@ -31,7 +31,7 @@ from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.overlay_writes import OverlayWrites
-from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
+from notesmcp.aggregator.provider import LOCAL_SOURCE, RemoteWriter, SourceProvider, is_local
 from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
 from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.cache._priorities import PRIORITY_LEVELS
@@ -61,6 +61,8 @@ from notesmcp.core.models import (
     validate_body,
     validate_title,
 )
+from notesmcp.registry import lookup as registry
+from notesmcp.registry.spec import CAPABILITY_VERBS, Capability
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
@@ -105,21 +107,92 @@ def _item_request_hash(
     return _fingerprint(fields)
 
 
+_RemoteCall = Callable[[RemoteWriter, str, str | None, Mapping[str, Any]], Awaitable[None]]
+
+# Each remote write: the action a refusal names ("Azure DevOps cannot change the body"), the call.
+REMOTE_WRITES: Mapping[str, tuple[str, _RemoteCall]] = {
+    "mark_done": (
+        "mark an item done",
+        lambda s, eid, url, kw: s.mark_done(external_id=eid, external_url=url),
+    ),
+    "mark_undone": (
+        "reopen a done item",
+        lambda s, eid, url, kw: s.mark_undone(external_id=eid, external_url=url),
+    ),
+    "set_body": (
+        "change the body",
+        lambda s, eid, url, kw: s.set_body(external_id=eid, external_url=url, body=kw["body"]),
+    ),
+    "set_due": (
+        "change the due date",
+        lambda s, eid, url, kw: s.set_due(external_id=eid, external_url=url, due_at=kw["due_at"]),
+    ),
+    "add_comment": (
+        "add a comment",
+        lambda s, eid, url, kw: s.add_comment(external_id=eid, external_url=url, body=kw["body"]),
+    ),
+    "set_assignee": (
+        "change the assignee",
+        lambda s, eid, url, kw: s.set_assignee(
+            external_id=eid, external_url=url, assignee=kw["assignee"]
+        ),
+    ),
+    "set_remote_status": (
+        "change the status",
+        lambda s, eid, url, kw: s.set_remote_status(
+            external_id=eid, external_url=url, status=kw["status"]
+        ),
+    ),
+    "set_repeat": (
+        "set a repeat rule",
+        lambda s, eid, url, kw: s.set_repeat(
+            external_id=eid, external_url=url, phrase=kw["phrase"]
+        ),
+    ),
+    "add_remote_label": (
+        "add a label",
+        lambda s, eid, url, kw: s.add_remote_label(
+            external_id=eid, external_url=url, label=kw["label"]
+        ),
+    ),
+    "remove_remote_label": (
+        "remove a label",
+        lambda s, eid, url, kw: s.remove_remote_label(
+            external_id=eid, external_url=url, label=kw["label"]
+        ),
+    ),
+}
 # The operations a provider may implement for a remote write; a name outside this set is a typo.
-REMOTE_OPS = frozenset(
-    {
-        "mark_done",
-        "mark_undone",
-        "set_body",
-        "set_due",
-        "add_comment",
-        "set_assignee",
-        "set_remote_status",
-        "set_repeat",
-        "add_remote_label",
-        "remove_remote_label",
-    }
-)
+REMOTE_OPS = frozenset(REMOTE_WRITES)
+_VERB_CAPABILITY: Mapping[str, Capability] = {
+    verb: capability for capability, verbs in CAPABILITY_VERBS.items() for verb in verbs
+}
+
+
+def _provider_title(source_name: str) -> str:
+    return registry.get(source_name).title if registry.is_registered(source_name) else source_name
+
+
+def _declares(source_name: str, op: str) -> bool:
+    """True when the provider registered as ``source_name`` declares the capability for ``op``."""
+    return registry.is_registered(source_name) and _VERB_CAPABILITY[op] in registry.capabilities(
+        source_name
+    )
+
+
+def _cannot(source_name: str, item_id: str, op: str) -> ReadOnlyError:
+    action = REMOTE_WRITES[op][0]
+    return ReadOnlyError(
+        source=source_name,
+        item_id=item_id,
+        message=f"{_provider_title(source_name)} cannot {action}.",
+    )
+
+
+def _writable_provider_titles() -> str:
+    """Titles of the providers that declare at least one remote write, in registration order."""
+    writes = {_VERB_CAPABILITY[op] for op in REMOTE_OPS}
+    return ", ".join(spec.title for spec in registry.specs() if spec.capabilities & writes)
 
 
 def _payload_with_repeat(raw_payload: object, phrase: str | None) -> str:
@@ -286,9 +359,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
                 source=str(row["source"]),
                 item_id=str(row["id"]),
                 message=(
-                    f"{op} works on items synced from a provider (github, azure, notion, "
-                    f"todoist); item {row['id']} is a local item. Use update_item for local "
-                    "fields and tags."
+                    f"{op} works on items synced from a provider ({_writable_provider_titles()}); "
+                    f"item {row['id']} is a local item. Use update_item for local fields and tags."
                 ),
             )
 
@@ -302,9 +374,11 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
     async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
         """Route a write to the source provider; surface NotConfigured / unsupported.
 
+        - A provider whose registry spec does not declare the capability for ``op`` →
+          ReadOnlyError naming the provider and the action; the source is not called.
         - `NotConfiguredError` (stub source) propagates as-is so MCP / web map it
           to the existing `source_not_configured` error code.
-        - `NotImplementedError` from the provider → ReadOnlyError (provider
+        - `NotImplementedError` from the provider → the same ReadOnlyError (provider
           doesn't support this operation on this item type).
         - Missing remote provenance on the cache row (`external_id`) → AdapterError;
           providers raise the same for a missing `external_url`, so both
@@ -313,12 +387,12 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         if op not in REMOTE_OPS:
             raise ValueError(f"unknown remote write op: {op!r}")
         source_name = str(row["source"])
+        item_id = str(row["id"])
         source = self._sources.get(source_name)
         if source is None:
-            raise ReadOnlyError(source=source_name, item_id=str(row["id"]))
-        method = getattr(source, op, None)
-        if method is None:
-            raise ReadOnlyError(source=source_name, item_id=str(row["id"]))
+            raise ReadOnlyError(source=source_name, item_id=item_id)
+        if not _declares(source_name, op):
+            raise _cannot(source_name, item_id, op)
         external_id = row.get("external_id")
         if not external_id:
             raise AdapterError(
@@ -326,10 +400,11 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
                 message=f"cannot resolve item: external_id missing on row {row['id']}",
             )
         external_url = str(row["external_url"]) if row.get("external_url") else None
+        call = REMOTE_WRITES[op][1]
         try:
-            await method(external_id=str(external_id), external_url=external_url, **kwargs)
+            await call(cast(RemoteWriter, source), str(external_id), external_url, kwargs)
         except NotImplementedError as e:
-            raise ReadOnlyError(source=source_name, item_id=str(row["id"])) from e
+            raise _cannot(source_name, item_id, op) from e
 
     # --- item capture / state ------------------------------------------
 
@@ -758,11 +833,8 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         """Set or clear the remote assignee. Local ``assigned_to_me`` is
         recomputed from the new value vs the source's known identity.
 
-        Identity match delegates to the source via ``identity_matches`` so
-        per-source canonicalisation (Azure UPN is case-insensitive, GitHub
-        login is case-sensitive, etc.) stays consistent with whatever the
-        sync path uses. Sources that don't define it fall back to plain
-        case-sensitive equality.
+        Identity match delegates to the source's ``identity_matches`` (case-insensitive unless
+        the source overrides it) so the flag agrees with the next sync.
         """
         row = await self._require_item(str(item_id))
         if is_local(str(row["source"])):
@@ -771,14 +843,7 @@ class WritesCollaborator(CatalogWrites, LinkWrites, RecurrenceWrites, ReviewWrit
         self._require_provider_item(row, "set_assignee")
         now = self._clock()
         source = self._sources.get(str(row["source"]))
-        is_me = False
-        if assignee and source is not None:
-            matcher = getattr(source, "identity_matches", None)
-            if callable(matcher):
-                is_me = bool(matcher(assignee))
-            else:
-                my_identity = getattr(source, "identity", "")
-                is_me = bool(my_identity) and assignee == my_identity
+        is_me = bool(assignee) and source is not None and source.identity_matches(assignee or "")
         return await self._apply_mutation(
             item_id,
             op="set_assignee",

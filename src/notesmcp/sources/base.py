@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.provider import WebhookResult
 
@@ -14,6 +15,20 @@ class BaseSource:
     name: str
     _last_error: str | None = None
     _last_sync_at: datetime | None = None
+
+    if TYPE_CHECKING:
+
+        @property
+        def identity(self) -> str: ...
+
+    def identity_matches(self, value: str) -> bool:
+        """True when ``value`` names this source's user; case is ignored (override to change)."""
+        if not value or not self.identity:
+            return False
+        return value.casefold() == self.identity.casefold()
+
+    async def close(self) -> None:
+        """Release clients and connections; sources holding none keep this no-op."""
 
     def note_sync_failure(self, error: str) -> None:
         """Remember an error raised out of ``sync`` so the source shows as failing, not healthy."""
