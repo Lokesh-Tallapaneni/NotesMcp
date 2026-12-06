@@ -401,7 +401,8 @@ def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
 
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
     actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
-    assert "NM.eachLimited(undoable," in actions and "Promise.all(ids.map" not in actions
+    assert "actions.bulk({ action: back.action }, undoable)" in actions
+    assert "Promise.all(ids.map" not in actions
 
 
 # --- row declutter: source chips, tags, titles, change sentences --------------------------------
@@ -1109,7 +1110,7 @@ def test_the_clipboard_is_written_in_one_place() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:121"], sites
+    assert sites == ["itemactions.js:146"], sites
 
 
 @pytest.mark.parametrize(

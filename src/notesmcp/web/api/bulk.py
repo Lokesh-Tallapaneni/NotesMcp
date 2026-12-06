@@ -48,7 +48,7 @@ class _Pick(TypedDict):
         "filters). archive/restore; snooze (until)/wake; complete/reopen; tag (add/remove); move "
         "(project_id, null = inbox); set_due (until, null clears). Over 1000 items is refused "
         "unless query.limit takes the first N. results: one per item, ok with previous (the "
-        "value before) or error {code, message}; the rest still apply."
+        "value before) or error {code, message} (counted as skipped); the rest still apply."
     ),
 )
 async def bulk_update_items(

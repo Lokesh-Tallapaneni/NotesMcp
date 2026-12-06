@@ -149,7 +149,6 @@ FORMER_NAMES = [
     "SettingsSourceCardResponse",
     "SettingsSourceFieldResponse",
     "SettingsSourcesResponse",
-    "SkippedItemResponse",
     "SlippedEntryResponse",
     "SourceCardResponse",
     "SourceStatusResponse",
