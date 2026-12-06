@@ -2,46 +2,40 @@
   "pattern": "\\b(?:github|notion|azure|todoist|dropbox|gdrive|s3)\\b",
   "totals": {
     "all": {
-      "hits": 152,
-      "files": 28
+      "hits": 114,
+      "files": 22
     },
     "by_directory": {
-      "aggregator": 23,
-      "bootstrap.py": 12,
+      "aggregator": 15,
+      "bootstrap.py": 6,
       "config.py": 9,
-      "core": 16,
+      "core": 15,
       "security": 1,
-      "services": 24,
-      "web": 67
+      "services": 6,
+      "web": 62
     },
     "by_language": {
       "html": 6,
       "js": 30,
-      "python": 116
+      "python": 78
     }
   },
   "files": {
     "aggregator/overlay_writes.py": 2,
     "aggregator/provider.py": 7,
-    "aggregator/sync.py": 3,
     "aggregator/views.py": 1,
-    "aggregator/writes.py": 10,
-    "bootstrap.py": 12,
+    "aggregator/writes.py": 5,
+    "bootstrap.py": 6,
     "config.py": 9,
     "core/models.py": 14,
-    "core/recurrence.py": 1,
     "core/search_query.py": 1,
     "security/api_key_middleware.py": 1,
     "services/attachments.py": 1,
-    "services/items.py": 3,
-    "services/recurrence.py": 5,
-    "services/sources.py": 12,
-    "services/webhooks.py": 3,
+    "services/sources.py": 5,
     "web/api/backends.py": 8,
     "web/api/queries.py": 1,
     "web/api/remote.py": 4,
-    "web/api/sources.py": 11,
-    "web/app.py": 4,
+    "web/api/sources.py": 10,
     "web/schemas/items.py": 3,
     "web/static/connect.js": 8,
     "web/static/ds.js": 18,
