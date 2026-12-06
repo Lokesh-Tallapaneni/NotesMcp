@@ -187,6 +187,7 @@ class NotionSource(BaseSource):
         budget = SyncBudget.from_settings(self._settings)
         checkpoint = Checkpoint(self._cache, self.name)
         async with track_sync(self.name, logger) as state:
+            self._opened = False  # one GET a run, so a renamed or added column is seen
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()
             flt = (
@@ -234,6 +235,9 @@ class NotionSource(BaseSource):
     @property
     def identity(self) -> str:
         return self._user_id
+
+    def identity_matches(self, value: str) -> bool:
+        return is_assigned_to_me(_user_key(self._user_id), [_user_key(value)])
 
     async def backend_info(self) -> dict[str, object]:
         return {
@@ -536,7 +540,7 @@ class NotionSource(BaseSource):
         assigned = _assigned_to_identity(props, identity)
         project_id = await self._project_row_id()
         meta = _item_meta(props, self._assignee_prop, self._status_prop).payload()
-        await self._cache.upsert_item(
+        item_id = await self._cache.upsert_item(
             id=item_id,
             source=self.name,
             external_id=external_id,
@@ -847,6 +851,11 @@ def _multi_select_names(prop: Mapping[str, Any]) -> list[str]:
     return [str(o["name"]) for o in opts if isinstance(o, dict) and o.get("name")]
 
 
+def _user_key(user_id: object) -> str | None:
+    """A Notion user id without its dashes; the API accepts it either way."""
+    return user_id.replace("-", "") if isinstance(user_id, str) else None
+
+
 def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
     if not identity:
         return False
@@ -854,7 +863,8 @@ def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
         if not isinstance(spec, dict) or spec.get("type") != "people":
             continue
         people = spec.get("people") or []
-        if is_assigned_to_me(identity, [p.get("id") for p in people if isinstance(p, dict)]):
+        ids = [_user_key(p.get("id")) for p in people if isinstance(p, dict)]
+        if is_assigned_to_me(_user_key(identity), ids):
             return True
     return False
 

@@ -228,8 +228,9 @@ class BlobSource(BaseSource):
         item_id = await resolve_or_mint(
             self._cache, source=self.name, external_id=row["external_id"]
         )
-        await self._cache.upsert_item(id=item_id, source=self.name, assigned_to_me=False, **row)
-        return item_id
+        return await self._cache.upsert_item(
+            id=item_id, source=self.name, assigned_to_me=False, **row
+        )
 
     async def _sync_projects(self, projects: list[dict[str, Any]]) -> dict[str, str]:
         """Upsert the file's projects; returns {file project id: local project id}."""

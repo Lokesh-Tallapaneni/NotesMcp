@@ -273,7 +273,11 @@ class UnifiedCache(
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
         raw_payload: str | None = None,
-    ) -> None:
+    ) -> str:
+        """Insert or update the row for ``(source, external_id)``; returns the id it is stored as.
+
+        A row already stored for that pair keeps its id, so the returned id can differ from ``id``.
+        """
         if not source:
             raise ValidationError(field="source", reason="must not be empty")
         conn = self._require_conn()
@@ -345,6 +349,14 @@ class UnifiedCache(
                 raw_payload,
             ),
         )
+        async with conn.execute(
+            "SELECT id FROM items WHERE source = ? AND external_id = ?",
+            (source, effective_external_id),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            raise RuntimeError(f"upsert stored no row for {source}:{effective_external_id}")
+        return str(row[0])
 
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """Item rows for ``ids`` (any order); unknown ids are skipped."""

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.provider import WebhookResult
+from notesmcp.sources._helpers import is_assigned_to_me
 
 
 class BaseSource:
@@ -22,10 +23,8 @@ class BaseSource:
         def identity(self) -> str: ...
 
     def identity_matches(self, value: str) -> bool:
-        """True when ``value`` names this source's user; case is ignored (override to change)."""
-        if not value or not self.identity:
-            return False
-        return value.casefold() == self.identity.casefold()
+        """True when ``value`` names this source's user, by the same rule its sync uses."""
+        return is_assigned_to_me(self.identity, [value])
 
     async def close(self) -> None:
         """Release clients and connections; sources holding none keep this no-op."""

@@ -624,7 +624,7 @@ class GitHubSource(BaseSource):
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
         meta = _extract_issue_metadata(issue)
         done = issue.get("state") == "closed"
-        await self._cache.upsert_item(
+        item_id = await self._cache.upsert_item(
             id=item_id,
             source="github",
             external_id=external_id,

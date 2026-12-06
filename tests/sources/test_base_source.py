@@ -69,6 +69,7 @@ class _WithIdentity(BaseSource):
         ("octocat", "alice", False),
         ("", "", False),
         ("octocat", "", False),
+        ("octocat", " Octocat ", True),
     ],
 )
 def test_default_identity_match_ignores_case(me: str, value: str, expected: bool) -> None:

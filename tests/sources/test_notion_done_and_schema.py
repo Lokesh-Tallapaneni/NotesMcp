@@ -225,14 +225,14 @@ async def test_failed_discovery_fails_the_sync_and_is_retried(cache: UnifiedCach
 
 
 @pytest.mark.asyncio
-async def test_successful_discovery_runs_once(cache: UnifiedCache) -> None:
+async def test_each_sync_reads_the_schema_once(cache: UnifiedCache) -> None:
     src = _source(cache)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         db = mock.get(_DB).mock(return_value=Response(200, json={"properties": _FULL_SCHEMA}))
         mock.post(_QUERY).mock(return_value=Response(200, json={"results": []}))
         await src.sync(since=None, identity=None)
         await src.sync(since=None, identity=None)
-    assert db.call_count == 2  # the connection probe and one schema read
+    assert db.call_count == 3  # the connection probe, then one schema read a sync
 
 
 # --- PG13: done_at survives a re-sync -------------------------------------------------------
@@ -384,3 +384,19 @@ async def test_import_remote_maps_multi_select_tags(cache: UnifiedCache) -> None
         mock.get(f"/v1/pages/{_IMPORT_ID}").mock(return_value=Response(200, json=_importable(page)))
         item_id = await src.import_remote(_IMPORT_ID)
     assert await _tag_names(cache, item_id) == {"later"}
+
+
+async def test_a_column_renamed_in_notion_is_seen_by_the_next_sync(cache: UnifiedCache) -> None:
+    src = _source(cache)
+    old = {"Name": {"type": "title"}, "Body": {"type": "rich_text"}}
+    new = {"Name": {"type": "title"}, "Notes": {"type": "rich_text"}}
+    schemas = iter([old, old, new])  # the connection probe, then one read a sync
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            side_effect=lambda request: Response(200, json={"properties": next(schemas)})
+        )
+        mock.post(_QUERY).mock(return_value=Response(200, json={"results": [], "has_more": False}))
+        await src.sync(since=None, identity=None)
+        assert src._body_prop == "Body"
+        await src.sync(since=None, identity=None)
+    assert src._body_prop == "Notes"

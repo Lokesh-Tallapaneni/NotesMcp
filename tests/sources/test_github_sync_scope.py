@@ -264,3 +264,24 @@ async def test_connect_check_passes_when_every_entry_is_visible(cache: UnifiedCa
         mock.get("/repos/acme/here").mock(return_value=Response(200, json={}))
         health = await src.health_check()
     assert health.healthy is True
+
+
+async def test_an_issue_stored_meanwhile_keeps_its_id_and_gets_the_labels(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sync and import can both mint an id for one issue; the edges follow the stored row."""
+    from notesmcp.sources import github as github_module
+
+    src = _source(cache, "acme/r")
+    await src._upsert_issue(_issue("acme/r", 7), "me", repo_full="acme/r")
+    stored = await cache.get_item_by_external(source="github", external_id="acme/r#7")
+    assert stored is not None
+
+    async def mint_a_second_id(cache: UnifiedCache, *, source: str, external_id: str) -> str:
+        return "01J0000000000000000000LOST"
+
+    monkeypatch.setattr(github_module, "resolve_or_mint", mint_a_second_id)
+    labelled = _issue("acme/r", 7, labels=[{"name": "urgent"}])
+    await src._upsert_issue(labelled, "me", repo_full="acme/r")
+    names = await cache.get_tag_names_for_items([str(stored["id"])])
+    assert names.get(str(stored["id"])) == ["urgent"]

@@ -509,7 +509,7 @@ class AzureSource(BaseSource):
         # iteration/area path — fields the unified `items` schema doesn't have
         # dedicated columns for. JSON-serialised here, parsed at render time.
         meta = _extract_metadata(fields, wi)
-        await self._cache.upsert_item(
+        item_id = await self._cache.upsert_item(
             id=item_id,
             source=self.name,
             external_id=external_id,

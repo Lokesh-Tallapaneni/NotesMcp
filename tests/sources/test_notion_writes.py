@@ -269,3 +269,22 @@ async def test_a_long_body_is_split_into_2000_character_pieces(cache: UnifiedCac
         await src.set_body(external_id=_PAGE_ID, external_url=None, body="x" * 4500)
     sent = json.loads(route.calls.last.request.content)["properties"]["Body"]["rich_text"]
     assert [len(r["text"]["content"]) for r in sent] == [2000, 2000, 500]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("6f1c2d3e-0000-4000-8000-00000000abcd", True),
+        ("6f1c2d3e00004000800000000000abcd", True),
+        ("6F1C2D3E-0000-4000-8000-00000000ABCD", True),
+        ("someone-else", False),
+    ],
+)
+def test_a_notion_user_id_matches_with_or_without_dashes(
+    cache: UnifiedCache, value: str, expected: bool
+) -> None:
+    settings = Settings()
+    settings.notion_token = "secret_test"
+    settings.notion_database_id = "db-123"
+    settings.notion_user_id = "6f1c2d3e-0000-4000-8000-00000000abcd"
+    assert NotionSource(cache=cache, settings=settings).identity_matches(value) is expected

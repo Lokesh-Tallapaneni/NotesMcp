@@ -74,6 +74,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **Input limits:** tag names at most 100 characters and at most 50 tags per write (422 on `tags`); creating an item applies the 256 KiB body limit editing already had.
 
 ### Fixed
+- **"Assigned to me" is decided the same way on sync and on write**: an assignee typed with different case or spacing no longer flips after the next sync, and a Notion user id matches with or without dashes.
+- **A synced item imported at the same moment as a sync keeps one id**: the cache returns the id a provider item is stored under and sources attach labels, parents and links to that id, so a race can no longer leave edges on an id no row has.
+- **A column renamed or added in Notion is picked up by the next sync** (one schema read a sync) instead of after a restart.
 - **Todoist keeps all-day and floating due dates**: picking a day sends a date, not a 00:00 time; a recurring task with no time zone ("every day at 9") keeps its wall time instead of being pinned to UTC; stopping a repeat keeps the time of day.
 - **Notion writes**: a day is written as a date, not midnight; bodies and comments longer than 2,000 characters are split into Notion's pieces instead of failing; the "database may be missing a property" hint appears only when Notion says the property does not exist, otherwise Notion's own message is shown; a status is written in the shape the property has (status or select) instead of retrying on any 400.
 - **A captured GitHub webhook body cannot be replayed under a new delivery id**: accepted bodies are remembered by hash with the delivery id, and the GitHub provider itself refuses unsigned deliveries. A burst of webhook deliveries now shares one sync instead of queueing one each.

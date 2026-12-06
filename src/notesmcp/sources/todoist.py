@@ -467,7 +467,7 @@ class TodoistSource(BaseSource):
                 source=self.name, external_id=external_id
             )
             done_at = parse_iso(existing.get("done_at")) if existing else None
-        await self._cache.upsert_item(
+        item_id = await self._cache.upsert_item(
             id=item_id,
             source=self.name,
             external_id=external_id,
