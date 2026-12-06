@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+MAX_PARALLEL_SYNCS = 4
+
 
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
 # from queuing redundant syncs behind the per-source lock.
@@ -61,6 +63,8 @@ class SyncCollaborator:
         self._events = events
         self._identity_for = identity_for
         self._resolve_credential = resolve_credential
+        # One SQLite writer: at most this many provider syncs write at the same moment.
+        self._sync_slots = asyncio.Semaphore(MAX_PARALLEL_SYNCS)
         # On-access kick bookkeeping: throttle timestamps + strong refs to
         # fire-and-forget tasks (mirrors DashboardService._bg_tasks).
         # `_kick_pending` is the in-flight set — a concurrent caller observes
@@ -292,7 +296,10 @@ class SyncCollaborator:
             logger.info("source_sync_start", extra={"source": name})
             prior_assigned = await self._assigned_external_ids(name)
             try:
-                result = await source.sync(since=None, identity=self._identity_for(name) or None)
+                async with self._sync_slots:
+                    result = await source.sync(
+                        since=None, identity=self._identity_for(name) or None
+                    )
             except Exception as exc:
                 duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
                 # logger.exception captures the traceback; surfaces programming bugs

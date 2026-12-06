@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.archive_purge import purge_expired
@@ -65,7 +64,7 @@ class BackgroundSync:
             raise
 
     async def _tick(self) -> None:
-        now = datetime.now(UTC)
+        now = self._service.clock()
         # Maintenance must not block syncs: a failed purge is logged and the sources still run.
         try:
             await purge_expired(self._service, now=now)

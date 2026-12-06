@@ -636,7 +636,7 @@ class ViewsCollaborator:
         )
 
         return AgentContext(
-            generated_at=datetime.now(UTC).isoformat(),
+            generated_at=self._clock().isoformat(),
             overdue=overdue,
             due_today=due_today,
             snoozed_waking_today=snoozed_waking_today,

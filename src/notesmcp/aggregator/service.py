@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractContextManager, asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._delegate import Delegate
@@ -150,6 +150,11 @@ class AggregatorService:
         """Lookup a registered provider by name; None if unknown."""
         return self._sources.get(name)
 
+    @property
+    def clock(self) -> Clock:
+        """The injectable clock every aggregator part reads the time from."""
+        return self._clock
+
     def require_source(self, name: str) -> SourceProvider:
         """Return the registered source, or raise NotConfiguredError (400) if there is none."""
         if name not in self._sources:
@@ -273,7 +278,7 @@ class AggregatorService:
     def _age_secs(self, last: datetime | None) -> int | None:
         if last is None:
             return None
-        return int((datetime.now(UTC) - last).total_seconds())
+        return int((self._clock() - last).total_seconds())
 
     def _health_light(self, status: SourceStatus) -> HealthLight:
         if status.last_error:
