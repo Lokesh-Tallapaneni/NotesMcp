@@ -198,6 +198,7 @@ class AggregatorService:
 
     list_sources = Delegate("_sync", SyncCollaborator.list_sources)
     source_status = Delegate("_sync", SyncCollaborator.source_status)
+    source_health = Delegate("_sync", SyncCollaborator.source_health)
     source_health_check = Delegate("_sync", SyncCollaborator.source_health_check)
 
     # --- sync delegates -------------------------------------------------

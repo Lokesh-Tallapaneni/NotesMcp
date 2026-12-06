@@ -78,13 +78,8 @@ async def instance_id(agg: AggregatorService) -> str:
 
 async def health_report(agg: AggregatorService) -> HealthReport:
     """Probe the database and summarise each remote source's state."""
-    async with agg.cache.connect() as conn:
-        await conn.execute("SELECT 1")
-    states: dict[str, str] = {}
-    for card in await agg.list_sources(with_counts=False):
-        if not card.is_remote:
-            continue
-        states[card.name] = card.state
+    await agg.cache.verify_connection()
+    states: dict[str, str] = dict(agg.source_health())
     bad = any(s in {"failing", "stale"} for s in states.values())
     return HealthReport(
         status="degraded" if bad else "ready",

@@ -15,7 +15,7 @@ from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import SourceStatus, SyncResult
+from notesmcp.providers.contract import SyncResult, SyncState
 
 
 class _Source(BaseSource):
@@ -26,11 +26,10 @@ class _Source(BaseSource):
     def __init__(self, outcome: str) -> None:
         self._outcome = outcome
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name="github",
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,

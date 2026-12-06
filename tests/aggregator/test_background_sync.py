@@ -10,7 +10,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 
 
 class _FakeSource(BaseSource):
@@ -38,11 +38,10 @@ class _FakeSource(BaseSource):
         self._last_sync_at = datetime.now(UTC)
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=0,
             ratelimit_remaining=self._ratelimit_remaining,
             ratelimit_resets_at=None,
             last_error=None,

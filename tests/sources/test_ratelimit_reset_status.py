@@ -44,5 +44,5 @@ async def test_status_reports_the_anchored_reset_time(cache: UnifiedCache, make:
     src._client._ratelimit_remaining = 0
     src._client._ratelimit_resets_at = "60"
     src._client._ratelimit_reset_wallclock = _RESET
-    status = await src.sync_status()
+    status = src.sync_state()
     assert status.ratelimit_resets_at == _RESET

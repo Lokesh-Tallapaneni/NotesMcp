@@ -68,13 +68,12 @@ class SourceConformance:
         assert result.outcome == "ok"
         assert sorted(str(r["id"]) for r in first) == sorted(str(r["id"]) for r in second)
 
-    async def test_sync_status_counts_cached_items(self, cache: UnifiedCache) -> None:
+    async def test_sync_state_reports_the_finished_sync(self, cache: UnifiedCache) -> None:
         source = self.make_source(cache)
         with self.upstream():
             await self._sync(source)
-        status = await source.sync_status()
+        status = source.sync_state()
         assert status.name == self.source_name
-        assert status.items_cached == len(self.expected_external_ids)
         assert status.last_sync_at is not None
         assert status.last_error is None
 
@@ -88,7 +87,7 @@ class SourceConformance:
             result = await self._sync(source)
         assert result.outcome == "failed"
         assert await self._external_ids(cache) == sorted(self.expected_external_ids)
-        assert (await source.sync_status()).last_error is not None
+        assert source.sync_state().last_error is not None
 
     async def test_source_is_remote(self, cache: UnifiedCache) -> None:
         source = self.make_source(cache)

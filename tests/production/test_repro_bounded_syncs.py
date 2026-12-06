@@ -3,6 +3,7 @@ stop at a per-run cap or deadline, and resume from a checkpoint instead of start
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -132,7 +133,7 @@ async def test_p17_github_stops_at_the_cap_and_resumes_from_a_checkpoint(
 
 async def test_p17_github_stops_at_the_deadline(cache: UnifiedCache) -> None:
     src = _github_source(cache, cap=10_000)
-    src._settings.sync_deadline_secs = 0
+    src._settings = dataclasses.replace(src._settings, sync_deadline_secs=0)
     result = await _sync_github(src, _GitHubServer(cache))
     assert result.outcome == "partial"
     assert 0 < await cache.count_items(source="github") < TOTAL

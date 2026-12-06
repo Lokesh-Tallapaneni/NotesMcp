@@ -17,9 +17,10 @@ from datetime import UTC, datetime
 
 from notesmcp.aggregator import BulkResult
 from notesmcp.aggregator.source_card import SourceCard
+from notesmcp.aggregator.sync import SourceStatus
 from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
-from notesmcp.providers.contract import SourceStatus, SyncResult
+from notesmcp.providers.contract import SyncResult
 from notesmcp.services.agent_context import AgentContext
 from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
@@ -157,16 +158,13 @@ async def serialize_item_rows(
     )
 
 
-def serialize_source_status(s: SourceStatus) -> SourceStatusResponse:
-    """Canonical wire shape for SourceStatus.
-
-    Shared by source_status and every <backend>_sync_status endpoint so a new
-    SourceStatus field lands on both surfaces at once.
-    """
+def serialize_source_status(status: SourceStatus) -> SourceStatusResponse:
+    """Canonical wire shape for one source's status: its sync state and item count."""
+    s = status.state
     return SourceStatusResponse(
         name=s.name,
         last_sync_at=s.last_sync_at,
-        items_total=s.items_cached,
+        items_total=status.items_total,
         ratelimit_remaining=s.ratelimit_remaining,
         ratelimit_resets_at=s.ratelimit_resets_at,
         error=s.last_error,

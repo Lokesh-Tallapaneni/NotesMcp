@@ -55,9 +55,8 @@ async def _row(cache: UnifiedCache, external_id: str = "task-42") -> dict[str, A
 
 
 async def test_status_before_any_sync_is_empty(cache: UnifiedCache) -> None:
-    status = await _source(cache).sync_status()
+    status = _source(cache).sync_state()
     assert status.name == "todoist"
-    assert status.items_cached == 0
     assert status.last_sync_at is None
     assert status.last_error is None
 
@@ -65,7 +64,7 @@ async def test_status_before_any_sync_is_empty(cache: UnifiedCache) -> None:
 async def test_status_reports_the_rate_limit_left_after_a_sync(cache: UnifiedCache) -> None:
     src = _source(cache)
     await _sync(src, [_TASK], headers={"X-RateLimit-Remaining": "448"})
-    assert (await src.sync_status()).ratelimit_remaining == 448
+    assert src.sync_state().ratelimit_remaining == 448
 
 
 async def test_backend_info_names_the_backend_and_identity(cache: UnifiedCache) -> None:

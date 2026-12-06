@@ -4,10 +4,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
-from notesmcp.providers.contract import WebhookResult
+from notesmcp.providers.contract import SyncState, WebhookResult
 from notesmcp.providers.kit import is_assigned_to_me
+
+
+class RateLimitedClient(Protocol):
+    """The rate-limit view an HTTP client keeps from its last response."""
+
+    @property
+    def ratelimit_remaining(self) -> int | None: ...
+
+    @property
+    def ratelimit_reset_wallclock(self) -> datetime | None: ...
+
+    @property
+    def next_retry_after(self) -> datetime | None: ...
 
 
 class BaseSource:
@@ -28,6 +41,27 @@ class BaseSource:
 
     async def close(self) -> None:
         """Release clients and connections; sources holding none keep this no-op."""
+
+    def sync_state(self) -> SyncState:
+        """The last sync's outcome, the client's rate limits and the warnings, from memory."""
+        client = self.rate_limited_client()
+        return SyncState(
+            name=self.name,
+            last_sync_at=self._last_sync_at,
+            ratelimit_remaining=client.ratelimit_remaining if client else None,
+            ratelimit_resets_at=client.ratelimit_reset_wallclock if client else None,
+            last_error=self._last_error,
+            next_retry_after=client.next_retry_after if client else None,
+            warnings=self.status_warnings(),
+        )
+
+    def rate_limited_client(self) -> RateLimitedClient | None:
+        """The HTTP client whose rate limits the state reports; None for a source without one."""
+        return None
+
+    def status_warnings(self) -> tuple[str, ...]:
+        """Conditions that did not fail the sync but leave the cache incomplete."""
+        return ()
 
     def note_sync_failure(self, error: str) -> None:
         """Remember an error raised out of ``sync`` so the source shows as failing, not healthy."""
@@ -54,4 +88,4 @@ class BaseSource:
         )
 
 
-__all__ = ["BaseSource"]
+__all__ = ["BaseSource", "RateLimitedClient"]

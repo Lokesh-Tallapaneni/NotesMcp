@@ -37,7 +37,7 @@ async def test_github_from_context_happy(tmp_path: Path) -> None:
         assert src.name == "github"
         assert src._parse_owners() == ["a", "b", "c"]
         assert src._token == "ghp_x"
-        assert src._settings.github_login == "octocat"
+        assert src._login == "octocat"
     finally:
         await cache.close()
 

@@ -55,7 +55,7 @@ async def test_a_good_sync_time_survives_a_restart_without_an_error(
 ) -> None:
     source = _Source("notion", explode=False)
     assert (await service_for(source).sync_source("notion")).outcome == "ok"
-    synced_at = (await source.sync_status()).last_sync_at
+    synced_at = source.sync_state().last_sync_at
 
     restarted = service_for(_Source("notion", explode=False))
     await restarted.restore_sync_states()

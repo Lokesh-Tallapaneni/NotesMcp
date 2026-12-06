@@ -415,6 +415,11 @@ class UnifiedCache(
                 return dict(row)
         return None
 
+    async def verify_connection(self) -> None:
+        """Raise when the database does not answer a trivial query (readiness)."""
+        async with self._require_conn().execute("SELECT 1") as cur:
+            await cur.fetchone()
+
     @asynccontextmanager
     async def connect(self) -> AsyncIterator[aiosqlite.Connection]:
         """Yield the open aiosqlite connection; does not close it on exit."""

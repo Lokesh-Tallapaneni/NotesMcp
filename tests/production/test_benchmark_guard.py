@@ -28,6 +28,7 @@ from notesmcp.registry import lookup
 from notesmcp.services.items import item_view
 from notesmcp.services.tasks import tasks_view
 from notesmcp.services.today import today_view
+from tests.providers._context import source_context
 from tests.registry.fake_provider.client import BASE_URL
 from tests.registry.fake_provider.source import AcmeSource
 from tests.registry.fake_provider.spec import ACME_SPEC, NAME
@@ -76,7 +77,9 @@ async def bench(tmp_path: Path) -> AsyncIterator[tuple[AggregatorService, dict[s
     sources = await build_sources(
         names=["local"], cache=cache, settings=settings, credential_store=store
     )
-    sources[NAME] = AcmeSource(cache=cache, token="t", user=_USER)
+    sources[NAME] = AcmeSource(
+        source_context(cache, NAME, settings, creds={"token": "t", "user": _USER})
+    )
     svc = AggregatorService(
         cache=cache, sources=sources, settings=settings, credential_store=store, clock=lambda: _NOW
     )

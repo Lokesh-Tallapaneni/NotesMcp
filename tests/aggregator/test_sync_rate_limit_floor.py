@@ -10,7 +10,7 @@ import pytest
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import SourceStatus, SyncResult
+from notesmcp.providers.contract import SyncResult, SyncState
 
 
 class _Source(BaseSource):
@@ -23,11 +23,10 @@ class _Source(BaseSource):
         self._resets_at = resets_at
         self.synced = 0
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name="github",
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=self._remaining,
             ratelimit_resets_at=self._resets_at,
             last_error=None,

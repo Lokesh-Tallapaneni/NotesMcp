@@ -51,10 +51,11 @@ class SyncResult:
 
 
 @dataclass(frozen=True, slots=True)
-class SourceStatus:
+class SyncState:
+    """What a provider knows about its own syncing, held in memory: reading it runs no query."""
+
     name: str
     last_sync_at: datetime | None
-    items_cached: int
     ratelimit_remaining: int | None
     ratelimit_resets_at: datetime | None
     last_error: str | None
@@ -107,7 +108,7 @@ class SourceProvider(Protocol):
         """
         ...
 
-    async def sync_status(self) -> SourceStatus: ...
+    def sync_state(self) -> SyncState: ...
     async def backend_info(self) -> dict[str, object]: ...
     async def health_check(self) -> HealthCheck: ...
 
@@ -232,9 +233,9 @@ __all__ = [
     "RemoteSearchableSource",
     "RemoteWriter",
     "SourceProvider",
-    "SourceStatus",
     "SyncOutcome",
     "SyncResult",
+    "SyncState",
     "WebhookAcceptingSource",
     "WebhookResult",
     "searchable",

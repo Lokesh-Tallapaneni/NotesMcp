@@ -68,7 +68,7 @@ async def test_saved_credentials_reach_the_clients(settings: Settings) -> None:
         )
         assert github._token == "ghp_saved"
         assert todoist._client._token == "td_saved"
-        assert isinstance(github._settings.github_token, SecretStr)
+        assert "ghp_saved" not in repr(github._settings)
     finally:
         await cache.close()
 

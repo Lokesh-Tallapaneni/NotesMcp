@@ -254,9 +254,8 @@ async def test_due_date_follows_the_azure_field_on_every_sync(cache: UnifiedCach
 @pytest.mark.asyncio
 async def test_status_before_any_sync_is_empty_and_makes_no_request(cache: UnifiedCache) -> None:
     with respx.mock(base_url=_BASE) as mock:
-        status = await _azure(cache).sync_status()
+        status = _azure(cache).sync_state()
     assert not mock.calls
-    assert status.items_cached == 0
     assert status.last_sync_at is None
     assert status.last_error is None
 

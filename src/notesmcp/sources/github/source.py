@@ -24,13 +24,12 @@ from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.providers.base import BaseSource
+from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import (
     Comment,
     HealthCheck,
     RemoteHit,
-    SourceStatus,
     SyncResult,
     WebhookResult,
 )
@@ -145,17 +144,8 @@ class GitHubSource(BaseSource):
         self._last_error = state.last_error or (_failure_summary(failed) if failed else None)
         return state.result
 
-    async def sync_status(self) -> SourceStatus:
-        items_cached = await self._store.count_items()
-        return SourceStatus(
-            name=self.name,
-            last_sync_at=self._last_sync_at,
-            items_cached=items_cached,
-            ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
-            last_error=self._last_error,
-            next_retry_after=self._client.next_retry_after,
-        )
+    def rate_limited_client(self) -> RateLimitedClient:
+        return self._client
 
     @property
     def identity(self) -> str:

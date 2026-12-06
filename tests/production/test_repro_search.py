@@ -10,7 +10,7 @@ from veloce import TestClient
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import ItemQuery
-from notesmcp.providers.contract import SourceStatus
+from notesmcp.providers.contract import SyncState
 from notesmcp.services.pagination import offset_cursor, query_fingerprint
 from tests.aggregator.test_service import _NoopSource
 
@@ -110,11 +110,10 @@ def test_p25_search_flags_failing_and_stale_sources() -> None:
     from notesmcp.web.app import create_app
 
     class Broken(_NoopSource):
-        async def sync_status(self) -> SourceStatus:
-            return SourceStatus(
+        def sync_state(self) -> SyncState:
+            return SyncState(
                 name=self.name,
                 last_sync_at=datetime.now(UTC) - timedelta(hours=3),
-                items_cached=4,
                 ratelimit_remaining=None,
                 ratelimit_resets_at=None,
                 last_error="boom",

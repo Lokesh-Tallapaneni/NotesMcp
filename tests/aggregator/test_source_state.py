@@ -16,7 +16,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.services.sources import health_report
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
@@ -35,10 +35,10 @@ class _Source(BaseSource):
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
+    def sync_state(self) -> SyncState:
         last = None if self._age is None else NOW - timedelta(seconds=self._age)
-        return SourceStatus(
-            name=self.name, last_sync_at=last, items_cached=0, ratelimit_remaining=None,
+        return SyncState(
+            name=self.name, last_sync_at=last, ratelimit_remaining=None,
             ratelimit_resets_at=None, last_error=self._error, next_retry_after=None,
         )  # fmt: skip
 

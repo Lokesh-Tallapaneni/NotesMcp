@@ -184,7 +184,7 @@ async def test_capped_listing_reports_a_prune_skipped_warning(
     monkeypatch.setattr(azure_module, "_WIQL_LISTING_CAP", 1)
     src = _azure(cache)
     await _sync_with(src, [_item("Active")])
-    status = await src.sync_status()
+    status = src.sync_state()
     assert status.last_error is None
     assert any("deleted work items were not removed" in w for w in status.warnings)
 
@@ -198,4 +198,4 @@ async def test_warning_clears_once_a_listing_fits(
     await _sync_with(src, [_item("Active")])
     monkeypatch.setattr(azure_module, "_WIQL_LISTING_CAP", 20_000)
     await _sync_with(src, [_item("Active")])
-    assert (await src.sync_status()).warnings == ()
+    assert src.sync_state().warnings == ()

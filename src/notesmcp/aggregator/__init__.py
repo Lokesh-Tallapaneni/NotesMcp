@@ -5,7 +5,7 @@ Types that live in collaborator modules (``BulkResult`` / ``BulkItemResult`` in
 ``events``) are re-exported here so external callers can keep importing
 them from ``notesmcp.aggregator`` without depending on the internal split.
 
-The contract with sources (SourceProvider, SourceStatus, SyncResult, HealthCheck, WebhookResult)
+The contract with sources (SourceProvider, SyncState, SyncResult, HealthCheck, WebhookResult)
 is the provider SDK, ``notesmcp.providers.contract``; ``SourceCard`` is in ``source_card``. Typed
 errors live in ``notesmcp.core.errors``.
 """

@@ -15,7 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 
 
 class _FakeSource(BaseSource):
@@ -37,11 +37,10 @@ class _FakeSource(BaseSource):
         self._last_sync_at = datetime.now(UTC)
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -204,8 +203,7 @@ async def test_kick_stale_syncs_returns_scheduled_names(tmp_path) -> None:  # ty
 
 @pytest.mark.asyncio
 async def test_kick_does_not_set_throttle_for_fresh_source(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """Bug 5: a fresh source must not bump the throttle — subsequent kicks
-    should still call sync_status to re-check, not silently short-circuit."""
+    """Bug 5: a fresh source must not bump the throttle: a later kick re-checks its state."""
     fresh = datetime.now(UTC) - timedelta(seconds=5)
     src = _FakeSource("github", last_sync_at=fresh)
     svc, cache = await _make_service(
@@ -214,20 +212,18 @@ async def test_kick_does_not_set_throttle_for_fresh_source(tmp_path) -> None:  #
         {"github_stale_secs": 600, "github_ratelimit_floor": 0},
     )
     status_calls = 0
-    original = src.sync_status
+    original = src.sync_state
 
-    async def counting_status() -> SourceStatus:
+    def counting_state() -> SyncState:
         nonlocal status_calls
         status_calls += 1
-        return await original()
+        return original()
 
-    src.sync_status = counting_status  # type: ignore[method-assign]
+    src.sync_state = counting_state  # type: ignore[method-assign]
     try:
         first = await svc.kick_stale_syncs()
         second = await svc.kick_stale_syncs()
         assert first == [] and second == []
-        # Both calls should have probed sync_status — throttle did not advance
-        # because nothing was actually scheduled.
         assert status_calls == 2
         assert src.sync_calls == 0
     finally:
@@ -236,48 +232,18 @@ async def test_kick_does_not_set_throttle_for_fresh_source(tmp_path) -> None:  #
 
 @pytest.mark.asyncio
 async def test_kick_stale_syncs_throttle_under_concurrency(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """Two concurrent callers must not both pass the throttle and schedule.
-
-    A `_kick_pending` sentinel is added before the sync_status() await so the
-    second concurrent caller observes an in-flight kick and short-circuits
-    without calling sync_status itself. The throttle timestamp only advances
-    if a sync is actually scheduled (see Bug 5).
-    """
+    """Two concurrent callers schedule one sync: the first stamps the throttle before yielding."""
     stale = datetime.now(UTC) - timedelta(seconds=2000)
     src = _FakeSource("github", last_sync_at=stale)
-    status_calls = 0
-    gate = asyncio.Event()
-    original_sync_status = src.sync_status
-
-    async def gated_sync_status() -> SourceStatus:
-        nonlocal status_calls
-        status_calls += 1
-        # Block the first call long enough for the second kick to race in.
-        await gate.wait()
-        return await original_sync_status()
-
-    src.sync_status = gated_sync_status  # type: ignore[method-assign]
-
     svc, cache = await _make_service(
         tmp_path,
         {"github": src},
         {"github_stale_secs": 600, "github_ratelimit_floor": 0},
     )
     try:
-        first_task = asyncio.create_task(svc.kick_stale_syncs())
-        # Yield so the first task enters sync_status and is parked on the gate.
-        await asyncio.sleep(0)
-        second_task = asyncio.create_task(svc.kick_stale_syncs())
-        # Let the second task progress through its sync path.
-        await asyncio.sleep(0)
-        gate.set()
-        first, second = await asyncio.gather(first_task, second_task)
-        # Only the first caller paid for sync_status; the second short-circuited
-        # on the throttle recorded before the first's await.
-        assert status_calls == 1, status_calls
+        first, second = await asyncio.gather(svc.kick_stale_syncs(), svc.kick_stale_syncs())
         await _drain_tasks(svc)
-        scheduled_total = first + second
-        assert scheduled_total == ["github"], scheduled_total
+        assert first + second == ["github"]
         assert src.sync_calls == 1, src.sync_calls
     finally:
         await cache.close()

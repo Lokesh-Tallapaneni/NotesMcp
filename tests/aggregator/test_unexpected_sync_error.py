@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from tests.aggregator.test_background_sync import _make_service
 
 
@@ -25,11 +25,10 @@ class _Source(BaseSource):
         self._last_sync_at = datetime.now(UTC)
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=self._last_error,
@@ -48,7 +47,7 @@ async def test_an_unexpected_error_is_remembered_on_the_source(tmp_path) -> None
     svc, cache = await _make_service(tmp_path, {"github": source})
     result = await svc.sync_source("github")
     assert result.outcome == "failed"
-    status = await source.sync_status()
+    status = source.sync_state()
     assert status.last_error is not None and "KeyError" in status.last_error
     await cache.close()
 
@@ -58,5 +57,5 @@ async def test_a_good_sync_leaves_no_error(tmp_path) -> None:  # type: ignore[no
     svc, cache = await _make_service(tmp_path, {"notion": source})
     result = await svc.sync_source("notion")
     assert result.outcome == "ok"
-    assert (await source.sync_status()).last_error is None
+    assert source.sync_state().last_error is None
     await cache.close()

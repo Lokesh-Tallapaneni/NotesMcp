@@ -13,7 +13,7 @@ from typing import ClassVar
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult
 from notesmcp.sources.local.spec import LOCAL_SPEC
 
 
@@ -32,18 +32,6 @@ class LocalSource(BaseSource):
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         # No remote → nothing to pull. Always returns "ok" with zero deltas.
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
-
-    async def sync_status(self) -> SourceStatus:
-        items_cached = await self._store.count_items()
-        return SourceStatus(
-            name=self.name,
-            last_sync_at=None,
-            items_cached=items_cached,
-            ratelimit_remaining=None,
-            ratelimit_resets_at=None,
-            last_error=None,
-            next_retry_after=None,
-        )
 
     @property
     def identity(self) -> str:

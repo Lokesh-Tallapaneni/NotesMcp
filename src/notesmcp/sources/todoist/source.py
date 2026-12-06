@@ -33,9 +33,9 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.providers.base import BaseSource
+from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
+from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SyncResult
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -223,17 +223,8 @@ class TodoistSource(BaseSource):
         deleted = len(await self._store.remove_by_external_id(gone))
         return upserted, deleted, settled
 
-    async def sync_status(self) -> SourceStatus:
-        items_cached = await self._store.count_items()
-        return SourceStatus(
-            name=self.name,
-            last_sync_at=self._last_sync_at,
-            items_cached=items_cached,
-            ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
-            last_error=self._last_error,
-            next_retry_after=self._client.next_retry_after,
-        )
+    def rate_limited_client(self) -> RateLimitedClient:
+        return self._client
 
     @property
     def identity(self) -> str:

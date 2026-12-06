@@ -14,7 +14,7 @@ from notesmcp.config import Settings
 from notesmcp.core.models import is_local
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.sources._registry import all_sources
 
 _REMOTE = [e.name for e in all_sources() if not is_local(e.name)]
@@ -32,11 +32,10 @@ class _StaleSource(BaseSource):
         self.sync_calls += 1
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=datetime.now(UTC) - timedelta(days=1),
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,

@@ -199,10 +199,9 @@ async def test_backend_info_names_the_database_and_never_the_token(cache: Unifie
 @pytest.mark.asyncio
 async def test_sync_status_before_any_sync_is_empty_and_calls_nothing(cache: UnifiedCache) -> None:
     with respx.mock(base_url=_API) as mock:
-        status = await _source(cache).sync_status()
+        status = _source(cache).sync_state()
     assert not mock.calls
     assert status.name == "notion"
-    assert status.items_cached == 0
     assert status.last_sync_at is None
 
 

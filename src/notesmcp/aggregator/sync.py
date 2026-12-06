@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -18,8 +19,8 @@ from notesmcp.core.models import is_local
 from notesmcp.providers.contract import (
     HealthCheck,
     SourceProvider,
-    SourceStatus,
     SyncResult,
+    SyncState,
     WebhookAcceptingSource,
     WebhookResult,
 )
@@ -41,6 +42,14 @@ MAX_PARALLEL_SYNCS = 4
 ON_ACCESS_KICK_THROTTLE_SECS = 10
 # A source reads stale once it has missed this many stale budgets in a row.
 _MISSED_CYCLES = 2
+
+
+@dataclass(frozen=True, slots=True)
+class SourceStatus:
+    """A source's sync state and its item count, for the one view that shows both."""
+
+    state: SyncState
+    items_total: int
 
 
 class SyncCollaborator:
@@ -66,13 +75,9 @@ class SyncCollaborator:
         self._events = events
         # One SQLite writer: at most this many provider syncs write at the same moment.
         self._sync_slots = asyncio.Semaphore(MAX_PARALLEL_SYNCS)
-        # On-access kick bookkeeping: throttle timestamps + strong refs to
-        # fire-and-forget tasks (mirrors DashboardService._bg_tasks).
-        # `_kick_pending` is the in-flight set — a concurrent caller observes
-        # it and skips, so the throttle timestamp itself only advances when
-        # a stale source actually gets scheduled.
+        # On-access kick bookkeeping: throttle timestamps (advanced only when a stale source is
+        # scheduled) and strong refs to the fire-and-forget tasks.
         self._last_on_access_kick: dict[str, datetime] = {}
-        self._kick_pending: set[str] = set()
         self._on_access_tasks: set[asyncio.Task[Any]] = set()
         # The sync running now for each source, with the source object it runs on.
         self._syncs_in_flight: dict[str, tuple[Any, asyncio.Future[SyncResult]]] = {}
@@ -121,7 +126,7 @@ class SyncCollaborator:
         now = self._clock()
         cards: list[SourceCard] = []
         for name, source in self._sources.items():
-            status = await source.sync_status()
+            status = source.sync_state()
             last = status.last_sync_at
             cards.append(
                 SourceCard(
@@ -142,8 +147,18 @@ class SyncCollaborator:
             )
         return cards
 
+    def source_health(self) -> dict[str, SourceState]:
+        """Each remote source's state, from memory: no query, for readiness and health."""
+        now = self._clock()
+        return {
+            name: self.source_state(name, source, source.sync_state(), now=now)
+            for name, source in self._sources.items()
+            if source.is_remote
+        }
+
     async def source_status(self, name: str) -> SourceStatus:
-        return await self._require(name).sync_status()
+        state = self._require(name).sync_state()
+        return SourceStatus(state=state, items_total=await self._cache.count_items(source=name))
 
     async def source_health_check(self, name: str) -> HealthCheck:
         return await self._require(name).health_check()
@@ -227,7 +242,7 @@ class SyncCollaborator:
             return 0
         return self._settings.stale_secs(name)
 
-    def is_stale_at(self, name: str, status: SourceStatus, *, now: datetime) -> bool:
+    def is_stale_at(self, name: str, status: SyncState, *, now: datetime) -> bool:
         """True if `status.last_sync_at` is older than the source's stale budget.
 
         Sources with no configured budget or no prior successful sync are
@@ -242,7 +257,7 @@ class SyncCollaborator:
         return (now - last).total_seconds() >= stale_secs
 
     def source_state(
-        self, name: str, source: SourceProvider, status: SourceStatus, *, now: datetime
+        self, name: str, source: SourceProvider, status: SyncState, *, now: datetime
     ) -> SourceState:
         """The one definition of a source's state, read by cards, readiness, metrics and agents.
 
@@ -286,35 +301,16 @@ class SyncCollaborator:
                 and (now - last_kick).total_seconds() < ON_ACCESS_KICK_THROTTLE_SECS
             ):
                 continue
-            # `_kick_pending` blocks a concurrent caller from racing past
-            # sync_status while the first is still in flight, without
-            # advancing the throttle for sources that turn out fresh or
-            # error out — those cases must remain re-checkable immediately.
-            if name in self._kick_pending:
+            # A fresh source does not advance the throttle: it stays re-checkable at once. The
+            # state read does not await, so a concurrent caller sees the stamp set here.
+            if not self.is_stale_at(name, source.sync_state(), now=now):
                 continue
-            self._kick_pending.add(name)
-            try:
-                try:
-                    status = await source.sync_status()
-                except Exception:
-                    logger.warning(
-                        "on_access_sync_status_failed",
-                        extra={"source": name, "trigger": "on_access"},
-                    )
-                    continue
-                if not self.is_stale_at(name, status, now=now):
-                    continue
-                self._last_on_access_kick[name] = now
-                task = asyncio.create_task(self._on_access_sync(name))
-                self._on_access_tasks.add(task)
-                task.add_done_callback(self._on_access_tasks.discard)
-                scheduled.append(name)
-                logger.info(
-                    "on_access_sync_scheduled",
-                    extra={"source": name, "trigger": "on_access"},
-                )
-            finally:
-                self._kick_pending.discard(name)
+            self._last_on_access_kick[name] = now
+            task = asyncio.create_task(self._on_access_sync(name))
+            self._on_access_tasks.add(task)
+            task.add_done_callback(self._on_access_tasks.discard)
+            scheduled.append(name)
+            logger.info("on_access_sync_scheduled", extra={"source": name, "trigger": "on_access"})
         return scheduled
 
     async def _on_access_sync(self, name: str) -> None:
@@ -375,7 +371,7 @@ class SyncCollaborator:
                 )
             floor = self._settings.ratelimit_floor(name)
             if floor > 0:
-                status = await source.sync_status()
+                status = source.sync_state()
                 remaining = status.ratelimit_remaining
                 if remaining is not None and below_ratelimit_floor(
                     status, floor, now=self._clock()
@@ -439,7 +435,7 @@ class SyncCollaborator:
             self._sources[name].restore_sync_state(last_sync_at=last_sync_at, last_error=last_error)
 
     async def _persist_state(self, name: str) -> None:
-        status = await self._sources[name].sync_status()
+        status = self._sources[name].sync_state()
         await self._cache.set_source_sync_state(
             name, last_sync_at=status.last_sync_at, last_error=status.last_error
         )
@@ -499,7 +495,7 @@ class SyncCollaborator:
         return result
 
 
-def below_ratelimit_floor(status: SourceStatus, floor: int, *, now: datetime) -> bool:
+def below_ratelimit_floor(status: SyncState, floor: int, *, now: datetime) -> bool:
     """True while fewer than ``floor`` requests remain and the window has not reset yet.
 
     An unknown reset time keeps the source refused: only a passed reset lifts the floor.

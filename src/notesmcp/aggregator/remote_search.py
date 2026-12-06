@@ -68,7 +68,7 @@ async def remote_search(
             continue
         if not searchable(source, name):
             continue
-        status = await sources[name].sync_status()
+        status = sources[name].sync_state()
         floor = settings.ratelimit_floor(name)
         if below_ratelimit_floor(status, floor, now=clock()):
             result.sources[name] = "skipped_ratelimit"

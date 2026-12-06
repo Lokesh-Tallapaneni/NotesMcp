@@ -32,9 +32,9 @@ import httpx
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.providers.base import BaseSource
+from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
+from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SyncResult
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
@@ -220,18 +220,11 @@ class NotionSource(BaseSource):
         self._last_error = state.last_error
         return state.result
 
-    async def sync_status(self) -> SourceStatus:
-        items_cached = await self._store.count_items()
-        return SourceStatus(
-            name=self.name,
-            last_sync_at=self._last_sync_at,
-            items_cached=items_cached,
-            ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
-            last_error=self._last_error,
-            next_retry_after=self._client.next_retry_after,
-            warnings=self._schema_warnings,
-        )
+    def rate_limited_client(self) -> RateLimitedClient:
+        return self._client
+
+    def status_warnings(self) -> tuple[str, ...]:
+        return self._schema_warnings
 
     @property
     def identity(self) -> str:

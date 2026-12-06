@@ -116,7 +116,7 @@ async def test_one_failing_repo_does_not_stop_the_others(cache: UnifiedCache) ->
             return_value=Response(200, json=[_issue("acme/fine", 7)])
         )
         result = await src.sync(since=None, identity="me")
-        status = await src.sync_status()
+        status = src.sync_state()
     assert result.outcome == "partial"
     assert await _external_ids(cache) == {"acme/fine#7"}
     assert status.last_error is not None and "acme/broken" in status.last_error
@@ -144,7 +144,7 @@ async def test_a_clean_sync_clears_the_previous_repo_error(cache: UnifiedCache) 
         route.mock(return_value=Response(200, json=[]))
         result = await src.sync(since=None, identity="me")
     assert result.outcome == "ok"
-    assert (await src.sync_status()).last_error is None
+    assert src.sync_state().last_error is None
 
 
 async def test_items_of_a_repo_no_longer_configured_are_purged(cache: UnifiedCache) -> None:

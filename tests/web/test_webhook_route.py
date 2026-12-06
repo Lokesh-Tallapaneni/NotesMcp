@@ -21,7 +21,7 @@ from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState, WebhookResult
 from notesmcp.web.app import create_app
 from tests.providers._context import source_context
 
@@ -55,11 +55,10 @@ class _FakeSource(BaseSource):
         self.sync_calls += 1
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=1, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,

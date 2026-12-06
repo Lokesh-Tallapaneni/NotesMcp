@@ -45,11 +45,10 @@ async def test_sync_raises_not_configured() -> None:
 
 
 @pytest.mark.asyncio
-async def test_sync_status_returns_empty_card() -> None:
+async def test_sync_state_is_empty() -> None:
     s = UnconfiguredSource(name="github", schema=SCHEMA)
-    status = await s.sync_status()
+    status = s.sync_state()
     assert status.name == "github"
-    assert status.items_cached == 0
     assert status.last_sync_at is None
     assert status.last_error is None
 

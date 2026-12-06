@@ -14,8 +14,8 @@ import httpx
 
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.providers.base import BaseSource, RateLimitedClient
+from notesmcp.providers.contract import HealthCheck, SyncResult, WebhookResult
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import is_assigned_to_me, resolve_or_mint
 from notesmcp.providers.sync import track_sync
@@ -92,16 +92,8 @@ class AcmeSource(BaseSource):
             raw_payload=json.dumps(meta.payload()),
         )
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
-            name=self.name,
-            last_sync_at=self._last_sync_at,
-            items_cached=await self._store.count_items(),
-            ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
-            last_error=self._last_error,
-            next_retry_after=None,
-        )
+    def rate_limited_client(self) -> RateLimitedClient:
+        return self._client
 
     async def backend_info(self) -> dict[str, object]:
         return {"backend": self.name, "identity": {"user": self._user}, "is_remote": True}

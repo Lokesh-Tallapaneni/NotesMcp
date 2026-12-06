@@ -27,7 +27,7 @@ from notesmcp.core.limits import MAX_BLOB_BYTES
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult
 from notesmcp.providers.kit import resolve_or_mint, sync_tags
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
@@ -90,18 +90,6 @@ class BlobSource(BaseSource):
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
-
-    async def sync_status(self) -> SourceStatus:
-        items_cached = await self._store.count_items()
-        return SourceStatus(
-            name=self.name,
-            last_sync_at=self._last_sync_at,
-            items_cached=items_cached,
-            ratelimit_remaining=None,
-            ratelimit_resets_at=None,
-            last_error=self._last_error,
-            next_retry_after=None,
-        )
 
     @property
     def identity(self) -> str:

@@ -33,6 +33,7 @@ from notesmcp.registry import lookup
 from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
 from notesmcp.web.app import create_app
 from tests.mcp_server._helpers import make_server, mcp_call
+from tests.providers._context import source_context
 from tests.registry.fake_provider.client import BASE_URL
 from tests.registry.fake_provider.source import SIGNATURE_HEADER, AcmeSource, sign
 from tests.registry.fake_provider.spec import ACME_SPEC
@@ -286,7 +287,7 @@ class TestAcmeConformance(SourceConformance):
     expected_external_ids = frozenset({"t-1", "t-2"})
 
     def make_source(self, cache: UnifiedCache) -> Any:
-        return AcmeSource(cache=cache, token="tok", user=_USER)
+        return AcmeSource(source_context(cache, "acme", creds={"token": "tok", "user": _USER}))
 
     def upstream(self) -> Any:
         return acme_api()

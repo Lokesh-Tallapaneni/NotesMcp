@@ -148,9 +148,8 @@ async def test_every_synced_issue_is_a_task(cache: UnifiedCache, state: str) -> 
 
 
 async def test_sync_status_before_any_sync_is_empty(cache: UnifiedCache) -> None:
-    status = await _source(cache).sync_status()
+    status = _source(cache).sync_state()
     assert status.name == "github"
-    assert status.items_cached == 0
     assert status.last_sync_at is None
     assert status.ratelimit_remaining is None
 
@@ -159,7 +158,7 @@ async def test_sync_status_reports_the_rate_limit_github_returned(cache: Unified
     src = _source(cache)
     headers = {"X-RateLimit-Remaining": "4998", "X-RateLimit-Reset": "1800000000"}
     await _sync(src, Response(200, json=[_issue(1)], headers=headers))
-    status = await src.sync_status()
+    status = src.sync_state()
     assert status.ratelimit_remaining == 4998
     assert status.ratelimit_resets_at is not None
 

@@ -18,7 +18,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.web.api.sources import get_source
 
 pytestmark = pytest.mark.asyncio
@@ -41,11 +41,10 @@ class _NoopSource(BaseSource):
         await self.gate.wait()
         return SyncResult(items_upserted=3, items_deleted=1, duration_ms=42, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=7,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,

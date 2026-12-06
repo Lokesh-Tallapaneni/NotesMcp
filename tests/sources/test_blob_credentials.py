@@ -166,7 +166,7 @@ async def test_dropbox_sync_with_a_revoked_refresh_token_records_the_cause(
             )
         )
         result = await src.sync(since=None, identity=None)
-        status = await src.sync_status()
+        status = src.sync_state()
         health = await src.health_check()
     finally:
         await cache.close()

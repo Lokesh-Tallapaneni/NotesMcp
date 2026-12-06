@@ -81,15 +81,7 @@ class BackgroundSync:
                 continue
             if self._service.stale_secs_for(name) <= 0:
                 continue
-            try:
-                status = await source.sync_status()
-            except Exception:
-                logger.warning(
-                    "background_sync_status_failed",
-                    extra={"source": name, "reason": "sync_status_failed"},
-                )
-                continue
-            if not self._service.is_stale_at(name, status, now=now):
+            if not self._service.is_stale_at(name, source.sync_state(), now=now):
                 continue
             due.append(name)
         # Sources are independent, so their network syncs overlap, as sync_all does.

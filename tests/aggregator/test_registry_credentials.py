@@ -156,7 +156,7 @@ async def test_a_source_that_cannot_be_built_does_not_stop_the_others(tmp_path: 
         )
         assert sources["local"].name == "local"
         assert isinstance(sources["s3"], UnconfiguredSource)
-        status = await sources["s3"].sync_status()
+        status = sources["s3"].sync_state()
         assert status.last_error and "region" in status.last_error
     finally:
         await cache.close()

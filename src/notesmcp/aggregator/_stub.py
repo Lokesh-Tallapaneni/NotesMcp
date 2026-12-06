@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.providers.contract import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState, WebhookResult
 from notesmcp.registry.spec import CAPABILITY_VERBS
 
 # Verbs the aggregator finds by isinstance on a capability protocol (comment reads, remote
@@ -69,13 +69,11 @@ class UnconfiguredSource:
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         raise NotConfiguredError(self.name)
 
-    async def sync_status(self) -> SourceStatus:
-        # Surface a tile-friendly status without raising; callers (dashboard,
-        # list_sources) need this to render the "needs configuration" card.
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        # A state, not an error: the dashboard renders it as the "needs configuration" card.
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=self.error,

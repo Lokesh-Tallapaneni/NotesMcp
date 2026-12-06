@@ -14,7 +14,7 @@ from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.providers.contract import SourceStatus, SyncResult
+from notesmcp.providers.contract import SyncResult, SyncState
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
 from tests.aggregator.test_sync_rate_limit_floor import _Cache, _Settings
@@ -64,8 +64,8 @@ async def test_no_more_than_the_cap_of_syncs_run_at_once() -> None:
 
 
 class _SyncedAMinuteAgo(_NoopSource):
-    async def sync_status(self) -> SourceStatus:
-        status = await super().sync_status()
+    def sync_state(self) -> SyncState:
+        status = super().sync_state()
         return replace(status, last_sync_at=_T - timedelta(seconds=90))
 
 
