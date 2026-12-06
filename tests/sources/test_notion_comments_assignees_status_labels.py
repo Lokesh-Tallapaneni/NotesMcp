@@ -13,6 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 _PAGE_ID = "1a2b3c-page"
 
@@ -30,7 +31,7 @@ def _make_source(cache: UnifiedCache) -> NotionSource:
     s = Settings()
     s.notion_token = SecretStr("secret_test")
     s.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=s)
+    return NotionSource(source_context(cache, "notion", s))
 
 
 def _ok_db_probe(mock: respx.MockRouter) -> None:

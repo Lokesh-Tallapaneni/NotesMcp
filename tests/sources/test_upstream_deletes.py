@@ -123,7 +123,7 @@ def _notion(cache: UnifiedCache, now: datetime = _T0) -> NotionSource:
     settings = Settings()
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=settings, clock=lambda: now)
+    return NotionSource(source_context(cache, "notion", settings, clock=lambda: now))
 
 
 async def _notion_sync(  # type: ignore[no-untyped-def]

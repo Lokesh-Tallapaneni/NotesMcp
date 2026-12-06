@@ -72,7 +72,7 @@ async def test_rebuild_closes_old_notion_source(svc: AggregatorService, tmp_path
         notion_database_id="db",
         notion_user_id="u",
     )
-    notion = NotionSource(cache=svc._cache, settings=settings)
+    notion = NotionSource(source_context(svc._cache, "notion", settings))
     closed = False
 
     async def fake_close() -> None:

@@ -38,7 +38,7 @@ class ProviderSettings:
     sync_deadline_secs: float
     # Credential key -> value set outside the saved store (environment, .env, config.toml).
     credentials: Mapping[str, str | None] = field(repr=False)
-    # The provider's own settings model (``ProviderSpec.settings``), or None when it has none.
+    # The provider's own settings (``ProviderSpec.load_settings``), or None when it has none.
     own: BaseModel | None = None
 
     @property

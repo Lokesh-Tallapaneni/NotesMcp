@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
+
 from notesmcp.registry.spec import (
     REMOTE_EDITS,
     Capability,
@@ -17,6 +23,12 @@ def load_notion() -> type[ProviderClass]:
     from notesmcp.sources.notion.source import NotionSource
 
     return NotionSource
+
+
+def load_notion_settings() -> type[BaseModel]:
+    from notesmcp.sources.notion.settings import NotionSettings
+
+    return NotionSettings
 
 
 NOTION_SPEC = ProviderSpec(
@@ -54,6 +66,7 @@ NOTION_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_notion,
+    load_settings=load_notion_settings,
     capabilities=REMOTE_EDITS
     | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS},
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),

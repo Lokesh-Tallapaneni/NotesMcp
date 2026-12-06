@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 from tests.sources._conformance import SourceConformance
 from tests.sources.test_notion_source import _PAGE
 
@@ -35,7 +36,7 @@ class TestNotionConformance(SourceConformance):
         settings = Settings()
         settings.notion_token = SecretStr("secret_test")
         settings.notion_database_id = "db-123"
-        return NotionSource(cache=cache, settings=settings)
+        return NotionSource(source_context(cache, "notion", settings))
 
     @contextmanager
     def _mock(self, query: Response) -> Iterator[respx.MockRouter]:

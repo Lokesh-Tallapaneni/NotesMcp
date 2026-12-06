@@ -14,6 +14,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 _PAGE_ID = "1a2b3c-page"
 
@@ -31,8 +32,8 @@ def _make_source(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    settings.display_timezone = "Europe/Berlin"
-    return NotionSource(cache=cache, settings=settings)
+    settings.timezone = "Europe/Berlin"
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 def _ok_db_probe(mock: respx.MockRouter) -> None:
@@ -288,4 +289,6 @@ def test_a_notion_user_id_matches_with_or_without_dashes(
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.notion_user_id = "6f1c2d3e-0000-4000-8000-00000000abcd"
-    assert NotionSource(cache=cache, settings=settings).identity_matches(value) is expected
+    assert (
+        NotionSource(source_context(cache, "notion", settings)).identity_matches(value) is expected
+    )

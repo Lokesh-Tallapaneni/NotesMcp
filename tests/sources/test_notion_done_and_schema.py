@@ -17,6 +17,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 from tests.sources.test_notion_source import _PAGE
 
 _API = "https://api.notion.com"
@@ -67,11 +68,11 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
 
 
 def _source(cache: UnifiedCache, *, user_id: str = "", zone: str = "UTC") -> NotionSource:
-    settings = Settings(display_timezone=zone)
+    settings = Settings(timezone=zone)
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.notion_user_id = user_id
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 def _page(**props: Any) -> dict[str, Any]:

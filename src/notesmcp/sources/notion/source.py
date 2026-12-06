@@ -28,15 +28,12 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
-from pydantic import SecretStr
 
-from notesmcp.cache.unified import UnifiedCache
-from notesmcp.config import reveal
-from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
+from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SourceStatus, SyncResult
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
@@ -50,10 +47,11 @@ from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant,
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources.notion.client import NotionClient
+from notesmcp.sources.notion.settings import NotionSettings
 from notesmcp.sources.notion.spec import NOTION_SPEC
 
 if TYPE_CHECKING:
-    from notesmcp.config import Settings
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +92,13 @@ class _DoneProperty:
         return {"status": {"name": option}}
 
 
+def _notion_settings(ctx: ProviderContext) -> NotionSettings:
+    own = ctx.settings.own
+    if not isinstance(own, NotionSettings):
+        raise ConfigError(f"notion settings missing from the context (got {type(own).__name__})")
+    return own
+
+
 class NotionSource(BaseSource):
     name = NOTION_SPEC.name
     is_remote = True
@@ -122,21 +127,23 @@ class NotionSource(BaseSource):
                     )
         return out
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
-        self._store = cache.get_source_store(self.name)
-        self._settings = settings
-        self._clock = clock
-        self._token = reveal(settings.notion_token)
-        self._user_id = settings.notion_user_id or ""
-        self._database_id = settings.notion_database_id or ""
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
+        self._settings = ctx.settings
+        self._own = _notion_settings(ctx)
+        self._clock = ctx.clock
+        self._token = ctx.cred("token")
+        self._user_id = ctx.cred("user_id")
+        self._database_id = ctx.cred("database_id")
         self._client = NotionClient(
             token=self._token,
             database_id=self._database_id,
-            request_timeout=settings.notion_request_timeout,
+            request_timeout=ctx.settings.request_timeout,
         )
         self._opened = False
         self._client_open = False
-        self._zone: tzinfo = ZoneInfo(settings.display_timezone)
+        # Dates without a time are days in the server's zone, as every provider reads them.
+        self._zone: tzinfo = ctx.zone
         self._title_prop: str = "Name"
         self._body_prop: str = "Body"
         self._done: _DoneProperty | None = None
@@ -168,18 +175,9 @@ class NotionSource(BaseSource):
         self._database_title: str | None = None
 
     @classmethod
-    async def from_credentials(
-        cls, *, cache: UnifiedCache, creds: dict[str, str | None], settings: Settings
-    ) -> NotionSource:
-        cls.CREDENTIAL_SCHEMA.validate_required(creds)
-        own = settings.model_copy(
-            update={
-                "notion_token": SecretStr(creds["token"] or ""),
-                "notion_database_id": creds["database_id"],
-                "notion_user_id": creds["user_id"],
-            }
-        )
-        return cls(cache=cache, settings=own)
+    async def from_context(cls, ctx: ProviderContext) -> NotionSource:
+        cls.CREDENTIAL_SCHEMA.validate_required(ctx.creds)
+        return cls(ctx)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
@@ -487,15 +485,11 @@ class NotionSource(BaseSource):
                 isinstance(status_spec, dict) and status_spec.get("type") == "select"
             )
             self._tags_prop = _discover_prop(props, "multi_select", self._tags_prop)
-            self._parent_prop = _relation_prop(
-                props, self._settings.notion_parent_property, "Parent item"
-            )
+            self._parent_prop = _relation_prop(props, self._own.parent_property, "Parent item")
             self._blocked_by_prop = _relation_prop(
-                props, self._settings.notion_blocked_by_property, "Blocked by"
+                props, self._own.blocked_by_property, "Blocked by"
             )
-            self._blocking_prop = _relation_prop(
-                props, self._settings.notion_blocking_property, "Blocking"
-            )
+            self._blocking_prop = _relation_prop(props, self._own.blocking_property, "Blocking")
             # Database title is an array of rich_text fragments; the first
             # `plain_text` is the human label. Fall back to the database id.
             title_frags = payload.get("title") or []

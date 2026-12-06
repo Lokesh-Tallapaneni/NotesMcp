@@ -95,7 +95,7 @@ def _notion_query(request: Request) -> Response:
 
 async def test_notion_resume_gets_past_pages_sharing_one_minute(cache: UnifiedCache) -> None:
     settings = Settings(notion_token="t", notion_database_id="db", sync_max_items_per_run=_CAP)
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db").mock(
             return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})

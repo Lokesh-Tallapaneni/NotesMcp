@@ -150,8 +150,9 @@ class ProviderSpec:
     family: str | None = None
     # Display order (lower first, then by name); a provider without one sorts after the built-ins.
     order: int = 1000
-    # The provider's own non-credential settings (``Settings.provider(name).own``), if any.
-    settings: type[BaseModel] | None = field(default=None, compare=False)
+    # Loads the provider's own settings model (``Settings.provider(name).own``), if it has one;
+    # imported only when called, like ``load_source``, so reading a spec loads no pydantic.
+    load_settings: Callable[[], type[BaseModel]] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _check_name(self.name)

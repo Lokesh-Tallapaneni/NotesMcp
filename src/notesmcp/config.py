@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -410,13 +410,16 @@ class Settings(BaseSettings):
             sync_max_items_per_run=self.sync_max_items_per_run,
             sync_deadline_secs=float(self.sync_deadline_secs),
             credentials=MappingProxyType(credentials),
-            own=self._own_settings(name, spec.settings),
+            own=self._own_settings(name, spec.load_settings),
         )
 
-    def _own_settings(self, name: str, model: type[BaseModel] | None) -> BaseModel | None:
+    def _own_settings(
+        self, name: str, load: Callable[[], type[BaseModel]] | None
+    ) -> BaseModel | None:
         """The spec's own settings: a built-in's flat ``<name>_<field>``, else its env var."""
-        if model is None:
+        if load is None:
             return None
+        model = load()
         fields = type(self).model_fields
         values: dict[str, Any] = {}
         for key in model.model_fields:
@@ -426,9 +429,10 @@ class Settings(BaseSettings):
             elif (env := os.environ.get(f"NOTESMCP_{flat}".upper())) is not None:
                 values[key] = env
         try:
-            return model.model_validate(values)
+            own: BaseModel = model.model_validate(values)
         except ValidationError as e:
             raise ConfigError(f"{name} settings are not valid: {e}") from e
+        return own
 
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.

@@ -31,7 +31,7 @@ async def cache(tmp_path: Any) -> Any:
 
 async def _notion(cache: UnifiedCache) -> NotionSource:
     settings = Settings(notion_token="t", notion_database_id="db", notion_user_id="u")
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     await src._client.connect()
     src._opened = src._client_open = True
     return src

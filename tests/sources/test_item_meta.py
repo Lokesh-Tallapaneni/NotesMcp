@@ -18,6 +18,7 @@ from notesmcp.sources.azure.source import _extract_metadata
 from notesmcp.sources.github.source import _extract_issue_metadata
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import _extract_task_metadata
+from tests.providers._context import source_context
 
 RESERVED = ("assignee", "state", "work_item_type")
 
@@ -140,7 +141,7 @@ async def _sync_notion(cache: UnifiedCache, page: dict[str, Any], schema: dict[s
     settings = Settings()
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-1"
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-1").mock(return_value=Response(200, json=schema))
         mock.post("/v1/databases/db-1/query").mock(

@@ -12,6 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 _DB = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
 _PAGE_ID = "11112222-3333-4444-5555-666677778888"
@@ -41,7 +42,9 @@ async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:  # type: ignore[no-unt
 
 def _source(cache: UnifiedCache) -> NotionSource:
     return NotionSource(
-        cache=cache, settings=Settings(notion_token="secret_test", notion_database_id=_DB)
+        source_context(
+            cache, "notion", Settings(notion_token="secret_test", notion_database_id=_DB)
+        )
     )
 
 

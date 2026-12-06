@@ -16,6 +16,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 from tests.sources.test_notion_source import _PAGE
 
 _API = "https://api.notion.com"
@@ -42,7 +43,7 @@ def _source(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 def _page(page_id: str = "page-a", edited: str = "2026-06-02T00:00:00.000Z", **props: Any) -> Any:

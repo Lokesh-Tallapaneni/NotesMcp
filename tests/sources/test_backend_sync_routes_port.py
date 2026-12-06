@@ -55,7 +55,7 @@ def _notion(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 @contextmanager

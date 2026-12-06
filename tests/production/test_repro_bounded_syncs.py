@@ -188,7 +188,7 @@ def _notion_source(cache: UnifiedCache, cap: int = CAP) -> NotionSource:
     settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.sync_max_items_per_run = cap
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 async def _sync_notion(src: NotionSource, server: _NotionServer):

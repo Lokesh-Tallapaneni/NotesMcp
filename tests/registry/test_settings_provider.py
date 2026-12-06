@@ -10,6 +10,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
@@ -139,3 +140,41 @@ def test_doctor_redacts_every_spec_secret(name: str) -> None:
         _settings(**{k: "s3cr3t" for k in flat if k in Settings.model_fields}).model_dump()
     )
     assert all(dumped[k] == "***" for k in flat if k in dumped)
+
+
+def test_notions_own_settings_read_its_flat_fields() -> None:
+    from notesmcp.sources.notion.settings import NotionSettings
+
+    own = _settings(notion_parent_property="Epic").provider("notion").own
+    assert own == NotionSettings(parent_property="Epic")
+
+
+class _ColourSettings(BaseModel):
+    colour: str = "red"
+    shades: int = 1
+
+
+def _with_acme_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.registry.fake_provider.spec import ACME_SPEC
+
+    spec = dataclasses.replace(ACME_SPEC, load_settings=lambda: _ColourSettings)
+    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), spec)))
+
+
+def test_a_provider_without_flat_fields_reads_its_own_settings_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _with_acme_settings(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_ACME_COLOUR", "blue")
+    assert _settings().provider("acme").own == _ColourSettings(colour="blue")
+
+
+def test_an_invalid_own_setting_fails_loud(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_acme_settings(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_ACME_SHADES", "many")
+    with pytest.raises(ConfigError, match="acme settings are not valid"):
+        _settings().provider("acme")
+
+
+def test_a_provider_without_its_own_settings_has_none() -> None:
+    assert _settings().provider("github").own is None
