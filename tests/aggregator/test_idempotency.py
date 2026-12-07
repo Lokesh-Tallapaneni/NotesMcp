@@ -205,6 +205,42 @@ async def test_concurrent_item_creates_with_one_key_make_one_item(svc: Aggregato
     assert await _count_items(svc) == 1
 
 
+class _Crash(Exception):
+    """Stands in for the process dying while the key is saved."""
+
+
+def _crash_on_the_next_key_save(svc: AggregatorService, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = svc.cache.record_idempotency_key
+
+    async def crash_once(**kwargs: object) -> None:
+        monkeypatch.setattr(svc.cache, "record_idempotency_key", real)
+        raise _Crash
+
+    monkeypatch.setattr(svc.cache, "record_idempotency_key", crash_once)
+
+
+async def test_a_crash_before_the_item_key_is_saved_keeps_no_item(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crash_on_the_next_key_save(svc, monkeypatch)
+    with pytest.raises(_Crash):
+        await svc.add_item(title="x", tags=["t"], priority="high", idempotency_key="k2")
+    assert await _count_items(svc) == 0
+    await svc.add_item(title="x", tags=["t"], priority="high", idempotency_key="k2")
+    assert await _count_items(svc) == 1
+
+
+async def test_a_crash_before_the_project_key_is_saved_keeps_no_project(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crash_on_the_next_key_save(svc, monkeypatch)
+    with pytest.raises(_Crash):
+        await svc.create_project("Q4", idempotency_key="p2")
+    assert await _count_projects(svc) == 0
+    await svc.create_project("Q4", idempotency_key="p2")
+    assert await _count_projects(svc) == 1
+
+
 async def test_a_key_recorded_before_fingerprints_matches_any_repeat(
     svc: AggregatorService,
 ) -> None:

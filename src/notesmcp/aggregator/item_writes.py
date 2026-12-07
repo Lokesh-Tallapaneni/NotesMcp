@@ -131,17 +131,19 @@ class ItemWrites(WriteBase):
                 if row is not None:
                     await self._ensure_priority(seen, priority)
                     return await self._enrich(row_to_item(row))
-            item = await self._add_item(
-                title=title,
-                body=body,
-                project_id=project_id,
-                tags=tags,
-                is_task=is_task,
-                due_at=due_at,
-                snoozed_until=snoozed_until,
-            )
-            await self._remember_key("item", key, str(item.id), request_hash)
-            await self._ensure_priority(str(item.id), priority)
+            # One transaction: a crash can never keep the item but lose its key.
+            async with self._cache.transaction():
+                item = await self._add_item(
+                    title=title,
+                    body=body,
+                    project_id=project_id,
+                    tags=tags,
+                    is_task=is_task,
+                    due_at=due_at,
+                    snoozed_until=snoozed_until,
+                )
+                await self._remember_key("item", key, str(item.id), request_hash)
+                await self._ensure_priority(str(item.id), priority)
             return item
 
     async def _ensure_priority(self, item_id: str, level: str | None) -> None:

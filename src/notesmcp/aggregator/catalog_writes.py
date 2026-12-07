@@ -111,8 +111,10 @@ class CatalogWrites:
                 row = await self._cache.get_project_row(seen)
                 if row is not None:
                     return row_to_project(row)
-            project = await self._create_project(name, parent_id)
-            await self._remember_key("project", key, str(project.id), request_hash)
+            # The name lock before the transaction, the order every project write takes them.
+            async with self._project_names, self._cache.transaction():
+                project = await self._create_project_locked(name, parent_id)
+                await self._remember_key("project", key, str(project.id), request_hash)
             return project
 
     async def _require_free_name(
