@@ -79,6 +79,7 @@ NOT_EXPORTED: dict[str, str] = {
     "idempotent_responses": "the stored answers of those retry keys",
     "webhook_deliveries": "delivery ids kept to refuse replays",
     "sync_checkpoints": "per-source sync cursors, rebuilt by the next sync",
+    "item_remote_keys": "provider keys of synced items, filled again by the next sync",
     "graph_version": "a counter for cached graph reads",
     "item_recurrence_spawn": "a marker that a completion already created its follow-up",
     "record_refs": "derived from records.data_json on every write",

@@ -24,6 +24,7 @@ _DEPENDENT_TABLES = (
     ("item_recurrence", "item_id"),
     ("item_recurrence_spawn", "item_id"),
     ("idempotency_keys", "target_id"),
+    ("item_remote_keys", "item_id"),
 )
 
 

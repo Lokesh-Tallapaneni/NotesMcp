@@ -78,8 +78,18 @@ def is_assigned_to_me(identity: str | None, assignees: Iterable[str | None]) -> 
     return bool(me) and any((a or "").strip().casefold() == me for a in assignees)
 
 
-async def resolve_or_mint(store: ProviderStore, external_id: str) -> str:
-    """The local id of a provider item, minting one the first time it is seen."""
+async def resolve_or_mint(
+    store: ProviderStore, external_id: str, remote_key: str | None = None
+) -> str:
+    """The local id of a provider item, minting one the first time it is seen.
+
+    ``remote_key`` is the provider's stable id when ``external_id`` can change (a renamed
+    repository): the item is found by it and refiled under ``external_id``. Call
+    ``store.set_remote_key`` after the upsert so a new item gets it too.
+    """
+    if remote_key:
+        found = await store.resolve_remote(external_id, remote_key)
+        return found if found is not None else str(new_item_id())
     existing = await store.item_by_external(external_id)
     return str(existing["id"]) if existing else str(new_item_id())
 
