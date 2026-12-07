@@ -8,10 +8,9 @@ from veloce import APIRouter, Body
 
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
-from notesmcp.security.scope import require_scope
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     LinkedItemResponse,
     LinkResponse,
@@ -42,6 +41,7 @@ def _parse_link_type(raw: str | None) -> LinkType:
         "related_to (the default), implements, references or duplicates. Linking twice is "
         "idempotent."
     ),
+    dependencies=[needs_scope("write")],
 )
 async def create_link(
     svc: Agg,
@@ -50,7 +50,6 @@ async def create_link(
     link_type: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> LinkResponse:
     """Add one typed link; 201 with the link."""
-    require_scope("write")  # before validation, so a read key learns nothing about the input
     kind = _parse_link_type(link_type)
     await svc.link_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind)
     answer_created()
@@ -64,6 +63,7 @@ async def create_link(
     mcp_annotations={"destructiveHint": True},
     mcp_description="Remove one typed link between two items (404 when there is no such link).",
     status_code=204,
+    dependencies=[needs_scope("write")],
 )
 async def delete_link(
     svc: Agg,
@@ -72,7 +72,6 @@ async def delete_link(
     link_type: str,
 ) -> None:
     """Remove one typed link."""
-    require_scope("write")
     kind = _parse_link_type(link_type)
     if not await svc.unlink_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind):
         raise NotFoundError(f"no {kind.value} link from {from_item_id} to {to_item_id}")

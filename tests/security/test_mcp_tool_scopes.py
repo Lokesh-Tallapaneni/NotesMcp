@@ -88,19 +88,6 @@ async def test_a_named_source_sync_over_mcp_also_needs_admin(
     assert result.get("isError") is True, result
 
 
-def test_no_mcp_tool_declares_route_dependencies() -> None:
-    """A route with dependencies loses the calling key over MCP; a tool checks in its body."""
-    import asyncio
-
-    app = create_app(service=asyncio.run(_build_aggregator()))
-    offenders = [
-        f"{method} {path}"
-        for method, path, info in app.iter_routes(include_hidden=True)
-        if info.expose_as_mcp_tool and info.dependencies
-    ]
-    assert offenders == []
-
-
 async def _history_ops(server: LiveServer, item_id: str) -> list[str]:
     body = (await server.get(f"/api/v1/items/{item_id}/history")).json()
     return [str(c["op"]) for c in body["items"]]

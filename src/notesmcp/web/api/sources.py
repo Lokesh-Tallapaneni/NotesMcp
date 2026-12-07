@@ -17,10 +17,9 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     ErrorResponse,
     HealthCheckResponse,
@@ -170,12 +169,12 @@ async def get_source(agg: Agg, name: str) -> SourceStatusResponse:
     summary="Check a source's health",
     mcp_annotations={"openWorldHint": True},
     mcp_description="A live API ping of one source (needs an admin key).",
+    dependencies=[needs_scope("admin")],
 )
 async def check_source_health(agg: Agg, name: str) -> HealthCheckResponse:
     """Ping the provider behind one source."""
     # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
     # dependency, so MCP callers are covered too).
-    require_scope("admin")
     service.require_known_source(agg, name)
     hc = await agg.source_health_check(name)
     return HealthCheckResponse(
@@ -196,6 +195,7 @@ async def check_source_health(agg: Agg, name: str) -> HealthCheckResponse:
         "second continues in the background with outcome 'running' (wait=false returns that "
         "at once); follow it with get_source."
     ),
+    dependencies=[needs_scope("admin")],
 )
 async def sync_sources(
     request: Request,
@@ -205,13 +205,9 @@ async def sync_sources(
 ) -> SyncResultsMapResponse:
     """The one sync: every source or one, waiting briefly for the result unless ``wait`` is false.
 
-    ``source`` omitted, ``None``, or ``"all"`` fans out across every source;
-    a name syncs just that one. (Kept None-tolerant because Veloce does not
-    propagate the Body default into the MCP tool schema.)
+    ``source`` omitted, ``null``, or ``"all"`` fans out across every source;
+    a name syncs just that one.
     """
-    # An MCP tool checks scope in its body: a route that declares dependencies runs its handler
-    # over MCP without the calling key, so `needs_scope` must not be used on an MCP tool.
-    require_scope("admin")
     if source in (None, "", "all"):
         return await _sync_all(request, agg, wait)
     assert source is not None  # narrowed by the branch above

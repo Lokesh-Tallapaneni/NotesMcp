@@ -17,7 +17,6 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.middleware import resolve_master_key
-from notesmcp.security.scope import require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import connect, connect_phone
@@ -90,7 +89,7 @@ async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
     return SettingsSourcesResponse.model_validate({"locked": locked, "sources": cards})
 
 
-@router.post("/sources/{name}")
+@router.post("/sources/{name}", dependencies=[needs_scope("admin")])
 async def settings_save_source(
     svc: Agg,
     name: str,
@@ -101,7 +100,6 @@ async def settings_save_source(
 
     A blank value keeps the stored one; an optional field listed in ``clear`` is removed.
     """
-    require_scope("admin")  # before anything is tested or stored, not after
     schema = _editable_schema(svc, name)
     to_clear = frozenset(_fields_to_clear(schema, values, clear or []))
     saved = await source_service.save_credentials(svc, schema, values, to_clear=to_clear)
@@ -117,14 +115,13 @@ async def settings_save_source(
     )
 
 
-@router.delete("/sources/{name}")
+@router.delete("/sources/{name}", dependencies=[needs_scope("admin")])
 async def settings_disconnect_source(
     svc: Agg,
     name: str,
     purge_items: bool = False,
 ) -> DisconnectSourceResponse:
     """Remove a source's stored credentials; its cached items are kept unless purged."""
-    require_scope("admin")
     schema = _editable_schema(svc, name)
     result = await source_service.disconnect_source(svc, schema, purge_items=purge_items)
     return DisconnectSourceResponse(

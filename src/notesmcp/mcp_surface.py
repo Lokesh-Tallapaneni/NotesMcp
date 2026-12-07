@@ -142,9 +142,9 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
         route = table.get((request.method, str(request.url_rule or "")))
         if route is None:
             return
-        if request.is_mcp:
-            supplied = request._json if isinstance(request._json, dict) else {}
-        elif route.has_body and "json" in (request.headers.get("content-type") or ""):
+        if request.is_mcp or (
+            route.has_body and "json" in (request.headers.get("content-type") or "")
+        ):
             body = await request.json()
             supplied = body if isinstance(body, dict) else {}
         elif request.path.startswith(api_prefixes):

@@ -14,7 +14,7 @@ from notesmcp.core import limits
 from notesmcp.core.errors import RecordValidationError
 from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
-from notesmcp.security.scope import current_actor, require_scope
+from notesmcp.security.scope import current_actor
 from notesmcp.services import record_pages, record_reads, records
 from notesmcp.services import record_types as type_service
 from notesmcp.services.item_updates import parse_expected
@@ -222,6 +222,7 @@ async def find_records(
         "422 listing every error with path, rule, expected, received and options. "
         "expected_updated_at (the record's updated_at you read) makes a change made since a 409."
     ),
+    dependencies=[needs_scope("write")],
 )
 async def write_record(
     request: Request,
@@ -234,7 +235,6 @@ async def write_record(
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> RecordWriteResponse:
     """Write a record."""
-    require_scope("write")  # before validation, so a read key learns nothing about the input
     expected_text, from_header = expected_version(request, expected_updated_at)
     async with version_checked(from_header):
         result = await records.write_record(
@@ -274,6 +274,7 @@ async def get_record(agg: Agg, record_id: str) -> RecordPageResponse:
         "implements, references or duplicates. To point one record at another, set the "
         "reference field with write_record instead."
     ),
+    dependencies=[needs_scope("write")],
 )
 async def link_record(
     agg: Agg,
@@ -282,7 +283,6 @@ async def link_record(
     link_type: Annotated[str, Body("related_to", embed=True)] = "related_to",
 ) -> RecordLinkResponse:
     """Link a record and a note or task; 201 with the link."""
-    require_scope("write")
     await records.link_record(agg, record_id, item_id, link_type)
     answer_created()
     return RecordLinkResponse(record_id=record_id, item_id=item_id, link_type=link_type)
@@ -295,10 +295,10 @@ async def link_record(
     mcp_annotations={"destructiveHint": True},
     mcp_description="Remove the link between a record and a note or task.",
     status_code=204,
+    dependencies=[needs_scope("write")],
 )
 async def unlink_record(agg: Agg, record_id: str, item_id: str, link_type: str) -> None:
     """Remove a record's link to a note or task."""
-    require_scope("write")
     await records.link_record(agg, record_id, item_id, link_type, remove=True)
 
 

@@ -8,11 +8,10 @@ from veloce import APIRouter, Body
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import Tag
-from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     TagCountResponse,
     TagsListResponse,
@@ -64,13 +63,13 @@ async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:
     expose_as_mcp_tool=True,
     summary="Create tag",
     mcp_description="Create an unused tag (201); an existing name answers that tag (200).",
+    dependencies=[needs_scope("write")],
 )
 async def create_tag(
     svc: Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> TagCountResponse:
     """Create a local tag."""
-    require_scope("write")
     tag, created = await svc.create_tag(name)
     if created:
         answer_created()
