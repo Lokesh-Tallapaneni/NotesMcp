@@ -32,6 +32,8 @@ Privacy hooks (run once per clone: `sh .githooks/install.sh`) block commits and 
 
 A PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back. There are no per-source live-credential smoke scripts any more (the old `scripts/*_smoke.py` drove the removed single-backend adapters); the sources are tested against fake HTTP servers in `tests/sources/`.
 
+The Android app is developed in `D:\dev\notesmcp-android` (branch `api/v2`, no git remote); `android/` in this repo is its pushed copy. After Android work, copy the changed `app/` and `fixtures/` files here with LF line endings and remove the ones deleted there; leave `android/README.md`, `android/docs/` and `android/tools/` alone (they keep redacted wording) and never copy the server-access scripts (`tools/remote*.sh`). `tests/web/test_android_fixtures_match_the_server.py` and `tests/web/test_clients_match_the_server.py` read this copy, so a server change that breaks the app fails here.
+
 ## Architecture
 
 Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, `Body`). Version bumps are frequent and tracked in `docs/veloce-papercuts.md` / git log. Layers, outermost first:
