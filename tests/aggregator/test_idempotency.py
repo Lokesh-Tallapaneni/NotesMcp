@@ -241,6 +241,22 @@ async def test_a_crash_before_the_project_key_is_saved_keeps_no_project(
     assert await _count_projects(svc) == 1
 
 
+async def test_a_crash_before_a_run_once_key_is_saved_keeps_nothing(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def create() -> tuple[str, str]:
+        view = await svc.cache.save_view("Mine", {"group": "project"})
+        assert view is not None
+        return str(view["id"]), "{}"
+
+    _crash_on_the_next_key_save(svc, monkeypatch)
+    with pytest.raises(_Crash):
+        await svc.run_once("saved_view", "v1", {"name": "Mine"}, create)
+    assert await svc.cache.list_saved_views() == []
+    await svc.run_once("saved_view", "v1", {"name": "Mine"}, create)
+    assert len(await svc.cache.list_saved_views()) == 1
+
+
 async def test_a_key_recorded_before_fingerprints_matches_any_repeat(
     svc: AggregatorService,
 ) -> None:
