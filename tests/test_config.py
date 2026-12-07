@@ -5,6 +5,7 @@ import pytest
 
 from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError
+from notesmcp.registry import lookup
 
 
 def _clear_notesmcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -483,28 +484,41 @@ def test_per_source_identity_fields(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert s.todoist_user_id == "42"
 
 
-def test_per_source_stale_secs_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    _clear_notesmcp_env(monkeypatch)
-    s = Settings()
-    assert s.github_stale_secs == 600
-    assert s.notion_stale_secs == 1800
-    assert s.azure_stale_secs == 300
-    assert s.todoist_stale_secs == 600
-    assert s.local_stale_secs == 0
-    assert s.blob_stale_secs == 1800
-
-
-def test_per_source_ratelimit_floor_default(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("name", ["github", "notion", "azure", "todoist", "local", "dropbox"])
+def test_sync_settings_default_to_the_provider_policy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _clear_notesmcp_env(monkeypatch)
     s = Settings()
-    assert s.github_ratelimit_floor == 50
-    assert s.notion_ratelimit_floor == 50
-    assert s.azure_ratelimit_floor == 50
-    assert s.todoist_ratelimit_floor == 50
+    policy = lookup.get(name).sync
+    assert (s.stale_secs(name), s.ratelimit_floor(name)) == (
+        policy.stale_secs,
+        policy.ratelimit_floor,
+    )
+
+
+def test_the_flat_sync_settings_hold_no_defaults_of_their_own() -> None:
+    fields = {
+        name: info.default
+        for name, info in Settings.model_fields.items()
+        if name.endswith(("_stale_secs", "_ratelimit_floor")) and name != "dashboard_stale_secs"
+    }
+    assert fields
+    assert set(fields.values()) == {None}
+
+
+def test_a_family_setting_reaches_every_member(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_BLOB_STALE_SECS", "99")
+    s = Settings()
+    assert {s.stale_secs(n) for n in ("dropbox", "s3", "gdrive")} == {99}
+
+
+def test_a_set_override_wins_over_the_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_GITHUB_STALE_SECS", "0")
+    monkeypatch.setenv("NOTESMCP_GITHUB_RATELIMIT_FLOOR", "7")
+    s = Settings()
+    assert (s.stale_secs("github"), s.ratelimit_floor("github")) == (0, 7)
 
 
 def test_background_sync_interval_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

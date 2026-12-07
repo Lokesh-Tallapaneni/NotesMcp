@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
@@ -93,18 +92,6 @@ def test_the_blob_module_aliases_are_the_spec_schemas() -> None:
     assert blob.DROPBOX_CREDENTIAL_SCHEMA is SPECS["dropbox"].credentials
     assert blob.S3_CREDENTIAL_SCHEMA is SPECS["s3"].credentials
     assert blob.GDRIVE_CREDENTIAL_SCHEMA is SPECS["gdrive"].credentials
-
-
-@pytest.mark.parametrize("name", IDS)
-def test_stale_secs_equal_the_settings_default(name: str) -> None:
-    setting = f"{lookup.family(name)}_stale_secs"
-    assert SPECS[name].sync.stale_secs == Settings.model_fields[setting].default
-
-
-@pytest.mark.parametrize("name", IDS)
-def test_ratelimit_floor_equals_the_settings_default(name: str) -> None:
-    field = Settings.model_fields.get(f"{name}_ratelimit_floor")
-    assert SPECS[name].sync.ratelimit_floor == (field.default if field else 0)
 
 
 def test_families() -> None:

@@ -16,6 +16,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import Comment, WebhookAcceptingSource
+from notesmcp.registry import lookup
 from notesmcp.sources._registry import all_sources
 from tests.web.conftest import _build_aggregator
 
@@ -128,7 +129,7 @@ def test_k6_a_registered_source_either_has_a_rate_limit_floor_setting_or_is_list
 
 def test_k6_the_floor_is_read_through_one_named_lookup() -> None:
     settings = Settings()
-    assert settings.ratelimit_floor("github") == settings.github_ratelimit_floor
+    assert settings.ratelimit_floor("github") == lookup.get("github").sync.ratelimit_floor
     assert settings.ratelimit_floor("dropbox") == 0
 
 

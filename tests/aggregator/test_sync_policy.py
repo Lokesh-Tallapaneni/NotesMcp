@@ -16,8 +16,6 @@ from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import SyncPolicy, lookup
 
-_BLOB = {"dropbox", "s3", "gdrive"}
-
 
 @pytest.fixture(autouse=True)
 def _clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -28,19 +26,11 @@ def _clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
 
 
-def _old_stale(settings: Settings, name: str) -> int:
-    """stale_secs_for before the registry (sync.py at a3d0cffa)."""
-    if name == "local":
-        return 0
-    value = getattr(settings, f"{'blob' if name in _BLOB else name}_stale_secs", None)
-    return 900 if value is None else int(value)
-
-
-def _old_floor(settings: Settings, name: str) -> int:
-    """Settings.ratelimit_floor before the registry (config.py at a3d0cffa)."""
-    field = f"{name}_ratelimit_floor"
-    value = type(settings).model_fields.get(field) and getattr(settings, field)
-    return int(value or 0)
+# (stale_secs, ratelimit_floor) as the flat Settings defaults gave them before the registry.
+_BEFORE = {
+    "local": (0, 0), "github": (600, 50), "notion": (1800, 50), "azure": (300, 50),
+    "todoist": (600, 50), "dropbox": (1800, 0), "s3": (1800, 0), "gdrive": (1800, 0),
+}  # fmt: skip
 
 
 async def _service(tmp_path: Path, settings: Settings) -> tuple[AggregatorService, UnifiedCache]:
@@ -61,8 +51,7 @@ async def test_effective_values_equal_todays_for_every_builtin(tmp_path: Path, n
     settings = Settings()
     svc, cache = await _service(tmp_path, settings)
     try:
-        assert svc.stale_secs_for(name) == _old_stale(settings, name)
-        assert settings.ratelimit_floor(name) == _old_floor(settings, name)
+        assert (svc.stale_secs_for(name), settings.ratelimit_floor(name)) == _BEFORE[name]
     finally:
         await cache.close()
 
