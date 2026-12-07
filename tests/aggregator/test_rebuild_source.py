@@ -141,7 +141,37 @@ async def test_closing_stops_a_running_sync_before_closing_its_source(
     source.close = close  # type: ignore[method-assign]
     running = asyncio.create_task(svc.sync_source("local"))
     await started.wait()
-    await asyncio.wait_for(svc.close(), timeout=5)
+    await asyncio.wait_for(svc.close(drain_secs=0.05), timeout=5)
     assert events == ["sync ended", "closed"]
     running.cancel()
     await asyncio.gather(running, return_exceptions=True)
+
+
+async def test_closing_lets_a_short_sync_finish_before_closing_its_source(
+    svc: AggregatorService,
+) -> None:
+    source = svc._sources["local"]
+    real = source.sync
+    events: list[str] = []
+    started = asyncio.Event()
+
+    async def short_sync(**kwargs: object) -> object:
+        started.set()
+        try:
+            await asyncio.sleep(0.2)
+        except asyncio.CancelledError:
+            events.append("sync cancelled")
+            raise
+        events.append("sync finished")
+        return await real(**kwargs)
+
+    async def close() -> None:
+        events.append("closed")
+
+    source.sync = short_sync  # type: ignore[method-assign]
+    source.close = close  # type: ignore[method-assign]
+    running = asyncio.create_task(svc.sync_source("local"))
+    await started.wait()
+    await asyncio.wait_for(svc.close(drain_secs=5), timeout=10)
+    assert events == ["sync finished", "closed"]
+    assert (await running).outcome == "ok"

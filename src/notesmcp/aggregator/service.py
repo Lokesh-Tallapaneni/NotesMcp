@@ -22,7 +22,7 @@ from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.scheduled_jobs import ScheduledJobs
-from notesmcp.aggregator.sync import SyncCollaborator
+from notesmcp.aggregator.sync import SHUTDOWN_DRAIN_SECS, SyncCollaborator
 from notesmcp.aggregator.views import ViewsCollaborator
 from notesmcp.aggregator.write_base import _provider_title
 from notesmcp.aggregator.writes import WritesCollaborator
@@ -257,9 +257,9 @@ class AggregatorService:
             raise NotConfiguredError(name)
         return self._sources[name]
 
-    async def close(self) -> None:
-        """Stop running syncs and on-access kicks, then close every source provider."""
-        await self._sync.aclose()
+    async def close(self, *, drain_secs: float = SHUTDOWN_DRAIN_SECS) -> None:
+        """Give running syncs ``drain_secs`` to finish, stop the rest, then close every source."""
+        await self._sync.aclose(drain_secs=drain_secs)
 
     def start_background_sync(self) -> None:
         """Start the periodic background sync ticker. Idempotent."""

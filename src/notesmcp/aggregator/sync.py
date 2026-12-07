@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ MAX_PARALLEL_SYNCS = 4
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
 # from queuing redundant syncs behind the per-source lock.
 ON_ACCESS_KICK_THROTTLE_SECS = 10
+# How long shutdown lets running syncs and their hooks finish before it cancels them.
+SHUTDOWN_DRAIN_SECS = 5.0
 # A source reads stale once it has missed this many stale budgets in a row.
 _MISSED_CYCLES = 2
 
@@ -167,15 +170,26 @@ class SyncCollaborator:
     async def source_health_check(self, name: str) -> HealthCheck:
         return await self._require(name).health_check()
 
-    async def aclose(self) -> None:
-        """Stop on-access kicks and running syncs, then close each source under its lock."""
+    async def aclose(self, *, drain_secs: float = SHUTDOWN_DRAIN_SECS) -> None:
+        """Close every source, after running syncs and their hooks finish or ``drain_secs`` pass.
+
+        What is still running at the deadline is cancelled; each source closes under its lock.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + drain_secs
         pending: list[asyncio.Future[Any]] = [
             *self._on_access_tasks,
             *(future for _, future in self._syncs_in_flight.values()),
         ]
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
+        if pending:
+            _, unfinished = await asyncio.wait(pending, timeout=drain_secs)
+            for task in unfinished:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            if unfinished:
+                logger.warning("shutdown_cancelled_syncs", extra={"count": len(unfinished)})
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._hooks.drain(), max(0.0, deadline - loop.time()))
         await self._hooks.aclose()
         for name, source in list(self._sources.items()):
             async with self._locks[name]:
