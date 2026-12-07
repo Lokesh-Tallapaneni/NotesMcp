@@ -34,8 +34,8 @@ async def _build_trial_source(
     name: str, creds: dict[str, str | None], *, cache: UnifiedCache, settings: Settings
 ) -> SourceProvider:
     # Imported here: the source modules import the aggregator, so a top-level import cycles.
-    from notesmcp.aggregator.registry import build_provider
-    from notesmcp.sources._registry import get_source
+    from notesmcp.aggregator.build import build_provider
+    from notesmcp.sources._catalog import get_source
 
     # `is_local` accepts legacy aliases for the local source.
     key = LOCAL_SOURCE if is_local(name) else name

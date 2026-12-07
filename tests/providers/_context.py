@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from notesmcp.aggregator.registry import provider_context
+from notesmcp.aggregator.build import provider_context
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.clock import Clock, utc_now

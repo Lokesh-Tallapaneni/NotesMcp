@@ -103,7 +103,7 @@ def test_p25_search_says_which_sources_were_searched(client: TestClient) -> None
 
 
 def test_p25_search_flags_failing_and_stale_sources() -> None:
-    from notesmcp.aggregator.registry import build_sources  # noqa: F401  (import order)
+    from notesmcp.aggregator.build import build_sources  # noqa: F401  (import order)
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore

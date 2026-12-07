@@ -1,4 +1,4 @@
-"""Entry checks on sources/_registry.py, the view over ``notesmcp.registry``.
+"""Entry checks on sources/_catalog.py, the view over ``notesmcp.registry``.
 
 ``SourceProvider`` is not ``runtime_checkable``, so a class is checked against the verbs the
 Protocol declares instead of with ``isinstance``.
@@ -18,7 +18,7 @@ from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.registry import lookup
-from notesmcp.sources._registry import SourceProviderEntry, all_sources, get_source
+from notesmcp.sources._catalog import SourceProviderEntry, all_sources, get_source
 from tests.providers._context import source_context
 
 # Blob classes have no class-level name; each instance takes its name from its context.
@@ -66,10 +66,10 @@ def test_get_source_returns_the_entry_or_none() -> None:
 def test_importing_the_view_loads_no_provider_module() -> None:
     probe = (
         "import sys\n"
-        "import notesmcp.sources._registry\n"
+        "import notesmcp.sources._catalog\n"
         # Discovery reads each folder's spec; the folder packages themselves are empty.
         "loaded = [m for m in sys.modules if m.startswith('notesmcp.sources.') "
-        "and m != 'notesmcp.sources._registry' and not m.endswith('.spec') "
+        "and m != 'notesmcp.sources._catalog' and not m.endswith('.spec') "
         "and not hasattr(sys.modules[m], '__path__')]\n"
         "print(loaded)\n"
         "sys.exit(1 if loaded else 0)\n"

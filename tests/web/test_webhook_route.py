@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings

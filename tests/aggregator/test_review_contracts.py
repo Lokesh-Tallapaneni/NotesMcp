@@ -17,7 +17,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import Comment, WebhookAcceptingSource
 from notesmcp.registry import lookup
-from notesmcp.sources._registry import all_sources
+from notesmcp.sources._catalog import all_sources
 from tests.web.conftest import _build_aggregator
 
 _WRITE_MODULES = (writes, write_base, item_writes, state_writes, provider_writes)

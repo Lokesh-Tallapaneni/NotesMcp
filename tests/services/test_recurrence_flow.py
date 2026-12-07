@@ -118,7 +118,7 @@ async def test_s08_the_rule_is_stored_by_key(agg: AggregatorService) -> None:
 
 
 async def _aggregator_in(zone: str, now: datetime) -> AggregatorService:
-    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.aggregator.build import build_sources
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore

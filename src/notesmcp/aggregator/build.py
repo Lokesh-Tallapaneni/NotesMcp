@@ -83,7 +83,7 @@ async def build_sources(
     """
     # Imported here: the source modules import aggregator.provider, so a top-level import cycles.
     from notesmcp.adapters.http_base import warm_tls_context
-    from notesmcp.sources._registry import all_sources, get_source
+    from notesmcp.sources._catalog import all_sources, get_source
 
     out: dict[str, SourceProvider] = {}
     for name in names:

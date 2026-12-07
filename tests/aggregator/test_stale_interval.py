@@ -16,7 +16,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.registry import lookup
-from notesmcp.sources._registry import all_sources
+from notesmcp.sources._catalog import all_sources
 
 _REMOTE = [e.name for e in all_sources() if not is_local(e.name)]
 

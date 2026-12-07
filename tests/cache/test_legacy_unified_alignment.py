@@ -123,7 +123,7 @@ async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
     """Regression: dashboard build_view used to crash with TypeError on naive
     timestamps from legacy DBs (`created_at='2026-01-01'`). The fixed read
     path treats naive datetimes as UTC so subtractions don't blow up."""
-    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.aggregator.build import build_sources
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore

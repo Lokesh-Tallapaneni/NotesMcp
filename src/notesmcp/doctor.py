@@ -29,7 +29,7 @@ def secret_fields() -> frozenset[str]:
     new source's token is redacted without anyone remembering to list it here.
     """
     from notesmcp.services.sources import credential_schema_for
-    from notesmcp.sources._registry import all_sources
+    from notesmcp.sources._catalog import all_sources
 
     found = set(_GENERIC_SECRET_FIELDS)
     for entry in all_sources():

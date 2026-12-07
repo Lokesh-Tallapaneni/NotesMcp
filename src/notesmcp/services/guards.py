@@ -24,7 +24,7 @@ def require_source(svc: AggregatorService, name: str | None, *, enabled: bool = 
     """
     if name is None:
         return
-    from notesmcp.sources._registry import all_sources, get_source
+    from notesmcp.sources._catalog import all_sources, get_source
 
     if svc.has_source(name):
         return

@@ -12,9 +12,9 @@ errors live in ``notesmcp.core.errors``.
 
 from __future__ import annotations
 
+from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.bulk import BulkItemResult, BulkResult
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS
-from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 
 __all__ = [

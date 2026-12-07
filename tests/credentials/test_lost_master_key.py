@@ -15,12 +15,12 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources._registry import get_source
+from notesmcp.sources._catalog import get_source
 from notesmcp.web.app import create_app
 from tests.web.conftest import _attach_csrf
 
