@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache._purge import _DEPENDENT_TABLES
 from notesmcp.cache.unified import UnifiedCache

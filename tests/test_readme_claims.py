@@ -90,7 +90,7 @@ def test_the_readme_describes_the_record_pages_and_the_failure_log_setting() -> 
 
 
 def test_the_readme_names_every_credential_variable_of_every_source() -> None:
-    from notesmcp.sources._registry import all_sources
+    from notesmcp.sources._catalog import all_sources
 
     missing = [
         f"{entry.name}: {field.env_var}"

@@ -220,7 +220,7 @@ async def test_s06_credentials_saved_under_a_lost_master_key_are_reported_not_a_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from notesmcp.credentials.store import CredentialStore
-    from notesmcp.sources._registry import get_source
+    from notesmcp.sources._catalog import get_source
 
     db = tmp_path / "lost.db"
     cache = UnifiedCache(path=str(db))

@@ -225,7 +225,7 @@ async def test_any_write_rebuilds_the_graph(agg: AggregatorService, write: str) 
 async def test_a_write_from_another_process_rebuilds_the_graph(tmp_path: Any) -> None:
     import sqlite3
 
-    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.aggregator.build import build_sources
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore

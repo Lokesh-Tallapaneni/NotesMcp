@@ -15,7 +15,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
-from notesmcp.aggregator.registry import build_sources  # noqa: E402
+from notesmcp.aggregator.build import build_sources  # noqa: E402
 from notesmcp.aggregator.service import AggregatorService  # noqa: E402
 from notesmcp.cache.unified import UnifiedCache  # noqa: E402
 from notesmcp.config import Settings  # noqa: E402

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.aggregator.registry import provider_context
+from notesmcp.aggregator.build import provider_context
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.context import provider_logger

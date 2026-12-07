@@ -192,6 +192,7 @@ class WriteBase(WriteGate):
                     target_id=target_id,
                     request_hash=request_hash,
                     now=self._clock(),
+                    live_after=self._clock() - self._idempotency_ttl,
                     response=response,
                 )
             return response
@@ -232,6 +233,7 @@ class WriteBase(WriteGate):
             target_id=target_id,
             request_hash=request_hash,
             now=now,
+            live_after=now - self._idempotency_ttl,
             response=response,
         )
 

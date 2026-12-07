@@ -68,7 +68,7 @@ async def test_aggregator_service_layer_raises_validation_error_on_unknown(
     tmp_path,
 ) -> None:
     """The aggregator layer wraps the enum miss in ValidationError."""
-    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.aggregator.build import build_sources
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore

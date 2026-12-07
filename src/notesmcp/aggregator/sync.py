@@ -227,7 +227,7 @@ class SyncCollaborator:
 
     async def rebuild_source(self, name: str) -> None:
         """Rebuild one source in place: drain in-flight syncs, close old, swap new."""
-        from notesmcp.aggregator.registry import build_sources
+        from notesmcp.aggregator.build import build_sources
 
         if name not in self._sources:
             raise NotConfiguredError(name)

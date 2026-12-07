@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import IdempotencyRecord
+from notesmcp.core.errors import ConflictError
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -47,20 +48,28 @@ class IdempotencyMixin(CacheHost):
         target_id: str,
         request_hash: str,
         now: datetime,
+        live_after: datetime,
         response: str | None = None,
     ) -> None:
         """Remember ``key`` -> ``target_id`` (and the answer, when replayed as stored).
 
-        Expired keys are never returned; the ``purge_idempotency_keys`` job deletes them.
+        Only an expired record (created before ``live_after``) is replaced: a live one belongs to
+        an earlier create, so recording over it is a ``ConflictError``. Expired keys are never
+        returned; the ``purge_idempotency_keys`` job deletes them.
         """
         conn = self._require_conn()
-        await conn.execute(
+        cur = await conn.execute(
             "INSERT INTO idempotency_keys (kind, key, target_id, request_hash, created_at) "
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET "
             "target_id = excluded.target_id, request_hash = excluded.request_hash, "
-            "created_at = excluded.created_at",
-            (kind, key, target_id, request_hash, now.isoformat()),
+            "created_at = excluded.created_at WHERE idempotency_keys.created_at < ?",
+            (kind, key, target_id, request_hash, now.isoformat(), live_after.isoformat()),
         )
+        if cur.rowcount == 0:
+            raise ConflictError(
+                f"idempotency_key {key!r} already belongs to another {kind} request; "
+                f"send a new key to create another {kind}"
+            )
         await conn.execute(
             "DELETE FROM idempotent_responses WHERE kind = ? AND key = ?", (kind, key)
         )

@@ -39,7 +39,7 @@ async def test_unknown_source_is_refused(tmp_path: Path) -> None:
 
 
 def test_every_registered_source_can_be_trialled() -> None:
-    from notesmcp.sources._registry import all_sources
+    from notesmcp.sources._catalog import all_sources
 
     for entry in all_sources():
         assert hasattr(entry.cls, "from_context"), f"{entry.name} cannot be trialled"

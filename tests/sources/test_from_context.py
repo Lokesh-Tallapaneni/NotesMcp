@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.registry import build_provider
+from notesmcp.aggregator.build import build_provider
 from notesmcp.aggregator.sync import safe_close
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
