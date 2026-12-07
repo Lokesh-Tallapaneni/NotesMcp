@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
@@ -106,3 +107,35 @@ async def test_a_stale_first_keyed_comment_is_refused_without_a_provider_call(
     with pytest.raises(StaleWriteError):
         await svc.add_comment(ItemId("R1"), "hi", idempotency_key="k2", expected_updated_at=STALE)
     assert gh.calls == []
+
+
+REFILED_WRITES: dict[str, Callable[[AggregatorService], Awaitable[object]]] = {
+    "comment": lambda s: s.add_comment(ItemId("R1"), "hi"),
+    "status": lambda s: s.set_remote_status(ItemId("R1"), "completed"),
+    "label-add": lambda s: s.add_remote_label(ItemId("R1"), "bug"),
+}
+
+
+@pytest.mark.parametrize("name", REFILED_WRITES)
+async def test_a_write_waiting_on_a_sync_goes_to_where_the_sync_refiled_the_item(
+    cache: UnifiedCache, name: str
+) -> None:
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    async with svc._locks["github"]:
+        write = asyncio.create_task(REFILED_WRITES[name](svc))
+        await asyncio.sleep(0.05)
+        # A sync holding the lock refiles the item (a renamed repository).
+        await cache._require_conn().execute("UPDATE items SET external_id = '43' WHERE id = 'R1'")
+    await write
+    assert [call[1]["external_id"] for call in gh.calls] == ["43"]
+
+
+async def test_a_stale_remote_repeat_changes_nothing(cache: UnifiedCache) -> None:
+    todoist = _Source("todoist")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "todoist": todoist})
+    await _seed_remote(cache, "todoist")
+    with pytest.raises(StaleWriteError):
+        await svc.set_remote_repeat(ItemId("R1"), "every day", expected_updated_at=STALE)
+    assert todoist.calls == []

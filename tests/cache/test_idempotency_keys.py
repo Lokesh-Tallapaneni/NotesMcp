@@ -11,6 +11,7 @@ import pytest
 
 from notesmcp.cache._types import IdempotencyRecord
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
+from notesmcp.core.errors import ConflictError
 
 NOW = datetime(2026, 3, 1, tzinfo=UTC)
 TTL = timedelta(days=30)
@@ -27,7 +28,7 @@ async def cache() -> AsyncIterator[UnifiedCache]:
 
 async def _record(cache: UnifiedCache, kind: str, key: str, target: str, at: datetime) -> None:
     await cache.record_idempotency_key(
-        kind=kind, key=key, target_id=target, request_hash="h", now=at
+        kind=kind, key=key, target_id=target, request_hash="h", now=at, live_after=at - TTL
     )
 
 
@@ -71,10 +72,18 @@ async def test_an_expired_key_can_be_recorded_again(cache: UnifiedCache) -> None
         "UPDATE idempotency_keys SET created_at = ?", ((NOW - TTL * 2).isoformat(),)
     )
     await cache.record_idempotency_key(
-        kind="item", key="k", target_id="second", request_hash="h2", now=NOW
+        kind="item", key="k", target_id="second", request_hash="h2", now=NOW, live_after=NOW - TTL
     )
     got = await cache.get_idempotency_record(kind="item", key="k", not_before=NOW - TTL)
     assert got == IdempotencyRecord(target_id="second", request_hash="h2")
+
+
+async def test_a_live_key_is_never_recorded_over(cache: UnifiedCache) -> None:
+    await _record(cache, "item", "k", "first", NOW)
+    with pytest.raises(ConflictError):
+        await _record(cache, "item", "k", "second", NOW + timedelta(seconds=1))
+    got = await cache.get_idempotency_record(kind="item", key="k", not_before=NOW - TTL)
+    assert got is not None and got.target_id == "first"
 
 
 async def test_purge_reports_how_many_expired(cache: UnifiedCache) -> None:

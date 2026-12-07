@@ -180,3 +180,22 @@ async def test_the_local_source_failing_to_build_still_stops_startup(tmp_path: P
             )
     finally:
         await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_build_error_shows_its_type_and_never_its_text(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    await _store_bad_s3(store)
+    from notesmcp.sources.blob.source import S3Source
+
+    async def leaky(*args: object) -> None:
+        raise RuntimeError("GET https://bucket.example/?X-Amz-Signature=secret-sig failed")
+
+    try:
+        with patch.object(S3Source, "from_context", leaky):
+            sources = await build_sources(
+                names=["local", "s3"], cache=cache, settings=settings, credential_store=store
+            )
+        assert sources["s3"].sync_state().last_error == "build failed: RuntimeError"
+    finally:
+        await cache.close()

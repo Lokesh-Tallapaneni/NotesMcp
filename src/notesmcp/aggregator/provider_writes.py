@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._idempotency import (
     _fingerprint,
@@ -78,7 +78,8 @@ class ProviderWrites(WriteBase):
         Comments are append-only on every supported remote and have no first-class
         representation in the unified cache, so this skips ``_apply_mutation`` and just calls
         ``_remote_write``. A repeated ``idempotency_key`` posts nothing and answers the comment
-        the first call created.
+        the first call created. At least once, not exactly once: the provider has no key of its
+        own, so a crash between its answer and saving the key lets a retry post the comment again.
         """
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "add_comment")
@@ -90,7 +91,7 @@ class ProviderWrites(WriteBase):
                 record = await self._replayed_record("comment", key, request_hash)
                 if record is not None:
                     return _stored_comment(record.response, body)
-            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
+            row = await self._current_row(item_id, expected_updated_at)
             posted: Comment = await self._remote_write(row, op="add_comment", body=body)
             if key is not None:
                 await self._remember_key(
@@ -194,7 +195,7 @@ class ProviderWrites(WriteBase):
         self._require_provider_item(row, "set_remote_status")
         await self._guard_row(row, "set_remote_status")
         async with self._locks[source_name]:
-            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
+            row = await self._current_row(item_id, expected_updated_at)
             await self._remote_write(row, op="set_remote_status", status=status)
         # Best-effort post-write sync. Errors here must not mask the success
         # of the remote write; _on_access_sync already swallows failures. We
@@ -202,20 +203,30 @@ class ProviderWrites(WriteBase):
         # mid-flight.
         self._sync.spawn_on_access_sync(source_name)
 
-    async def set_remote_repeat(self, item_id: ItemId, phrase: str | None) -> None:
+    async def set_remote_repeat(
+        self, item_id: ItemId, phrase: str | None, *, expected_updated_at: datetime | None = None
+    ) -> None:
         """Make a provider task repeat at its source (the provider repeats the task itself)."""
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "set_remote_repeat")
         await self._guard_row(row, "set_remote_repeat")
         source_name = str(row["source"])
         async with self._locks[source_name]:
-            # Re-read inside the lock so a change that landed while we waited is not overwritten.
-            row = await self._require_item(str(item_id))
+            row = await self._current_row(item_id, expected_updated_at)
             await self._remote_write(row, op="set_repeat", phrase=phrase)
             async with self._healing_drift("set_remote_repeat", source_name, str(item_id)):
                 await self._write_cache_row(
                     {**row, "raw_payload": _payload_with_repeat(row.get("raw_payload"), phrase)}
                 )
+
+    async def _current_row(
+        self, item_id: ItemId, expected_updated_at: datetime | None
+    ) -> dict[str, Any]:
+        """The row as it is now, under the source lock: a sync that held the lock may have
+        refiled it, and a write must reach the item where it now lives."""
+        row = await self._require_item(str(item_id))
+        self._check_expected(row, expected_updated_at)
+        return row
 
     async def _remote_label_write(
         self,
@@ -236,7 +247,7 @@ class ProviderWrites(WriteBase):
         self._require_provider_item(row, op)
         await self._guard_row(row, op)
         async with self._locks[source_name]:
-            self._check_expected(await self._require_item(str(item_id)), expected_updated_at)
+            row = await self._current_row(item_id, expected_updated_at)
             await self._remote_write(row, op=op, label=label)
             async with self._healing_drift(op, source_name, str(item_id), label=label):
                 await mirror()

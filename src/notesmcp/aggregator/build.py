@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.core.clock import Clock, load_zone, utc_now
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import ConfigError, NotesMCPError
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.resolver import is_source_configured, resolve_all
 from notesmcp.providers.context import ProviderContext, provider_logger
@@ -117,8 +117,16 @@ async def build_sources(
         except Exception as exc:
             # One bad remote credential must not keep the server and the other sources down.
             logger.exception("source_build_failed", extra={"source": name})
-            out[name] = UnconfiguredSource(name=name, schema=schema, error=str(exc))
+            out[name] = UnconfiguredSource(name=name, schema=schema, error=_build_error(exc))
     return out
+
+
+def _build_error(exc: Exception) -> str:
+    """What the sources page shows: our own errors' text; any other error's text may carry a
+    credential or a signed URL, so only its type (the log keeps the rest)."""
+    if isinstance(exc, NotesMCPError):
+        return str(exc)
+    return f"build failed: {type(exc).__name__}"
 
 
 __all__ = ["build_provider", "build_sources", "provider_context"]
