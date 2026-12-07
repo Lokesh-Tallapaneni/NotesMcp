@@ -1,0 +1,195 @@
+"""Every table of the migrated schema is placed in purge and in export, or excluded with a reason.
+
+A new table that holds item ids must be added to ``cache/_purge.py`` or to
+EXCLUDED_FROM_PURGE; a new table must be in an export section of ``services/export.py`` or in
+NOT_EXPORTED. Both lists stay explicit on purpose (registry-architecture-plan.md, section 3.2).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache._purge import _DEPENDENT_TABLES
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.services import export as export_service
+
+# Columns that hold an item id, named after the migrations that create them.
+ITEM_ID_COLUMNS = frozenset(
+    {
+        "item_id",
+        "from_item_id",
+        "to_item_id",
+        "blocker_id",
+        "blocked_id",
+        "parent_item_id",
+        "next_id",
+        "target_id",
+    }
+)
+_ITEM_ID_SUFFIX = re.compile(r"(^|_)item_id$")
+
+EXCLUDED_FROM_PURGE: dict[tuple[str, str], str] = {
+    ("item_changes", "item_id"): "change history is kept on purpose after a purge",
+    ("record_item_links", "item_id"): "removed by ON DELETE CASCADE from items",
+    ("items", "parent_item_id"): "purge clears children's parent_item_id instead of deleting",
+    ("item_recurrence_spawn", "next_id"): "the marker goes with item_id; a gone follow-up reads "
+    "as closed",
+    ("record_refs", "target_id"): "target_id is a record id (0036_records.sql), not an item id",
+}
+
+# Export section -> the tables it is read from (services/export.py, _small_sections).
+EXPORT_SECTION_TABLES: dict[str, tuple[str, ...]] = {
+    "items": ("items", "item_tags"),
+    "projects": ("projects",),
+    "tags": ("tags",),
+    "dependencies": ("dependencies",),
+    "links": ("item_links",),
+    "pinned": ("pinned_items",),
+    "priorities": ("item_priorities",),
+    "assignees": ("item_assignees",),
+    "project_updates": ("project_updates",),
+    "saved_views": ("saved_views",),
+    "plans": ("item_plans",),
+    "repeat_rules": ("item_recurrence",),
+    "project_targets": ("project_targets",),
+    "attachments": ("attachments",),
+    "agent_rules": ("agent_rules",),
+    "record_types": ("record_types",),
+    "record_type_versions": ("record_type_versions",),
+    "records": ("records",),
+    "record_item_links": ("record_item_links",),
+}
+
+NOT_EXPORTED: dict[str, str] = {
+    "credentials": "encrypted provider secrets",
+    "api_keys": "key hashes and scopes of this server",
+    "app_settings": "server settings, some secret",
+    "agents": "registered agent prefixes, tied to this server's keys",
+    "agent_messages": "transient agent messaging",
+    "item_changes": "change history stays on this server",
+    "idempotency_keys": "short-lived retry keys",
+    "idempotent_responses": "the stored answers of those retry keys",
+    "webhook_deliveries": "delivery ids kept to refuse replays",
+    "sync_checkpoints": "per-source sync cursors, rebuilt by the next sync",
+    "graph_version": "a counter for cached graph reads",
+    "item_recurrence_spawn": "a marker that a completion already created its follow-up",
+    "record_refs": "derived from records.data_json on every write",
+    "record_violations": "recomputed from records against their type",
+    "record_failures": "the rejected-write log, may hold rejected payloads",
+}
+
+_INTERNAL_PREFIXES = ("sqlite_", "items_search")
+
+
+@pytest.fixture
+async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+async def _schema(cache: UnifiedCache) -> dict[str, list[str]]:
+    async with cache.connect() as conn:
+        async with conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") as cur:
+            names = [str(r[0]) async for r in cur]
+        tables: dict[str, list[str]] = {}
+        for name in names:
+            if name.startswith(_INTERNAL_PREFIXES) or name == "_schema_version":
+                continue
+            async with conn.execute(f"PRAGMA table_info('{name}')") as cur:
+                tables[name] = [str(r[1]) async for r in cur]
+    return tables
+
+
+def _is_item_id_column(column: str) -> bool:
+    return column in ITEM_ID_COLUMNS or bool(_ITEM_ID_SUFFIX.search(column))
+
+
+async def test_every_item_id_column_is_purged_or_excluded(cache: UnifiedCache) -> None:
+    schema = await _schema(cache)
+    item_columns = {
+        (table, column)
+        for table, columns in schema.items()
+        for column in columns
+        if _is_item_id_column(column)
+    }
+    unplaced = item_columns - set(_DEPENDENT_TABLES) - set(EXCLUDED_FROM_PURGE)
+    assert not unplaced, f"add to cache/_purge.py or EXCLUDED_FROM_PURGE: {sorted(unplaced)}"
+
+
+async def test_purge_and_exclusion_lists_name_real_columns(cache: UnifiedCache) -> None:
+    schema = await _schema(cache)
+    named = set(_DEPENDENT_TABLES) | set(EXCLUDED_FROM_PURGE)
+    assert {(t, c) for t, c in named if c not in schema.get(t, [])} == set()
+
+
+def test_purge_list_and_exclusions_do_not_overlap() -> None:
+    assert set(_DEPENDENT_TABLES).isdisjoint(EXCLUDED_FROM_PURGE)
+
+
+def test_every_export_section_names_its_tables() -> None:
+    assert set(EXPORT_SECTION_TABLES) == set(export_service.SECTIONS)
+
+
+async def test_every_table_is_exported_or_excluded(cache: UnifiedCache) -> None:
+    tables = set(await _schema(cache))
+    exported = {t for section in EXPORT_SECTION_TABLES.values() for t in section}
+    unplaced = tables - exported - set(NOT_EXPORTED)
+    assert not unplaced, f"add to an export section or NOT_EXPORTED: {sorted(unplaced)}"
+
+
+async def test_export_lists_name_real_tables(cache: UnifiedCache) -> None:
+    tables = set(await _schema(cache))
+    exported = {t for section in EXPORT_SECTION_TABLES.values() for t in section}
+    assert (exported | set(NOT_EXPORTED)) - tables == set()
+    assert exported.isdisjoint(NOT_EXPORTED)
+
+
+async def test_purging_an_item_keeps_its_change_history(cache: UnifiedCache) -> None:
+    await cache.upsert_item(id="A", source="local", external_id=None, title="a", archived=True)
+    async with cache.connect() as conn:
+        await conn.execute(
+            "INSERT INTO item_changes (item_id, op, actor_prefix, actor_label, at, diff) "
+            "VALUES ('A', 'update', 'nm_test', 'test', '2026-12-01T00:00:00+00:00', '{}')"
+        )
+    deleted, _, _ = await cache.delete_archived_items(["A"])
+    assert deleted == ["A"]
+    sql = "SELECT op FROM item_changes WHERE item_id = 'A'"
+    async with cache.connect() as conn, conn.execute(sql) as cur:
+        assert [str(r[0]) async for r in cur] == ["update"]
+
+
+async def test_the_export_never_contains_secret_tables(cache: UnifiedCache) -> None:
+    settings = Settings()
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
+    agg = AggregatorService(cache=cache, sources=sources, settings=settings, credential_store=store)
+    await cache.upsert_item(id="I", source="local", external_id=None, title="kept")
+    async with cache.connect() as conn:
+        await conn.execute(
+            "INSERT INTO credentials (source, key, value_encrypted, updated_at) "
+            "VALUES ('github', 'token', 'SECRET-CREDENTIAL', 'now')"
+        )
+        await conn.execute(
+            "INSERT INTO api_keys (prefix, secret_sha256, label, created_at) "
+            "VALUES ('nm_SECRETPREFIX', 'SECRET-KEY-HASH', 'SECRET-KEY-LABEL', 'now')"
+        )
+        await conn.execute(
+            "INSERT INTO app_settings (key, value, updated_at) "
+            "VALUES ('SECRET-SETTING-KEY', 'SECRET-SETTING-VALUE', 'now')"
+        )
+    body = b"".join([chunk async for chunk in export_service.export_chunks(agg)])
+    assert b"kept" in body
+    assert b"SECRET" not in body

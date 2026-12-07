@@ -11,7 +11,7 @@ import pytest
 
 import notesmcp.services as services_pkg
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
+from notesmcp.core.errors import ConflictError, NotesMCPError, NotFoundError, ValidationError
 from notesmcp.services import (
     agent_rules,
     attachments,
@@ -29,9 +29,10 @@ from notesmcp.services import (
 from tests.web.conftest import _build_aggregator
 
 SRC = Path(services_pkg.__file__).resolve().parent.parent
-WEB_ROUTES = [SRC / "web" / "api", SRC / "web" / "pages"]
-# The websocket handler owns a long-lived connection and hands the cache to the wake registry.
-TRANSPORT_EXCEPTIONS = {"agents_ws.py"}
+WEB_ROOT = SRC / "web"
+# These modules hand the cache on by design: the websocket owns a long-lived connection and gives
+# it to the wake registry, deps.py is the dependency provider, app.py wires the gates.
+TRANSPORT_EXCEPTIONS = {"api/agents_ws.py", "deps.py", "app.py"}
 
 
 @pytest.fixture
@@ -57,14 +58,56 @@ def _uses_cache(path: Path) -> list[str]:
     ]
 
 
+def _web_modules() -> list[Path]:
+    return list(WEB_ROOT.rglob("*.py"))
+
+
+def _cache_offenders(root: Path) -> list[str]:
+    """Cache uses under ``root``, labelled by path relative to it, outside the exempt modules."""
+    offenders = []
+    for f in sorted(root.rglob("*.py")):
+        relative = f.relative_to(root).as_posix()
+        if relative in TRANSPORT_EXCEPTIONS:
+            continue
+        offenders += [f"{relative}:{hit.rsplit(':', 1)[1]}" for hit in _uses_cache(f)]
+    return offenders
+
+
 def test_routes_and_pages_never_reach_into_the_cache() -> None:
+    assert _cache_offenders(WEB_ROOT) == []
+
+
+def test_the_web_layer_runs_no_sql_even_where_it_holds_the_cache() -> None:
     offenders = [
-        hit
-        for root in WEB_ROUTES
-        for f in root.rglob("*.py")
-        if f.name not in TRANSPORT_EXCEPTIONS
-        for hit in _uses_cache(f)
+        f"{f.name}:{n.lineno}"
+        for f in _web_modules()
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8")))
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "connect"
+        and isinstance(n.func.value, ast.Attribute)
+        and n.func.value.attr == "cache"
     ]
+    assert offenders == []
+
+
+def test_only_the_agent_routes_take_the_raw_cache_from_deps() -> None:
+    users = {
+        f.name
+        for f in _web_modules()
+        if f.name != "deps.py" and "get_cache_and_wake" in f.read_text(encoding="utf-8")
+    }
+    assert users == {"agents.py"}
+
+
+def test_the_cache_class_is_only_imported_for_typing_outside_deps() -> None:
+    offenders = []
+    for f in _web_modules():
+        if f.name == "deps.py":
+            continue
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.ImportFrom) and any(a.name == "UnifiedCache" for a in n.names):
+                offenders.append(f"{f.name}:{n.lineno}")
     assert offenders == []
 
 
@@ -81,12 +124,78 @@ def test_services_do_not_import_the_web_layer() -> None:
     assert offenders == []
 
 
+def _imported_modules(path: Path) -> list[str]:
+    found: list[str] = []
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom) and n.module:
+            found.append(n.module)
+        elif isinstance(n, ast.Import):
+            found += [a.name for a in n.names]
+    return found
+
+
+def _web_importers(root: Path) -> list[str]:
+    """Modules under ``root`` outside ``web/`` and the entry point that import the web layer."""
+    return [
+        f"{f.relative_to(root).as_posix()}:{module}"
+        for f in sorted(root.rglob("*.py"))
+        if f.relative_to(root).parts[0] != "web"
+        and f.relative_to(root).as_posix() != "entrypoint.py"
+        for module in _imported_modules(f)
+        if module == "notesmcp.web" or module.startswith("notesmcp.web.")
+    ]
+
+
+def test_only_the_entry_point_imports_the_web_layer() -> None:
+    assert _web_importers(SRC) == []
+
+
+def test_the_web_import_guard_catches_a_violation(tmp_path: Path) -> None:
+    (tmp_path / "operations").mkdir()
+    (tmp_path / "operations" / "shape.py").write_text(
+        "from notesmcp.web.schemas import ItemResponse\n", encoding="utf-8"
+    )
+    (tmp_path / "entrypoint.py").write_text("from notesmcp.web.app import create_app\n")
+    assert _web_importers(tmp_path) == ["operations/shape.py:notesmcp.web.schemas"]
+
+
+def _api_imports_of_pages(root: Path) -> list[str]:
+    return [
+        f"{f.name}:{module}"
+        for f in sorted((root / "api").rglob("*.py"))
+        for module in _imported_modules(f)
+        if module.startswith("notesmcp.web.pages")
+    ]
+
+
+def test_api_routes_never_import_the_page_modules() -> None:
+    assert _api_imports_of_pages(WEB_ROOT) == []
+
+
+def test_the_page_import_guard_catches_a_violation(tmp_path: Path) -> None:
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "x.py").write_text(
+        "def f():\n    from notesmcp.web.pages.settings.security import y\n", encoding="utf-8"
+    )
+    assert _api_imports_of_pages(tmp_path) == ["x.py:notesmcp.web.pages.settings.security"]
+
+
 def test_the_cache_guard_catches_a_violation(tmp_path: Path) -> None:
     bad = tmp_path / "route.py"
     bad.write_text(
         "async def h(agg):\n    return await agg.cache.list_things()\n", encoding="utf-8"
     )
     assert _uses_cache(bad) == ["route.py:2"]
+
+
+def test_only_the_named_transport_module_is_exempt_not_one_with_the_same_name(
+    tmp_path: Path,
+) -> None:
+    uses_cache = "def h(agg):\n    return agg.cache\n"
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "app.py").write_text(uses_cache, encoding="utf-8")
+    (tmp_path / "pages" / "app.py").write_text(uses_cache, encoding="utf-8")
+    assert _cache_offenders(tmp_path) == ["pages/app.py:2"]
 
 
 # ---------------------------------------------------------------- project updates
@@ -99,7 +208,8 @@ async def test_project_updates_validate_and_store(agg: AggregatorService) -> Non
         agg, pid, body="  On schedule  ", health="on_track", author="web"
     )
     assert stored["body"] == "On schedule" and stored["health"] == "on_track"
-    assert [u["body"] for u in await project_updates.list_updates(agg, pid, 10)] == ["On schedule"]
+    page = await project_updates.list_updates(agg, pid, 10)
+    assert [u["body"] for u in page.window] == ["On schedule"] and page.next_cursor is None
 
 
 @pytest.mark.parametrize(
@@ -113,7 +223,8 @@ async def test_project_updates_reject_bad_input(
     with pytest.raises(ValidationError) as err:
         await project_updates.post_update(agg, pid, body=body, health=health, author="web")
     assert field in str(err.value)
-    assert await project_updates.list_updates(agg, pid, 10) == []
+    page = await project_updates.list_updates(agg, pid, 10)
+    assert (page.window, page.next_cursor) == ([], None)
 
 
 async def test_project_updates_need_a_real_project(agg: AggregatorService) -> None:
@@ -126,7 +237,9 @@ async def test_project_target_reads_words_clears_and_rejects_nonsense(
 ) -> None:
     pid = str((await agg.create_project("P")).id)
     assert (await project_updates.set_target(agg, pid, "tomorrow")) is not None
-    assert await project_updates.set_target(agg, pid, "  ") is None
+    assert await project_updates.set_target(agg, pid, None) is None
+    with pytest.raises(ValidationError):
+        await project_updates.set_target(agg, pid, "  ")
     with pytest.raises(ValidationError):
         await project_updates.set_target(agg, pid, "the day after never")
 
@@ -162,7 +275,7 @@ async def test_priorities_set_clear_and_reject(agg: AggregatorService) -> None:
     item = await _item(agg)
     assert await priorities.set_priority(agg, item, "high") == "high"
     assert await agg.cache.get_priorities() == {item: "high"}
-    assert await priorities.set_priority(agg, item, "none") is None
+    assert await priorities.set_priority(agg, item, None) is None
     with pytest.raises(ValidationError):
         await priorities.set_priority(agg, item, "critical")
     with pytest.raises(NotFoundError):
@@ -262,14 +375,12 @@ async def test_inbox_feed_clamps_its_window_and_accept_all_is_zero_when_empty(
     agg: AggregatorService,
 ) -> None:
     await _item(agg)
-    feed = await inbox.activity_feed(agg, limit=10_000, offset=-5, days=10_000)
-    assert (
-        isinstance(feed["events"], list)
-        and feed["truncated"] is False
-        and feed["next_offset"] is None
-    )
+    feed = await inbox.activity_feed(agg, limit=10_000, days=10_000)
+    assert isinstance(feed["items"], list) and feed["next_cursor"] is None
     assert await inbox.accept_all(agg) == 0
-    assert (await inbox.unreviewed_changes(agg, 0))["count"] == 0
+    assert (await inbox.unreviewed_changes(agg, 10_000))["total"] == 0
+    with pytest.raises(ValidationError):
+        await inbox.unreviewed_changes(agg, 0)
 
 
 async def test_palette_routes_prefixes_and_dedupes(agg: AggregatorService) -> None:
@@ -299,8 +410,8 @@ async def test_health_report_is_ready_when_nothing_remote_is_configured(
 async def test_fetching_an_azure_attachment_needs_the_azure_source(
     agg: AggregatorService,
 ) -> None:
-    with pytest.raises(Exception, match="azure"):
-        await sources.fetch_azure_attachment(agg, "00000000-0000-0000-0000-000000000000")
+    with pytest.raises(NotesMCPError, match="azure"):
+        await sources.fetch_attachment(agg, "azure", "00000000-0000-0000-0000-000000000000")
 
 
 @pytest.mark.parametrize(
@@ -308,7 +419,9 @@ async def test_fetching_an_azure_attachment_needs_the_azure_source(
     [("00000000-0000-0000-0000-000000000000", True), ("nope", False), ("../x", False), ("", False)],
 )
 def test_azure_attachment_ids_must_be_uuids(value: str, is_uuid: bool) -> None:
-    assert bool(sources._AZURE_ATTACHMENT_ID.fullmatch(value)) is is_uuid
+    from notesmcp.sources.azure.source import AzureSource
+
+    assert (AzureSource.check_attachment_id(value) is None) is is_uuid
 
 
 async def test_did_you_mean_needs_exactly_one_misspelled_word(agg: AggregatorService) -> None:

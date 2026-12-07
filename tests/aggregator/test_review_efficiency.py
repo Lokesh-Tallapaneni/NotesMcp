@@ -15,6 +15,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_background_sync import _FakeSource, _make_service
 from tests.web.conftest import _build_aggregator
 
@@ -115,16 +116,14 @@ async def _count_queries(svc: AggregatorService) -> int:
 
 
 async def test_p7_the_number_of_count_queries_does_not_grow_with_the_number_of_sources() -> None:
-    one = await _count_queries(await _build_aggregator())
-    four = await _count_queries(await _service_with_four_sources())
+    single, many = await _build_aggregator(), await _service_with_four_sources()
+    try:
+        one = await _count_queries(single)
+        four = await _count_queries(many)
+    finally:
+        await single.cache.close()
+        await many.cache.close()
     assert four == one, f"{one} count queries for 1 source, {four} for 4"
-
-
-async def test_p8_the_assigned_to_me_snapshot_reads_only_the_external_ids() -> None:
-    svc = await _build_aggregator()
-    statements = await _statements(svc, lambda: svc._sync._assigned_external_ids("local"))
-    assert statements, "the snapshot reads the database"
-    assert not any("SELECT *" in s.upper() or "body" in s for s in statements), statements[:1]
 
 
 async def test_p3_the_briefing_does_not_load_whole_buckets_to_keep_a_few() -> None:
@@ -142,7 +141,7 @@ async def test_p3_the_briefing_does_not_load_whole_buckets_to_keep_a_few() -> No
         return rows
 
     svc.cache.find_item_rows = counting  # type: ignore[method-assign]
-    briefing = await svc.agent_context(limit=5)
+    briefing = await agent_context(svc, limit=5)
     assert len(briefing.overdue) == 5
     assert briefing.counts.overdue == 80, "the full size is still reported"
     assert loaded <= 60, f"{loaded} rows loaded to build a briefing of at most 25 items"
@@ -215,7 +214,7 @@ async def _rows_loaded_by_set_parent(other_items: int) -> int:
     for n in range(other_items):
         await svc.add_item(title=f"filler {n}")
     loaded = 0
-    original = svc.cache.load_relationship_rows
+    original = svc.cache.list_relationship_rows
 
     async def counting():  # type: ignore[no-untyped-def]
         nonlocal loaded
@@ -223,7 +222,7 @@ async def _rows_loaded_by_set_parent(other_items: int) -> int:
         loaded += len(rows)
         return rows, edges
 
-    svc.cache.load_relationship_rows = counting  # type: ignore[method-assign]
+    svc.cache.list_relationship_rows = counting  # type: ignore[method-assign]
     await svc.set_parent(child.id, parent.id)
     return loaded
 

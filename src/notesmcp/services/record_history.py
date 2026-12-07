@@ -5,26 +5,53 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor
+from notesmcp.services.pagination import (
+    Page,
+    PageFields,
+    clip_limit,
+    offset_cursor,
+    paged_window,
+    query_fingerprint,
+    read_offset_cursor,
+)
 from notesmcp.services.record_reads import compact_record
 from notesmcp.services.record_types import require_type
 
-MAX_FAILURES = 500
-MAX_PAGE = 100
+MAX_FAILURES = limits.MAX_RECORD_FAILURES
+MAX_PAGE = limits.MAX_RECORD_HISTORY_PAGE
 
 
 async def list_versions(
-    agg: AggregatorService, project_id: str, type_name: str
-) -> list[dict[str, Any]]:
-    """Every saved version of a type, newest first, each with its one-sentence summary."""
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    *,
+    limit: int = limits.RECORD_DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> Page[dict[str, Any]]:
+    """Saved versions of a type, newest first, each with its one-sentence summary."""
+    size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
-    return await agg.cache.list_type_versions(handle.row["id"])
+    versions = await agg.cache.list_type_versions(handle.row["id"])
+    query = query_fingerprint("record_versions", handle.row["id"])
+    return paged_window(versions, cursor, size, query)
+
+
+class RecordViolations(PageFields):
+    items: list[dict[str, Any]]
+    total: int
+
+
+class RecordFailures(PageFields):
+    items: list[dict[str, Any]]
+    total: int
 
 
 async def list_violations(
@@ -35,12 +62,13 @@ async def list_violations(
     rule: str | None = None,
     path: str | None = None,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
-    offset: int = 0,
-) -> dict[str, Any]:
+    cursor: str | None = None,
+) -> RecordViolations:
     """Records that break the type's current rules, with what each one breaks."""
+    size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
-    size = min(max(limit, 1), MAX_PAGE)
-    start = max(offset, 0)
+    query = query_fingerprint("record_violations", handle.row["id"], rule, path)
+    start = read_offset_cursor(cursor, query)
     stored, total = await agg.cache.list_violations(
         handle.row["id"], rule=rule, path=path, limit=size, offset=start
     )
@@ -61,9 +89,9 @@ async def list_violations(
     more = start + len(stored) < total
     return {
         "total": total,
-        "truncated": more,
-        "next_offset": start + len(stored) if more else None,
-        "rows": rows,
+        "limit": size,
+        "next_cursor": offset_cursor(start + len(stored), query) if more else None,
+        "items": rows,
     }
 
 
@@ -111,7 +139,8 @@ async def log_failure(
     except NotFoundError:
         return
     actor = current_actor()
-    cutoff = datetime.now(UTC) - timedelta(days=agg.settings.records_failure_retention_days)
+    # last_at is stored in UTC, so the cutoff is compared in UTC too.
+    cutoff = agg.clock() - timedelta(days=agg.settings.records_failure_retention_days)
     async with agg.cache.transaction():
         await agg.cache.upsert_failure(
             project_id=project_id,
@@ -131,13 +160,21 @@ async def list_failures(
     type_name: str | None = None,
     *,
     limit: int = limits.RECORD_DEFAULT_LIMIT,
-) -> dict[str, Any]:
+    cursor: str | None = None,
+) -> RecordFailures:
     """Recent rejected writes, newest first; the same mistake is one entry with a count."""
-    rows, total = await agg.cache.list_failures(
-        project_id, type_name, limit=min(max(limit, 1), MAX_PAGE)
-    )
+    size = clip_limit(limit, MAX_PAGE)
+    query = query_fingerprint("record_failures", project_id, type_name)
+    start = read_offset_cursor(cursor, query)
+    rows, total = await agg.cache.list_failures(project_id, type_name, limit=size, offset=start)
     entries = [{key: value for key, value in row.items() if key != "signature"} for row in rows]
-    return {"total": total, "truncated": total > len(entries), "entries": entries}
+    end = start + len(entries)
+    return {
+        "total": total,
+        "limit": size,
+        "next_cursor": offset_cursor(end, query) if total > end else None,
+        "items": entries,
+    }
 
 
 async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:

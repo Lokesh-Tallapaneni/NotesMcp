@@ -39,7 +39,6 @@ import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
-import app.notesmcp.android.ui.designsystem.components.sourceName
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -215,7 +214,7 @@ private fun LazyListScope.sourceSection(sources: List<SourceSummary>) {
         val source = sources[index]
         ListRow(
             RowContent(
-                sourceName(source.name),
+                source.title,
                 ItemStatus.OVERDUE,
                 listOfNotNull(
                     source.error ?: stringResource(R.string.sources_needs_setup)

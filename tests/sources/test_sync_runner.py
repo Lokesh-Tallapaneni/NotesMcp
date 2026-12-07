@@ -13,9 +13,9 @@ import logging
 import httpx
 import pytest
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.core.errors import AdapterError, ConfigError
-from notesmcp.sources._sync_runner import track_sync
+from notesmcp.providers.contract import SyncResult
+from notesmcp.providers.sync import track_sync
 
 
 @pytest.mark.parametrize(

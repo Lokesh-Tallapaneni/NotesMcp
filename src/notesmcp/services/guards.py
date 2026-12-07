@@ -1,32 +1,21 @@
-"""Narrow a service to the aggregator or fail with a typed error the web layer maps to a status."""
+"""Source-name guards that fail with a typed error the web layer maps to a status."""
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import NotConfiguredError
-from notesmcp.services.types import WriteService
+from notesmcp.core.errors import NotConfiguredError, NotesMCPError
 
 
-class NotAggregatorError(Exception):
-    """Raised when an endpoint requires AggregatorService but got ItemService."""
-
-
-class UnknownSourceError(Exception):
+class UnknownSourceError(NotesMCPError):
     """Raised when a route references a source name that is not registered."""
 
-
-def require_aggregator(svc: WriteService, *, what: str = "endpoint") -> AggregatorService:
-    """Return ``svc`` narrowed to ``AggregatorService`` or raise ``NotAggregatorError``.
-
-    ``what`` shapes the error message ("events require aggregator", "webhooks require
-    aggregator", etc.) so the surfaced message stays close to the call site's intent.
-    """
-    if not isinstance(svc, AggregatorService):
-        raise NotAggregatorError(f"{what} requires multi-source aggregator")
-    return svc
+    code: ClassVar[str] = "unknown_source"
+    status: ClassVar[int] = 404
 
 
-def require_source(svc: WriteService, name: str | None, *, enabled: bool = False) -> None:
+def require_source(svc: AggregatorService, name: str | None, *, enabled: bool = False) -> None:
     """Refuse a source filter that names no enabled source.
 
     A name no source type has is ``unknown_source``. A real source type that is not enabled
@@ -37,18 +26,16 @@ def require_source(svc: WriteService, name: str | None, *, enabled: bool = False
         return
     from notesmcp.sources._registry import all_sources, get_source
 
-    if isinstance(svc, AggregatorService) and svc.has_source(name):
+    if svc.has_source(name):
         return
     if get_source(name) is None:
         known = ", ".join(sorted(e.name for e in all_sources()))
         raise UnknownSourceError(f"no source named {name!r}; sources are {known}")
-    if enabled and isinstance(svc, AggregatorService):
+    if enabled:
         raise NotConfiguredError(name)
 
 
 __all__ = [
-    "NotAggregatorError",
     "UnknownSourceError",
-    "require_aggregator",
     "require_source",
 ]

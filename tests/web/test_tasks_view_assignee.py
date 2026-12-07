@@ -27,11 +27,11 @@ def test_tasks_carry_their_assigned_to_me_flag(client: TestClient) -> None:  # n
                 assigned_to_me=mine,
             )
         )
-    tasks = client.get("/api/v1/tasks/view", headers=H).json()["tasks"]
+    tasks = client.get("/api/ui/tasks/view", headers=H).json()["items"]
     assert {t["title"]: t["assigned_to_me"] for t in tasks} == {"Mine": True, "Theirs": False}
 
 
 def test_a_local_task_is_not_assigned_to_me(client: TestClient) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Local", "is_task": True}, headers=H)
-    tasks = client.get("/api/v1/tasks/view", headers=H).json()["tasks"]
+    tasks = client.get("/api/ui/tasks/view", headers=H).json()["items"]
     assert tasks[0]["assigned_to_me"] is False

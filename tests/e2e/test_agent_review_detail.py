@@ -70,7 +70,7 @@ def _agents(seeded: Seeded, busy_token: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.request.get(
-            f"{seeded.base_url}/api/v1/nav/counts",
+            f"{seeded.base_url}/api/ui/nav/counts",
             headers={"Authorization": f"Bearer {busy_token}"},
         )
         page.goto(f"{seeded.base_url}/agents")
@@ -78,7 +78,7 @@ def _agents(seeded: Seeded, busy_token: str) -> dict[str, Any]:
         text = page.locator("#list").inner_text() + page.locator("#top").inner_text()
         out["active"] = "Active now" in text
         out["never"] = "Never used" in text
-        out["no_register_jargon"] = "agent_register" not in text
+        out["no_register_jargon"] = "register_agent" not in text
         out["tile"] = page.locator("#top").inner_text()
         details = page.locator("details.coordination")
         out["collapsed"] = details.get_attribute("open") is None

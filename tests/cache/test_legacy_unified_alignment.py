@@ -63,7 +63,7 @@ async def test_migrate_aligns_legacy_items_in_place(tmp_path: Path) -> None:
     await cache.open()
     try:
         await cache.migrate()  # must not raise
-        versions = await cache.schema_versions()
+        versions = await cache.list_schema_versions()
         assert max(versions) >= 7  # every shipped migration applied
         items_cols = await cache._column_names("items")
         assert "source" in items_cols
@@ -146,7 +146,7 @@ async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
         )
         today = await today_service.today_view(svc)  # must not raise TypeError on naive timestamps
         tasks = await tasks_service.tasks_view(svc, include_done=True)
-        assert len(tasks["tasks"]) + tasks["done_total"] >= 0
+        assert len(tasks["items"]) + tasks["done_total"] >= 0
         assert today["week"]["open"] >= 0
         assert len(today["recent"]) >= 1
     finally:

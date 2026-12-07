@@ -5,28 +5,35 @@ the package boundary and which stay internal. ``core`` sits below every
 other layer — nothing in ``aggregator``, ``operations``, ``web``,
 ``mcp_server``, ``credentials`` should reach past this file. Import through
 ``notesmcp.core`` for the domain surface; deep imports (e.g.
-``notesmcp.core.models``) keep working for existing callers.
+``notesmcp.core.models``) keep working for existing callers. Date parsing lives in
+``notesmcp.core.dates`` only, so importing an error type does not load the parser and the clock.
 """
 
 from __future__ import annotations
 
-from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import (
     AdapterError,
     AlreadyReviewedError,
     BlockedByDependenciesError,
     ConfigError,
+    ConfirmRequiredError,
     ConflictError,
     CredentialsLockedError,
     CredentialsUnreadableError,
     CredentialValidationError,
     CycleError,
+    HeldByRuleError,
     NotConfiguredError,
     NotesMCPError,
     NotFoundError,
+    PageTooLargeError,
+    PreconditionFailedError,
     RateLimitFloorReached,
     ReadOnlyError,
-    ToolError,
+    RecordValidationError,
+    ReviewNotAllowedError,
+    StaleWriteError,
+    TooManySubscribersError,
     ValidationError,
 )
 from notesmcp.core.ids import (
@@ -40,7 +47,6 @@ from notesmcp.core.ids import (
     new_tag_id,
 )
 from notesmcp.core.models import (
-    ALL_SOURCE_NAMES,
     DEFAULT_LINK_TYPE,
     LOCAL_SOURCE,
     ORDER_BY_COLUMN,
@@ -51,7 +57,6 @@ from notesmcp.core.models import (
     Order,
     OrderBy,
     Project,
-    SourceName,
     Tag,
     is_local,
     normalize_tag_name,
@@ -60,7 +65,6 @@ from notesmcp.core.models import (
 )
 
 __all__ = [
-    "ALL_SOURCE_NAMES",
     "DEFAULT_LINK_TYPE",
     "LOCAL_SOURCE",
     "ORDER_BY_COLUMN",
@@ -69,11 +73,13 @@ __all__ = [
     "AlreadyReviewedError",
     "BlockedByDependenciesError",
     "ConfigError",
+    "ConfirmRequiredError",
     "ConflictError",
     "CredentialValidationError",
     "CredentialsLockedError",
     "CredentialsUnreadableError",
     "CycleError",
+    "HeldByRuleError",
     "Item",
     "ItemId",
     "ItemQuery",
@@ -83,14 +89,18 @@ __all__ = [
     "NotesMCPError",
     "Order",
     "OrderBy",
+    "PageTooLargeError",
+    "PreconditionFailedError",
     "Project",
     "ProjectId",
     "RateLimitFloorReached",
     "ReadOnlyError",
-    "SourceName",
+    "RecordValidationError",
+    "ReviewNotAllowedError",
+    "StaleWriteError",
     "Tag",
     "TagId",
-    "ToolError",
+    "TooManySubscribersError",
     "ValidationError",
     "as_item_id",
     "as_project_id",
@@ -99,8 +109,6 @@ __all__ = [
     "new_project_id",
     "new_tag_id",
     "normalize_tag_name",
-    "parse_when",
-    "require_when",
     "validate_body",
     "validate_title",
 ]

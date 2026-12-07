@@ -1,8 +1,0 @@
-{
-  "code": "read_only",
-  "message": "item 01M7B38CR2SH15KW7PQAS8DZZC belongs to source='local'; remote items are read-only in v1",
-  "details": {
-    "source": "local",
-    "item_id": "01M7B38CR2SH15KW7PQAS8DZZC"
-  }
-}

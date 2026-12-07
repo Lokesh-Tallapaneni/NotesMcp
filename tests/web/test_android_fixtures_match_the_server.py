@@ -26,9 +26,9 @@ H = {"X-Requested-With": "NotesMCP"}
 
 # (fixture, route): the live route that answers what the fixture recorded.
 CASES = [
-    ("today_view", "/api/v1/today/view"),
-    ("tasks_view", "/api/v1/tasks/view"),
-    ("nav_counts", "/api/v1/nav/counts"),
+    ("today_view", "/api/ui/today/view"),
+    ("tasks_view", "/api/ui/tasks/view"),
+    ("nav_counts", "/api/ui/nav/counts"),
     ("sources", "/api/v1/sources"),
     ("projects_list", "/api/v1/projects"),
     ("tags_list", "/api/v1/tags"),
@@ -52,15 +52,13 @@ MAPS = {
     "by_tag",
 }
 # Fields a route only sends when it has something to say.
-OPTIONAL = {"next_offset", "next_cursor", "total", "error", "last_error", "warnings", "snippet"}
+OPTIONAL = {"next_cursor", "total", "error", "last_error", "warnings", "snippet"}
 
 
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     c = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    project = c.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "Seed"}, headers=H
-    ).json()["id"]
+    project = c.post("/api/v1/projects", json={"name": "Seed"}, headers=H).json()["id"]
     for n in range(3):
         c.post(
             "/api/v1/items",

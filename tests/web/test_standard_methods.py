@@ -69,9 +69,9 @@ def test_the_old_settings_and_dismiss_routes_are_gone(authed_client: TestClient)
 def test_delete_revokes_a_key_and_an_unknown_prefix_is_404(authed_client: TestClient) -> None:
     key = asyncio.run(ak.mint(authed_client.app.state.service.cache, label="k", scope="read"))
     assert (
-        authed_client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=H).status_code == 200
+        authed_client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=H).status_code == 204
     )
-    listed = authed_client.get(f"{API}/settings/api-keys", headers=H).json()["keys"]
+    listed = authed_client.get(f"{API}/settings/api-keys", headers=H).json()["items"]
     assert next(k for k in listed if k["prefix"] == key.prefix)["revoked_at"]
     assert authed_client.delete(f"{API}/settings/api-keys/nope", headers=H).status_code == 404
 
@@ -87,7 +87,7 @@ def test_revoking_a_key_still_needs_admin(client: TestClient, scope: str) -> Non
 
 def test_delete_sessions_signs_everyone_out(authed_client: TestClient) -> None:
     r = authed_client.delete(f"{API}/settings/sessions", headers=H)
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 204 and r.content == b""
 
 
 def test_put_sets_the_sign_in_password(authed_client: TestClient) -> None:
@@ -132,13 +132,13 @@ def test_delete_archive_routes_need_admin(client: TestClient) -> None:
 
 def test_get_projects_pages_and_includes_archived(client: TestClient) -> None:
     for name in ("A", "B", "C"):
-        client.post(f"{API}/projects/manage", json={"action": "create", "name": name}, headers=H)
+        client.post(f"{API}/projects", json={"name": name}, headers=H)
     first = client.get(f"{API}/projects?limit=2", headers=H).json()
-    assert len(first["projects"]) == 2 and first["truncated"] is True and first["total"] == 3
-    rest = client.get(f"{API}/projects?limit=2&offset={first['next_offset']}", headers=H).json()
-    assert len(rest["projects"]) == 1
-    gone = first["projects"][0]["id"]
-    client.post(f"{API}/projects/manage", json={"action": "archive", "project_id": gone}, headers=H)
+    assert len(first["items"]) == 2 and first["next_cursor"] and first["total"] == 3
+    rest = client.get(f"{API}/projects?limit=2&cursor={first['next_cursor']}", headers=H).json()
+    assert len(rest["items"]) == 1
+    gone = first["items"][0]["id"]
+    client.post(f"{API}/projects/{gone}/archive", headers=H)
     assert client.get(f"{API}/projects", headers=H).json()["total"] == 2
     assert client.get(f"{API}/projects?include_archived=true", headers=H).json()["total"] == 3
 
@@ -147,7 +147,7 @@ def test_get_tags_lists_counts_busiest_first(client: TestClient) -> None:
     client.post(f"{API}/items", json={"title": "x", "tags": ["rare"]}, headers=H)
     for n in range(2):
         client.post(f"{API}/items", json={"title": f"y{n}", "tags": ["common"]}, headers=H)
-    tags = client.get(f"{API}/tags", headers=H).json()["tags"]
+    tags = client.get(f"{API}/tags", headers=H).json()["items"]
     assert [(t["name"], t["item_count"]) for t in tags] == [("common", 2), ("rare", 1)]
 
 
@@ -184,7 +184,13 @@ async def test_the_moved_reads_keep_their_tool_names_and_the_folded_tools_are_go
     from tests.mcp_server._helpers import list_tool_names, make_server, make_service
 
     names = await list_tool_names(await make_server(await make_service()))
-    assert {"list_projects", "list_tags", "summarize", "agent_context", "find_records"} <= names
+    assert {
+        "list_projects",
+        "list_tags",
+        "summarize_items",
+        "get_agent_context",
+        "find_records",
+    } <= names
     assert (
         not {
             "set_assignee",

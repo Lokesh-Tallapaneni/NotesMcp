@@ -4,7 +4,7 @@ Call ``configure_logging()`` **once, from the process entry point**
 (``notesmcp.entrypoint:main`` for the CLI, tests via a fixture). Library
 code — everything under ``notesmcp.adapters``, ``notesmcp.aggregator``,
 ``notesmcp.cache``, ``notesmcp.core``, ``notesmcp.sources``,
-``notesmcp.web``, ``notesmcp.mcp_server`` — must NOT call this. Library
+``notesmcp.web`` — must NOT call this. Library
 modules just emit via ``logging.getLogger(__name__)`` and let whoever
 booted the process decide where records go.
 
@@ -15,12 +15,14 @@ handlers other people added (e.g. pytest ``caplog``) survive.
 from __future__ import annotations
 
 import atexit
+import importlib.util
 import json
 import logging
 import logging.handlers
 import queue
 import re
 import sys
+from pathlib import Path
 from typing import Literal
 
 _RESERVED = {
@@ -133,6 +135,29 @@ def stop_background_logging() -> None:
         _listener = None
 
 
+QUIET_LOGGERS = ("notesmcp.adapters", "psycopg", "httpx", "httpcore")
+PROVIDER_PACKAGE = "notesmcp.sources"
+
+
+def _is_http_module(name: str) -> bool:
+    return name in ("client", "_oauth") or name.endswith("_store")
+
+
+def provider_http_loggers() -> tuple[str, ...]:
+    """Logger names of each provider folder's HTTP modules, found without importing them."""
+    package = importlib.util.find_spec(PROVIDER_PACKAGE)
+    if package is None or not package.submodule_search_locations:
+        return ()
+    root = Path(package.submodule_search_locations[0])
+    return tuple(
+        sorted(
+            f"{PROVIDER_PACKAGE}.{module.parent.name}.{module.stem}"
+            for module in root.glob("*/*.py")
+            if (module.parent / "__init__.py").is_file() and _is_http_module(module.stem)
+        )
+    )
+
+
 def configure_logging(
     *, level: str = "INFO", fmt: Literal["text", "json"] = "text", background: bool = False
 ) -> None:
@@ -164,23 +189,10 @@ def configure_logging(
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler
-    # Derive adapter loggers from the SourceName enum + local-storage
-    # backends. Adding a new source means adding one enum member, not
-    # remembering to update this tuple.
-    from notesmcp.core.models import SourceName
-
-    _adapter_loggers = (
-        *(f"notesmcp.adapters.{m.value}" for m in SourceName if m is not SourceName.LOCAL),
-        "notesmcp.adapters.sqlite",
-        "notesmcp.adapters.postgres",
-        "notesmcp.adapters.blob",
-    )
-    quiet_loggers = (
-        *_adapter_loggers,
-        "psycopg",
-        "psycopg.pool",
-        "httpx",
-        "httpcore",
-    )
-    for name in quiet_loggers:
-        logging.getLogger(name).setLevel(max(logging.WARNING, logging.getLevelName(level)))
+    # Chatty HTTP and database loggers stay at WARNING unless DEBUG is asked for; a provider's
+    # HTTP modules are found in its folder, so a new provider needs no entry here.
+    wanted = logging.getLevelName(level)
+    for name in (*QUIET_LOGGERS, *provider_http_loggers()):
+        logging.getLogger(name).setLevel(
+            logging.NOTSET if wanted <= logging.DEBUG else max(logging.WARNING, wanted)
+        )

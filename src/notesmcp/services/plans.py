@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.services._shared import require_item
-
-CLEAR = "none"
 
 
 def resolve_day(text: str, today: date) -> date:
@@ -23,7 +21,7 @@ def resolve_day(text: str, today: date) -> date:
         day = date.fromisoformat(word)
     except ValueError as e:
         raise ValidationError(
-            field="day", reason="use today, tomorrow, none, or a date like 2026-12-01"
+            field="day", reason="use today, tomorrow or a date like 2026-12-01 (null clears)"
         ) from e
     if day < today:
         raise ValidationError(field="day", reason="that day has passed; plan for today or later")
@@ -33,7 +31,7 @@ def resolve_day(text: str, today: date) -> date:
 async def check_plan(
     agg: AggregatorService,
     item_id: str,
-    day: str,
+    day: str | None,
     *,
     is_task: bool | None = None,
     done: bool | None = None,
@@ -45,20 +43,24 @@ async def check_plan(
     row = await require_item(agg, item_id)
     if not (bool(row["is_task"]) if is_task is None else is_task):
         raise ValidationError(field="plan", reason="only tasks can be planned; this is a note")
-    if day.strip().lower() == CLEAR:
+    if day is None:
         return None
     if bool(row["done"]) if done is None else done:
         raise ValidationError(field="plan", reason="this task is done; reopen it to plan it")
     return resolve_day(day, agg.local_day.today())
 
 
+class PlanSet(TypedDict):
+    plan: dict[str, Any] | None
+
+
 async def set_plan(
-    agg: AggregatorService, item_id: str, day: str, *, evening: bool = False
-) -> dict[str, Any]:
-    """Plan an open task for a day (``none`` clears it) and return what is now stored."""
+    agg: AggregatorService, item_id: str, day: str | None, *, evening: bool = False
+) -> PlanSet:
+    """Plan an open task for a day (``None`` clears it) and return what is now stored."""
     chosen = await check_plan(agg, item_id, day)
     if chosen is None:
-        await agg.cache.set_plan(item_id, None)
+        await agg.set_plan(item_id, None)
         return {"plan": None}
-    await agg.cache.set_plan(item_id, chosen.isoformat(), evening=evening)
+    await agg.set_plan(item_id, chosen.isoformat(), evening=evening)
     return {"plan": {"day": chosen.isoformat(), "evening": evening}}

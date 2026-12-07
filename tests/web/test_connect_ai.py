@@ -60,7 +60,7 @@ def test_s03_choosing_a_client_makes_an_agent_key_and_puts_it_in_the_text(
     assert r.status_code == 200
     body = r.json()
     assert body["title"] == "Claude Code" and body["format"] == "shell"
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    keys = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     (key,) = keys
     assert (key["kind"], key["scope"]) == ("agent", "write") and key["prefix"] == body["key_prefix"]
     assert "Claude Code" in key["label"]
@@ -75,7 +75,7 @@ def test_s03_the_key_in_the_text_really_opens_the_api(authed_client: TestClient)
     ]
     fresh = TestClient(authed_client.app)
     assert (
-        fresh.get("/api/v1/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
+        fresh.get("/api/ui/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
         == 200
     )
 
@@ -83,7 +83,7 @@ def test_s03_the_key_in_the_text_really_opens_the_api(authed_client: TestClient)
 def test_s04_an_unknown_client_is_refused_and_makes_no_key(authed_client: TestClient) -> None:
     r = authed_client.post(API, json={"client": "emacs"})
     assert r.status_code == 422 and "client" in r.text
-    assert authed_client.get("/api/v1/settings/api-keys").json()["keys"] == []
+    assert authed_client.get("/api/v1/settings/api-keys").json()["items"] == []
 
 
 def test_s05_it_needs_a_session(client: TestClient) -> None:

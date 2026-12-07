@@ -78,6 +78,8 @@ def _is_texts(value: Any) -> bool:
 def _check_field_json(data: Any) -> None:
     _need(isinstance(data, Mapping), "a field", "an object")
     _need(isinstance(data.get("name"), str), "name", "text")
+    kinds = sorted(kind.value for kind in FieldKind)
+    _need(data.get("kind") in kinds, "kind", f"one of {', '.join(kinds)}")
     for key in ("required", "long", "many"):
         _need(key not in data or isinstance(data[key], bool), key, "true or false")
     for key in _OPTIONAL_ATTRIBUTES:
@@ -160,7 +162,12 @@ class FieldDef:
         return data
 
     @classmethod
-    def from_json(cls, data: Mapping[str, Any]) -> FieldDef:
+    def from_json(cls, data: Mapping[str, Any], depth: int = 1) -> FieldDef:
+        _need(
+            depth <= limits.MAX_FIELD_DEPTH,
+            "fields",
+            f"nested at most {limits.MAX_FIELD_DEPTH} levels deep",
+        )
         _check_field_json(data)
         values: dict[str, Any] = {
             "name": data["name"],
@@ -169,12 +176,12 @@ class FieldDef:
             "long": bool(data.get("long", False)),
             "many": bool(data.get("many", False)),
             "options": tuple(data.get("options", ())),
-            "fields": tuple(cls.from_json(child) for child in data.get("fields", ())),
+            "fields": tuple(cls.from_json(child, depth + 1) for child in data.get("fields", ())),
         }
         if "default" in data:
             values["default"] = data["default"]
         if "item" in data:
-            values["item"] = cls.from_json(data["item"])
+            values["item"] = cls.from_json(data["item"], depth + 1)
         for attribute in _OPTIONAL_ATTRIBUTES:
             if attribute in data:
                 values[attribute] = data[attribute]
@@ -289,7 +296,7 @@ def _default_problem(field: FieldDef) -> str | None:
 
 
 def _check_name(name: str, path: str, errors: list[RecordError]) -> None:
-    if not _NAME_RE.match(name) or name in _RESERVED_NAMES:
+    if not _NAME_RE.fullmatch(name) or name in _RESERVED_NAMES:
         errors.append(_error(path, "invalid_field_name", _NAME_PATTERN, name))
 
 

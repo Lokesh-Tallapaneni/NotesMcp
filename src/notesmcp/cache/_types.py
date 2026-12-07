@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -10,6 +11,25 @@ from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery  # 
 
 # SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
 NO_LIMIT = -1
+# Ids bound per statement; SQLite refuses more than 32,766 variables in one.
+ID_CHUNK = 500
+
+
+# The assignee a source gave a synced item, from the ItemMeta keys of its payload
+# (providers/item_meta.py). SQLite reads it, so a summary row that leaves raw_payload out still
+# carries it and nothing parses the payload in Python. Format with the table prefix
+# (``p='i.'``).
+SYNCED_ASSIGNEE_SQL = (
+    "CASE WHEN json_valid({p}raw_payload) THEN COALESCE("
+    "NULLIF(json_extract({p}raw_payload, '$.assignee.displayName'), ''), "
+    "NULLIF(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) END"
+)
+
+
+def chunks(ids: Sequence[str], size: int = ID_CHUNK) -> Iterator[list[str]]:
+    """``ids`` in consecutive lists of at most ``size``, so each fits in one statement."""
+    for start in range(0, len(ids), size):
+        yield list(ids[start : start + size])
 
 
 def utc_iso(moment: datetime) -> str:
@@ -26,6 +46,12 @@ def instant(column: str) -> str:
     against a UTC boundary would be off by that offset; ``julianday`` compares the instants.
     """
     return f"julianday({column})"
+
+
+def contains_pattern(text: str) -> str:
+    """A LIKE pattern matching ``text`` anywhere, literally; use it with ``ESCAPE '!'``."""
+    escaped = text.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
 
 
 def fold_function(text: str) -> str:
@@ -78,12 +104,13 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         fold = fold_function(filters.assignee)
         clauses.append(
             "(EXISTS (SELECT 1 FROM item_assignees a "
-            f"WHERE a.item_id = {outer_id} AND {fold}(a.assignee) LIKE ?) OR "
+            f"WHERE a.item_id = {outer_id} AND {fold}(a.assignee) LIKE ? ESCAPE '!') OR "
             f"(json_valid({p}raw_payload) AND {fold}("
             f"COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
-            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) LIKE ?))"
+            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) "
+            "LIKE ? ESCAPE '!'))"
         )
-        params.extend([f"%{filters.assignee.lower()}%"] * 2)
+        params.extend([contains_pattern(filters.assignee)] * 2)
     if filters.mine_name is not None:
         # "Assigned to me": what a source marks as mine, plus local items under my name.
         mine = fold_function(filters.mine_name)
@@ -152,3 +179,4 @@ class IdempotencyRecord:
 
     target_id: str
     request_hash: str | None
+    response: str | None = None

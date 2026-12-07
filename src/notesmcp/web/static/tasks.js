@@ -16,7 +16,7 @@
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
     // The text search runs on the server (tasks/view?q=) over every task; these filters are local.
-    var rows = state.data.tasks.filter(function (t) {
+    var rows = state.data.items.filter(function (t) {
       if (!tab[2](t)) return false;
       if (state.source !== "all" && t.source !== state.source) return false;
       if (state.mine && !isMine(t)) return false;
@@ -36,7 +36,7 @@
   function syncMineControl() {
     var box = document.getElementById("assigned-me"), label = box && box.closest("label");
     if (!box) return;
-    var anyRemote = state.data && state.data.tasks.some(function (t) { return t.assigned_to_me; });
+    var anyRemote = state.data && state.data.items.some(function (t) { return t.assigned_to_me; });
     box.disabled = !myName && !anyRemote;
     if (label) label.title = box.disabled ? "Set your name in Settings, Appearance, to filter your own tasks" : "";
   }
@@ -49,7 +49,7 @@
     return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
   }
   function renderSheet() {
-    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.tasks.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.items.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
     document.getElementById("sheet-body").innerHTML =
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
@@ -59,7 +59,7 @@
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
   }
   function renderDisplay() {
-    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.tasks.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.items.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
     document.getElementById("display-pop").innerHTML =
       '<div class="sheet-sec s-772c600"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
@@ -84,14 +84,14 @@
     if (tab) { e.preventDefault(); deleteView(tab.getAttribute("data-view")); }
   });
 
-  function openTotal() { return state.data.tab_counts ? state.data.tab_counts.all : state.data.tasks.filter(function (t) { return !t.done; }).length; }
+  function openTotal() { return state.data.tab_counts ? state.data.tab_counts.all : state.data.items.filter(function (t) { return !t.done; }).length; }
   /* A list older than this is refreshed in the background when a tab is picked, so a switch never shows old rows. */
   var STALE_MS = 30000;
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
       // Past the row cap the loaded rows undercount, so the server's counts (every open task) are used.
-      var n = state.data.truncated && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.tasks.filter(t[2]).length;
+      var n = state.data.next_cursor && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(t[2]).length;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
@@ -101,7 +101,7 @@
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
     NM.ink.sync(host);
     document.getElementById("sub").textContent =
-      openTotal() + " open · " + state.data.done_total + " done" + (state.data.next_offset != null ? " · " + state.data.tasks.length + " of " + state.data.total + " loaded" : "");
+      openTotal() + " open · " + state.data.done_total + " done" + (state.data.next_cursor ? " · " + state.data.items.length + " of " + state.data.total + " loaded" : "");
   }
 
   function groupKey(t) {
@@ -155,13 +155,13 @@
       panel.classList.toggle("no-src", !NM.sourceNames || NM.sourceNames.length < 2);
     }
     if (!rows.length) {
-      var total = state.data.tasks.length, filters = [];
+      var total = state.data.items.length, filters = [];
       if (state.q) filters.push("“" + state.q + "”");
       if (state.tab !== "all") filters.push((TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0])[1]);
       if (state.mine) filters.push("Assigned to me");
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
-      host.innerHTML = (!total && state.data.next_offset == null && !searched)
+      host.innerHTML = (!total && !state.data.next_cursor && !searched)
         ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
         : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
       return;
@@ -193,22 +193,22 @@
      says honestly that filters only look at what is loaded. */
   function nextPage(filtered) {
     var d = state.data;
-    if (d.next_offset == null) return "";
-    var left = Math.max(0, (d.total || 0) - d.tasks.length);
+    if (!d.next_cursor) return "";
+    var left = Math.max(0, (d.total || 0) - d.items.length);
     return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
-      '<span class="meta"> ' + (filtered ? "Filters cover the " + d.tasks.length + " loaded tasks of " + d.total + "." : d.tasks.length + " of " + d.total + " loaded") + "</span></div>";
+      '<span class="meta"> ' + (filtered ? "Filters cover the " + d.items.length + " loaded tasks of " + d.total + "." : d.items.length + " of " + d.total + " loaded") + "</span></div>";
   }
-  function pageQuery(offset) {
-    var q = state.q.trim();
-    return "offset=" + offset + (state.showDone ? "&include_done=true" : "") + (q ? "&q=" + encodeURIComponent(q) : "");
+  // The cursor is bound to the filters, so every page of one list sends the same include_done and q.
+  function pageQuery(cursor) {
+    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim() };
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
-    return NM.server.tasks.view(pageQuery(state.data.next_offset)).then(function (d) {
+    return NM.server.tasks.view(pageQuery(state.data.next_cursor)).then(function (d) {
       var have = {};
-      state.data.tasks.forEach(function (t) { have[t.id] = true; });
-      state.data.tasks = state.data.tasks.concat(d.tasks.filter(function (t) { return !have[t.id]; }));
-      state.data.next_offset = d.next_offset; state.data.total = d.total; state.data.truncated = d.truncated;
+      state.data.items.forEach(function (t) { have[t.id] = true; });
+      state.data.items = state.data.items.concat(d.items.filter(function (t) { return !have[t.id]; }));
+      state.data.next_cursor = d.next_cursor; state.data.total = d.total;
       paint();
     }).catch(function (e) { if (btn) btn.disabled = false; NM.reportError(e, function () { loadNext(btn); }); });
   }
@@ -227,7 +227,7 @@
   function peek(id) {
     state.focus = id;
     document.getElementById("task-cols").classList.toggle("no-peek", !id);
-    var t = state.data.tasks.filter(function (x) { return x.id === id; })[0];
+    var t = state.data.items.filter(function (x) { return x.id === id; })[0];
     var host = document.getElementById("peek");
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
     host.innerHTML =
@@ -249,7 +249,7 @@
       if (!el || state.focus !== id) return;
       function list(title, nodes) {
         if (!nodes.length) return "";
-        return "<h3 style='margin:12px 0 4px;font-size:13px;color:var(--ink)'>" + title + "</h3>" + nodes.map(function (n) {
+        return "<h3 class='task-group-head'>" + title + "</h3>" + nodes.map(function (n) {
           return '<div class="s-b6b1bab">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>";
         }).join("");
       }
@@ -292,18 +292,18 @@
     return load(true);
   }
   function loadViews() {
-    return NM.server.savedViews.list().then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
+    return NM.server.savedViews.list().then(function (d) { state.views = d.items; if (state.data) renderTabs(); }).catch(function () {});
   }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
   function fetchTasks(fresh) {
-    var want = state.data && fresh !== true ? state.data.tasks.length : 0;
-    return NM.server.tasks.view(pageQuery(0)).then(function (first) { return NM.readPages(want, first, function (offset) { return NM.server.tasks.view(pageQuery(offset)); }); });
+    var want = state.data && fresh !== true ? state.data.items.length : 0;
+    return NM.server.tasks.view(pageQuery(null)).then(function (first) { return NM.readPages(want, first, function (cursor) { return NM.server.tasks.view(pageQuery(cursor)); }); });
   }
   function paintTasks(d) {
     state.data = d;
     state.loadedAt = Date.now();
-    state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
+    state.sel.forEach(function (id) { if (!d.items.some(function (t) { return t.id === id; })) state.sel.delete(id); });
     paint();
     if (state.focus) peek(state.focus);
   }
@@ -313,7 +313,7 @@
   /* The title of the one task an action is for, so its toast can name it ("" for several). */
   function titleFor(ids) {
     if (ids.length !== 1 || !state.data) return "";
-    var hit = state.data.tasks.filter(function (t) { return t.id === ids[0]; })[0];
+    var hit = state.data.items.filter(function (t) { return t.id === ids[0]; })[0];
     return hit ? hit.title : "";
   }
 

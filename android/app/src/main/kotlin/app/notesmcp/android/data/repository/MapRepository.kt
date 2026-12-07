@@ -4,7 +4,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.toGraph
-import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.MapCluster
@@ -17,11 +17,10 @@ private const val NO_PROJECT = "none"
 
 /**
  * The Map at any size. It asks for clusters first: above the server's threshold the Map lists projects and opens one
- * at a time; below it reads the map items (only those with a dependency). An older server ignores the parameters and
- * sends the whole graph, which is used as before.
+ * at a time; below it reads the map items (only those with a dependency).
  */
 class MapRepository(
-    private val api: NotesApi,
+    private val api: MapApi,
     private val snapshots: SnapshotDao,
     private val json: Json,
     private val clock: AppClock,
@@ -40,19 +39,19 @@ class MapRepository(
             snapshots,
             json,
             clock,
-            { api.graph(mapOf("view" to "map", "project_id" to (projectId ?: NO_PROJECT))) },
+            { api.items(projectId ?: NO_PROJECT) },
             toDomain = GraphDto::toGraph
         ),
         work
     )
 
     private suspend fun fetchOverview(): AppResult<GraphDto> {
-        val first = when (val result = api.graph(mapOf("clusters" to "1"))) {
+        val first = when (val result = api.clusters()) {
             is AppResult.Failure -> return result
             is AppResult.Success -> result.value
         }
         val small = first.view == "clusters" && first.total <= first.threshold
-        return if (small) api.graph(mapOf("view" to "map")) else AppResult.Success(first)
+        return if (small) api.items() else AppResult.Success(first)
     }
 
     private fun overviewOf(dto: GraphDto): MapOverview = if (dto.view == "clusters") {

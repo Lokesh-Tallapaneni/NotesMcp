@@ -30,9 +30,16 @@ class ErrorMapperTest {
     }
 
     @Test
-    fun `404 with not_found code is a missing item and without it a missing route`() {
+    fun `404 is a missing item unless the server says the route is missing`() {
         assertEquals(AppError.NotFound, map(404, "error_404_item"))
-        assertEquals(AppError.RouteMissing, ErrorMapper.fromResponse(404, "{\"detail\":\"Not Found\"}", null))
+        val route = """{"code":"route_not_found","message":"Not Found","details":{}}"""
+        assertEquals(AppError.RouteMissing, ErrorMapper.fromResponse(404, route, null))
+    }
+
+    @Test
+    fun `a 404 without one of our codes is a missing route, as from an older server or a proxy`() {
+        assertEquals(AppError.RouteMissing, ErrorMapper.fromResponse(404, "", null))
+        assertEquals(AppError.RouteMissing, ErrorMapper.fromResponse(404, "<html>Not Found</html>", null))
     }
 
     @Test
@@ -81,21 +88,40 @@ class ErrorMapperTest {
     }
 
     @Test
-    fun `an answer from the web framework still gives a readable reason`() {
-        val framework = ErrorMapper.fromResponse(
-            422,
-            """{"detail":[{"loc":["body","title"],"msg":"Field required","type":"missing"}]}""",
-            null
-        )
-        assertEquals(AppError.Validation(null, "Field required"), framework)
-        val text = ErrorMapper.fromResponse(400, """{"detail":"Bad request body"}""", null)
-        assertEquals(AppError.Validation(null, "Bad request body"), text)
+    fun `a framework 422 names the field in details like every other error`() {
+        val body = """{"code":"validation","message":"title: Field required",""" +
+            """"details":{"field":"title","reason":"Field required"}}"""
+        assertEquals(AppError.Validation("title", "Field required"), ErrorMapper.fromResponse(422, body, null))
+        val bad = """{"code":"bad_request","message":"Invalid JSON body","details":{}}"""
+        assertEquals(AppError.Validation(null, "Invalid JSON body"), ErrorMapper.fromResponse(400, bad, null))
     }
 
     @Test
-    fun `an answer with only an error field still gives a readable refusal`() {
-        val gate = ErrorMapper.fromResponse(403, """{"error":"This address is not allowed"}""", null)
-        assertEquals(AppError.Refused("", "This address is not allowed"), gate)
+    fun `a framework 422 with a list of field errors is a validation error, not a record rejection`() {
+        assertEquals(
+            AppError.Validation("name", "Missing required parameter: name"),
+            map(422, "error_422_framework_missing_field")
+        )
+    }
+
+    @Test
+    fun `a stale If-Match is a conflict`() {
+        val body = """{"code":"precondition_failed","message":"item i1 changed since you read it","details":{}}"""
+        assertEquals(AppError.Conflict("item i1 changed since you read it"), ErrorMapper.fromResponse(412, body, null))
+    }
+
+    @Test
+    fun `an unconfigured source and an unsupported operation are refusals`() {
+        val unconfigured = """{"code":"source_not_configured","message":"notion source not configured","details":{}}"""
+        assertEquals(
+            AppError.Refused("source_not_configured", "notion source not configured"),
+            ErrorMapper.fromResponse(409, unconfigured, null)
+        )
+        val unsupported = """{"code":"attachments_unsupported","message":"local has no attachments","details":{}}"""
+        assertEquals(
+            AppError.Refused("attachments_unsupported", "local has no attachments"),
+            ErrorMapper.fromResponse(501, unsupported, null)
+        )
     }
 
     @Test
@@ -111,7 +137,7 @@ class ErrorMapperTest {
     }
 
     @Test
-    fun `400 read_only is an item that cannot be changed from here`() {
-        assertEquals(AppError.ReadOnlyItem, map(400, "error_400_read_only_comment"))
+    fun `409 read_only is an item that cannot be changed from here`() {
+        assertEquals(AppError.ReadOnlyItem, map(409, "error_409_read_only_comment"))
     }
 }

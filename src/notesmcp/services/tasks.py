@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import UTC, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
+    TaskRow,
     days_overdue,
     parse_time,
     tag_names,
     task_row,
     task_status,
+)
+from notesmcp.services.pagination import (
+    PageFields,
+    clip_limit,
+    item_cursor,
+    query_fingerprint,
+    read_item_cursor,
 )
 
 MAX_STATUS_IDS = 100
@@ -25,24 +32,37 @@ MAX_QUERY_LEN = 200
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
 
+class TasksView(PageFields):
+    items: list[TaskRow]
+    total: int
+    counts: dict[str, int]
+    tab_counts: dict[str, int]
+    done_total: int
+    now: str
+
+
+class TasksByProject(TypedDict):
+    open_tasks: int
+    projects: dict[str, dict[str, Any]]
+
+
 async def tasks_view(
     agg: AggregatorService,
     *,
     include_done: bool = False,
-    offset: int = 0,
     limit: int = TASKS_PAGE_MAX,
+    cursor: str | None = None,
     assignee: str | None = None,
     q: str | None = None,
-) -> dict[str, Any]:
+) -> TasksView:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
-    ``total`` counts every matching task and ``next_offset`` is where the next page starts (None on
-    the last page), so a client can read past the per-page cap of ``TASKS_PAGE_MAX``.
+    ``total`` counts every matching task; ``next_cursor`` continues after the last row shown (null
+    on the last page), so a task edited between pages is neither skipped nor shown twice.
     """
-    if limit < 1:
-        raise ValidationError(field="limit", reason="must be at least 1")
-    limit = min(limit, TASKS_PAGE_MAX)
-    offset = max(0, offset)
+    limit = clip_limit(limit, TASKS_PAGE_MAX)
+    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q)
+    after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     filters: dict[str, Any] = {
         "is_task": True,
@@ -52,24 +72,30 @@ async def tasks_view(
     text = (q or "").strip().lstrip("#").strip()
     if len(text) > MAX_QUERY_LEN:
         raise ValidationError(field="q", reason=f"must be <= {MAX_QUERY_LEN} chars")
-    # The tab counts follow the search too, so the numbers describe the list on screen.
-    searched: dict[str, Any] = {"text_match": text} if text else {}
-    filters.update(searched)
+    # The tab counts follow the search and assignee too, so the numbers describe the list on screen.
+    narrowed: dict[str, Any] = {"text_match": text} if text else {}
     wanted = (assignee or "").strip()
     if wanted.lower() == "me":
-        filters["mine_name"] = await agg.cache.get_my_name()
+        narrowed["mine_name"] = await agg.cache.get_my_name()
     elif wanted:
-        filters["assignee"] = wanted
-    rows = await agg.cache.find_item_rows(
+        narrowed["assignee"] = wanted
+    filters.update(narrowed)
+    fetched = await agg.cache.find_item_rows(
         **filters,
-        limit=limit,
-        offset=offset,
+        limit=limit + 1,
+        after=after,
         projection="summary",
         order_by="due",
         order="asc",
     )
+    rows = fetched[:limit]
+    last = rows[-1] if rows else None
+    next_cursor = (
+        item_cursor(str(last["due_at"] or ""), str(last["id"]), fingerprint)
+        if last is not None and len(fetched) > limit
+        else None
+    )
     total = await agg.cache.count_item_rows(**filters)
-    next_offset = offset + len(rows) if offset + len(rows) < total else None
     graph = await agg.relationship_graph()
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
@@ -89,29 +115,29 @@ async def tasks_view(
             counts["due_today"] += 1
     done_total = await agg.cache.count_items(is_task=True, done=True, include_archived=False)
     return {
-        "tasks": items,
+        "items": items,
         "counts": dict(counts),
-        "tab_counts": await _tab_counts(agg, searched),
+        "tab_counts": await _tab_counts(agg, narrowed),
         "done_total": done_total,
         "total": total,
-        "next_offset": next_offset,
-        "truncated": next_offset is not None,
+        "limit": limit,
+        "next_cursor": next_cursor,
         "now": now.astimezone(UTC).isoformat(),
     }
 
 
-async def _tab_counts(agg: AggregatorService, searched: dict[str, Any]) -> dict[str, int]:
+async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:
     """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
 
     Same filters as the list (snoozed tasks included) and the same precedence as a row's status:
-    an overdue task that also waits on a blocker is counted as overdue, not waiting. ``searched``
-    is the text search (if any), so the counts follow it.
+    an overdue task that also waits on a blocker is counted as overdue, not waiting. ``narrowed``
+    is the text search and assignee (if any), so the counts follow them.
     """
     day = agg.local_day
     start = day.start_of(day.today())
     tomorrow = day.start_of(day.today() + timedelta(days=1))
     count = agg.cache.count_item_rows
-    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **searched}
+    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
     blocked = await count(**base, blocked=True)
     return {
         "all": await count(**base),
@@ -122,48 +148,43 @@ async def _tab_counts(agg: AggregatorService, searched: dict[str, Any]) -> dict[
     }
 
 
-async def tasks_by_project(agg: AggregatorService) -> dict[str, Any]:
+async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
     """Open-task figures per project for the Projects page, over every open task (no row cap).
 
     Per project: open, overdue, waiting and dated counts, the next task due, and the source most
     of its open tasks come from. ``open_tasks`` is the total; tasks without a project are left out.
     """
-    now = agg.local_day.now()
-    rows = await agg.cache.find_item_rows(
-        is_task=True,
-        done=False,
-        limit=NO_LIMIT,
-        projection="summary",
-        include_snoozed=True,
-        order_by="due",
-        order="asc",
-    )
-    graph = await agg.relationship_graph()
+    day = agg.local_day
+    start_of_today = day.start_of(day.today())
     figures: dict[str, dict[str, Any]] = {}
-    sources: dict[str, Counter[str]] = defaultdict(Counter)
-    for row in rows:
-        if not row["project_id"]:
-            continue
-        pid = str(row["project_id"])
-        entry = figures.setdefault(
-            pid, {"open": 0, "overdue": 0, "waiting": 0, "dated": 0, "next_due": None}
-        )
-        status = task_status(row, len(open_blockers(graph, str(row["id"]))), now)
-        entry["open"] += 1
-        if status in ("overdue", "waiting"):
-            entry[status] += 1
-        if row["due_at"]:
-            entry["dated"] += 1
-            if entry["next_due"] is None:  # rows come earliest due first
-                entry["next_due"] = {
-                    "id": str(row["id"]),
-                    "title": row["title"],
-                    "due_at": row["due_at"],
-                }
-        sources[pid][str(row["source"])] += 1
-    for pid, entry in figures.items():
-        entry["source"] = sources[pid].most_common(1)[0][0]
-    return {"open_tasks": len(rows), "projects": figures}
+    for row in await agg.cache.list_open_task_figures(overdue_before=start_of_today):
+        next_due = None
+        if row["next_id"] is not None:
+            next_due = {"id": row["next_id"], "title": row["next_title"], "due_at": row["next_due"]}
+        figures[str(row["project_id"])] = {
+            "open": int(row["open"]),
+            "overdue": int(row["overdue"]),
+            "waiting": 0,
+            "dated": int(row["dated"]),
+            "next_due": next_due,
+            "source": str(row["source"]),
+        }
+    # Waiting needs the dependency graph: only tasks with an open blocker are read.
+    graph = await agg.relationship_graph()
+    blocked = sorted({b for _, b in graph.blocks if open_blockers(graph, b)})
+    now = day.now()
+    for row in await agg.cache.get_item_rows_by_ids(blocked):
+        entry = figures.get(str(row["project_id"]))
+        hidden = row["done"] or row["archived"] or row["is_placeholder"]
+        if (
+            entry is not None
+            and row["is_task"]
+            and not hidden
+            and task_status(row, 1, now) == "waiting"
+        ):
+            entry["waiting"] += 1
+    open_tasks = await agg.cache.count_item_rows(is_task=True, done=False, include_snoozed=True)
+    return {"open_tasks": open_tasks, "projects": figures}
 
 
 async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:

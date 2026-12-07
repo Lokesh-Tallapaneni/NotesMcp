@@ -17,24 +17,27 @@
     return { ids: [], page: "" };
   };
 
-  /* The actions that make sense for the context; `view` is the item's /view when exactly one item is in scope. */
+  /* The actions that make sense for the context; `view` is the item's /view when exactly one item is in scope.
+     With one item, an action its source cannot take is left out (the item page reads the same `can`); with
+     several, every action is offered and each item the server refuses is named. */
   pa.available = function (ctx, view) {
     if (!ctx.ids.length) return [];
     var one = ctx.ids.length === 1 && view ? view : null;
     var isNote = one && !one.item.is_task, done = one && one.item.done;
+    var can = function (key) { return !one || NM.can(one, key); };
     var out = [];
-    if (!isNote) out.push(done ? ["undone", "Reopen", ""] : ["done", "Complete", ""]);
-    if (!isNote) out.push(["snooze", "Snooze…", ""]);
-    out.push(["move", "Move to project…", ""]);
+    if (!isNote && (done ? can("undone") : can("done"))) out.push(done ? ["undone", "Reopen", ""] : ["done", "Complete", ""]);
+    if (!isNote && can("snooze")) out.push(["snooze", "Snooze…", ""]);
+    if (can("move")) out.push(["move", "Move to project…", ""]);
     if (ctx.ids.length === 1) {
       out.push(["parent", "Put under another item…", ""]);
       if (!isNote) out.push(["blocker", "Waits on another item…", ""]);
     }
-    if (!isNote) out.push(["due", "Set due date…", ""]);
-    if (!isNote) out.push(["assign", "Assign to…", ""]);
-    out.push(["tag", "Add tag…", ""]);
+    if (!isNote && can("due")) out.push(["due", "Set due date…", ""]);
+    if (!isNote && can("assignee")) out.push(["assign", "Assign to…", ""]);
+    if (can("tags")) out.push(["tag", "Add tag…", ""]);
     out.push(["pin", one && one.item.pinned ? "Unpin" : "Pin", ""]);
-    out.push(["archive", "Archive", ""]);
+    if (can("archive")) out.push(["archive", "Archive", ""]);
     if (ctx.ids.length === 1) out.push(["link", "Copy link", ""]);
     return out;
   };
@@ -50,6 +53,12 @@
 
   function reload() { document.dispatchEvent(new CustomEvent("nm:changed")); NM.refreshNav(); }
   function each(ids, call) { return NM.eachLimited(ids, call); }
+  /* {id: the field's value before} for the items a bulk call changed. */
+  function previousOf(res, field) {
+    var out = {};
+    res.results.forEach(function (r) { if (r.ok) out[r.id] = r.previous ? r.previous[field] : null; });
+    return out;
+  }
   /* Items matching what is typed, as palette choices; the item itself is never offered. */
   function itemChoices(typed, self, first) {
     return NM.server.palette.search(typed.trim()).then(function (d) {
@@ -75,7 +84,7 @@
       return NM.server.items.get(ids[0]).then(function (current) {
         var pinned = current.item.pinned;
         return (pinned ? NM.server.pins.unpin : NM.server.pins.pin)(ids[0]).then(function () {
-          NM.toast(pinned ? "Unpinned" : "Pinned", function () { return (pinned ? NM.server.pins.pin : NM.server.pins.unpin)(ids[0]).then(reload); });
+          NM.toast((pinned ? "Unpinned: " : "Pinned: ") + NM.plainTitle(current.item.title), function () { return (pinned ? NM.server.pins.pin : NM.server.pins.unpin)(ids[0]).then(reload); });
           reload();
         });
       }).catch(function (err) { NM.reportError(err, null); });
@@ -92,20 +101,18 @@
         placeholder: "Move to which project?",
         choices: function (typed) {
           var q = typed.trim().toLowerCase();
-          return NM.server.projects.list({ include_archived: false, limit: 200 }).then(function (r) {
-            return NM.projectTree(r.projects).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
+          return NM.server.projects.all({ include_archived: false }).then(function (r) {
+            return NM.projectTree(r.items).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
           });
         },
         apply: function (target) {
-          var projectId = target.id;
           ui.close();
-          var before = {};
-          return each(ids, function (itemId) { return NM.server.items.get(itemId).then(function (d) { before[itemId] = d.item.project_id || null; return d; }); }).then(function () {
-            return each(ids, function (itemId) { return NM.server.items.edit(itemId, { project_id: projectId }); });
-          }).then(function (res) {
+          return NM.itemActions.bulk({ action: "move", project_id: target.id }, ids).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
             NM.toast(res.ok.length === 1 && ctx.title ? "Moved to " + target.path + ": " + NM.plainTitle(ctx.title) : "Moved " + plural(res.ok.length) + " to " + target.path, function () {
-              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, before[itemId] ? { project_id: before[itemId] } : { clear_project: true }); }).then(reload);
+              return NM.itemActions.restoreEach(previousOf(res, "project_id"), function (projectId, group) {
+                return NM.itemActions.bulk({ action: "move", project_id: projectId }, group);
+              }).then(reload);
             });
             reload();
           });
@@ -140,9 +147,9 @@
         choices: function (typed) { return itemChoices(typed, blocked); },
         apply: function (blocker) {
           ui.close();
-          return NM.server.dependencies.manage({ action: "add", blocker_id: blocker.id, blocked_id: blocked }).then(function () {
+          return NM.server.dependencies.add(blocker.id, blocked).then(function () {
             NM.toast(NM.plainTitle(ctx.title || "This item") + " now waits on " + blocker.title, function () {
-              return NM.server.dependencies.manage({ action: "remove", blocker_id: blocker.id, blocked_id: blocked }).then(reload);
+              return NM.server.dependencies.remove(blocker.id, blocked).then(reload);
             });
             reload();
           }).catch(function (err) { NM.reportError(err, null); });
@@ -190,14 +197,15 @@
           if (text === null) return Promise.resolve();
           ui.close();
           var after = text ? NM.dateFor(text) : Promise.resolve(null);
-          var before = {};
-          return each(ids, function (itemId) { return NM.server.items.get(itemId).then(function (d) { before[itemId] = d.item.due_at || null; return d; }); }).then(function () { return after; }).then(function (when) {
-            var body = text && when ? { due: when.iso } : { clear_due: true };
-            return each(ids, function (itemId) { return NM.server.items.edit(itemId, body); });
+          return after.then(function (when) {
+            return NM.itemActions.bulk({ action: "set_due", until: text && when ? when.iso : null }, ids);
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast((text ? "Due date set on " : "Due date cleared on ") + plural(res.ok.length), function () {
-              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, before[itemId] ? { due: before[itemId] } : { clear_due: true }); }).then(reload);
+            var what = res.ok.length === 1 && ctx.title ? ": " + NM.plainTitle(ctx.title) : " on " + plural(res.ok.length);
+            NM.toast((text ? "Due date set" : "Due date cleared") + what, function () {
+              return NM.itemActions.restoreEach(previousOf(res, "due"), function (due, group) {
+                return NM.itemActions.bulk({ action: "set_due", until: due }, group);
+              }).then(reload);
             });
             reload();
           });
@@ -210,8 +218,8 @@
         placeholder: "Tag name",
         choices: function (typed) {
           var name = typed.trim().replace(/^#/, "").toLowerCase();
-          return NM.server.tags.list({}).then(function (r) {
-            var known = (r.tags || []).map(function (t) { return t.name; }).filter(function (t) { return !name || t.indexOf(name) !== -1; }).slice(0, 8);
+          return NM.server.tags.all({}).then(function (r) {
+            var known = (r.items || []).map(function (t) { return t.name; }).filter(function (t) { return !name || t.indexOf(name) !== -1; }).slice(0, 8);
             var out = known.map(function (t) { return { label: "#" + t, sub: "", value: t }; });
             if (name && known.indexOf(name) === -1) out.unshift({ label: 'New tag "#' + name + '"', sub: "", value: name });
             return out;
@@ -219,10 +227,19 @@
         },
         apply: function (tag) {
           ui.close();
-          return each(ids, function (itemId) { return NM.server.items.edit(itemId, { add_tags: [tag] }); }).then(function (res) {
+          // A local item keeps its tags here; a provider item's tags are its labels at the provider.
+          var labels = {};
+          var change = function (itemId, add) {
+            var body = {};
+            body[labels[itemId] ? (add ? "add_labels" : "remove_labels") : add ? "add_tags" : "remove_tags"] = [tag];
+            return NM.server.items.edit(itemId, body);
+          };
+          return each(ids, function (itemId) {
+            return NM.server.items.get(itemId).then(function (d) { labels[itemId] = !NM.can(d.item, "title"); return change(itemId, true); });
+          }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast("Tagged " + plural(res.ok.length) + " #" + tag, function () {
-              return each(res.ok, function (itemId) { return NM.server.items.edit(itemId, { remove_tags: [tag] }); }).then(reload);
+            NM.toast(res.ok.length === 1 && ctx.title ? "Tagged #" + tag + ": " + NM.plainTitle(ctx.title) : "Tagged " + plural(res.ok.length) + " #" + tag, function () {
+              return each(res.ok, function (itemId) { return change(itemId, false); }).then(reload);
             });
             reload();
           });

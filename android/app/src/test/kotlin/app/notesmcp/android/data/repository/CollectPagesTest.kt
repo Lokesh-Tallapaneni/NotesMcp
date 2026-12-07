@@ -8,7 +8,8 @@ import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.NotesPage
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,13 +23,13 @@ class CollectPagesTest {
     )
 
     private fun page(items: List<ItemDto>, next: String?) =
-        AppResult.Success(ItemPageDto(items, nextCursor = next, truncated = next != null))
+        AppResult.Success(ItemPageDto(items, nextCursor = next))
 
     private val active = List(150) { item("a$it") }
 
     private val pages = mapOf(
-        null to ItemPageDto(listOf(item("a"), item("b")), total = 5, nextCursor = "c1", truncated = true),
-        "c1" to ItemPageDto(listOf(item("c"), item("d")), nextCursor = "c2", truncated = true),
+        null to ItemPageDto(listOf(item("a"), item("b")), total = 5, nextCursor = "c1"),
+        "c1" to ItemPageDto(listOf(item("c"), item("d")), nextCursor = "c2"),
         "c2" to ItemPageDto(listOf(item("e")))
     )
 
@@ -36,11 +37,11 @@ class CollectPagesTest {
     fun `the budget of pages is read and the first page's total is kept`() = runTest {
         val two = collectPages(2, { AppResult.Success(pages.getValue(it)) }) as AppResult.Success
         assertEquals(listOf("a", "b", "c", "d"), two.value.items.map { it.id })
-        assertTrue(two.value.truncated)
+        assertEquals("c2", two.value.nextCursor)
         assertEquals(5, two.value.total)
         val all = collectPages(3, { AppResult.Success(pages.getValue(it)) }) as AppResult.Success
         assertEquals(5, all.value.items.size)
-        assertEquals(false, all.value.truncated)
+        assertEquals(null, all.value.nextCursor)
     }
 
     @Test
@@ -66,7 +67,7 @@ class CollectPagesTest {
         }) { it.archived }
         val found = (result as AppResult.Success).value
         assertEquals(listOf("old", "older"), found.items.map { it.id })
-        assertFalse(found.truncated)
+        assertNull(found.nextCursor)
         assertEquals(listOf(null, "c1", "c2"), cursors)
     }
 
@@ -74,7 +75,7 @@ class CollectPagesTest {
     fun `nothing archived anywhere is an empty archive, not a cut one`() = runTest {
         val result = collectPages(20, { page(active, null) }) { it.archived }
         assertTrue((result as AppResult.Success).value.items.isEmpty())
-        assertFalse(result.value.truncated)
+        assertNull(result.value.nextCursor)
     }
 
     @Test
@@ -85,7 +86,7 @@ class CollectPagesTest {
             page(listOf(item("x$calls", archived = true)), "next")
         }) { it.archived }
         assertEquals(3, calls)
-        assertTrue((result as AppResult.Success).value.truncated)
+        assertNotNull((result as AppResult.Success).value.nextCursor)
         assertEquals(3, result.value.items.size)
     }
 

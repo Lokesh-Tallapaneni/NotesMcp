@@ -1,0 +1,56 @@
+"""Creating a tag is ``POST /tags``: 201 for a new tag, 200 with the tag when it exists."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.security import api_keys as ak
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+def _tags(client: TestClient) -> dict[str, int]:  # noqa: F811
+    body = client.get("/api/v1/tags", headers=H).json()
+    return {t["name"]: t["item_count"] for t in body["items"]}
+
+
+def _create(client: TestClient, name: str):  # noqa: F811
+    return client.post("/api/v1/tags", json={"name": name}, headers=H)
+
+
+def test_the_single_purpose_route_is_gone(client: TestClient) -> None:  # noqa: F811
+    client.post("/api/v1/items", json={"title": "a real item"}, headers=H)
+    r = client.post("/api/v1/tags/create", json={"name": "x"}, headers=H)
+    assert r.status_code in {404, 405}, (r.status_code, r.text[:120])
+
+
+def test_a_new_tag_exists_with_no_items(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, "Errand")
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "errand" and r.json()["item_count"] == 0
+    assert _tags(client) == {"errand": 0}
+
+
+def test_creating_an_existing_tag_is_harmless_and_says_so(client: TestClient) -> None:  # noqa: F811
+    first = _create(client, "ops").json()
+    again = _create(client, "  OPS ")
+    assert again.status_code == 200 and again.json() == first
+    assert list(_tags(client)) == ["ops"]
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_an_empty_name_is_rejected_and_nothing_is_created(client: TestClient, name: str) -> None:  # noqa: F811
+    r = _create(client, name)
+    assert r.status_code in {400, 422} and _tags(client) == {}
+
+
+def test_a_read_only_key_cannot_create_tags(client: TestClient) -> None:  # noqa: F811
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
+    r = client.post(
+        "/api/v1/tags", json={"name": "nope"}, headers={**H, "Authorization": f"Bearer {token}"}
+    )
+    assert r.status_code == 403 and _tags(client) == {}

@@ -3,33 +3,31 @@
 from __future__ import annotations
 
 import logging
-from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
-from notesmcp.core.errors import CycleError
+from notesmcp.cache._protocols import writes
+from notesmcp.core.errors import CycleError, ValidationError
 from notesmcp.core.models import LinkType
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
 
-class RelationshipsMixin:
+class RelationshipsMixin(CacheHost):
     """Dependencies, cross-links and the parent hierarchy."""
 
     if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
 
         async def get_item_by_external(
             self, *, source: str, external_id: str
         ) -> dict[str, Any] | None: ...
 
+    @writes
     async def add_dependency(
         self, *, blocker_id: str, blocked_id: str, origin: str = "user"
     ) -> bool:
@@ -63,6 +61,7 @@ class RelationshipsMixin:
                 stack.extend([row["blocked_id"] async for row in cur])
         return False
 
+    @writes
     async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> bool:
         """Drop the edge; True if there was one to drop."""
         conn = self._require_conn()
@@ -86,6 +85,7 @@ class RelationshipsMixin:
         ) as cur:
             return [row["blocked_id"] async for row in cur]
 
+    @writes
     async def add_link(
         self,
         *,
@@ -94,23 +94,30 @@ class RelationshipsMixin:
         link_type: LinkType,
         now: datetime,
         origin: str = "user",
-    ) -> None:
-        """Insert a link. Raises ValueError on self-link. Idempotent on duplicates.
+    ) -> bool:
+        """Insert a link; True when a row was added or became the user's. Idempotent on duplicates.
 
         A link made on purpose (origin ``user``) takes over an existing automatic one for the
         same pair, so a later body edit that drops the ``[[wiki link]]`` does not delete it.
         """
         if from_item_id == to_item_id:
-            raise ValueError("cannot link an item to itself")
+            raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
         conn = self._require_conn()
-        await conn.execute(
+        # The update only runs when it changes the origin, so an unchanged link counts no row.
+        cur = await conn.execute(
             "INSERT INTO item_links "
             "(from_item_id, to_item_id, link_type, created_at, origin) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(from_item_id, to_item_id, link_type) "
-            "DO UPDATE SET origin = excluded.origin WHERE excluded.origin = 'user'",
+            "DO UPDATE SET origin = excluded.origin "
+            "WHERE excluded.origin = 'user' AND item_links.origin <> 'user'",
             (from_item_id, to_item_id, link_type.value, now.isoformat(), origin),
         )
+        try:
+            return (cur.rowcount or 0) > 0
+        finally:
+            await cur.close()
 
+    @writes
     async def remove_link(
         self,
         *,
@@ -153,10 +160,21 @@ class RelationshipsMixin:
 
     # --- hierarchy, provider-owned edges, placeholders -----------------------
 
-    async def set_item_parent(self, *, item_id: str, parent_id: str | None) -> None:
-        """Point ``item_id`` at ``parent_id`` (None clears it). Callers validate cycles."""
+    @writes
+    async def set_item_parent(self, *, item_id: str, parent_id: str | None) -> bool:
+        """Point ``item_id`` at ``parent_id`` (None clears it); False when it already was.
+
+        Callers validate cycles.
+        """
         conn = self._require_conn()
-        await conn.execute("UPDATE items SET parent_item_id = ? WHERE id = ?", (parent_id, item_id))
+        cur = await conn.execute(
+            "UPDATE items SET parent_item_id = ? WHERE id = ? AND parent_item_id IS NOT ?",
+            (parent_id, item_id, parent_id),
+        )
+        try:
+            return (cur.rowcount or 0) > 0
+        finally:
+            await cur.close()
 
     async def list_child_rows(self, parent_id: str) -> list[dict[str, Any]]:
         """Direct children of ``parent_id``, placeholders included."""
@@ -166,6 +184,7 @@ class RelationshipsMixin:
         ) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def ensure_placeholder(
         self,
         *,
@@ -265,13 +284,13 @@ class RelationshipsMixin:
         ) as cur:
             return [dict(r) async for r in cur]
 
-    async def load_link_pairs(self) -> list[tuple[str, str]]:
+    async def list_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
         conn = self._require_conn()
         async with conn.execute("SELECT from_item_id, to_item_id FROM item_links") as cur:
             return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
 
-    async def change_stamp(self) -> int:
+    async def get_change_stamp(self) -> int:
         """A number that moves only when the graph's inputs change: item columns it reads, edges.
 
         Kept by triggers in the database (see migration 0035), so a write from another connection
@@ -282,7 +301,7 @@ class RelationshipsMixin:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
-    async def load_relationship_rows(
+    async def list_relationship_rows(
         self,
     ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         """Every non-archived item row (placeholders included) and every dependency edge."""

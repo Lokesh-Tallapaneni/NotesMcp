@@ -19,6 +19,7 @@ from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.paths import attachment_file_url, media_proxy_url
 from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
@@ -100,7 +101,7 @@ _PROXIED = ("http://", "https://")
 def _attachment_url(ref: str) -> str | None:
     """``attachment:<id>`` as the URL the attachment's bytes are served from."""
     match = _ATTACHMENT_REF.match(ref.strip())
-    return f"/api/v1/attachments/{match.group(1)}/file" if match else None
+    return attachment_file_url(match.group(1)) if match else None
 
 
 def _render_image(
@@ -118,7 +119,7 @@ def _render_image(
     token.attrSet("loading", "lazy")
     if src.lower().startswith(_PROXIED):
         alt = renderer.renderInlineAsText(token.children or [], options, env)
-        proxied = "/api/v1/media?url=" + quote(src, safe="")
+        proxied = media_proxy_url(src)
         return (
             f'<a class="remote-image" href="{escape(src)}" target="_blank" '
             f'rel="noopener noreferrer"><img src="{escape(proxied)}" alt="{escape(alt)}" '
@@ -150,13 +151,38 @@ def _make_md() -> MarkdownIt:
 _MD = _make_md()
 
 
-def _rewrite_internal(text: str) -> str:
-    def sub(m: re.Match[str]) -> str:
-        kind, ulid = m.group(1), m.group(2)
-        page = "item" if kind == "item" else "projects"
-        return f"[{kind} {ulid[:6]}…](/{page}/{ulid})"
+def _internal_link_html(kind: str, ulid: str) -> str:
+    page = "item" if kind == "item" else "projects"
+    return f'<a href="/{page}/{ulid}">{kind} {ulid[:6]}…</a>'
 
-    return _INTERNAL.sub(sub, text)
+
+def _link_internal_refs(tokens: list[Token]) -> None:
+    """Turn ``[[item:ULID]]`` in text into links; code and existing link text are left alone."""
+    for block in tokens:
+        if not block.children:
+            continue
+        rebuilt: list[Token] = []
+        in_link = 0
+        for child in block.children:
+            in_link += {"link_open": 1, "link_close": -1}.get(child.type, 0)
+            if child.type != "text" or in_link or not _INTERNAL.search(child.content):
+                rebuilt.append(child)
+                continue
+            pos = 0
+            for match in _INTERNAL.finditer(child.content):
+                if match.start() > pos:
+                    plain = Token("text", "", 0)
+                    plain.content = child.content[pos : match.start()]
+                    rebuilt.append(plain)
+                link = Token("html_inline", "", 0)
+                link.content = _internal_link_html(match.group(1), match.group(2))
+                rebuilt.append(link)
+                pos = match.end()
+            if pos < len(child.content):
+                tail = Token("text", "", 0)
+                tail.content = child.content[pos:]
+                rebuilt.append(tail)
+        block.children = rebuilt
 
 
 _INTERNAL_REF = re.compile(r"^(?:item|project):[0-9A-Z]{26}$")
@@ -250,8 +276,8 @@ def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = N
     becomes a link (one match), a disambiguation link (several) or a "create" affordance (none).
     Headings are demoted one level so the body never adds a second h1 to the page.
     """
-    source = _rewrite_internal(text)
-    tokens = _MD.parse(source)
+    tokens = _MD.parse(text)
+    _link_internal_refs(tokens)
     _demote_headings(tokens)
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:
@@ -261,7 +287,7 @@ def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = N
 
 def task_lines(body: str) -> frozenset[int]:
     """The 0-based source lines that hold a real task checkbox (not code or quoted text)."""
-    tokens = _MD.parse(_rewrite_internal(body))
+    tokens = _MD.parse(body)
     return frozenset(
         token.map[0]
         for token in tokens

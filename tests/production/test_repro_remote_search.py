@@ -8,31 +8,32 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, ScopeError, acting_as
-from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.github import GitHubSource
-from notesmcp.sources.local import LocalSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.azure.source import AzureSource
+from notesmcp.sources.github.source import GitHubSource
+from notesmcp.sources.local.source import LocalSource
+from notesmcp.sources.notion.source import NotionSource
 from notesmcp.web.app import create_app
+from tests.providers._context import source_context
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 def _settings() -> Settings:
     s = Settings()
-    s.github_token = "ghp_test"
+    s.github_token = SecretStr("ghp_test")
     s.github_owners = "acme"
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat"
-    s.notion_token = "secret"
+    s.azure_token = SecretStr("pat")
+    s.notion_token = SecretStr("secret")
     s.notion_database_id = "db-123"
     return s
 
@@ -44,10 +45,10 @@ async def _service(names: list[str]) -> AggregatorService:
     settings = _settings()
     store = CredentialStore(cache=cache, master_key=None)
     factories = {
-        "local": lambda: LocalSource(cache=cache),
-        "github": lambda: GitHubSource(cache=cache, settings=settings),
-        "azure": lambda: AzureSource(cache=cache, settings=settings),
-        "notion": lambda: NotionSource(cache=cache, settings=settings),
+        "local": lambda: LocalSource(source_context(cache, "local")),
+        "github": lambda: GitHubSource(source_context(cache, "github", settings)),
+        "azure": lambda: AzureSource(source_context(cache, "azure", settings)),
+        "notion": lambda: NotionSource(source_context(cache, "notion", settings)),
     }
     sources = {name: factories[name]() for name in names}
     return AggregatorService(
@@ -89,7 +90,9 @@ def _azure_routes(mock: respx.MockRouter) -> None:
         return_value=Response(200, json={"value": []})
     )
     mock.post("/orgX/projectY/_apis/wit/wiql").mock(
-        return_value=Response(200, json={"workItems": [{"id": 1117}]})
+        return_value=Response(
+            200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 1117}]}
+        )
     )
     mock.get("/orgX/projectY/_apis/wit/workitems").mock(
         return_value=Response(
@@ -200,7 +203,7 @@ async def test_p31_a_slow_provider_times_out_without_hiding_the_others() -> None
 
 
 async def test_p31_sources_close_to_their_rate_limit_are_skipped(svc: AggregatorService) -> None:
-    svc.sources["github"]._ratelimit_remaining = 1  # below the configured floor
+    svc.sources["github"]._client._ratelimit_remaining = 1  # below the configured floor
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as gh:
         route = gh.get("/search/issues").mock(return_value=Response(200, json={"items": []}))
         result = await svc.remote_search("export", limit=5, timeout_secs=2, only=["github"])
@@ -241,20 +244,20 @@ def test_p31_search_route_only_goes_remote_when_the_index_has_nothing() -> None:
     client = TestClient(create_app(service=service))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as gh:
         _github_routes(gh)
-        empty = client.get("/api/v1/queries/find-items?text=export", headers=HEADERS).json()
+        empty = client.get("/api/v1/queries/find-items?q=export", headers=HEADERS).json()
         assert [h["external_id"] for h in empty["remote_hits"]] == ["acme/web#77"]
         assert empty["remote_hits"][0]["synced"] is False
         assert empty["remote_status"]["github"] == "ok"
 
         client.post("/api/v1/items", json={"title": "export plan"}, headers=HEADERS)
-        found = client.get("/api/v1/queries/find-items?text=export", headers=HEADERS).json()
+        found = client.get("/api/v1/queries/find-items?q=export", headers=HEADERS).json()
         assert found["remote_hits"] == [] and len(found["items"]) == 1
 
         forced = client.get(
-            "/api/v1/queries/find-items?text=export&remote=always", headers=HEADERS
+            "/api/v1/queries/find-items?q=export&remote=always", headers=HEADERS
         ).json()
         assert len(forced["remote_hits"]) == 1
-        off = client.get("/api/v1/queries/find-items?text=zzzz&remote=off", headers=HEADERS).json()
+        off = client.get("/api/v1/queries/find-items?q=zzzz&remote=off", headers=HEADERS).json()
         assert off["remote_hits"] == []
 
 
@@ -277,26 +280,33 @@ def test_p31_import_route_creates_the_item() -> None:
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as gh:
         gh.get("/repos/acme/web/issues/77").mock(return_value=Response(200, json=issue))
         r = client.post(
-            "/api/v1/queries/import-remote",
+            "/api/v1/items/import",
             json={"source": "github", "external_id": "acme/web#77"},
             headers=HEADERS,
         )
     assert r.status_code == 200, r.text
     assert json.loads(r.text)["title"] == "Crash when exporting"
+    # The import is a write, so it lives with the items, not among the read queries.
+    old = client.post(
+        "/api/v1/queries/import-remote",
+        json={"source": "github", "external_id": "acme/web#77"},
+        headers=HEADERS,
+    )
+    assert old.status_code == 404
 
 
 def _todoist_service() -> AggregatorService:
-    from notesmcp.sources.todoist import TodoistSource
+    from notesmcp.sources.todoist.source import TodoistSource
 
     async def build() -> AggregatorService:
         cache = UnifiedCache(path=":memory:")
         await cache.open()
         await cache.migrate()
         settings = _settings()
-        settings.todoist_token = "td-token"
+        settings.todoist_token = SecretStr("td-token")
         return AggregatorService(
             cache=cache,
-            sources={"todoist": TodoistSource(cache=cache, settings=settings)},
+            sources={"todoist": TodoistSource(source_context(cache, "todoist", settings))},
             settings=settings,
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
@@ -327,7 +337,7 @@ def test_p31_todoist_task_search_uses_the_filter_endpoint_and_imports() -> None:
         assert [(h.source, h.external_id, h.title) for h in found.hits] == [
             ("todoist", "task-9", "Renew passport")
         ]
-        assert found.hits[0].url == "https://todoist.com/showTask?id=task-9"
+        assert found.hits[0].url == "https://app.todoist.com/app/task/task-9"
 
         mock.get("/api/v1/tasks/task-9").mock(
             return_value=Response(

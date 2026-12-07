@@ -13,12 +13,12 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from veloce import LiveServer  # noqa: E402
 
-from notesmcp.aggregator.provider import HealthCheck, SyncResult  # noqa: E402
 from notesmcp.aggregator.registry import build_sources  # noqa: E402
 from notesmcp.aggregator.service import AggregatorService  # noqa: E402
 from notesmcp.cache.unified import UnifiedCache  # noqa: E402
 from notesmcp.config import Settings  # noqa: E402
 from notesmcp.credentials.store import CredentialStore  # noqa: E402
+from notesmcp.providers.contract import HealthCheck, SyncResult  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 
@@ -61,7 +61,9 @@ async def unlocked(
     svc = await _service("test-master-key")
     saved: list[tuple[str, dict[str, Any]]] = []
 
-    async def fake_trial(name: str, creds: dict[str, Any], *, cache: Any) -> HealthCheck:
+    async def fake_trial(
+        name: str, creds: dict[str, Any], *, cache: Any, settings: object
+    ) -> HealthCheck:
         saved.append((name, creds))
         if creds.get("token") == "bad":
             return HealthCheck(healthy=False, latency_ms=0, exc_class="AuthError")

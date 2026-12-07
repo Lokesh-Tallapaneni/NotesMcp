@@ -49,7 +49,7 @@ def test_the_readme_walks_install_run_connect_sources_deploy_in_that_order() -> 
     order = [
         "Claude Code wiring",
         "Claude Desktop wiring",
-        "GitHub Issues backend",
+        "Remote sources",
         "Deploy (single-host Linux, personal use)",
         "Postgres / Supabase backend (not used by the server)",
     ]
@@ -87,6 +87,18 @@ def test_the_readme_describes_the_record_pages_and_the_failure_log_setting() -> 
     assert "NOTESMCP_RECORDS_FAILURE_RETENTION_DAYS" in README
     assert Settings().records_failure_retention_days == 30
     assert "30" in README
+
+
+def test_the_readme_names_every_credential_variable_of_every_source() -> None:
+    from notesmcp.sources._registry import all_sources
+
+    missing = [
+        f"{entry.name}: {field.env_var}"
+        for entry in all_sources()
+        for field in entry.cls.CREDENTIAL_SCHEMA.fields
+        if field.env_var not in README
+    ]
+    assert missing == []
 
 
 def test_the_readme_says_records_turn_up_on_the_search_page() -> None:

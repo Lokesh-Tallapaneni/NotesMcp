@@ -10,5 +10,5 @@ import app.notesmcp.android.domain.model.TreeLevel
 class TreeRepository(private val api: TreeApi) {
     /** The next page of a level ([previous] null: the first), joined to what was read before. */
     suspend fun level(parentId: String?, loose: Boolean, previous: TreeLevel? = null): AppResult<TreeLevel> =
-        api.level(parentId, loose, previous?.nextOffset ?: 0).map { it.toLevel(previous) }
+        api.level(parentId, loose, previous?.nextCursor).map { it.toLevel(previous) }
 }

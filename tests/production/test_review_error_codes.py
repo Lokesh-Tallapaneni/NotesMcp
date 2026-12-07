@@ -24,7 +24,7 @@ def _agent_edit(client: TestClient, title: str = "agent edit") -> tuple[str, int
         ]
     )
     client.patch(f"/api/v1/items/{item}", json={"title": title}, headers=_agent(client))
-    (change,) = client.get("/api/v1/inbox/changes").json()["changes"]
+    (change,) = client.get("/api/v1/inbox/changes").json()["items"]
     return item, int(change["id"])
 
 

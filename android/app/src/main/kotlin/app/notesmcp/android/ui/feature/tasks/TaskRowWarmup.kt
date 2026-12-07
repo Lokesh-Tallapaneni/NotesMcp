@@ -15,6 +15,7 @@ import app.notesmcp.android.ui.common.RowWords
 import app.notesmcp.android.ui.common.rowContent
 import app.notesmcp.android.ui.common.rowDayFormatter
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
+import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.RowTextCache
 import app.notesmcp.android.ui.designsystem.components.rowStyles
 import app.notesmcp.android.ui.designsystem.components.rowText
@@ -37,6 +38,7 @@ internal fun warmedState(state: TasksUiState, cache: RowTextCache, work: Corouti
     val words = RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter())
     val density = LocalDensity.current
     val sources = showsSourceTag(LocalSourceCount.current)
+    val catalog = LocalSources.current
     val pending = stringResource(R.string.row_pending_badge)
     val open = rowStyles(done = false)
     val done = rowStyles(done = true)
@@ -47,7 +49,7 @@ internal fun warmedState(state: TasksUiState, cache: RowTextCache, work: Corouti
             withContext(checkNotNull(work)) {
                 rows.take(WARM_ROWS).forEach { task ->
                     val content = task.rowContent(words)
-                    val text = rowText(content, content.source != null && sources, pending)
+                    val text = rowText(content, content.source != null && sources, pending, catalog)
                     warmRow(cache, text, if (content.done) done else open, density)
                 }
             }

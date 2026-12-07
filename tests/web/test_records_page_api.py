@@ -13,28 +13,19 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient, name: str) -> str:  # noqa: F811
-    return str(
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": name}, headers=H
-        ).json()["id"]
-    )
+    return str(client.post("/api/v1/projects", json={"name": name}, headers=H).json()["id"])
 
 
 def _define(client: TestClient, project: str, *names: str) -> None:  # noqa: F811
     for name in names:
         body = {"project_id": project, "definition": job_types("enforce")[name].to_json()}  # type: ignore[arg-type]
-        assert (
-            client.post(
-                "/api/v1/record-types/manage", json={"action": "define", **body}, headers=H
-            ).status_code
-            == 200
-        )
+        assert client.post("/api/v1/record-types", json={**body}, headers=H).status_code == 201
 
 
 def _write(client: TestClient, project: str, type_name: str, values: dict, **extra: Any) -> str:  # noqa: F811
     body = {"project_id": project, "type_name": type_name, "values": values, **extra}
     response = client.post("/api/v1/records", json=body, headers=H)
-    assert response.status_code == 200, response.text
+    assert response.status_code == (201 if response.json().get("created") else 200), response.text
     return str(response.json()["record"]["id"])
 
 
@@ -43,7 +34,7 @@ def test_the_overview_lists_only_projects_that_have_record_types(client: TestCli
     _project(client, "Empty")
     _define(client, jobs, "Company", "Contact", "Job")
     _write(client, jobs, "Company", {"name": "Google"})
-    overview = client.get("/api/v1/record-types/overview", headers=H).json()
+    overview = client.get("/api/ui/record-types/overview", headers=H).json()
     assert [p["name"] for p in overview["projects"]] == ["Jobs"]
     project = overview["projects"][0]
     assert project["id"] == jobs
@@ -55,7 +46,7 @@ def test_the_overview_lists_only_projects_that_have_record_types(client: TestCli
 
 def test_the_overview_is_empty_before_any_type_exists(client: TestClient) -> None:  # noqa: F811
     _project(client, "Nothing")
-    assert client.get("/api/v1/record-types/overview", headers=H).json() == {"projects": []}
+    assert client.get("/api/ui/record-types/overview", headers=H).json() == {"projects": []}
 
 
 def _job_world(client: TestClient) -> dict[str, str]:  # noqa: F811
@@ -115,8 +106,8 @@ def test_a_record_page_shows_what_the_record_breaks(client: TestClient) -> None:
         "fields": [{"name": "n", "kind": "number", "minimum": 0}],
     }
     client.post(
-        "/api/v1/record-types/manage",
-        json={"action": "define", "project_id": project, "definition": definition},
+        "/api/v1/record-types",
+        json={"project_id": project, "definition": definition},
         headers=H,
     )
     bad = _write(client, project, "Loose", {"n": -1})

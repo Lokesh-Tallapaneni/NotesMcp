@@ -13,8 +13,8 @@ COMPACT = {"id", "title", "status", "due_at", "days_overdue", "waiting_on", "pro
 
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
-    body = {"action": "create", "name": name, "parent_id": parent}
-    return str(client.post("/api/v1/projects/manage", json=body, headers=H).json()["id"])
+    body = {"name": name, "parent_id": parent}
+    return str(client.post("/api/v1/projects", json=body, headers=H).json()["id"])
 
 
 def _task(client: TestClient, title: str, project: str | None = None) -> str:  # noqa: F811
@@ -25,8 +25,8 @@ def _task(client: TestClient, title: str, project: str | None = None) -> str:  #
 
 
 def _blocks(client: TestClient, blocker: str, blocked: str) -> None:  # noqa: F811
-    body = {"action": "add", "blocker_id": blocker, "blocked_id": blocked}
-    assert client.post("/api/v1/dependencies/manage", json=body, headers=H).status_code == 200
+    body = {"blocker_id": blocker, "blocked_id": blocked}
+    assert client.post("/api/v1/dependencies", json=body, headers=H).status_code == 201
 
 
 def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
@@ -48,7 +48,7 @@ def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
 
 def test_the_map_view_has_only_linked_items_in_compact_form(client) -> None:  # noqa: F811
     ids = _seed(client)
-    data = client.get("/api/v1/graph?view=map").json()
+    data = client.get("/api/ui/map").json()
     assert data["view"] == "map" and data["total"] == 4
     assert {n["title"] for n in data["nodes"]} == {"A", "B", "C", "D"}
     assert all(set(n) == COMPACT for n in data["nodes"])
@@ -57,19 +57,19 @@ def test_the_map_view_has_only_linked_items_in_compact_form(client) -> None:  # 
 
 def test_a_project_keeps_its_items_and_what_they_wait_on_elsewhere(client) -> None:  # noqa: F811
     ids = _seed(client)
-    data = client.get(f"/api/v1/graph?project_id={ids['pay']}").json()
+    data = client.get(f"/api/ui/map?project_id={ids['pay']}").json()
     # C holds up D outside the project: D comes along so the wait is not lost.
     assert {n["title"] for n in data["nodes"]} == {"A", "B", "C", "D"} and data["total"] == 3
     assert sorted(map(tuple, data["blocks"])) == sorted(
         [(ids["a"], ids["b"]), (ids["b"], ids["c"]), (ids["c"], ids["d"])]
     )
-    loose = client.get("/api/v1/graph?view=map&project_id=none").json()
+    loose = client.get("/api/ui/map?project_id=none").json()
     assert {n["title"] for n in loose["nodes"]} == {"C", "D"} and loose["total"] == 1
 
 
 def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # noqa: F811
     ids = _seed(client)
-    data = client.get("/api/v1/graph?clusters=1").json()
+    data = client.get("/api/ui/map/clusters").json()
     assert data["view"] == "clusters" and data["total"] == 4 and data["threshold"] == 120
     assert "nodes" not in data
     pay = next(c for c in data["clusters"] if c["project_id"] == ids["pay"])
@@ -83,13 +83,14 @@ def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # n
 def test_the_tree_graph_is_unchanged(client) -> None:  # noqa: F811
     _seed(client)
     data = client.get("/api/v1/graph").json()
-    assert len(data["nodes"]) == 5 and "view" not in data
-    assert {"parent_id", "source", "ref", "is_task"} <= set(data["nodes"][0])
+    assert len(data["items"]) == 5 and "view" not in data
+    assert {"parent_id", "source", "ref", "is_task"} <= set(data["items"][0])
 
 
-def test_an_unknown_view_is_refused(client) -> None:  # noqa: F811
-    r = client.get("/api/v1/graph?view=board")
-    assert r.status_code == 422 and r.json()["details"]["field"] == "view"
+def test_the_graph_has_one_shape_and_refuses_the_old_map_switches(client) -> None:  # noqa: F811
+    for old in ("view=map", "clusters=1", "project_id=x"):
+        r = client.get(f"/api/v1/graph?{old}")
+        assert r.status_code == 422 and r.json()["code"] == "validation", old
 
 
 def test_the_map_page_asks_for_clusters_first_and_expands_one_project() -> None:

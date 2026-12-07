@@ -7,11 +7,14 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.providers.contract import Comment
+from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 _PAGE_ID = "1a2b3c-page"
 
@@ -27,9 +30,9 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> NotionSource:
     s = Settings()
-    s.notion_token = "secret_test"
+    s.notion_token = SecretStr("secret_test")
     s.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=s)
+    return NotionSource(source_context(cache, "notion", s))
 
 
 def _ok_db_probe(mock: respx.MockRouter) -> None:
@@ -94,26 +97,37 @@ async def test_set_remote_status_tries_status_first(cache: UnifiedCache) -> None
     assert body["properties"]["Status"]["status"] == {"name": "In progress"}
 
 
-@pytest.mark.asyncio
-async def test_set_remote_status_falls_back_to_select_on_400(cache: UnifiedCache) -> None:
-    """If the property is `select` not `status`, the first PATCH 400s; try again."""
+@pytest.mark.parametrize("kind", ["status", "select"])
+async def test_set_remote_status_writes_the_shape_the_property_has(
+    cache: UnifiedCache, kind: str
+) -> None:
     src = _make_source(cache)
-    calls: list[dict] = []
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(
+                200, json={"properties": {"Name": {"type": "title"}, "Stage": {"type": kind}}}
+            )
+        )
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_remote_status(external_id=_PAGE_ID, external_url=None, status="Done")
+    assert route.call_count == 1
+    assert json.loads(route.calls.last.request.content) == {
+        "properties": {"Stage": {kind: {"name": "Done"}}}
+    }
 
-    def _handler(request):
-        body = json.loads(request.content)
-        calls.append(body)
-        if "status" in body["properties"]["Status"]:
-            return Response(400, json={"message": "wrong type"})
-        return Response(200, json={})
 
+async def test_a_bad_status_option_fails_once_with_notions_message(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         _ok_db_probe(mock)
-        mock.patch(f"/v1/pages/{_PAGE_ID}").mock(side_effect=_handler)
-        await src.set_remote_status(external_id=_PAGE_ID, external_url=None, status="Done")
-    assert len(calls) == 2
-    assert "status" in calls[0]["properties"]["Status"]
-    assert "select" in calls[1]["properties"]["Status"]
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(
+            return_value=Response(
+                400, json={"code": "validation_error", "message": "Invalid status option."}
+            )
+        )
+        with pytest.raises(AdapterError, match="Invalid status option"):
+            await src.set_remote_status(external_id=_PAGE_ID, external_url=None, status="Dnoe")
+    assert route.call_count == 1
 
 
 @pytest.mark.asyncio
@@ -220,3 +234,58 @@ async def test_comment_500_raises(cache: UnifiedCache) -> None:
         mock.post("/v1/comments").mock(return_value=Response(500))
         with pytest.raises(AdapterError):
             await src.add_comment(external_id=_PAGE_ID, external_url=None, body="hi")
+
+
+async def test_a_long_comment_is_split_into_notions_2000_character_pieces(
+    cache: UnifiedCache,
+) -> None:
+    src = _make_source(cache)
+    text = "a" * 2000 + "b" * 2000 + "c"
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        _ok_db_probe(mock)
+        route = mock.post("/v1/comments").mock(
+            return_value=Response(
+                200,
+                json={
+                    "created_by": {"id": "u1"},
+                    "rich_text": [{"plain_text": text}],
+                    "created_time": "2026-03-01T10:00:00Z",
+                },
+            )
+        )
+        posted = await src.add_comment(external_id=_PAGE_ID, external_url=None, body=text)
+    assert posted == Comment(author="u1", body=text, created_at="2026-03-01T10:00:00Z")
+    pieces = [
+        r["text"]["content"] for r in json.loads(route.calls.last.request.content)["rich_text"]
+    ]
+    assert pieces == ["a" * 2000, "b" * 2000, "c"]
+
+
+def _notion_comments(first: int, count: int) -> list[dict[str, object]]:
+    return [
+        {
+            "created_by": {"name": "Ana"},
+            "rich_text": [{"plain_text": f"c{n}"}],
+            "created_time": "2026-01-01T00:00:00Z",
+        }
+        for n in range(first, first + count)
+    ]
+
+
+async def test_list_comments_pages_the_thread_and_keeps_the_newest(cache: UnifiedCache) -> None:
+    pages = [
+        Response(
+            200, json={"results": _notion_comments(0, 100), "has_more": True, "next_cursor": "k2"}
+        ),
+        Response(
+            200, json={"results": _notion_comments(100, 20), "has_more": False, "next_cursor": None}
+        ),
+    ]
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        _ok_db_probe(mock)
+        route = mock.get("/v1/comments").mock(side_effect=pages)
+        found = await _make_source(cache).list_comments(
+            external_id=_PAGE_ID, external_url=None, limit=30
+        )
+    assert [c.body for c in found] == [f"c{n}" for n in range(90, 120)]
+    assert route.calls[1].request.url.params["start_cursor"] == "k2"

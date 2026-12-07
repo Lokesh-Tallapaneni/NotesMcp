@@ -45,7 +45,7 @@
     return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority, repeat: repeat, timeWord: timeWord };
   };
   NM.dateFor = function (word, timeWord) {
-    function ask(text) { return NM.server.dates.parse(text).then(function (r) { return r.ok ? r : null; }); }
+    function ask(text) { return NM.server.dates.parse(text).catch(function (e) { if (e.status === 422) return null; throw e; }); }
     if (!timeWord) return ask(word);
     // A time with no day means today, or tomorrow when that time has already passed.
     return ask((word || "today") + " " + timeWord).then(function (r) {
@@ -108,7 +108,7 @@
     function fillProjects() {
       var pick = form.elements.project;
       if (!pick) return;
-      projectsLoaded = projectsLoaded || NM.server.projects.list({ limit: 500 }).then(function (r) { return r.projects; });
+      projectsLoaded = projectsLoaded || NM.server.projects.all({}).then(function (r) { return r.items; });
       projectsLoaded.then(function (list) {
         pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
       }).catch(function () { projectsLoaded = null; });

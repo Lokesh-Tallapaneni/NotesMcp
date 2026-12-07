@@ -12,11 +12,16 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from notesmcp.aggregator.provider import RemoteHit, RemoteSearchableSource, SourceProvider
 from notesmcp.aggregator.sync import below_ratelimit_floor
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.clock import Clock, utc_now
+from notesmcp.providers.contract import (
+    RemoteHit,
+    RemoteSearchableSource,
+    SourceProvider,
+    searchable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +66,9 @@ async def remote_search(
     for name, source in sources.items():
         if wanted is not None and name not in wanted:
             continue
-        if not isinstance(source, RemoteSearchableSource):
+        if not searchable(source, name):
             continue
-        status = await source.sync_status()
+        status = sources[name].sync_state()
         floor = settings.ratelimit_floor(name)
         if below_ratelimit_floor(status, floor, now=clock()):
             result.sources[name] = "skipped_ratelimit"
@@ -71,8 +76,11 @@ async def remote_search(
         jobs.append(_search_one(name, source, text, limit, timeout_secs))
     for name, state, hits in await asyncio.gather(*jobs):
         result.sources[name] = state
+        known = await cache.get_items_by_external_ids(
+            source=name, external_ids=[hit.external_id for hit in hits]
+        )
         for hit in hits:
-            existing = await cache.get_item_by_external(source=name, external_id=hit.external_id)
+            existing = known.get(hit.external_id)
             if existing is None or existing.get("is_placeholder"):
                 result.hits.append(hit)
     return result

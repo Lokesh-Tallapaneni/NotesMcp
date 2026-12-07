@@ -1,13 +1,14 @@
 {
-  "detail": [
-    {
-      "loc": [
-        "body",
-        "name"
-      ],
-      "msg": "Missing required parameter: name",
-      "type": "value_error.missing"
-    }
-  ],
-  "status_code": 422
+  "code": "validation",
+  "message": "name: Missing required parameter: name",
+  "details": {
+    "field": "name",
+    "reason": "Missing required parameter: name",
+    "errors": [
+      {
+        "field": "name",
+        "reason": "Missing required parameter: name"
+      }
+    ]
+  }
 }

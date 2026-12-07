@@ -28,17 +28,25 @@
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
+  // Both lists page past their first 100 rows; a reload re-reads as many as were shown.
+  var reviewPager = NM.pager(function (cursor) {
+    return NM.server.inbox.changes(cursor).then(function (d) {
+      names = cursor ? Object.assign(names, d.names || {}) : d.names || {};
+      return { items: d.items, next: d.next_cursor, total: d.total };
+    });
+  });
   function fetchReview() {
-    return NM.server.inbox.changes();
+    return reviewPager.load().then(function (p) { return { changes: p.items, total: p.total }; });
   }
   function paintReview(r) {
-    names = r.names || {};
     var rows = NM.groupRuns(r.changes).map(function (run) {
       if (run.changes.length < 2) return changeRow(run.changes[0]);
       var ids = run.changes.map(function (c) { return c.id; }).join(","), n = run.changes.length;
       return '<div class="group-head s-5718c38" data-key="run:' + run.changes[0].id + '"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
     });
-    $("sub").textContent = rows.length ? rows.length + (rows.length === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
+    var waiting = r.total != null ? r.total : r.changes.length;
+    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
+    $("list-foot").innerHTML = reviewPager.footer();
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });
     var all = $("mark-all-read");
@@ -83,13 +91,14 @@
       if (control) control.click();
     });
   }
+  var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
-    var query = "is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100&compact=true";
-    return NM.server.queries.findItems(query);
+    return inboxPager.load().then(function (p) { return { items: p.items, total: p.total }; });
   }
   function paintInbox(r) {
-    var items = r.items, more = r.truncated;
-    $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
+    var items = r.items, n = r.total != null ? r.total : items.length;
+    $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
+    $("list-foot").innerHTML = inboxPager.footer();
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }
   if (kind === "inbox") {
@@ -141,7 +150,7 @@
       NM.pickSnooze(anchor).then(function (c) {
         if (!c) return;
         NM.server.items.edit(sid, { due: c.until.toISOString() }).then(function () {
-          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { clear_due: true }).then(function () { loadInbox(); NM.refreshNav(); }); });
+          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { due: null }).then(function () { loadInbox(); NM.refreshNav(); }); });
           loadInbox(); NM.refreshNav();
         }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
       });
@@ -189,6 +198,10 @@
     failed: fail,
   });
   var load = refresh.load;
+  NM.wireLoadMore(review ? reviewPager : inboxPager, function () {
+    if (review) paintReview({ changes: reviewPager.items, total: reviewPager.total });
+    else paintInbox({ items: inboxPager.items, total: inboxPager.total });
+  }, fail);
   // Actions on a row reload the page through the wrapper, so an older answer can never draw over a newer one.
   function loadReview() { return load(); }
   function loadInbox() { return load(); }

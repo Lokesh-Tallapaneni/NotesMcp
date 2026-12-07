@@ -18,13 +18,17 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 
 - `notesmcp` - the stdio MCP server (what your MCP client spawns).
 - `notesmcp --web` - the web app (dashboard, REST API, `/mcp` over HTTP) at http://127.0.0.1:8765.
-- `notesmcp --doctor` - prints the redacted config, migrates the DB the server uses, and proves it can take a write (a probe that is rolled back). Safe on a fresh folder and on a live installation.
+- `notesmcp --doctor` - prints the redacted config, migrates the DB the server uses, proves it can take a write (a probe that is rolled back) and checks each configured source with its provider. Safe on a fresh folder and on a live installation.
 - `notesmcp --reset-password` - clears the sign-in password so the master key signs in again.
 - `notesmcp --mint-key LABEL [--kind person|agent]` - makes an API key without opening the app.
 
 ## Configuration
 
-Settings load (later wins): defaults → `~/.config/notesmcp/config.toml` (or `%APPDATA%\notesmcp\config.toml`) → `.env` in CWD → `NOTESMCP_*` env vars.
+Settings load (later wins): defaults → `config.toml` in the config directory → `.env` in the current working directory → `NOTESMCP_*` env vars.
+
+- The config directory is `NOTESMCP_CONFIG_DIR` when set, otherwise `~/.config/notesmcp` on Linux, `~/Library/Application Support/notesmcp` on macOS and `%LOCALAPPDATA%\notesmcp` on Windows (`master.key` lives there too). Keys in `config.toml` are the setting names in lower case without the prefix, for example `web_port = 9000` or `timezone = "Asia/Kolkata"`. A missing file is fine; a file that is not valid TOML, an unknown key or a value of the wrong type stops startup with an error naming the file. Source credentials work the same way (`todoist_token = "..."` for `NOTESMCP_TODOIST_TOKEN`), and the environment, `.env` and `config.toml` all win over a value saved on the Settings page.
+- `.env` is read from the directory the process starts in. An MCP client that spawns `notesmcp` chooses that directory, so a stdio server reads whatever `.env` sits in the client's directory, or none. Put settings for stdio sessions in `config.toml` or in the client's `env` block. At startup the log names the `config.toml` and `.env` files it read (paths only).
+- `NOTESMCP_CONFIG_DIR`, `NOTESMCP_MASTER_KEY`, `NOTESMCP_TRUSTED_PROXIES` and `NOTESMCP_DISABLE_GATING` are read from the environment only.
 
 Common values:
 
@@ -63,7 +67,7 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fil
 
 `GET /api/v1/events` is a Server-Sent Events stream of changes (a delivery that lands, a sync that finishes) for clients that want push; it needs a key, or a browser signed in to Settings. Every dashboard page opens an EventSource on it (one per tab) and each change recorded by an agent, a person or another tab becomes a "N new changes · Show" notice on list pages; pages also refresh on focus and on a timer as a fallback. Each provider posts to its own webhook endpoint:
 
-- **GitHub** (reference implementation): in your repo's **Settings → Webhooks**, add `https://<your-dashboard>/webhooks/github`, content-type `application/json`, secret = the value you save under "Webhook secret" on `/settings/github` (or `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Select the `Issues` and `Pull requests` events. Deliveries are HMAC-SHA256 verified. Without a secret the endpoint refuses every delivery with `503 webhook_secret_required`, so a webhook only works once the secret is set. A delivery id is remembered for 7 days, so a replay is ignored even after a restart.
+- **GitHub** (reference implementation): in your repo's **Settings → Webhooks**, add `https://<your-dashboard>/webhooks/github`, content-type `application/json`, secret = the value you save under "Webhook secret" on `/settings/github` (or `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Select the `Issues` and `Pull requests` events. Deliveries are HMAC-SHA256 verified. Without a secret the endpoint refuses every delivery with `503 webhook_secret_required`, so a webhook only works once the secret is set. A delivery id and the delivery's body hash are remembered for 7 days, so a replay is ignored even after a restart, including a captured body sent again under a new delivery id.
 - **Notion / Azure DevOps / Todoist**: stubs in place; not wired yet. See `GitHubSource.handle_webhook` for the pattern.
 
 SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for `/api/v1/events`, as in `deploy/nginx.conf.example`). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
@@ -179,226 +183,127 @@ Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
 (the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
 other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
-key. `GET /api/v1/agents/whoami` (MCP `agent_whoami`) tells a key its own `scope` and `kind`.
+key. `GET /api/v1/agents/whoami` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
 
 Every item change records the key label and request id: the item page says "Edited by claude-laptop",
 the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
 connected keys with their last activity.
 
-## GitHub Issues backend
+## Remote sources
 
-Use a GitHub repository's Issues as the storage. Each item is a GitHub issue, each project a milestone, and tags map to labels. A local SQLite cache mirrors the repo for fast reads and full-text search; writes go to GitHub first, then the cache. Pull updates with the `github_sync` MCP tool.
+Every source is read into the one SQLite database the server uses (the unified cache), next to your local items, and searched there. Enable sources with `NOTESMCP_SOURCES` (a comma list) or in Settings > Sources; the older `NOTESMCP_STORAGE_BACKEND=<name>` still works and enables only that source. Credentials can come from the environment (below) or be saved in Settings, where they are encrypted with the master key. Sync runs in the background and on demand: `POST /api/v1/sources/sync` (MCP `sync`, `source` omitted or `all` for every source) and `GET /api/v1/sources?detail=status` (MCP `sources`) for counts, last sync, errors and rate-limit state.
+
+A synced item belongs to its provider: its title and project come from the provider on every sync (a resync replaces the provider's tags and keeps tags you added here), and it cannot be archived or snoozed here. The fields listed per source can be changed from NotesMCP and are written to the provider first; anything else is read-only. By default an agent key's edit to a synced item is held for your review (the `hold_synced_edits` rule above).
+
+### GitHub Issues
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=github
+NOTESMCP_SOURCES=local,github
 NOTESMCP_GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
-NOTESMCP_GITHUB_OWNER=your-username-or-org
-NOTESMCP_GITHUB_REPO=your-repo
-# Multi-repo aggregation (when github is enabled via the multi-source
-# aggregator): comma-separated list of `owner` or `owner/repo` values.
-# Each `owner` expands via /users/{owner}/repos; each `owner/repo` is
-# used directly.
-# NOTESMCP_GITHUB_OWNERS=owner1,owner2/repo
+NOTESMCP_GITHUB_LOGIN=your-username
+# Comma list of `owner` (every repo it has) or `owner/repo`:
+NOTESMCP_GITHUB_OWNERS=owner1,owner2/repo
 # Optional:
-# NOTESMCP_GITHUB_CACHE_PATH=/full/path/to/github_cache.db
+# NOTESMCP_GITHUB_WEBHOOK_SECRET=...
 # NOTESMCP_GITHUB_REQUEST_TIMEOUT=30.0
 ```
 
-### Token
+Create a fine-grained personal access token at https://github.com/settings/personal-access-tokens with **Issues: Read and write** and (optionally) **Metadata: Read** for the repositories you list. Classic PATs with the `repo` scope also work but grant more access than needed.
 
-Create a fine-grained personal access token at
-https://github.com/settings/personal-access-tokens with **Issues: Read and write** and (optionally) **Metadata: Read** for the target repository. Classic PATs with the `repo` scope also work but grant more access than this backend needs.
+- Issues become tasks (pull requests are skipped); each repository is a project, and a milestone is kept in the item's details. Labels become tags.
+- Writable from NotesMCP: done and reopened (status sets the close reason), body, assignee, labels and comments. GitHub has no due date.
+- Issues are not created, retitled or moved from here. A later sync asks only for issues changed since the last one.
 
-### What works
-
-- Items map to issues (open/closed = task done/undone).
-- Tags map to labels (created on demand via `get_or_create_tag`).
-- Projects map to milestones (flat — milestone hierarchy isn't a GitHub concept; `parent_id` is stored only in the local cache).
-- Dependencies, snooze, due dates, and archive are stored **only in the local cache** — GitHub has no first-class concept for them.
-- Full-text search runs against the local cache (SQLite FTS5). Run `github_sync` to refresh after editing issues on GitHub.
-
-### Sync model
-
-- First sync: `github_sync` pulls all labels, milestones, and issues.
-- Subsequent syncs use `since=last_sync_at` so only changed issues are fetched.
-- Pull requests are skipped (the issues endpoint returns both).
-
-### Caveats
-
-- Cache local-only fields (`due_at`, `snoozed_until`, `archived`, `parent_id`, dependencies) are wiped if you delete the cache file.
-- Rate limit: each sync touches ~3 endpoints + 1 request per pagination page. The adapter refuses to call when the rate limit hits zero; use `github_sync_status` to inspect the remaining count and reset time.
-- Issues touched concurrently from inside and outside Claude can diverge until the next `github_sync`.
-
-## Todoist backend
-
-Use your Todoist account as the storage. Each item is a Todoist task, each project a Todoist project, and tags map to Todoist labels. A local SQLite cache mirrors your account for fast reads and full-text search; writes go to Todoist's Sync API first (one command per write), then the cache. Pull updates with the `todoist_sync` MCP tool.
+### Todoist
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=todoist
+NOTESMCP_SOURCES=local,todoist
 NOTESMCP_TODOIST_TOKEN=your_personal_api_token
+NOTESMCP_TODOIST_USER_ID=your_user_id
 # Optional:
-# NOTESMCP_TODOIST_CACHE_PATH=/full/path/to/todoist_cache.db
 # NOTESMCP_TODOIST_REQUEST_TIMEOUT=30.0
 ```
 
-### Token
+Get your Personal API token from Todoist Settings > Integrations > Developer > API token. It grants full access to your account: keep it secret.
 
-Get your Personal API token from Todoist Settings → Integrations → Developer → API token. The token grants full access to your account (it is the credential — keep it secret, don't paste it in chat).
+- Tasks become tasks, projects become projects (flat for now: sub-projects are not nested) and labels become tags; a subtask sits under its parent. Priority and the section id are kept in the item's details (no synthetic tags).
+- Writable from NotesMCP: done and reopened, due date, assignee, labels and comments (not the body or a status).
+- Syncs are incremental through Todoist's own sync token; a task deleted in Todoist is removed here.
 
-### What works
-
-- Items map to Todoist tasks (`content` → title, `description` → body, `checked` → done).
-- Tags map to Todoist labels (created on demand via `get_or_create_tag`).
-- Projects use native parent_id hierarchy — sub-projects survive round-trip.
-- Priorities 2/3/4 surface as synthetic tags `p3` / `p2` / `p1` (Todoist priority 4 = urgent → our `p1`). Priority 1 (default) gets no tag.
-- Sections surface as synthetic tags `section:<name>`.
-- Subtasks collapse to local dependencies (parent blocks child, `source='subtask'`).
-- User-added dependencies, snooze, archived flag are stored **only in the local cache**.
-- Full-text search runs against the local cache (SQLite FTS5). Run `todoist_sync` to refresh after editing in Todoist directly.
-
-### Sync model
-
-- First sync: `todoist_sync` pulls all projects, labels, sections, and tasks.
-- Subsequent syncs use Todoist's native `sync_token` for incremental fetch (only changed entities).
-- Pull requests, archived projects: handled per Todoist's response.
-
-### Caveats
-
-- Comments (task notes) are not synced.
-- Priority/section changes do not round-trip to Todoist — synthetic tags are derived during sync, not pushed back. Toggling `p1` locally won't change the task's priority in Todoist.
-- Recurring tasks: we store only the next occurrence. When you complete a recurring task in Todoist, it auto-advances on the server; our next `sync()` picks up the new date.
-- Subtask hierarchy collapses to a chain of dependencies; deeply nested trees become linear blockers.
-- Local-only fields (`snoozed_until`, `archived`, user-added deps) are lost if the cache file is deleted.
-- Rate limit: ~450 partial-sync requests per 15 minutes per user; the adapter refuses calls when the limit hits zero (check `todoist_sync_status`).
-
-## Azure DevOps backend
-
-Use an Azure DevOps project's Boards work items as the storage. Each item is a work item, each project an area path, and tags map to work-item tags. A local SQLite cache mirrors the project for fast reads and full-text search; writes go to the REST API first, then the cache. Pull updates with the `azure_sync` MCP tool.
+### Azure DevOps Boards
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=azure
+NOTESMCP_SOURCES=local,azure
 NOTESMCP_AZURE_ORG=your-organization
 NOTESMCP_AZURE_PROJECT=your-project
 NOTESMCP_AZURE_TOKEN=your_personal_access_token
+NOTESMCP_AZURE_UPN=you@example.com
 # Optional:
-# NOTESMCP_AZURE_CACHE_PATH=/full/path/to/azure_cache.db
 # NOTESMCP_AZURE_REQUEST_TIMEOUT=30.0
 ```
 
-### Token
+Create a Personal Access Token at `https://dev.azure.com/{org}/_usersSettings/tokens` with **Work Items: Read & Write** scope. It is sent as HTTP Basic auth: keep it secret.
 
-Create a Personal Access Token at `https://dev.azure.com/{org}/_usersSettings/tokens` with **Work Items: Read & Write** scope. The token is used as HTTP Basic auth — keep it secret.
+- Work items become tasks in one project per org/project; the area path is kept in the item's details. Tags become tags.
+- Done follows the states of the project's process (the Completed category). Marking a task done needs such a state and fails with a clear error otherwise.
+- Writable from NotesMCP: done, due date, assignee, status, tags and comments. Work items and area paths are not created from here.
 
-### What works
-
-- Items map to work items (`System.Title` → title, `System.Description` → body, state → done).
-- Tags map to work-item tags (semicolon-separated `System.Tags`).
-- Projects map to area paths — hierarchical, so sub-projects round-trip.
-- New items are always created as the `Task` work-item type.
-- Full-text search runs against the local cache (SQLite FTS5). Run `azure_sync` to refresh.
-
-### Sync model
-
-- First sync: `azure_sync` pulls all area paths and work items.
-- Subsequent syncs use a WIQL query filtered on `System.ChangedDate` so only changed work items are fetched.
-- Done/undone maps to the project's work-item-type state categories (Completed → done).
-
-### Caveats
-
-- Dependencies, due dates, snooze, and the archived flag are stored **only in the local cache** — Azure DevOps has no portable equivalent. Lost if the cache file is deleted.
-- Work-item type is always `Task` on create; Bug / User Story / etc. are not surfaced.
-- State mapping uses category heuristics; an unusual custom process may need adjustment.
-- No native search — search is local FTS over the cache.
-
-## Notion backend
-
-Use a Notion database as the storage. Each item is a page in that database; fields map to database properties (`Body`, `Done`, `Tags`, `Project`, `Due`, plus the database's title property). A local SQLite cache mirrors the database for fast reads and full-text search; writes go to the Notion API first, then the cache. Pull updates with the `notion_sync` MCP tool.
+### Notion
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=notion
+NOTESMCP_SOURCES=local,notion
 NOTESMCP_NOTION_TOKEN=your_integration_token
 NOTESMCP_NOTION_DATABASE_ID=your_database_id
+NOTESMCP_NOTION_USER_ID=your_notion_user_id
 # Optional:
-# NOTESMCP_NOTION_CACHE_PATH=/full/path/to/notion_cache.db
 # NOTESMCP_NOTION_REQUEST_TIMEOUT=30.0
 ```
 
-### Setup
-
 1. Create an internal integration at `https://www.notion.so/my-integrations` and copy its token.
-2. Create (or pick) a database, open it as a full page, and **share it with the integration** (`•••` menu → Connections).
+2. Create (or pick) a database, open it as a full page, and **share it with the integration** (`•••` menu > Connections).
 3. Copy the database ID from its URL (the 32-character hex string).
 
-On first connect the adapter inspects the database schema and adds any missing `Body` / `Done` / `Tags` / `Project` / `Due` properties automatically.
+- Pages of that database become items in one project for the database; the `Tags` multi-select becomes tags and the title property the title.
+- Writable from NotesMCP: done and reopened, body, due date, assignee, status, tags and comments. Pages are not created from here.
+- A later sync resumes from the newest edit it already stored.
 
-### What works
+### Blob files (Dropbox / S3 / Google Drive)
 
-- Items map to pages (title property → title, `Body` rich-text → body, `Done` checkbox → done).
-- Tags map to the `Tags` multi-select; projects to the `Project` select (flat).
-- `Due` date round-trips. Archiving an item archives the Notion page.
-- Full-text search runs against the local cache (SQLite FTS5). Run `notion_sync` to refresh.
-
-### Sync model
-
-- First sync: `notion_sync` pulls every page in the database (cursor-paginated).
-- Subsequent syncs filter on `last_edited_time` so only changed pages are fetched.
-
-### Caveats
-
-- `Item.body` maps to a `Body` rich-text property, not page block content — rich page bodies edited in Notion are not synced.
-- Projects are a flat `Project` select; hierarchy is not represented.
-- Renaming a project or tag locally does not retroactively rename the option on already-written Notion pages until those pages are next updated.
-- Dependencies and snooze are stored only in the local cache — lost if the cache file is deleted.
-- The integration must be explicitly shared with the target database.
-
-## Blob backends (Dropbox / S3 / Google Drive)
-
-Store the entire dataset as a single JSON file in a cloud blob store. The whole document (items, projects, tags, dependencies) is serialized to one blob; a local SQLite cache holds a working copy for fast reads and full-text search. Every write re-uploads the blob; `blob_sync` re-downloads it.
-
-Because the JSON format is fully under our control, **every feature works** — project hierarchy, dependencies, due dates, snooze, archived — unlike the SaaS backends which have model mismatches.
-
-### Dropbox
+A JSON file in a cloud store (`{"version": 1, "items": [...]}`) read as a source. NotesMCP only reads it: items written here are local items, and the file is never uploaded.
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=dropbox
+NOTESMCP_SOURCES=local,dropbox
 NOTESMCP_DROPBOX_APP_KEY=your_app_key
 NOTESMCP_DROPBOX_APP_SECRET=your_app_secret
 NOTESMCP_DROPBOX_REFRESH_TOKEN=your_refresh_token
 # Optional:
 # NOTESMCP_DROPBOX_PATH=/notesmcp.json
 ```
-Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.write` + `files.content.read`) and get a refresh token through the offline OAuth flow (`token_access_type=offline`). NotesMCP trades the refresh token for short-lived access tokens itself and renews them before they expire.
-
-### Amazon S3
+Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.read`) and get a refresh token through the offline OAuth flow (`token_access_type=offline`). NotesMCP trades the refresh token for short-lived access tokens itself and renews them before they expire.
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=s3
+NOTESMCP_SOURCES=local,s3
 NOTESMCP_S3_BUCKET=your-bucket
 NOTESMCP_S3_REGION=us-east-1
 NOTESMCP_S3_ACCESS_KEY_ID=AKIA...
 NOTESMCP_S3_SECRET_ACCESS_KEY=your_secret
 # Optional:
 # NOTESMCP_S3_KEY=notesmcp.json
+# NOTESMCP_S3_SESSION_TOKEN=...   # only for temporary credentials (STS, SSO, assumed role)
 ```
-Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` and `s3:PutObject` on the object.
-
-### Google Drive
+Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` on the object, and `s3:ListBucket` on the bucket if the file may not exist yet: without it S3 answers a missing file with "access denied". A bucket name with dots is addressed by path so its TLS certificate matches.
 
 ```bash
-NOTESMCP_STORAGE_BACKEND=gdrive
+NOTESMCP_SOURCES=local,gdrive
 NOTESMCP_GDRIVE_CLIENT_ID=your_oauth_client_id
 NOTESMCP_GDRIVE_CLIENT_SECRET=your_oauth_client_secret
 NOTESMCP_GDRIVE_REFRESH_TOKEN=your_refresh_token
 NOTESMCP_GDRIVE_FILE_ID=the_drive_file_id
 ```
-Create an empty file in Google Drive to hold the document and copy its ID from the URL. The refresh token (offline access) needs `drive.file` scope for that file; NotesMCP exchanges it for access tokens and renews them.
+Copy the file's ID from its URL. The refresh token (offline access) needs the `drive.file` scope for that file; NotesMCP exchanges it for access tokens and renews them.
 
-### Caveats
-
-- **Last-writer-wins:** two devices writing concurrently — the later upload overwrites the earlier. The blob is replaced wholesale on every write.
-- The entire dataset is re-uploaded on every write — fine for personal scale (hundreds of items), not for tens of thousands.
-- Google Drive: you must pre-create the file and supply its ID.
-- No server-side search — everything runs against the local cache.
+- Only the file's items are read today; its projects, tags and dependencies are not (a known gap).
+- The whole file is downloaded on every sync, so keep it small (personal scale, hundreds of items).
 
 ## Sync limits
 
@@ -419,10 +324,10 @@ Structured records (record types a project defines, such as Company, Job and Con
 fields, references between records and a unique key) add four tools to the `full` set:
 `record_types` (what types exist, then one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
-`link_record` (link a record to a note or task). A rule break is a `validation` error whose
+`link_record` (link a record to a note or task). A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
-`NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger one comes back
-empty with `error.code` `too_large` and a hint naming the filter or limit to add. Types are
+`NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
+with the 422 `page_too_large`, whose message names the filter or limit to add. Types are
 defined and edited over HTTP (`POST /api/v1/record-types/manage`). Design: `claudedocs/record-schemas-design.md`.
 
 Records also have pages: **Records** in the sidebar (`/records`) lists every project's types; a type opens as a table with search and a New record form; a record shows its fields, what points at it and the notes linked to it; the schema editor (`/records/<project>/<type>/schema`) changes fields, shows the version history and lists the records that break the type. A type in report mode saves a record that breaks a rule and lists it as needing a fix; enforce mode refuses it, and switching to enforce is refused while any record breaks the type. A rejected write is kept with its input in a failure log, so it can be fixed and sent again; the same mistake by the same caller is one entry with a count, and entries age out after `NOTESMCP_RECORDS_FAILURE_RETENTION_DAYS` (default 30) days. Records whose text fields match also turn up as a Records group on the search page (`/api/v1/record-search?q=`, HTTP only, so the MCP `find_items` text search is unchanged); an agent searches one type with the `q` argument of `find_records`.
@@ -433,16 +338,24 @@ Every error has one shape, `{"code", "message", "details"}`:
 |---|---|---|
 | `not_found` | 404 | no such item, project or message |
 | `validation` | 422 | bad input, including an unknown or missing argument; `details` names the field |
-| `conflict` | 409 | the item changed since you read it (`expected_updated_at`; `details.current_updated_at` is the value to re-read against) or a uniqueness rule |
+| `record_invalid` | 422 | a record or record type broke its rules; `details.errors` lists every problem as `{path, rule, expected, received, options}` |
+| `page_too_large` | 422 | a `find_records` page is over the response cap; `details.total` and `details.cap`, and the message names the filter or limit to add |
+| `stale_write` | 409 | the item, project or record changed since you read it (`expected_updated_at`); `details.current_updated_at` is the value to re-read against, then retry |
+| `precondition_failed` | 412 | a write sent `If-Match` with an ETag the resource no longer has (items, projects, records, the access-control settings); `details.current_updated_at` is the new value. Reads and writes of those answer with `ETag` |
+| `route_not_found` | 404 | no such route (an older server, or a misspelt path) |
+| `method_not_allowed` | 405 | the route exists but not with that HTTP method |
+| `bad_request` | 400 | the body is not valid JSON |
+| `too_large` | 413 | the request body is over the server's 8 MiB limit |
+| `conflict` | 409 | a uniqueness rule (for example a duplicate name) or a revert the item has moved past: pick another value or act by hand rather than retrying |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
-| `read_only` | 400 | the item lives in a source that does not allow this write |
-| `source_not_configured` | 400 | the source has no credentials |
-| `not_aggregator` | 400 | the feature needs the multi-source server |
+| `read_only` | 409 | the item lives in a source that does not allow this write |
+| `source_not_configured` | 409 | the source is not enabled on this server, or is enabled without saved credentials |
 | `unknown_source` | 404 | no source with that name |
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
+| `confirm_required` | 409 | the change is allowed but has consequences (a record type edit that breaks records; `details.affected` is how many); repeat it with `confirm` to apply it |
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |
@@ -450,7 +363,29 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
 | `invalid_api_key` | 401 | unknown, revoked or expired key |
+| `session_required` | 401 | a `/api/v1/settings` call with neither a Settings session nor an admin key |
+| `csrf_failed` | 403 | a Settings write from the signed-in page without its CSRF token |
+| `forbidden` | 403 | the caller's address or origin is not on the allowed list; the message names the reason |
 | `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
+| `config_error` | 503 | a setting is missing or invalid, or a provider refused the configured credentials or names |
+| `credentials_locked` | 503 | there is no master key, so saved source credentials cannot be read or written |
+| `credentials_unreadable` | 503 | a saved credential cannot be decrypted with the current master key |
+| `credential_validation` | 422 | a source credential is missing or malformed; `details.field` and `details.source` name it |
+| `ratelimit_floor` | 503 | a manual sync was skipped because the provider's remaining rate limit is at the floor; `details.remaining` and `details.floor` |
+| `too_many_subscribers` | 503 | the live-event stream already has its maximum number of connections; `details.max`, and a `Retry-After` header on the HTTP stream |
+
+The webhook receiver and the attachment proxy (`/sources/{name}/attachment/{id}`) answer with
+these codes, in the same shape:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `webhook_rejected` | 400 | the source refused the delivery (for example a bad signature) |
+| `webhook_too_large` | 413 | the body is over the limit; `details.limit` is the size in bytes |
+| `source_unconfigured` | 503 | the webhook names a source that is enabled but has no saved credentials (an attachment of such a source is the 409 `source_not_configured` above) |
+| `webhook_secret_required` | 503 | the source declares a webhook secret and none is set; `details.source` |
+| `invalid_attachment_id` | 400 | the attachment id is not one the source accepts (Azure: a UUID) |
+| `attachments_unsupported` | 501 | the source is enabled but does not serve attachment downloads |
+| `attachment_fetch_failed` | 502 | the source refused or failed the attachment download |
 
 ## Working with item IDs
 
@@ -458,13 +393,13 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 ## Data store
 
-A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
+A single SQLite file at `NOTESMCP_SQLITE_PATH`. This is a fixed decision: the server stores every item in this file, and every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. `NOTESMCP_STORAGE_BACKEND=postgres` is refused at startup; the Postgres adapter only serves `--doctor`'s legacy schema check. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
 
-`notesmcp --doctor` prints the resolved config (with secret-named fields redacted), runs migrations on the database the server itself uses, and tries an item write that it always rolls back, so a damaged schema is reported instead of failing later. It is the first thing to run when something looks off, and it is safe to run before the first start and while the server is running. If it reports that the database cannot take a write and the database holds no data, delete the file (and its `-wal` and `-shm` files) and run it again; otherwise restore a backup.
+`notesmcp --doctor` prints the resolved config (with secret-named fields redacted), runs migrations on the database the server itself uses, and tries an item write that it always rolls back, so a damaged schema is reported instead of failing later. It then checks every source that has credentials with a live call to its provider (sources without credentials print "not configured"), and exits with status 1 if the database or any of those sources fails, so run it where the providers are reachable. It is the first thing to run when something looks off, and it is safe to run before the first start and while the server is running. If it reports that the database cannot take a write and the database holds no data, delete the file (and its `-wal` and `-shm` files) and run it again; otherwise restore a backup.
 
 ## Architecture
 
-Ports-and-adapters. The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Delivery layers — MCP server and FastAPI web — both consume the same `ItemService` constructed by `bootstrap.py`. Storage is pluggable via the `StorageAdapter` Protocol; SQLite is the only v1 implementation. Future backends (Notion, Supabase, etc.) drop into the same Protocol and must pass the conformance suite in `tests/adapters/_conformance.py`.
+The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Both delivery surfaces (MCP and the web app) are the same routes over one `AggregatorService`, built by `bootstrap.build_service`. It keeps every enabled source's items in one SQLite file (the unified cache); each system (local, GitHub, Notion, Azure DevOps, Todoist, Dropbox, S3, Google Drive) is a `SourceProvider` in `sources/` over its HTTP client in `adapters/`. A new source must pass the conformance suite in `tests/sources/_conformance.py`.
 
 ## Deploy (single-host Linux, personal use)
 
@@ -502,6 +437,10 @@ sqlite3 "$NOTESMCP_SQLITE_PATH" ".backup /var/backups/notesmcp-$(date +%F).db"
 
 Restore is `cp /var/backups/notesmcp-YYYY-MM-DD.db "$NOTESMCP_SQLITE_PATH"` with the service stopped.
 
+The database copy (this command or `notesmcp --backup FILE`) does not hold attached files: copy the attachments folder (`NOTESMCP_ATTACHMENTS_PATH`, by default `attachments` beside the database) as well, and keep `master.key` separately.
+
+**JSON export** (`GET /api/v1/export`, Settings > Data): one streamed JSON file read at a single point in time, with `export_version` (currently 2; new versions only add keys). It holds items (archived too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, attachment metadata, agent rules, record types with their version history, records and record-to-item links. Attached files are not in it: each `attachments` entry names its file (`stored_name`, in the attachments folder) so the files can be copied separately. Change history, credentials, API keys, settings and agent messages are left out. There is no import yet; restore from a database backup.
+
 **Master-key rotation** — the encrypted credentials in the DB are pinned to the master key. Rotate via `/settings/security/master-key` from the UI; the transaction re-encrypts every stored credential atomically and swaps the on-disk key file. Old session cookies are invalidated automatically.
 
 **Signing out** of Settings revokes every browser session (sessions share an epoch stored in the database; the cookie is a signature, so revoking one means revoking all). Settings > Access > **Sign out everywhere** does the same on purpose, for example after losing a device; API keys are unaffected.
@@ -521,13 +460,13 @@ guarantees they carry:
 
 - SSE subscriber registry (dashboard push, `MAX_SSE_SUBSCRIBERS` cap) —
   events fan out only to subscribers on the same worker.
-- Agent `WakeRegistry` — `agent_recv(wait_secs>0)` on one worker misses
-  `agent_send` calls that hit another worker.
+- Agent `WakeRegistry` — `receive_messages(wait_secs>0)` on one worker misses
+  `send_message` calls that hit another worker.
 - Rate-limit counters (`RateLimitMiddleware` in-memory backend) — a
   600 req/min ceiling becomes N × 600 across N workers.
 - Login backoff (`_LOGIN_FAILURES`) — brute-force protection resets per
   worker.
-- Verified-API-key cache (`_VERIFY_CACHE`) — each worker builds its own
+- Verified-API-key cache (`_VerifyCache` in `security/api_keys.py`) — each worker builds its own
   cache; revoke() only clears the caller's worker.
 - Console-render summary cache (`SummaryCache`) — every worker caches
   independently.
@@ -560,7 +499,8 @@ Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-sec
 > Postgres-backed cache is a scale-path option (see `claudedocs/scale-path-decision.md`),
 > not something to configure today. The notes below describe the legacy adapter.
 
-To use the legacy Postgres adapter (doctor only), set:
+To use the legacy Postgres adapter (doctor only), install its driver with the `postgres` extra
+(`uv sync --extra postgres` or `pip install 'notesmcp[postgres]'`), then set:
 
 ```bash
 NOTESMCP_STORAGE_BACKEND=postgres

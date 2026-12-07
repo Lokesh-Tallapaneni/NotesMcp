@@ -16,13 +16,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 
 LEGACY_SCHEMA = (
-    Path(__file__).resolve().parents[2]
-    / "src"
-    / "notesmcp"
-    / "adapters"
-    / "sqlite"
-    / "migrations"
-    / "0001_initial.sql"
+    Path(__file__).resolve().parents[1] / "data" / "legacy_standalone_sqlite" / "0001_initial.sql"
 )
 
 

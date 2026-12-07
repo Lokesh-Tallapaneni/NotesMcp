@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
 
 
@@ -46,7 +47,7 @@ async def test_mint_returns_one_shot_secret(tmp_path: Path) -> None:
 async def test_mint_rejects_empty_label(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError):
             await ak.mint(cache, label="   ")
     finally:
         await cache.close()

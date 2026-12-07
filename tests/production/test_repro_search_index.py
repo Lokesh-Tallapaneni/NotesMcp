@@ -86,10 +86,10 @@ async def test_p26_assignee_state_and_type_from_provider_metadata(cache: Unified
 async def test_p26_fts_status_covers_the_new_index(cache: UnifiedCache) -> None:
     await _item(cache, "a", "one")
     await _item(cache, "b", "two")
-    status = await cache.fts_status()
+    status = await cache.get_fts_status()
     assert (status.items, status.indexed, status.in_sync) == (2, 2, True)
     await cache.rebuild_fts()
-    assert (await cache.fts_status()).in_sync
+    assert (await cache.get_fts_status()).in_sync
 
 
 # ----------------------------------------------------------------------------- P30
@@ -183,7 +183,7 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     ids = _seed(client)
     query = "login is:open #urgent"
     api = client.get(
-        f"/api/v1/queries/find-items?text={query.replace(' ', '%20').replace('#', '%23')}",
+        f"/api/v1/queries/find-items?q={query.replace(' ', '%20').replace('#', '%23')}",
         headers=HEADERS,
     ).json()
     api_ids = {i["id"] for i in api["items"]}
@@ -192,14 +192,14 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     page = client.get("/search", params={"q": query}).text
     assert 'value="login is:open #urgent"' in page
 
-    palette = client.get("/api/v1/palette", params={"q": query}).json()["items"]
+    palette = client.get("/api/ui/palette", params={"q": query}).json()["items"]
     titles = {i["label"] for i in palette if i["kind"] == "item"}
     assert titles == {"login page task"}
 
 
 def test_p27_filter_only_query_lists_matches(client: TestClient) -> None:
     ids = _seed(client)
-    r = client.get("/api/v1/queries/find-items?text=is:done", headers=HEADERS).json()
+    r = client.get("/api/v1/queries/find-items?q=is:done", headers=HEADERS).json()
     assert {i["id"] for i in r["items"]} == {ids["login page done"]}
 
 
@@ -218,11 +218,11 @@ def test_p27_scope_filters_work_inside_search(client: TestClient) -> None:
         ids[title] = client.post(
             "/api/v1/items", json={"title": title, **extra}, headers=HEADERS
         ).json()["id"]
-    found = client.get("/api/v1/queries/find-items?text=alpha%20is:doing", headers=HEADERS).json()[
+    found = client.get("/api/v1/queries/find-items?q=alpha%20is:doing", headers=HEADERS).json()[
         "items"
     ]
     assert [i["id"] for i in found] == [ids["doing alpha"]]
-    stale = client.get("/api/v1/queries/find-items?text=alpha%20is:stale", headers=HEADERS).json()[
+    stale = client.get("/api/v1/queries/find-items?q=alpha%20is:stale", headers=HEADERS).json()[
         "items"
     ]
     assert stale == []  # both were just created

@@ -5,7 +5,7 @@ HEADERS = {"X-Requested-With": "NotesMCP"}
 
 def _add(client: TestClient, title: str) -> str:
     r = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=HEADERS)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
 
@@ -15,7 +15,7 @@ def test_update_item_sets_and_clears_parent(client: TestClient) -> None:
     r = client.patch(f"/api/v1/items/{child}", json={"parent_id": epic}, headers=HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["parent_id"] == epic
-    r = client.patch(f"/api/v1/items/{child}", json={"parent_id": ""}, headers=HEADERS)
+    r = client.patch(f"/api/v1/items/{child}", json={"parent_id": None}, headers=HEADERS)
     assert r.json()["parent_id"] is None
 
 
@@ -33,11 +33,11 @@ def test_relationships_route_explains_why_blocked(client: TestClient) -> None:
     epic = _add(client, "epic")
     client.patch(f"/api/v1/items/{target}", json={"parent_id": epic}, headers=HEADERS)
     r = client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": root, "blocked_id": target},
+        "/api/v1/dependencies",
+        json={"blocker_id": root, "blocked_id": target},
         headers=HEADERS,
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     rels = client.get(f"/api/v1/items/{target}/relationships").json()
     assert rels["is_blocked"] is True
     assert [n["title"] for n in rels["waits_on"]] == ["root cause"]

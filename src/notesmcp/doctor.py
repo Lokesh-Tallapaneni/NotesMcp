@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from notesmcp.bootstrap import _resolve_source_names, build_adapter
+from notesmcp.bootstrap import build_adapter, resolve_source_names
 from notesmcp.cache.unified import FtsStatus, UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, CredentialsUnreadableError
@@ -28,12 +28,12 @@ def secret_fields() -> frozenset[str]:
     Derived from every registered source's credential schema (fields of kind ``secret``), so a
     new source's token is redacted without anyone remembering to list it here.
     """
+    from notesmcp.services.sources import credential_schema_for
     from notesmcp.sources._registry import all_sources
-    from notesmcp.web.pages.settings.sources import _schema_for
 
     found = set(_GENERIC_SECRET_FIELDS)
     for entry in all_sources():
-        schema = _schema_for(entry.name, entry.cls)
+        schema = credential_schema_for(entry.name, entry.cls)
         if schema is None:
             continue
         for f in schema.fields:
@@ -47,23 +47,18 @@ def _redact(d: dict[str, object]) -> dict[str, object]:
     return {k: ("***" if k in secrets else v) for k, v in d.items()}
 
 
-_LOCAL_STORAGE_BACKENDS = frozenset({"sqlite", "postgres"})
-
-
 async def _check_sources(settings: Settings) -> int:
-    """Probe each resolved source via the credentials/trial harness.
+    """Probe each resolved source through its ``health_check`` (the credentials trial harness).
 
     Returns the count of unhealthy sources. Locked credential store skips
     the per-source probes entirely (informational only, not a failure).
     """
     print("== Source health ==")
-    # sqlite/postgres backends own the items table at sqlite_path with a
-    # schema that conflicts with UnifiedCache. There is no credential store
-    # in those deployments anyway, so source probes do not apply.
-    if not settings.sources and settings.storage_backend in _LOCAL_STORAGE_BACKENDS:
+    # The server refuses the legacy Postgres store, so it runs no sources to probe.
+    if not settings.sources and settings.storage_backend == "postgres":
         print(f"  storage_backend={settings.storage_backend}, skipping source health")
         return 0
-    names = _resolve_source_names(settings)
+    names = resolve_source_names(settings)
     cache = UnifiedCache(
         path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
     )
@@ -95,7 +90,7 @@ async def _check_sources(settings: Settings) -> int:
                     continue
                 creds = dict(stored.items())
             try:
-                result = await trial_health_check(name, creds, cache=cache)
+                result = await trial_health_check(name, creds, cache=cache, settings=settings)
             except Exception as exc:
                 failures += 1
                 print(f"  {name}: FAIL: {type(exc).__name__}")
@@ -120,7 +115,7 @@ async def _check_search_index(settings: Settings) -> FtsStatus | None:
     await cache.open()
     try:
         await cache.migrate()
-        return await cache.fts_status()
+        return await cache.get_fts_status()
     finally:
         await cache.close()
 
@@ -138,8 +133,8 @@ async def _check_unified_database(settings: Settings) -> int:
     try:
         await cache.open()
         await cache.migrate()
-        print(f"  schema versions: {await cache.schema_versions()}")
-        fts = await cache.fts_status()
+        print(f"  schema versions: {await cache.list_schema_versions()}")
+        fts = await cache.get_fts_status()
         print(f"  search index: {fts.indexed} of {fts.items} items indexed")
         write_problem = await cache.verify_write_path()
     except (OSError, sqlite3.Error, AdapterError) as exc:
@@ -185,14 +180,15 @@ async def run_doctor() -> int:
     for k, v in _redact(settings.model_dump()).items():
         print(f"  {k}: {v}")
     _report_master_key()
-    if settings.storage_backend == "sqlite":
-        # The server's own store is the unified cache; inspect that, not a legacy adapter.
+    if settings.storage_backend != "postgres":
+        # Every other setup runs on the unified cache; inspect that, never a legacy adapter.
         if await _check_unified_database(settings):
             return 1
     else:
+        # Legacy Postgres schema check until the Postgres store gets its own (WP9).
         adapter = await build_adapter(settings)
         try:
-            versions = await adapter.schema_versions()
+            versions = await adapter.list_schema_versions()
             print(f"  schema versions: {versions}")
         finally:
             await adapter.close()

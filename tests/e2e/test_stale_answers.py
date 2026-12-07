@@ -66,11 +66,11 @@ CASES: dict[str, tuple[str, str, Callable[[Any], Awaitable[None]], str]] = {
     "projects": ("/projects", "**/api/v1/tasks/by-project", _add_project, "Late project"),
     "tags": ("/tags", "**/queries/summarize*", _add_tag, "latetag"),
     "activity": ("/activity", "**/activity/feed*", _add_activity, "Late activity item"),
-    "tree": ("/tree", "**/api/v1/tree*", _add_tree_item, "Late tree task"),
-    "map": ("/map", "**/api/v1/graph*", _add_dependency, "Late blocker"),
+    "tree": ("/tree", "**/api/ui/tree*", _add_tree_item, "Late tree task"),
+    "map": ("/map", "**/api/ui/map*", _add_dependency, "Late blocker"),
     "insights": ("/insights", "**/queries/stats*", _add_created, ""),
-    "agents": ("/agents", "**/agents/list", _register_agent, "Late Agent"),
-    "welcome": ("/welcome", "**/agents/connected-keys", _add_created, ""),
+    "agents": ("/agents", "**/agents/list*", _register_agent, "Late Agent"),
+    "welcome": ("/welcome", "**/agents/connected-keys*", _add_created, ""),
 }
 
 
@@ -150,7 +150,7 @@ def _settings_tab_switch(server: Any) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
         page.wait_for_timeout(800)
-        page.route("**/api/v1/settings/api-keys", handler)
+        page.route("**/api/v1/settings/api-keys?*", handler)
         page.goto(server.base_url + "/settings?tab=keys")
         page.wait_for_timeout(600)
         page.locator("#tab-data").click()

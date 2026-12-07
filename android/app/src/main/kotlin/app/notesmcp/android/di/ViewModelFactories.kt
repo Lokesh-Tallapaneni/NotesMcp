@@ -34,14 +34,14 @@ fun AppContainer.connectFactory(initialAddress: String): ViewModelProvider.Facto
 }
 
 fun AppContainer.todayFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { TodayViewModel(todayRepository, syncScheduler, clock) }
+    initializer { TodayViewModel(sync.today, sync.scheduler, clock) }
 }
 
 fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         TasksViewModel(
-            taskRepository,
-            syncScheduler,
+            sync.tasks,
+            sync.scheduler,
             clock,
             serverTimezone = { sessionRepository.account.value?.serverTimezone },
             savedState = createSavedStateHandle(),
@@ -56,7 +56,7 @@ fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory
             sessionRepository,
             signOut,
             deviceTimezone = { ZoneId.systemDefault().id },
-            pendingCount = outboxRepository.openCount
+            pendingCount = outbox.repository.openCount
         )
     }
 }
@@ -68,7 +68,7 @@ fun <D> AppContainer.resourceFactory(
     resource: Resource<D>,
     intervalMs: Long = DEFAULT_INTERVAL_MS
 ): ViewModelProvider.Factory = viewModelFactory {
-    initializer { ResourceViewModel(resource, syncScheduler, clock, intervalMs) }
+    initializer { ResourceViewModel(resource, sync.scheduler, clock, intervalMs) }
 }
 
 fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
@@ -91,13 +91,13 @@ fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId
     }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { QueueViewModel(outboxRepository) }
+    initializer { QueueViewModel(outbox.repository) }
 }
 
 fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         QuickAddViewModel(
-            outbox = outboxRepository,
+            outbox = outbox.repository,
             today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
             zone = { ZoneId.systemDefault() },
             savedState = createSavedStateHandle(),
@@ -111,7 +111,7 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
         val detail = readRepository.item(itemId)
         ItemActionsViewModel(
             itemId = itemId,
-            editor = itemEditor,
+            editor = editing.items,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
             pinned = detail.observe().map { it?.value?.pinned == true },
@@ -123,7 +123,7 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
 fun AppContainer.inboxActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         InboxActionsViewModel(
-            reviewer = changeReviewer,
+            reviewer = editing.reviewer,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
             ownLabel = sessionRepository.account.map { it?.displayName }
@@ -134,7 +134,7 @@ fun AppContainer.inboxActionsFactory(): ViewModelProvider.Factory = viewModelFac
 fun AppContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         BatchActionsViewModel(
-            batch = batchEditor,
+            batch = editing.batch,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE }
         )
@@ -144,7 +144,7 @@ fun AppContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFac
 fun AppContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         CatalogActionsViewModel(
-            editor = catalogEditor,
+            editor = editing.catalog,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
             canAdmin = sessionRepository.account.map { it?.canAdmin == true }

@@ -2,161 +2,128 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
-from typing import Annotated
+from veloce import APIRouter
 
-from veloce import APIRouter, Body, Depends
-
-from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import as_item_id
-from notesmcp.operations.serialization import (
-    serialize_agent_context,
-    serialize_item,
-)
-from notesmcp.security.scope import require_scope
+from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services import items as item_service
-from notesmcp.services import pins as pin_service
-from notesmcp.services import search as search_service
-from notesmcp.services import tasks as tasks_service
+from notesmcp.services.agent_context import agent_context
 from notesmcp.services.changes import latest_changes
-from notesmcp.services.guards import NotAggregatorError, require_aggregator, require_source
-from notesmcp.services.item_queries import find_items_page, lookup_mode
+from notesmcp.services.guards import require_source
+from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
     MAX_LIMIT,
     clip_limit,
-    clip_offset,
-    paged_window,
+    offset_page,
+    query_fingerprint,
+    read_offset_cursor,
 )
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.services.today import review_buckets, today_buckets
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
+    AssigneesResponse,
     ItemResponse,
     ItemsListResponse,
     RecentActivityResponse,
-    RemoteHitResponse,
     ReviewResponse,
-    SearchedSourceResponse,
     StatsResponse,
     SummaryResponse,
     SummaryRowResponse,
     TodayResponse,
 )
+from notesmcp.web.serialization import (
+    serialize_agent_context,
+    serialize_buckets,
+    serialize_item_rows,
+)
 
 router = APIRouter(prefix="/queries", tags=["queries"])
-
-MAX_BATCH_IDS = 100
-
-
-# Read ops register on both GET (canonical) and POST (deprecation-window alias).
-# The MCP tool tag rides ONLY the first decorator (GET) so Veloce doesn't
-# collide on the tool name; POST is HTTP-only.
 
 
 @router.get(
     "/today",
     expose_as_mcp_tool=True,
+    summary="Today",
     mcp_description=(
-        "Daily triage view. Returns five buckets: overdue, due_today, "
-        "snoozed_waking_today, recently_done (last 24h) and planned_today (open tasks "
-        "the person planned for today, or a day that slipped past, with no deadline "
-        "pulling them in). Each bucket is capped "
-        "at 500 rows; the per-bucket `truncated` flags say when the cap hit. "
-        "`totals` reports the pre-cap size of each bucket so the caller can "
-        "render 'showing 500 of N'. If any bucket is truncated, use find_items "
-        "with the equivalent filter and paginate via offset to see the rest."
+        "Daily triage: overdue, due_today, snoozed_waking_today, recently_done (24h) and "
+        "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
+        "bucket shows at most `limit` (max 500), with `truncated`, `totals` and `next_cursor` "
+        "per bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket."
     ),
 )
-async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
-    """Return today's overdue / due / waking / recently-done buckets."""
-    buckets = await svc.today()
-    cap = MAX_LIMIT
+async def get_today(
+    svc: Agg,
+    limit: int = MAX_LIMIT,
+    bucket: str | None = None,
+    cursor: str | None = None,
+) -> TodayResponse:
+    """Return today's overdue / due / waking / recently-done buckets, or one bucket's next page."""
+    capped = await today_buckets(svc, cap=clip_limit(limit), bucket=bucket, cursor=cursor)
+    rows: dict[str, list[ItemResponse]] = {
+        name: [] for name in TODAY_BUCKETS
+    } | await serialize_buckets(svc, capped.shown)
     return TodayResponse(
-        overdue=[serialize_item(i) for i in buckets.overdue[:cap]],
-        due_today=[serialize_item(i) for i in buckets.due_today[:cap]],
-        snoozed_waking_today=[serialize_item(i) for i in buckets.snoozed_waking_today[:cap]],
-        recently_done=[serialize_item(i) for i in buckets.recently_done[:cap]],
-        planned_today=[serialize_item(i) for i in buckets.planned_today[:cap]],
-        truncated={
-            "overdue": len(buckets.overdue) > cap,
-            "due_today": len(buckets.due_today) > cap,
-            "snoozed_waking_today": len(buckets.snoozed_waking_today) > cap,
-            "recently_done": len(buckets.recently_done) > cap,
-            "planned_today": len(buckets.planned_today) > cap,
-        },
-        totals={
-            "overdue": len(buckets.overdue),
-            "due_today": len(buckets.due_today),
-            "snoozed_waking_today": len(buckets.snoozed_waking_today),
-            "recently_done": len(buckets.recently_done),
-            "planned_today": len(buckets.planned_today),
-        },
+        **rows, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
     )
 
 
 @router.get(
     "/review",
     expose_as_mcp_tool=True,
+    summary="Review queue",
     mcp_description=(
-        "Weekly review buckets since a date. Returns created, completed, "
-        "still_open, stale; each lists at most `limit` items (default and maximum 500). "
-        "Per-bucket `truncated` flags indicate when the list was cut. `totals` is the exact "
-        "size of each bucket. Pass compact=true for short body previews (much smaller). If "
-        "any bucket is truncated, use find_items with the equivalent filter and paginate."
+        "Weekly review since a date: created, completed, still_open and stale, each at most "
+        "`limit` items (max 500), with `truncated`, `totals` and `next_cursor` per bucket; "
+        "pass bucket plus its next_cursor as cursor for the rest of that bucket. "
+        "compact=true returns short body previews."
     ),
 )
-async def review(
-    svc: Annotated[WriteService, Depends(get_service)],
+async def get_review(
+    svc: Agg,
     since: str,
     limit: int = MAX_LIMIT,
     compact: bool = False,
+    bucket: str | None = None,
+    cursor: str | None = None,
 ) -> ReviewResponse:
-    """Return the review buckets since the given timestamp."""
+    """Return the review buckets since the given timestamp, or one bucket's next page."""
     when = require_when("since", since, day=svc.local_day)
-    cap = clip_limit(limit)
-    b = await svc.review(since=when)
-    buckets = {
-        "created": b.created,
-        "completed": b.completed,
-        "still_open": b.still_open,
-        "stale": b.stale,
-    }
-    totals = b.totals or {name: len(items) for name, items in buckets.items()}
-    shown = {
-        name: [serialize_item(i, compact=compact) for i in items[:cap]]
-        for name, items in buckets.items()
-    }
+    capped = await review_buckets(
+        svc, since=when, cap=clip_limit(limit), bucket=bucket, cursor=cursor
+    )
+    shown: dict[str, list[ItemResponse]] = {
+        name: [] for name in REVIEW_BUCKETS
+    } | await serialize_buckets(svc, capped.shown, compact)
     return ReviewResponse(
-        **shown,
-        truncated={name: totals[name] > len(shown[name]) for name in buckets},
-        totals=totals,
+        **shown, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
     )
 
 
 @router.get(
     "/recent-activity",
     expose_as_mcp_tool=True,
+    summary="List activity",
     mcp_description=(
-        "Workspace-wide change feed, newest first: kind, item_id, item_title, at and actor. "
-        "Paginate with limit/offset."
+        "Workspace change feed, newest first; pass next_cursor back as cursor until it is null."
     ),
 )
-async def recent_activity(
-    svc: Annotated[WriteService, Depends(get_service)],
+async def list_activity(
+    svc: Agg,
     limit: int = 10,
-    offset: int = 0,
+    cursor: str | None = None,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
     limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    events = await svc.recent_activity(limit=offset + limit + 1)
-    page = paged_window(events, offset, limit)
+    query = query_fingerprint("list_activity")
+    events = await svc.recent_activity(limit=read_offset_cursor(cursor, query) + limit + 1)
+    page = offset_page(events, cursor, limit, query)
     window = page.window
     latest = await latest_changes(svc, [str(e.item_id) for e in window])
     return RecentActivityResponse(
-        events=[
+        items=[
             ActivityEventResponse(
                 kind=e.kind,
                 item_id=str(e.item_id),
@@ -168,51 +135,34 @@ async def recent_activity(
             )
             for e in window
         ],
-        truncated=page.truncated,
-        next_offset=page.next_offset,
+        next_cursor=page.next_cursor,
+        limit=page.limit,
     )
 
 
 @router.get(
     "/find-items",
     expose_as_mcp_tool=True,
+    summary="Find items",
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, truncated, next_offset, next_cursor}. Use this for any list-style "
-        "read. Defaults hide archived items and snoozed items. If truncated=true, "
-        "call again with the same filters and cursor=next_cursor to get the next "
-        "page; the cursor stays correct while other sessions add or edit items "
-        "(each item is returned exactly once). Extra filters: no_project=true (the inbox), "
-        "assigned_to_me, updated_before (stale work), created_after, done_after, "
-        "has_due=false (undated), archived_only=true (the archive), pinned=true (pinned items). "
-        "Every item carries `pinned`. tag_ids takes tag ids "
-        "(list_tags returns them); tags takes "
-        "tag names; an unknown tag or project_id is not_found. Pass compact=true to get a "
-        "short body preview "
-        "(body_truncated=true when cut) instead of the full note text — much smaller for "
-        "long lists; fetch the full item with get_item. Keep order_by/order identical "
-        "between calls. Loop until truncated=false. offset still works but can "
-        "skip or repeat rows when the data changes between pages. with_total=true adds `total`, "
-        "the number of matching items across all pages. with_status=true adds `statuses`: "
-        "status, days_overdue and waiting_on for each task listed, so a list needs no second "
-        "call.\n"
-        "Three other ways to read, each used alone (mixing them with other filters is a 422 "
-        "naming the fields):\n"
-        "- ids: read up to 100 items by id, in the order given; unknown ids are skipped (use it "
-        "instead of calling get_item in a loop)\n"
-        "- source + external_id: resolve a provider id (github 'acme/web#501', an Azure work item "
-        "number) to the local item; items is empty when it is not synced\n"
-        "- text: full-text search across title and body, best match first (limit/offset/compact/"
-        "source only). Each item carries a highlighted `snippet` ([term] marks matches). The "
-        "response adds `searched_sources` (each source covered, its state and seconds since its "
-        "last sync, so you can say what the results could not include), `did_you_mean` when "
-        "nothing matched, and `remote_hits`: live provider results never synced (synced=false) "
-        "when nothing local matches; import one with import_remote. remote=off skips providers, "
-        "remote=always also searches them when there are hits. No `total` for a text search."
+        "List or search items; use it for any list read. Archived and snoozed items are hidden "
+        "by default. Paging: call again with the same filters and cursor=next_cursor until "
+        "next_cursor is null (stable while others edit). no_project=true is the inbox; "
+        "tag_ids are ids from list_tags, tags are names; "
+        "an unknown tag or project is not_found. compact=true returns short body previews. "
+        "with_total=true adds `total`; with_status=true adds each task's status.\n"
+        "Three other modes, each used alone (mixing with other filters is a 422):\n"
+        "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
+        "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
+        "empty when not synced\n"
+        "- q: full-text search, best match first, with a `snippet` per item, "
+        "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
+        "bring one in with import_item). remote=off|auto|always. No `total`."
     ),
 )
 async def find_items(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str | None = None,
     tag_ids: list[str] | None = None,
     is_task: bool | None = None,
@@ -223,7 +173,6 @@ async def find_items(
     include_archived: bool = False,
     ready_only: bool = False,
     limit: int = 100,
-    offset: int = 0,
     order_by: str = "updated",
     order: str = "desc",
     source: str | None = None,
@@ -242,94 +191,26 @@ async def find_items(
     pinned: bool | None = None,
     ids: list[str] | None = None,
     external_id: str | None = None,
-    text: str | None = None,
+    q: str | None = None,
     remote: str = "auto",
 ) -> ItemsListResponse:
-    """Filter items by the provided dimensions, or read them by ids, provider id or text."""
-    mode = lookup_mode({k: v for k, v in locals().items() if k != "svc"})
-    if mode == "ids":
-        assert ids is not None
-        return await _read_by_ids(svc, ids, compact)
-    if mode == "external":
-        assert source is not None and external_id is not None
-        return await _read_by_external(svc, source, external_id, compact)
-    require_source(svc, source)
-    if mode == "text":
-        assert text is not None
-        return await _search(
-            svc,
-            text=text,
-            limit=limit,
-            offset=offset,
-            source=source,
-            compact=compact,
-            remote=remote,
-        )
-    page = await find_items_page(
-        svc,
-        project_id=project_id,
-        tag_ids=tag_ids,
-        is_task=is_task,
-        done=done,
-        due_before=due_before,
-        due_after=due_after,
-        include_snoozed=include_snoozed,
-        include_archived=include_archived,
-        ready_only=ready_only,
-        limit=limit,
-        offset=offset,
-        order_by=order_by,
-        order=order,
-        source=source,
-        cursor=cursor,
-        no_project=no_project,
-        assigned_to_me=assigned_to_me,
-        updated_before=updated_before,
-        created_after=created_after,
-        done_after=done_after,
-        has_due=has_due,
-        tags=tags,
-        archived_only=archived_only,
-        with_total=with_total,
-        pinned=pinned,
-    )
-    names = await _tag_names(svc)
-    pinned_ids = await pin_service.pinned_among(svc, [str(i.id) for i in page.items])
-    statuses = None
-    if with_status:
-        # Statuses need the relationship graph: only the aggregator can answer (as tasks/statuses).
-        if not isinstance(svc, AggregatorService):
-            raise NotAggregatorError("endpoint requires multi-source aggregator")
-        statuses = await tasks_service.statuses_for(
-            svc, [str(i.id) for i in page.items if i.is_task]
-        )
-    return ItemsListResponse(
-        items=[
-            serialize_item(i, compact=compact, tag_names=names, pinned_at=pinned_ids.get(str(i.id)))
-            for i in page.items
-        ],
-        truncated=page.has_more,
-        next_offset=page.next_offset,
-        next_cursor=page.next_cursor,
-        total=page.total,
-        statuses=statuses,
-    )
+    """Filter items by the provided dimensions, or read them by ids, provider id or words (q)."""
+    params = {k: v for k, v in locals().items() if k != "svc"}
+    return await serialize_item_rows(svc, await read_items(svc, params), compact)
 
 
 @router.get(
     "/summarize",
     expose_as_mcp_tool=True,
+    summary="Summarize items",
     mcp_description=(
-        "Group-by counts in SQL. group_by is one or two of: source, project, status "
-        "(done / overdue / waiting / open), assignee, tag, due_week, created_month, done_week. "
-        "Each row gives count, open, done, overdue and waiting; items with no value fall in a "
-        "named bucket (No project, Unassigned, No due date, No tag, Not done). Optional source "
-        "and is_task filters. Example: {group_by: ['project', 'status']} answers 'what is "
-        "stuck in each project?'."
+        "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
+        "created_month, done_week. Each row: count, open, done, overdue, waiting. "
+        "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )
-async def summarize(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+async def summarize_items(
+    agg: Agg,
     group_by: list[str],
     source: str | None = None,
     is_task: bool | None = None,
@@ -342,23 +223,23 @@ async def summarize(
 
 @router.get("/assignees")
 async def assignees(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> dict[str, list[str]]:
+    agg: Agg,
+) -> AssigneesResponse:
     """Names given to local items lately, newest first (suggestions for the assignee field)."""
-    return await item_service.recent_assignees(agg)
+    return AssigneesResponse(**await item_service.recent_assignees(agg))
 
 
 @router.get(
     "/stats",
     expose_as_mcp_tool=True,
+    summary="Statistics",
     mcp_description=(
-        "Workspace overview for planning: total items, counts by source and by project "
-        "(total / open / done) and items created and completed per day for the last `days` "
-        "days (default 14). Optional source filter."
+        "Workspace overview: counts by source and project, and items created and completed "
+        "per day for the last `days` days (1 to 365)."
     ),
 )
-async def stats(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+async def get_stats(
+    agg: Agg,
     source: str | None = None,
     days: int = 14,
 ) -> StatsResponse:
@@ -370,139 +251,26 @@ async def stats(
     return StatsResponse(**data)
 
 
-async def _tag_names(svc: WriteService) -> dict[str, str]:
-    """Tag id to name, read once per request so a list can show every item's tags."""
-    return {str(t.id): t.name for t in await svc.list_tags()}
-
-
-async def _search(
-    svc: WriteService,
-    *,
-    text: str,
-    limit: int,
-    offset: int,
-    source: str | None,
-    compact: bool,
-    remote: str,
-) -> ItemsListResponse:
-    """Full-text search across item title and body, with highlighted snippets."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
-    hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
-    window = hits[:limit]
-    truncated = len(hits) > limit
-    remote_hits: list[RemoteHitResponse] = []
-    remote_status: dict[str, str] = {}
-    if (
-        isinstance(svc, AggregatorService)
-        and remote != "off"
-        and offset == 0
-        and (remote == "always" or not window)
-        and svc.has_remote_search()
-    ):
-        found = await svc.remote_search(
-            text, limit=min(limit, 10), only=[source] if source else None
-        )
-        remote_hits = [RemoteHitResponse(**asdict(h)) for h in found.hits]
-        remote_status = found.sources
-    suggestion, suggestion_count = (
-        await search_service.did_you_mean(svc, text, source)
-        if not window and offset == 0
-        else (None, None)
-    )
-    names = await _tag_names(svc)
-    pinned_ids = await pin_service.pinned_among(svc, [str(h.item.id) for h in window])
-    return ItemsListResponse(
-        did_you_mean=suggestion,
-        did_you_mean_count=suggestion_count,
-        items=[
-            serialize_item(
-                h.item, compact=compact, tag_names=names, pinned_at=pinned_ids.get(str(h.item.id))
-            ).model_copy(update={"snippet": h.snippet})
-            for h in window
-        ],
-        truncated=truncated,
-        next_offset=(offset + len(window)) if truncated else None,
-        searched_sources=[
-            SearchedSourceResponse(**asdict(s))
-            for s in await search_service.searched_sources(svc, source)
-        ],
-        remote_hits=remote_hits,
-        remote_status=remote_status,
-    )
-
-
-async def _read_by_ids(svc: WriteService, ids: list[str], compact: bool) -> ItemsListResponse:
-    """Items in the order given; unknown ids are skipped."""
-    agg = require_aggregator(svc, what="ids")
-    if len(ids) > MAX_BATCH_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
-    pinned_ids = await pin_service.pinned_among(agg, [str(i.id) for i in items])
-    return ItemsListResponse(
-        items=[
-            serialize_item(i, compact=compact, pinned_at=pinned_ids.get(str(i.id))) for i in items
-        ],
-        truncated=False,
-        total=len(items),
-    )
-
-
-async def _read_by_external(
-    svc: WriteService, source: str, external_id: str, compact: bool
-) -> ItemsListResponse:
-    """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
-    agg = require_aggregator(svc, what="external_id")
-    require_source(agg, source, enabled=True)
-    item = await agg.find_item_by_external(source, external_id)
-    items = [] if item is None else [serialize_item(item, compact=compact)]
-    return ItemsListResponse(items=items, truncated=False, total=len(items))
-
-
-@router.post(
-    "/import-remote",
-    expose_as_mcp_tool=True,
-    mcp_description=(
-        "Import one item that search found in a provider but that was never synced (a "
-        "`remote_hits` entry from search). Pass its `source` and `external_id`; it becomes a "
-        "normal item with its own id."
-    ),
-)
-async def import_remote(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-    source: Annotated[str, Body(embed=True)],
-    external_id: Annotated[str, Body(embed=True)],
-) -> ItemResponse:
-    """Store a provider item in the cache and return it."""
-    require_scope("write")  # before the source lookup, so a read key learns nothing about sources
-    require_source(svc, source, enabled=True)
-    item_id = await svc.import_remote(source, external_id)
-    return serialize_item((await svc.get_item(as_item_id(item_id))).item)
-
-
 @router.get(
     "/agent-context",
     expose_as_mcp_tool=True,
+    summary="Agent briefing",
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "One-shot LLM briefing: overdue, due_today, assigned_to_me, inbox, stale, plus "
-        "snoozed_waking_today, recently_done, source health and counts. Deduplicated by item id "
-        "(an overdue assigned-to-me item appears only under overdue). Use as the FIRST call when "
-        "answering 'what's on my plate' — saves chaining 5+ tools. Example: user asks "
-        "'anything urgent?' → call agent_context, then narrate the overdue + due_today "
-        "buckets and mention the count of assigned_to_me items. `counts` are the full bucket "
-        "sizes (before de-duplication and caps). Pass limit (1-500) to list fewer items per "
-        "bucket and compact=true for short body previews."
+        "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
+        "stale, snoozed_waking_today, recently_done, source health and `counts` (full sizes). "
+        "Each item appears in one bucket only. limit (1-500) per bucket; compact=true for "
+        "short previews."
     ),
 )
-async def agent_context(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+async def get_agent_context(
+    svc: Agg,
     limit: int | None = None,
     compact: bool = False,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    ctx = await svc.agent_context(limit=None if limit is None else clip_limit(limit))
-    return serialize_agent_context(ctx, compact=compact)
+    ctx = await agent_context(svc, limit=None if limit is None else clip_limit(limit))
+    return await serialize_agent_context(svc, ctx, compact=compact)
 
 
 __all__ = ["router"]

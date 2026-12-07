@@ -53,7 +53,7 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         page.locator("#palette-list .pal-row", has_text="Home").first.click()
         expect(page.locator("#list .row", has_text="Plumber")).to_have_count(0)
         out["moved"] = page.request.get(
-            f"{seeded.base_url}/api/v1/items/{ids['plumber']}/view", headers=HDR
+            f"{seeded.base_url}/api/ui/items/{ids['plumber']}/view", headers=HDR
         ).json()["project_name"]
         # Schedule
         # the keyboard works the list: J lands on the row, H opens the schedule menu
@@ -64,7 +64,7 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         expect(page.locator("#list .row", has_text="Electrician")).to_have_count(0)
         out["scheduled"] = (
             page.request.get(
-                f"{seeded.base_url}/api/v1/items/{ids['electrician']}/view", headers=HDR
+                f"{seeded.base_url}/api/ui/items/{ids['electrician']}/view", headers=HDR
             ).json()["item"]["due_at"]
             is not None
         )

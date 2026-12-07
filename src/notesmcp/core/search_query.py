@@ -16,7 +16,7 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ItemQuery
 
-__all__ = ["ParsedQuery", "parse_search_query"]
+__all__ = ["ParsedQuery", "choices_hint", "parse_search_query"]
 
 _TOKEN = re.compile(r'\w+:"[^"]*"|\w+:\S*|"[^"]*"|\S+')
 _TAG = re.compile(r"^#([\w-]+)$")
@@ -101,8 +101,22 @@ def _list(values: frozenset[str]) -> str:
     return ", ".join(sorted(values))
 
 
+def choices_hint(value: str, allowed: frozenset[str]) -> str:
+    """ "Try one of: a, b; did you mean 'a'?" for a value that is not one of ``allowed``."""
+    return f"Try one of: {_list(allowed)}{_hint(value, allowed)}"
+
+
 def _unquote(value: str) -> str:
     return value[1:-1] if len(value) >= 2 and value[0] == value[-1] == '"' else value
+
+
+# Flag pairs no item can satisfy at once ("stale" means an open, untouched task).
+_CONTRADICTIONS = (
+    frozenset({"open", "done"}),
+    frozenset({"task", "note"}),
+    frozenset({"done", "stale"}),
+    frozenset({"note", "stale"}),
+)
 
 
 def parse_search_query(raw: str) -> ParsedQuery:
@@ -155,6 +169,12 @@ def parse_search_query(raw: str) -> ParsedQuery:
             tags.append(tag.group(1))
         else:
             words.append(_unquote(token) if token.startswith('"') else token)
+    for pair in _CONTRADICTIONS:
+        if pair <= flags:
+            first, second = sorted(pair)
+            raise ValidationError(
+                field="query", reason=f"is:{first} and is:{second} cannot both hold; keep one"
+            )
     return ParsedQuery(
         text=" ".join(words),
         source=values.get("source"),

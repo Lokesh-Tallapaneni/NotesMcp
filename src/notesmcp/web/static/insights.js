@@ -3,7 +3,6 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var projects = {};
 
   var COLS = [["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Ready"]];
   var pivotRows = [];
@@ -51,7 +50,7 @@
   }
   function paintWho(d) {
     var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
-    d.events.forEach(function (e) {
+    d.items.forEach(function (e) {
       if (e.refused || new Date(e.at).getTime() < since) return;
       if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
     });
@@ -61,11 +60,10 @@
   }
 
   function fetchStats(days) {
-    return Promise.all([NM.server.queries.stats(days), NM.server.projects.list({ include_archived: true, limit: 500 })]);
+    return Promise.all([NM.server.queries.stats(days)]);
   }
   function paintStats(r) {
     var s = r[0];
-    r[1].projects.forEach(function (p) { projects[p.id] = p.name; });
     var flow = NM.flowSummary(s.created_per_day, s.done_per_day);
     $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
     NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });

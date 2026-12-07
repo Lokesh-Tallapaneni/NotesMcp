@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 from notesmcp.security._flags import env_flag
 
@@ -77,6 +77,18 @@ class TrustPolicy:
         if self.trust_proxy_headers:
             return ["127.0.0.1", "::1"]
         return None
+
+
+def request_policy(request: Any) -> TrustPolicy:
+    """The policy for one request: read from the environment once, kept on ``request.state``."""
+    state = getattr(request, "state", None)
+    policy = getattr(state, "trust_policy", None)
+    if isinstance(policy, TrustPolicy):
+        return policy
+    policy = TrustPolicy.from_env()
+    if state is not None:
+        state.trust_policy = policy
+    return policy
 
 
 def trusted_proxy_peers() -> frozenset[str]:

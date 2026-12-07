@@ -9,7 +9,7 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.services import item_queries, item_updates, settings, webhooks
-from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
+from notesmcp.services.guards import UnknownSourceError
 from tests.web.conftest import _build_aggregator
 
 
@@ -32,7 +32,6 @@ def _find(agg: AggregatorService, **overrides: object):
         "include_archived": False,
         "ready_only": False,
         "limit": 100,
-        "offset": 0,
         "order_by": "updated",
         "order": "desc",
         "source": None,
@@ -59,20 +58,18 @@ async def test_paging_walks_every_item_once_with_a_cursor(agg: AggregatorService
     for _ in range(5):
         page = await _find(agg, limit=2, cursor=cursor)
         seen += [i.title for i in page.items]
-        if not page.has_more:
+        if page.next_cursor is None:
             break
-        assert page.next_cursor is not None
         cursor = page.next_cursor
     assert sorted(seen) == [f"Item {n}" for n in range(5)]
 
 
-async def test_offset_paging_reports_the_next_offset(agg: AggregatorService) -> None:
+async def test_a_cursor_from_other_filters_is_refused(agg: AggregatorService) -> None:
     for n in range(3):
         await agg.add_item(title=f"I{n}", is_task=True)
     page = await _find(agg, limit=2)
-    assert page.has_more and page.next_offset == 2 and len(page.items) == 2
-    last = await _find(agg, limit=2, offset=2)
-    assert not last.has_more and last.next_offset is None and last.next_cursor is None
+    with pytest.raises(ValidationError, match="other filters"):
+        await _find(agg, limit=2, is_task=True, cursor=page.next_cursor)
 
 
 @pytest.mark.parametrize(
@@ -103,8 +100,6 @@ async def _edit(agg: AggregatorService, item_id: str, **fields: object):
         "parent_id": None,
         "add_tags": None,
         "remove_tags": None,
-        "clear_due": False,
-        "clear_project": False,
         "expected_updated_at": None,
     }
     base.update(fields)
@@ -128,11 +123,11 @@ async def test_edits_apply_every_supplied_field_in_one_call(agg: AggregatorServi
     assert str(updated.project_id) == str(project.id) and updated.tag_ids
 
 
-async def test_empty_strings_clear_due_and_project(agg: AggregatorService) -> None:
+async def test_named_fields_are_cleared(agg: AggregatorService) -> None:
     project = await agg.create_project("P")
     item = await agg.add_item(title="T", is_task=True)
     await _edit(agg, str(item.id), due="2031-05-06", project_id=str(project.id))
-    cleared = await _edit(agg, str(item.id), due="", project_id="")
+    cleared = await _edit(agg, str(item.id), clear=frozenset({"due", "project_id"}))
     assert cleared.due_at is None and cleared.project_id is None
 
 
@@ -248,25 +243,7 @@ def test_an_empty_ip_list_never_locks_anyone_out() -> None:
     assert _security(allowed_ips=[], client_ip="192.168.0.9").allowed_ips == ()
 
 
-def test_the_aggregator_guard_names_what_needs_it() -> None:
-    from notesmcp.core.services import ItemService
-    from notesmcp.services.guards import require_aggregator
-
-    with pytest.raises(NotAggregatorError, match="cursor paging"):
-        require_aggregator(object.__new__(ItemService), what="cursor paging")
-
-
 # ---------------------------------------------------------------- shared helpers
-
-
-@pytest.mark.parametrize(
-    ("health", "state"),
-    [("green", "ok"), ("amber", "stale"), ("red", "failing"), ("anything-else", "ok")],
-)
-def test_source_state_maps_every_health_light(health: str, state: str) -> None:
-    from notesmcp.services.sources import source_state
-
-    assert source_state(health) == state
 
 
 async def test_require_item_and_project_return_the_row_or_say_not_found(
@@ -301,8 +278,8 @@ async def test_a_paged_listing_knows_whether_another_page_exists(agg: Aggregator
     for n in range(3):
         await agg.add_item(title=f"P{n}", is_task=True)
     first = await _find(agg, limit=2)
-    last = await _find(agg, limit=2, offset=2)
-    assert first.has_more is True and last.has_more is False
+    last = await _find(agg, limit=2, cursor=first.next_cursor)
+    assert first.next_cursor is not None and last.next_cursor is None
 
 
 def test_a_master_key_from_the_environment_cannot_be_rotated_and_the_reason_helps() -> None:

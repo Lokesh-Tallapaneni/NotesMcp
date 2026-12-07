@@ -74,7 +74,7 @@ class DefaultTaskRepository(
         includeDone: Boolean,
         previous: TaskSearchPage?
     ): AppResult<TaskSearchPage> =
-        api.tasks(includeDone = includeDone, offset = previous?.nextOffset ?: 0, limit = SEARCH_PAGE, q = text)
+        api.tasks(includeDone = includeDone, cursor = previous?.nextCursor, limit = SEARCH_PAGE, q = text)
             .flatMap { page -> searchPage(text, page, previous) }
 
     private fun searchPage(text: String, page: TaskListDto, previous: TaskSearchPage?): AppResult<TaskSearchPage> {
@@ -85,7 +85,7 @@ class DefaultTaskRepository(
             TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to n }
         }.toMap()
         val all = (previous?.rows.orEmpty() + summaries).distinctBy { it.id }
-        return AppResult.Success(TaskSearchPage(text, all, page.total ?: all.size, tabs, page.nextOffset))
+        return AppResult.Success(TaskSearchPage(text, all, page.total ?: all.size, tabs, page.nextCursor))
     }
 
     private companion object {

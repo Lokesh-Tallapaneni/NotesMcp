@@ -22,7 +22,7 @@ async def agg() -> AsyncIterator[AggregatorService]:
 
 def _client_counts(view: dict[str, object], now: datetime) -> dict[str, int]:
     """What tasks.js counts from the loaded rows (the tab predicates)."""
-    rows = view["tasks"]
+    rows = view["items"]
     assert isinstance(rows, list)
 
     def today(t: dict[str, object]) -> bool:
@@ -61,6 +61,29 @@ async def test_sql_counts_match_the_rows(agg: AggregatorService) -> None:
     assert view["tab_counts"]["overdue"] == 1 and view["tab_counts"]["waiting"] == 1
 
 
+@pytest.mark.parametrize("assignee", ["Priya", "me"])
+async def test_tab_counts_follow_the_assignee_filter(agg: AggregatorService, assignee: str) -> None:
+    now = datetime.now(UTC)
+    await agg.cache.set_my_name("Priya")
+    mine_late = await agg.add_item(title="mine, late", is_task=True)
+    await agg.add_item(title="nobody, no due", is_task=True)
+    mine_today = await agg.add_item(
+        title="mine, today", is_task=True, due_at=now + timedelta(seconds=40)
+    )
+    others_late = await agg.add_item(title="theirs, late", is_task=True)
+    await agg.add_item(title="theirs, no due", is_task=True)
+    conn = agg.cache._require_conn()
+    await conn.execute(
+        "UPDATE items SET due_at = ? WHERE id IN (?, ?)",
+        ((now - timedelta(days=2)).isoformat(), str(mine_late.id), str(others_late.id)),
+    )
+    for item in (mine_late, mine_today):
+        await agg.cache.set_assignee(str(item.id), "Priya")
+    view = await tasks_service.tasks_view(agg, assignee=assignee)
+    assert len(view["items"]) == 2
+    assert view["tab_counts"] == _client_counts(view, agg.local_day.now())
+
+
 async def test_counts_cover_every_open_task_past_the_row_cap(agg: AggregatorService) -> None:
     conn = agg.cache._require_conn()
     stamp = datetime.now(UTC).isoformat()
@@ -75,7 +98,7 @@ async def test_counts_cover_every_open_task_past_the_row_cap(agg: AggregatorServ
         ],
     )
     view = await tasks_service.tasks_view(agg)
-    assert view["truncated"] and len(view["tasks"]) == TASK_ROW_CAP
+    assert view["next_cursor"] and len(view["items"]) == TASK_ROW_CAP
     assert view["tab_counts"]["all"] == total
     assert view["tab_counts"]["overdue"] == total // 10
     assert view["tab_counts"]["nodue"] == total - total // 10

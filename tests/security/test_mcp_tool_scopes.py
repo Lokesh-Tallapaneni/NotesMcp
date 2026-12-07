@@ -65,7 +65,7 @@ async def test_sync_over_mcp_refuses_keys_below_admin(
 ) -> None:
     server, svc = live
     key = await ak.mint(svc.cache, label=f"{scope}-key", scope=scope)
-    result = await _call(server, key.token, "sync", {})
+    result = await _call(server, key.token, "sync_sources", {})
     assert result.get("isError") is True, result
     assert "admin" in json.dumps(result)
 
@@ -75,7 +75,7 @@ async def test_sync_over_mcp_runs_for_an_admin_key(
 ) -> None:
     server, svc = live
     key = await ak.mint(svc.cache, label="admin-key", scope="admin")
-    result = await _call(server, key.token, "sync", {})
+    result = await _call(server, key.token, "sync_sources", {})
     assert not result.get("isError")
 
 
@@ -84,7 +84,7 @@ async def test_a_named_source_sync_over_mcp_also_needs_admin(
 ) -> None:
     server, svc = live
     key = await ak.mint(svc.cache, label="write-key", scope="write")
-    result = await _call(server, key.token, "sync", {"source": "local"})
+    result = await _call(server, key.token, "sync_sources", {"source": "local"})
     assert result.get("isError") is True, result
 
 
@@ -103,7 +103,7 @@ def test_no_mcp_tool_declares_route_dependencies() -> None:
 
 async def _history_ops(server: LiveServer, item_id: str) -> list[str]:
     body = (await server.get(f"/api/v1/items/{item_id}/history")).json()
-    return [str(c["op"]) for c in body.get("history", body.get("changes", []))]
+    return [str(c["op"]) for c in body["items"]]
 
 
 async def _new_item(server: LiveServer) -> str:
@@ -171,11 +171,11 @@ async def test_the_all_agents_message_view_needs_admin_over_mcp(
 ) -> None:
     server, svc = live
     write = await ak.mint(svc.cache, label="writer", scope="write")
-    refused = await _call(server, write.token, "agent_list_messages", {})
+    refused = await _call(server, write.token, "list_messages", {})
     assert refused.get("isError") is True, refused
     assert "admin" in json.dumps(refused)
     admin = await ak.mint(svc.cache, label="admin-key", scope="admin")
-    allowed = await _call(server, admin.token, "agent_list_messages", {})
+    allowed = await _call(server, admin.token, "list_messages", {})
     assert not allowed.get("isError"), allowed
 
 
@@ -185,10 +185,10 @@ async def test_a_source_health_ping_needs_admin_but_summary_and_status_do_not(
     server, svc = live
     key = await ak.mint(svc.cache, label="reader", scope="read")
     headers = {"X-NotesMCP-API-Key": key.token}
-    health = await server.get("/api/v1/sources?detail=health&name=local", headers=headers)
+    health = await server.get("/api/v1/sources/local/health", headers=headers)
     assert health.status_code == 403, health.text
     assert (await server.get("/api/v1/sources", headers=headers)).status_code == 200
-    status = await server.get("/api/v1/sources?detail=status&name=local", headers=headers)
+    status = await server.get("/api/v1/sources/local", headers=headers)
     assert status.status_code == 200, status.text
-    over_mcp = await _call(server, key.token, "sources", {"detail": "health", "name": "local"})
+    over_mcp = await _call(server, key.token, "check_source_health", {"name": "local"})
     assert over_mcp.get("isError") is True

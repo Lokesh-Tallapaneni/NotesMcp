@@ -1,10 +1,11 @@
-/* Item actions shared by every page. Today: snooze with a real Undo.
+/* Item actions shared by every page: one bulk call per action, with an Undo that is one call too.
  *
- * snooze(items, until) snoozes ids (or {id, snoozed_until} objects) and resolves
+ * snooze(items, until) snoozes ids (or {id} objects) and resolves
  *   { ok: [{id, previous}], failed: [{id, error}], undo }
- * where undo is null when nothing changed, otherwise a function that restores exactly the items
- * that were snoozed (back to their earlier snooze if it was still in the future, else awake) and
- * resolves { ok, failed } without ever rejecting. NM.api is read at call time so tests can stub it.
+ * where previous is the item's snooze before (the server says), and undo is null when nothing
+ * changed, otherwise a function that restores exactly the items that were snoozed (back to their
+ * earlier snooze if it is still in the future, else awake) and resolves { ok, failed } without ever
+ * rejecting. NM.api is read at call time so tests can stub it.
  */
 (function () {
   "use strict";
@@ -12,40 +13,66 @@
   if (!NM) return;
 
   var actions = (NM.itemActions = {});
+  // Per-item refusals worth trying again (the batch ran out of time, or the source is rate limited).
+  var RETRYABLE = { time_budget: true, ratelimit_floor: true };
 
   function futureOrNull(value) {
     var t = value ? new Date(value) : null;
     return t && !isNaN(t.getTime()) && t.getTime() > Date.now() ? t : null;
   }
 
-  /* Snooze, wake, complete and archive are fields of the one item edit: PATCH /items/{id}. */
-  function edit(id, fields) {
-    return NM.server.items.edit(id, fields);
+  function itemError(r) {
+    var e = new Error(r.error.message);
+    e.code = r.error.code;
+    if (RETRYABLE[r.error.code]) e.status = 429;
+    return e;
   }
 
-  actions.undoSnooze = function (id, previous) {
-    var back = futureOrNull(previous);
-    return edit(id, { snoozed_until: back ? back.toISOString() : "" });
+  /* POST /bulk/apply for `ids`. Resolves { ok: [ids], failed: [{id, error}], results } and never
+     rejects: when the whole request fails, every id fails with that error. */
+  actions.bulk = function (body, ids) {
+    return NM.server.bulk.apply(Object.assign({ ids: ids }, body)).then(function (out) {
+      var res = { ok: [], failed: [], results: out.results };
+      out.results.forEach(function (r) {
+        if (r.ok) res.ok.push(r.id); else res.failed.push({ id: r.id, error: itemError(r) });
+      });
+      return res;
+    }, function (err) {
+      return { ok: [], failed: ids.map(function (id) { return { id: id, error: err }; }), results: [] };
+    });
+  };
+
+  /* Runs several bulk calls and joins their results into one { ok, failed }. */
+  function joined(calls) {
+    return Promise.all(calls).then(function (all) {
+      return all.reduce(function (acc, r) { return { ok: acc.ok.concat(r.ok), failed: acc.failed.concat(r.failed) }; }, { ok: [], failed: [] });
+    });
+  }
+
+  /* Puts each id back to its own earlier value: one call per distinct value, `call(value, ids)`. */
+  actions.restoreEach = function (previous, call) {
+    var groups = {}, order = [];
+    Object.keys(previous).forEach(function (id) {
+      var key = JSON.stringify(previous[id]);
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push(id);
+    });
+    return joined(order.map(function (key) { return call(JSON.parse(key), groups[key]); }));
   };
 
   actions.snooze = function (items, until) {
-    var before = {}, ids = [];
-    items.forEach(function (it) {
-      var id = typeof it === "string" ? it : it.id;
-      before[id] = typeof it === "string" ? null : it.snoozed_until || null;
-      ids.push(id);
-    });
-    return NM.eachLimited(ids, function (id) {
-      return edit(id, { snoozed_until: until.toISOString() });
-    }).then(function (res) {
-      var ok = res.ok.map(function (id) { return { id: id, previous: before[id] }; });
+    var ids = items.map(function (it) { return typeof it === "string" ? it : it.id; });
+    return actions.bulk({ action: "snooze", until: until.toISOString() }, ids).then(function (res) {
+      var before = {};
+      res.results.forEach(function (r) { if (r.ok) before[r.id] = r.previous ? r.previous.snoozed_until : null; });
+      var ok = res.ok.map(function (id) { return { id: id, previous: before[id] || null }; });
       var undo = null;
       if (ok.length) {
         undo = function () {
-          var prev = {};
-          ok.forEach(function (o) { prev[o.id] = o.previous; });
-          return NM.eachLimited(ok.map(function (o) { return o.id; }), function (id) {
-            return actions.undoSnooze(id, prev[id]);
+          var back = {};
+          ok.forEach(function (o) { var t = futureOrNull(o.previous); back[o.id] = t ? t.toISOString() : null; });
+          return actions.restoreEach(back, function (when, group) {
+            return actions.bulk(when ? { action: "snooze", until: when } : { action: "wake" }, group);
           });
         };
       }
@@ -70,24 +97,24 @@
     });
   };
 
-  /* Complete, Reopen, Archive and Restore: one call per id (at most four at once) and the call that reverses it. */
+  /* Complete, Reopen, Archive and Restore: one bulk call for all the ids, and the action that reverses it. */
   var KINDS = {
-    done: { fields: { done: true }, back: "undone", past: "Completed" },
-    undone: { fields: { done: false }, back: "done", past: "Reopened" },
-    archive: { fields: { archived: true }, back: "restore", past: "Archived" },
-    restore: { fields: { archived: false }, back: "archive", past: "Restored" },
+    done: { action: "complete", back: "undone", past: "Completed", verb: "complete", can: "done" },
+    undone: { action: "reopen", back: "done", past: "Reopened", verb: "reopen", can: "undone" },
+    archive: { action: "archive", back: "restore", past: "Archived", verb: "archive", can: "archive" },
+    restore: { action: "restore", back: "archive", past: "Restored", verb: "restore", can: "archive" },
   };
   actions.KINDS = KINDS;
 
-  /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed. */
+  /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed,
+     and only on items whose source can take the reverse (a provider that cannot reopen gets no Undo). */
   actions.run = function (kind, ids, button) {
     var spec = KINDS[kind];
-    return NM.withBusy(button, NM.eachLimited(ids, function (id) {
-      return edit(id, spec.fields);
-    })).then(function (res) {
-      var undo = res.ok.length ? function () {
-        return NM.eachLimited(res.ok, function (id) { return edit(id, KINDS[spec.back].fields); });
-      } : null;
+    return NM.withBusy(button, actions.bulk({ action: spec.action }, ids)).then(function (res) {
+      var back = KINDS[spec.back], source = {};
+      res.results.forEach(function (r) { source[r.id] = r.source; });
+      var undoable = res.ok.filter(function (id) { return NM.can({ source: source[id] }, back.can); });
+      var undo = undoable.length ? function () { return actions.bulk({ action: back.action }, undoable); } : null;
       return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
     });
   };
@@ -98,15 +125,20 @@
   actions.report = function (res, reload, opts) {
     opts = opts || {};
     var past = KINDS[res.kind].past, n = res.ok.length, bad = res.failed.length;
+    if (!n && bad === 1 && opts.title) {
+      var err = res.failed[0].error;
+      NM.toast("Could not " + KINDS[res.kind].verb + ": " + NM.plainTitle(opts.title) + ". " + (err && err.message ? err.message : "Something went wrong."), opts.retry && NM.isRetryable(err) ? opts.retry : null, "Retry");
+      return;
+    }
     if (!n) { if (bad) NM.reportError(res.failed[0].error, opts.retry); return; }
     var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) : past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
       (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")." + (opts.keepSelectedNote ? " They are still selected." : "") : "");
-    NM.toast(text, function () {
+    NM.toast(text, res.undo ? function () {
       res.undo().then(function (u) {
         if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + n + ": " + u.failed[0].error.message);
         return reload();
       });
-    });
+    } : null);
   };
 
   /* Copy text and say so; one place for the clipboard rules and the message when it is unavailable. */

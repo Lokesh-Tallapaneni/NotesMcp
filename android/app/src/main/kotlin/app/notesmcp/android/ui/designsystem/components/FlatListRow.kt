@@ -132,11 +132,16 @@ fun rowStyles(done: Boolean): RowStyles {
 }
 
 /** What a flat row shows as text, for [content]: built the same way by the row and by [warmRow]. */
-fun rowText(content: RowContent, sourceShown: Boolean, pendingLabel: String): RowText = RowText(
+fun rowText(
+    content: RowContent,
+    sourceShown: Boolean,
+    pendingLabel: String,
+    sources: Map<String, SourceLabel>
+): RowText = RowText(
     content.title,
     (listOfNotNull(content.due) + content.meta).joinToString(SEPARATOR),
     pendingLabel.takeIf { content.pending },
-    content.source?.takeIf { sourceShown }?.let(::sourceCode)
+    content.source?.takeIf { sourceShown }?.let { sourceCode(it, sources) }
 )
 
 /**
@@ -180,7 +185,9 @@ fun FlatListRow(
     val cache = LocalRowTextCache.current ?: rememberRowTextCache()
     val sourceShown = content.source != null && showsSourceTag(LocalSourceCount.current)
     val pendingLabel = stringResource(R.string.row_pending_badge)
-    val text = remember(content, sourceShown, pendingLabel) { rowText(content, sourceShown, pendingLabel) }
+    val sources = LocalSources.current
+    val text =
+        remember(content, sourceShown, pendingLabel, sources) { rowText(content, sourceShown, pendingLabel, sources) }
     val styles = rowStyles(content.done)
     val height =
         remember(density, styles.titleLines) { rowHeight(density, styles.title, styles.meta, styles.titleLines) }

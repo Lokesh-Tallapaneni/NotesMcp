@@ -8,11 +8,13 @@ from datetime import UTC, datetime
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 _TASK_STATES = {
     "value": [
@@ -35,8 +37,8 @@ def _make_source(cache: UnifiedCache) -> AzureSource:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
-    return AzureSource(cache=cache, settings=settings)
+    settings.azure_token = SecretStr("pat_test")
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 def _install_probe_mocks(mock: respx.MockRouter) -> None:

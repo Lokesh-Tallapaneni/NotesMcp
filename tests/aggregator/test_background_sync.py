@@ -5,14 +5,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 
 
-class _FakeSource:
+class _FakeSource(BaseSource):
     def __init__(
         self,
         name: str,
@@ -37,11 +38,10 @@ class _FakeSource:
         self._last_sync_at = datetime.now(UTC)
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=0,
             ratelimit_remaining=self._ratelimit_remaining,
             ratelimit_resets_at=None,
             last_error=None,
@@ -209,5 +209,29 @@ async def test_start_stop_clean(tmp_path) -> None:  # type: ignore[no-untyped-de
         await asyncio.sleep(0)
         await svc.stop_background_sync()
         await svc.stop_background_sync()  # idempotent
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_failing_archive_purge_does_not_stop_the_syncs(  # type: ignore[no-untyped-def]
+    tmp_path, monkeypatch, caplog
+) -> None:
+    from notesmcp.aggregator import service as service_module
+    from notesmcp.aggregator.background_sync import BackgroundSync
+
+    async def broken_purge(service, *, now):  # type: ignore[no-untyped-def]
+        raise PermissionError("attachment is locked")
+
+    monkeypatch.setattr(service_module, "purge_expired", broken_purge)
+    stale = datetime.now(UTC) - timedelta(seconds=2000)
+    src = _FakeSource("github", last_sync_at=stale)
+    svc, cache = await _make_service(
+        tmp_path, {"github": src}, {"github_stale_secs": 600, "github_ratelimit_floor": 0}
+    )
+    try:
+        await BackgroundSync(service=svc)._tick()
+        assert src.sync_calls == 1
+        assert "scheduled_job_failed" in caplog.text
     finally:
         await cache.close()

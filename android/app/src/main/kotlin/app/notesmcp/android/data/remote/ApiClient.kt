@@ -209,14 +209,17 @@ class ApiClient(
         if (!response.isSuccessful) {
             return AppResult.Failure(ErrorMapper.fromResponse(response.code, body, response.header("Retry-After")))
         }
+        // A delete answers 204 with no body: it reads as JSON null, so only a nullable strategy accepts it.
+        val text = if (response.code == HTTP_NO_CONTENT) "null" else body
         return try {
-            AppResult.Success(json.decodeFromString(strategy, body))
+            AppResult.Success(json.decodeFromString(strategy, text))
         } catch (e: SerializationException) {
             AppResult.Failure(ErrorMapper.fromException(e))
         }
     }
 
     companion object {
+        private const val HTTP_NO_CONTENT = 204
         val defaultJson = Json {
             ignoreUnknownKeys = true
             explicitNulls = false

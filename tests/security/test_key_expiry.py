@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
 
 
@@ -29,7 +30,7 @@ async def _expire(cache: UnifiedCache) -> None:
 
 
 async def test_a_key_cannot_be_minted_already_expired(cache: UnifiedCache) -> None:
-    with pytest.raises(ValueError, match="future"):
+    with pytest.raises(ValidationError, match="future"):
         await ak.mint(cache, label="old", expires_at=datetime.now(UTC) - timedelta(seconds=1))
 
 

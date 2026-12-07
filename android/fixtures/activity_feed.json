@@ -1,7 +1,5 @@
 {
-  "truncated": true,
-  "next_offset": 50,
-  "events": [
+  "items": [
     {
       "id": 73,
       "item_id": "01M7B38DY976DBP9KGDJHM2P7X",
@@ -404,5 +402,8 @@
       "revertable": false,
       "is_task": null
     }
-  ]
+  ],
+  "next_cursor": "recorded-50",
+  "limit": 50,
+  "total": null
 }

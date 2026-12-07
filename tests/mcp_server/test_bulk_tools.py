@@ -1,4 +1,4 @@
-"""MCP-layer tests for the bulk_apply tool: snooze, archive and tag."""
+"""MCP-layer tests for the bulk_update_items tool: snooze, archive and tag."""
 
 from __future__ import annotations
 
@@ -6,14 +6,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.web.api.bulk import bulk_apply
+from notesmcp.web.api.bulk import bulk_update_items
 from notesmcp.web.schemas import ItemQueryRequest
 from tests.mcp_server._helpers import make_service
 
 pytestmark = pytest.mark.asyncio
 
 
-_BULK_RESULT_KEYS = {"matched", "applied", "applied_ids", "skipped", "skipped_items", "duration_ms"}
+_BULK_RESULT_KEYS = {"matched", "applied", "skipped", "duration_ms", "results"}
 
 
 async def _seed_local_task(svc, item_id: str) -> None:
@@ -35,13 +35,15 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
 
     until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     query = ItemQueryRequest(is_task=True, done=False)
-    payload = (await bulk_apply(action="snooze", query=query, svc=svc, until=until)).model_dump()
+    payload = (
+        await bulk_update_items(action="snooze", query=query, svc=svc, until=until)
+    ).model_dump()
 
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 2
     assert payload["applied"] == 2
     assert payload["skipped"] == 0
-    assert payload["skipped_items"] == []
+    assert all(r["ok"] for r in payload["results"])
 
 
 async def test_bulk_archive_tool_response_keys() -> None:
@@ -49,7 +51,7 @@ async def test_bulk_archive_tool_response_keys() -> None:
     await _seed_local_task(svc, "L1")
 
     query = ItemQueryRequest(is_task=True, done=False)
-    payload = (await bulk_apply(action="archive", query=query, svc=svc)).model_dump()
+    payload = (await bulk_update_items(action="archive", query=query, svc=svc)).model_dump()
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 1
     assert payload["applied"] == 1
@@ -62,7 +64,7 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
 
     query = ItemQueryRequest(is_task=True, done=False)
     payload = (
-        await bulk_apply(action="tag", query=query, svc=svc, add=["urgent"], remove=[])
+        await bulk_update_items(action="tag", query=query, svc=svc, add=["urgent"], remove=[])
     ).model_dump()
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["applied"] == 1
@@ -76,12 +78,12 @@ async def test_bulk_apply_dispatches_each_action() -> None:
     """The consolidated bulk_apply tool (N-004) covers archive/snooze/tag."""
     svc = await make_service()
     q = ItemQueryRequest(is_task=True, done=False)
-    arch = (await bulk_apply(action="archive", query=q, svc=svc)).model_dump()
+    arch = (await bulk_update_items(action="archive", query=q, svc=svc)).model_dump()
     assert set(arch) >= {"matched", "applied", "skipped", "duration_ms"}
-    tagged = (await bulk_apply(action="tag", query=q, svc=svc, add=["urgent"])).model_dump()
+    tagged = (await bulk_update_items(action="tag", query=q, svc=svc, add=["urgent"])).model_dump()
     assert "applied" in tagged
     snoozed = (
-        await bulk_apply(action="snooze", query=q, svc=svc, until="2099-01-01T00:00:00Z")
+        await bulk_update_items(action="snooze", query=q, svc=svc, until="2099-01-01T00:00:00Z")
     ).model_dump()
     assert "applied" in snoozed
 
@@ -89,13 +91,13 @@ async def test_bulk_apply_dispatches_each_action() -> None:
 @pytest.mark.asyncio
 async def test_bulk_apply_validates_action_and_required_fields() -> None:
     from notesmcp.core.errors import ValidationError
-    from notesmcp.web.api.bulk import bulk_apply
+    from notesmcp.web.api.bulk import bulk_update_items
 
     svc = await make_service()
     q = ItemQueryRequest(is_task=True)
     # action="nonsense" is caught at the ItemQueryRequest Literal validation layer;
     # bypass the request model to exercise the handler's else-branch guard.
     with pytest.raises(ValidationError):
-        await bulk_apply(action="snooze", query=q, svc=svc)  # missing until
+        await bulk_update_items(action="snooze", query=q, svc=svc)  # missing until
     with pytest.raises(ValidationError):
-        await bulk_apply(action="tag", query=q, svc=svc)  # missing add/remove
+        await bulk_update_items(action="tag", query=q, svc=svc)  # missing add/remove

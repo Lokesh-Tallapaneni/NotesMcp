@@ -26,7 +26,7 @@ async def _raw(server: MCPServer, tool: str, **arguments: Any) -> tuple[bool, di
 
 async def _stale_item(server: MCPServer) -> tuple[str, str, str]:
     """An item id, the updated_at a caller read, and the newer updated_at after another edit."""
-    item = await mcp_call(server, "add_item", title="t", is_task=True)
+    item = await mcp_call(server, "create_item", title="t", is_task=True)
     edited = await mcp_call(server, "update_item", item_id=item["id"], title="t2")
     assert edited["updated_at"] != item["updated_at"]
     return item["id"], item["updated_at"], edited["updated_at"]
@@ -36,7 +36,7 @@ CALLS: list[tuple[str, dict[str, Any]]] = [
     ("update_item", {"done": True}),
     ("update_item", {"done": False}),
     ("update_item", {"snoozed_until": "2099-01-01"}),
-    ("update_item", {"snoozed_until": ""}),
+    ("update_item", {"snoozed_until": None}),
 ]
 
 
@@ -49,7 +49,7 @@ async def test_a_stale_write_is_a_409_with_the_current_value(
     server = await make_server(await make_service())
     item_id, old, current = await _stale_item(server)
     is_error, payload = await _raw(server, tool, item_id=item_id, expected_updated_at=old, **extra)
-    assert is_error and payload["code"] == "conflict"
+    assert is_error and payload["code"] == "stale_write"
     assert payload["details"]["current_updated_at"] == current
 
 
@@ -67,12 +67,11 @@ async def test_a_fresh_write_goes_through(tool: str, extra: dict[str, Any]) -> N
 
 async def test_a_stale_dependency_change_is_refused() -> None:
     server = await make_server(await make_service())
-    blocker = await mcp_call(server, "add_item", title="b", is_task=True)
+    blocker = await mcp_call(server, "create_item", title="b", is_task=True)
     item_id, old, current = await _stale_item(server)
     is_error, payload = await _raw(
         server,
-        "manage_dependency",
-        action="add",
+        "create_dependency",
         blocker_id=blocker["id"],
         blocked_id=item_id,
         expected_updated_at=old,
@@ -80,8 +79,7 @@ async def test_a_stale_dependency_change_is_refused() -> None:
     assert is_error and payload["details"]["current_updated_at"] == current
     is_error, _ = await _raw(
         server,
-        "manage_dependency",
-        action="add",
+        "create_dependency",
         blocker_id=blocker["id"],
         blocked_id=item_id,
         expected_updated_at=current,
@@ -101,7 +99,7 @@ async def test_update_item_conflict_carries_the_current_value() -> None:
     }
 
 
-@pytest.mark.parametrize("tool", ["add_comment", "update_item"])
+@pytest.mark.parametrize("tool", ["create_comment", "update_item"])
 async def test_remote_write_tools_take_expected_updated_at(tool: str) -> None:
     server = await make_server(await make_service())
     resp = await server.handle_message(
@@ -129,5 +127,5 @@ async def test_a_stale_local_assignee_is_a_409_with_the_current_value() -> None:
     is_error, payload = await _raw(
         server, "update_item", item_id=item_id, assignee="bob", expected_updated_at=old
     )
-    assert is_error and payload["code"] == "conflict"
+    assert is_error and payload["code"] == "stale_write"
     assert payload["details"]["current_updated_at"] == current

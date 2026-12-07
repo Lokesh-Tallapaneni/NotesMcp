@@ -40,7 +40,7 @@ async def _make_old_database(path: Path, migrations: Path) -> None:
         "INSERT INTO api_keys (prefix, secret_sha256, label, created_at) "
         "VALUES ('oldkey01', x'00', 'pre-scopes key', '2026-01-01')"
     )
-    assert await old.schema_versions() == list(range(1, 10))
+    assert await old.list_schema_versions() == list(range(1, 10))
     await old.close()
 
 
@@ -54,7 +54,7 @@ async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_pa
     await upgraded.open()
     try:
         await upgraded.migrate()
-        assert (await upgraded.schema_versions())[-1] >= 14
+        assert (await upgraded.list_schema_versions())[-1] >= 14
 
         # data survived
         row = await upgraded.get_item_row("i1")
@@ -64,7 +64,7 @@ async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_pa
         # the new search index was backfilled from existing rows: ids and tags are searchable
         assert [r["id"] for r in await upgraded.search_item_rows("501")] == ["i1"]
         assert [r["id"] for r in await upgraded.search_item_rows("urgent")] == ["i1"]
-        status = await upgraded.fts_status()
+        status = await upgraded.get_fts_status()
         assert status.in_sync
 
         # old API keys keep full access and have no expiry
@@ -91,7 +91,7 @@ async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_pa
     restored = _SchemaNine(path=str(backups[0]))
     await restored.open()
     try:
-        assert await restored.schema_versions() == list(range(1, 10))
+        assert await restored.list_schema_versions() == list(range(1, 10))
         # Raw SQL: the current read paths expect tables a schema-9 backup does not have.
         async with restored._require_conn().execute("SELECT id FROM items") as cur:
             assert [r["id"] async for r in cur] == ["i1"]

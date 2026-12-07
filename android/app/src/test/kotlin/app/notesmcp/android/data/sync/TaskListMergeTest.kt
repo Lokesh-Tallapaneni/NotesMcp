@@ -13,8 +13,9 @@ import org.junit.Test
 class TaskListMergeTest {
     private fun row(id: String, done: Boolean = false) = TaskRowDto(id, id, if (done) "done" else "open", done = done)
 
+    /** [truncated]: the server has a next page of this list. */
     private fun list(rows: List<TaskRowDto>, doneTotal: Int = 0, truncated: Boolean = false) =
-        TaskListDto(rows, doneTotal = doneTotal, truncated = truncated)
+        TaskListDto(rows, doneTotal = doneTotal, nextCursor = "next".takeIf { truncated })
 
     @Test
     fun `open tasks come from their own answer, so done rows cannot crowd them out`() {
@@ -66,7 +67,7 @@ class TaskListMergeTest {
     fun `the server's tab counts are kept by tab and survive being stored, unknown tabs dropped`() {
         val open = TaskListDto(
             listOf(row("o1")),
-            truncated = true,
+            nextCursor = "next",
             tabCounts = mapOf("all" to 2612, "overdue" to 340, "someday" to 1)
         )
         val limits = mergeTaskLists(open, null).limits

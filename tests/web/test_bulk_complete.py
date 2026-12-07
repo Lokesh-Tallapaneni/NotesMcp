@@ -15,7 +15,7 @@ def _make(client: TestClient, title: str, *, task: bool = True) -> str:  # noqa:
 
 
 def _done(client: TestClient, item_id: str) -> bool:  # noqa: F811
-    view = client.get(f"/api/v1/items/{item_id}/view", headers=H).json()
+    view = client.get(f"/api/ui/items/{item_id}/view", headers=H).json()
     return bool(view.get("item", view)["done"])
 
 
@@ -33,7 +33,10 @@ def test_a_note_in_the_set_is_skipped_and_every_task_is_still_completed(
     assert response.status_code == 200
     body = response.json()
     assert (body["matched"], body["applied"], body["skipped"]) == (3, 2, 1)
-    assert body["skipped_items"] == [{"item_id": note, "source": "local", "reason": "not_a_task"}]
+    refused = [r for r in body["results"] if not r["ok"]]
+    assert [(r["id"], r["source"], r["error"]["code"]) for r in refused] == [
+        (note, "local", "not_a_task")
+    ]
     assert _done(client, first) and _done(client, second)
     assert not _done(client, note)
 
@@ -50,9 +53,7 @@ def test_a_set_of_only_notes_completes_nothing_and_is_not_an_error(
 
 
 def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:  # noqa: F811
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     blocker = _make(client, "open blocker outside the project")
     blocked = str(
         client.post(
@@ -62,12 +63,12 @@ def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:
         ).json()["id"]
     )
     added = client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
-    assert added.status_code == 200
+    assert added.status_code == 201
     body = _complete_all(client, {"project_id": project}).json()
-    reasons = {s["item_id"]: s["reason"] for s in body["skipped_items"]}
-    assert reasons == {blocked: "blocked"}
+    reasons = {r["id"]: r["error"]["code"] for r in body["results"] if not r["ok"]}
+    assert reasons == {blocked: "blocked_by_dependencies"}
     assert not _done(client, blocked)

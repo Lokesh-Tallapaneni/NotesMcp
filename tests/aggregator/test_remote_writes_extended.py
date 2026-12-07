@@ -12,15 +12,16 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import Comment, HealthCheck, SyncResult, SyncState
 
 
-class _Source:
+class _Source(BaseSource):
     name: str
     is_remote: bool
     identity: str
@@ -43,11 +44,10 @@ class _Source:
     async def sync(self, *, since, identity):  # type: ignore[no-untyped-def]
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -65,9 +65,10 @@ class _Source:
         if self._supports is not None and op not in self._supports:
             raise NotImplementedError
 
-    async def add_comment(self, *, external_id, external_url, body) -> None:  # type: ignore[no-untyped-def]
+    async def add_comment(self, *, external_id, external_url, body) -> Comment:  # type: ignore[no-untyped-def]
         self._check("add_comment")
         self.calls.append(("add_comment", {"external_id": external_id, "body": body}))
+        return Comment(author="me", body=body, created_at="2026-01-01T00:00:00Z")
 
     async def set_assignee(self, *, external_id, external_url, assignee) -> None:  # type: ignore[no-untyped-def]
         self._check("set_assignee")
@@ -163,6 +164,17 @@ async def test_set_assignee_records_assigned_to_me_when_match(cache: UnifiedCach
     row = await cache.get_item_row("R1")
     assert row is not None and row["assigned_to_me"] == 1
     assert gh.calls == [("set_assignee", {"external_id": "42", "assignee": "octocat"})]
+
+
+@pytest.mark.asyncio
+async def test_set_assignee_matches_identity_ignoring_case(cache: UnifiedCache) -> None:
+    """Every source matches identity case-insensitively unless it overrides identity_matches."""
+    gh = _Source("github", identity="octocat")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.set_assignee("R1", "OctoCat")  # type: ignore[arg-type]
+    row = await cache.get_item_row("R1")
+    assert row is not None and row["assigned_to_me"] == 1
 
 
 @pytest.mark.asyncio
@@ -348,9 +360,11 @@ async def test_a_retried_comment_with_the_same_key_posts_once(cache: UnifiedCach
     gh = _Source("github")
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
     await _seed_remote(cache)
-    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
-    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    first = await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    again = await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
     assert len(gh.calls) == 1
+    # The retry answers the comment the provider created, not a guess.
+    assert again == first == Comment(author="me", body="lgtm", created_at="2026-01-01T00:00:00Z")
 
 
 @pytest.mark.asyncio
@@ -389,11 +403,11 @@ async def test_a_provider_tool_on_a_local_item_says_it_is_local(
 
 
 @pytest.mark.asyncio
-async def test_a_remote_item_without_a_provider_keeps_the_read_only_wording(
+async def test_a_remote_item_without_a_provider_says_the_provider_is_not_connected(
     cache: UnifiedCache,
 ) -> None:
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
     await _seed_remote(cache)
     with pytest.raises(ReadOnlyError) as ctx:
         await svc.add_comment("R1", "hi")  # type: ignore[arg-type]
-    assert "read-only" in str(ctx.value)
+    assert str(ctx.value) == "GitHub is not connected, so its items cannot be changed."

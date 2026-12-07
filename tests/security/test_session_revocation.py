@@ -18,7 +18,7 @@ from tests.web.conftest import _build_aggregator
 
 PASSPHRASE = "test-passphrase-for-session-revocation"
 H = {"X-Requested-With": "NotesMCP"}
-API = "/api/v1/nav/counts"
+API = "/api/ui/nav/counts"
 
 
 def test_a_cookie_from_an_older_epoch_is_refused() -> None:
@@ -131,7 +131,7 @@ def test_sign_out_everywhere_revokes_every_browser(remote: TestClient) -> None:
             "x-csrf-token": csrf_token(phone, master_key=PASSPHRASE),
         },
     )
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 204 and r.content == b""
     assert remote.get(API, headers=_with_cookie(laptop)).status_code == 401
     assert remote.get(API, headers=_with_cookie(phone)).status_code == 401
     # Signing in again afterwards works.
@@ -216,8 +216,11 @@ def test_n2_a_cookie_issued_before_the_random_part_existed_still_verifies() -> N
     import time
     from hashlib import sha256
 
+    from notesmcp.security import session
+
     ts = str(int(time.time())).encode("ascii")
-    old = base64.urlsafe_b64encode(ts + b"." + hmac.new(b"k", ts, sha256).digest()).decode()
+    sig = hmac.new(session._session_key("k"), ts, sha256).digest()
+    old = base64.urlsafe_b64encode(ts + b"." + sig).decode()
     assert verify(old, master_key="k") is True
 
 

@@ -34,8 +34,8 @@ def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
         "/api/v1/items", json={"title": "Keeper", "is_task": True}, headers=H
     ).json()["id"]
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": other, "blocked_id": item},
+        "/api/v1/dependencies",
+        json={"blocker_id": other, "blocked_id": item},
         headers=H,
     )
     client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)
@@ -106,7 +106,7 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
 def test_deleting_leaves_a_purge_entry_in_the_activity_log(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
     client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
-    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["items"]
     assert any(e["op"] == "purge_item" and e["item_id"] == item for e in events)
 
 
@@ -136,3 +136,38 @@ def test_retention_of_zero_days_keeps_everything(client: TestClient) -> None:  #
     object.__setattr__(svc.settings, "archive_retention_days", 0)
     assert asyncio.run(purge_expired(svc, now=datetime.now(UTC) + timedelta(days=999))) == 0
     assert not _gone(client, item)
+
+
+def test_one_file_that_cannot_be_removed_does_not_stop_the_others(
+    client: TestClient,  # noqa: F811
+    tmp_path,  # type: ignore[no-untyped-def]
+    monkeypatch,  # type: ignore[no-untyped-def]
+    caplog,  # type: ignore[no-untyped-def]
+) -> None:
+    import base64
+    from pathlib import Path
+
+    files = tmp_path / "files"
+    client.app.state.service.settings.attachments_path = files
+    item = client.post("/api/v1/items", json={"title": "Two files"}, headers=H).json()["id"]
+    for name in ("a.txt", "b.txt"):
+        body = {"file_name": name, "content_base64": base64.b64encode(name.encode()).decode()}
+        assert (
+            client.post(f"/api/v1/items/{item}/attachments", json=body, headers=H).status_code < 300
+        )
+    stored = sorted(files.iterdir())
+    assert len(stored) == 2
+    locked = stored[0]
+    real_unlink = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self == locked:
+            raise PermissionError("in use")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
+    r = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    assert r.status_code == 200 and r.json()["deleted"] == [item]
+    assert sorted(files.iterdir()) == [locked]
+    assert "attachment_unlink_failed" in caplog.text

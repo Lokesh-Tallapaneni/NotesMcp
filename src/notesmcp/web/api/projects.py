@@ -2,171 +2,195 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
-from notesmcp.core.models import Project
-from notesmcp.operations.serialization import serialize_project
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.scope import require_scope
-from notesmcp.services import project_updates
 from notesmcp.services import projects as projects_service
-from notesmcp.services.guards import require_aggregator
-from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.services.item_updates import parse_expected
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
+from notesmcp.web.api._responses import (
+    answer_created,
+    expected_version,
+    request_idempotency_key,
+    send_etag,
+    sent_fields,
+    version_checked,
+)
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
-    OkResponse,
     ProjectResponse,
     ProjectRestoreResponse,
     ProjectsListResponse,
-    ProjectTargetResponse,
+    ProjectViewResponse,
 )
+from notesmcp.web.serialization import serialize_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+ui_router = APIRouter(prefix="/projects", tags=["projects"])
+routers = (router,)
+ui_routers = (ui_router,)
 
 
 @router.get(
     "",
     expose_as_mcp_tool=True,
+    summary="List projects",
     mcp_description=(
-        "List all projects. Pass include_archived=true to also list archived "
-        "projects. Paginated with limit/offset (defaults: 100/0). Response "
-        "carries {truncated, total, next_offset}: `total` is the full project "
-        "count, `next_offset` is the offset for the next page (null when "
-        "truncated is false). Example: {include_archived: true, limit: 50, "
-        "offset: 0}."
+        "List projects (include_archived=true adds archived ones). Page with limit; pass "
+        "next_cursor back as cursor until it is null."
     ),
 )
 async def list_projects(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     include_archived: bool = False,
     limit: int = 100,
-    offset: int = 0,
+    cursor: str | None = None,
 ) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
-    limit = clip_limit(limit)
-    offset = clip_offset(offset)
-    projects = await svc.list_projects(include_archived=include_archived)
-    page = paged_window(projects, offset, limit)
+    projects = await projects_service.list_projects(svc, include_archived=include_archived)
+    query = query_fingerprint("projects", include_archived)
+    page = paged_window(projects, cursor, clip_limit(limit), query)
     return ProjectsListResponse(
-        projects=[serialize_project(p) for p in page.window],
-        truncated=page.truncated,
+        items=[serialize_project(p.project, p.target_at) for p in page.window],
+        next_cursor=page.next_cursor,
+        limit=page.limit,
         total=page.total,
-        next_offset=page.next_offset,
     )
 
 
 @router.get(
     "/{project_id}",
     expose_as_mcp_tool=True,
-    mcp_description="Read one project's metadata (name, parent, archived flag, timestamps).",
+    summary="Get project",
+    mcp_description="Read one project: name, parent, archived flag, target date, timestamps.",
 )
 async def get_project(
-    svc: Annotated[WriteService, Depends(get_service)],
+    svc: Agg,
     project_id: str,
 ) -> ProjectResponse:
     """A single project."""
-    return serialize_project(await svc.get_project(ProjectId(project_id)))
+    found = await projects_service.get_project(svc, project_id)
+    return _tagged(serialize_project(found.project, found.target_at))
 
 
-async def _create_project(
-    svc: WriteService, name: str, parent: ProjectId | None, idempotency_key: str | None
-) -> Project:
-    if idempotency_key is None:
-        return await svc.create_project(name, parent)
-    return await require_aggregator(svc, what="idempotency_key").create_project(
-        name, parent, idempotency_key=idempotency_key
-    )
-
-
-# HTTP-only: restore an archived project (the MCP surface keeps archive final).
-@router.post("/unarchive")
-async def unarchive_project(
-    svc: Annotated[WriteService, Depends(get_service)],
-    project_id: Annotated[str, Body(embed=True)],
-) -> ProjectRestoreResponse:
-    """Restore ``project_id`` only; under an archived parent it comes back at the top level."""
-    agg = require_aggregator(svc, what="restoring a project")
-    project, moved_to_root = await agg.unarchive_project(ProjectId(project_id))
-    return ProjectRestoreResponse(
-        **serialize_project(project).model_dump(), moved_to_root=moved_to_root
-    )
+def _tagged(row: ProjectResponse) -> ProjectResponse:
+    send_etag(row.model_dump(mode="json")["updated_at"])
+    return row
 
 
 @router.post(
-    "/manage",
+    "",
     expose_as_mcp_tool=True,
+    summary="Create project",
     mcp_description=(
-        "Create, rename, move, or archive a project via one tool.\n"
-        "- action=create: requires name; optional parent_id to nest; optional idempotency_key "
-        "(any unique string) makes a retried create return the same project, and reusing it "
-        "with a different name or parent is refused with 409\n"
-        "- action=rename: requires project_id and name\n"
-        '- action=move: needs project_id; parent_id re-parents (omit/"" = root)\n'
-        "- action=archive: requires project_id; items remain but hide from default reads\n"
-        "- action=target: requires project_id; target is a date or plain words ('2030-06-30', "
-        "'end of next month'); omit or pass \"\" to clear it; returns {target_at}\n"
-        "Example: create → {action: 'create', name: 'Q3'}."
+        "Create a project: name, optional parent_id. idempotency_key makes a retry return the "
+        "same project (same key with another name or parent: 409)."
     ),
 )
-async def manage_project(
-    svc: Annotated[WriteService, Depends(get_service)],
-    action: Annotated[Literal["create", "rename", "move", "archive", "target"], Body(embed=True)],
-    project_id: Annotated[str | None, Body(None, embed=True)] = None,
+async def create_project(
+    request: Request,
+    svc: Agg,
+    name: Annotated[str, Body(embed=True)],
+    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
+) -> ProjectResponse:
+    """Create a local project; 201 with its Location."""
+    key = request_idempotency_key(request, idempotency_key)
+    project = await svc.create_project(name, as_project_id(parent_id), idempotency_key=key)
+    created = serialize_project(project, None)
+    answer_created(f"{API_PREFIX}/projects/{created.id}")
+    return _tagged(created)
+
+
+@router.patch(
+    "/{project_id}",
+    expose_as_mcp_tool=True,
+    summary="Update project",
+    mcp_description=(
+        "Edit a project; send only the fields to change, null clears one.\n"
+        "- name: rename\n"
+        "- parent_id: move under another project; null moves it to the top level\n"
+        "- target: a date or words ('end of next month'); null clears it\n"
+        "- expected_updated_at: the updated_at you read; 409 if it changed since (over HTTP, "
+        "If-Match with the ETag does the same and answers 412)"
+    ),
+)
+async def update_project(
+    request: Request,
+    svc: Agg,
+    project_id: str,
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
-    clear_parent: Annotated[bool, Body(False, embed=True)] = False,
-    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
     target: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ProjectResponse | OkResponse | ProjectTargetResponse:
-    """Consolidated project verb (create/rename/move/archive/target)."""
-    # Empty string on parent_id = root, as the tool description promises.
-    # Sugar for the explicit clear_parent boolean; also normalises the create
-    # path so `parent_id=""` doesn't fall through to a NotFoundError on
-    # get_project("").
-    if parent_id == "":
-        parent_id = None
-        clear_parent = True
-    if action == "target":
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+) -> ProjectResponse:
+    """Rename, move or set the target of a project, as a merge patch."""
+    sent = await sent_fields(request)
+    if "target" in sent:
         require_scope("write")  # the target is written to the cache directly, not by a guarded call
-    if target is not None and action != "target":
-        raise ValidationError(field="target", reason="only applies to action=target")
-    if action == "create":
-        if not name:
-            raise ValidationError(field="name", reason="required for action=create")
-        parent = None if (parent_id is None or clear_parent) else as_project_id(parent_id)
-        return serialize_project(await _create_project(svc, name, parent, idempotency_key))
-    if idempotency_key is not None:
-        raise ValidationError(field="idempotency_key", reason="only applies to action=create")
-    if not project_id:
-        raise ValidationError(field="project_id", reason=f"required for action={action}")
-    pid = ProjectId(project_id)
-    if action == "target":
-        agg = require_aggregator(svc, what="a project target")
-        return ProjectTargetResponse(
-            target_at=await project_updates.set_target(agg, project_id, target)
+    expected_text, from_header = expected_version(request, expected_updated_at)
+    async with version_checked(from_header):
+        edited = await projects_service.update_project(
+            svc,
+            project_id,
+            sent,
+            name=name,
+            parent_id=parent_id,
+            target=target,
+            expected_updated_at=parse_expected(expected_text),
         )
-    if action == "rename":
-        if not name:
-            raise ValidationError(field="name", reason="required for action=rename")
-        return serialize_project(await svc.rename_project(pid, name))
-    if action == "move":
-        target = None if clear_parent else as_project_id(parent_id)
-        return serialize_project(await svc.move_project(pid, target))
-    # action == "archive" — Literal narrows the exhaustive set.
-    await svc.archive_project(pid)
-    return OkResponse()
+    return _tagged(serialize_project(edited.project, edited.target_at))
 
 
-@router.get("/{project_id}/view")
-async def api_project_view(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)], project_id: str
-) -> dict[str, Any]:
+@router.post(
+    "/{project_id}/archive",
+    expose_as_mcp_tool=True,
+    summary="Archive project",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description=(
+        "Archive a project: its items stay but are hidden from default reads. "
+        "expected_updated_at: the updated_at you read; 409 if it changed since."
+    ),
+)
+async def archive_project(
+    request: Request,
+    svc: Agg,
+    project_id: str,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+) -> ProjectResponse:
+    """Archive one project and answer it."""
+    expected_text, from_header = expected_version(request, expected_updated_at)
+    async with version_checked(from_header):
+        archived = await svc.archive_project(
+            ProjectId(project_id), expected_updated_at=parse_expected(expected_text)
+        )
+    found = await projects_service.get_project(svc, str(archived.id))
+    return _tagged(serialize_project(found.project, found.target_at))
+
+
+# HTTP-only: restore an archived project (the MCP surface keeps archive final).
+@router.post("/{project_id}/restore")
+async def restore_project(
+    svc: Agg,
+    project_id: str,
+) -> ProjectRestoreResponse:
+    """Restore ``project_id`` only; under an archived parent it comes back at the top level."""
+    project, moved_to_root = await svc.unarchive_project(ProjectId(project_id))
+    found = await projects_service.get_project(svc, str(project.id))
+    return ProjectRestoreResponse(
+        **serialize_project(found.project, found.target_at).model_dump(),
+        moved_to_root=moved_to_root,
+    )
+
+
+@ui_router.get("/{project_id}/view")
+async def api_project_view(agg: Agg, project_id: str) -> ProjectViewResponse:
     """One project's counts, blockers, next due items, open tasks and notes."""
-    return await projects_service.project_view(agg, project_id)
+    return ProjectViewResponse.model_validate(await projects_service.project_view(agg, project_id))
 
 
-__all__ = ["router"]
+__all__ = ["router", "routers", "ui_router", "ui_routers"]

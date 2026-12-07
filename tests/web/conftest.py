@@ -7,6 +7,7 @@ that holds a valid /settings session cookie.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterator
 
 import pytest
@@ -20,6 +21,14 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
 
 _TEST_PASSPHRASE = "test-master-key"
+
+
+@pytest.fixture(autouse=True)
+def _shell_meta_for_the_node_harness(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ds_harness.js gets the meta elements the shell renders (the source catalog) by default."""
+    from notesmcp.services.catalog import source_catalog_json
+
+    monkeypatch.setenv("DS_META", json.dumps({"source-catalog": source_catalog_json()}))
 
 
 async def _build_aggregator(*, master_key: str | None = None) -> AggregatorService:
@@ -48,10 +57,17 @@ def _attach_csrf(c: TestClient, master_key: str) -> None:
     c._base_headers[CSRF_HEADER] = csrf_token(cookie, master_key=master_key)
 
 
-@pytest.fixture
-def client() -> TestClient:
+def aggregator_app() -> tuple[AggregatorService, TestClient]:
+    """A local-only aggregator and a client for an app built on it."""
     svc = asyncio.run(_build_aggregator())
-    return TestClient(create_app(service=svc))
+    return svc, TestClient(create_app(service=svc))
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    svc, c = aggregator_app()
+    yield c
+    asyncio.run(svc.cache.close())
 
 
 @pytest.fixture
@@ -67,6 +83,7 @@ def authed_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
     _attach_csrf(c, _TEST_PASSPHRASE)
     yield c
+    asyncio.run(svc.cache.close())
 
 
 @pytest.fixture
@@ -83,3 +100,10 @@ def authed_client_unlocked(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
     _attach_csrf(c, _TEST_PASSPHRASE)
     yield c
+    asyncio.run(svc.cache.close())
+
+
+def tag_id(client: TestClient, name: str, headers: dict[str, str] | None = None) -> str:
+    """The id of the tag called ``name``; tag routes address a tag by id."""
+    listed = client.get("/api/v1/tags", params={"limit": 500}, headers=headers or {})
+    return str(next(t["id"] for t in listed.json()["items"] if t["name"] == name))

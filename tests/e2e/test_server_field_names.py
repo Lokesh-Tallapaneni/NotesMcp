@@ -82,7 +82,7 @@ def _sidebar_sources(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        counts = page.request.get(f"{seeded.base_url}/api/v1/nav/counts").json()
+        counts = page.request.get(f"{seeded.base_url}/api/ui/nav/counts").json()
         counts["sources"] = [
             {
                 "name": "github",
@@ -93,7 +93,7 @@ def _sidebar_sources(seeded: Seeded) -> dict[str, Any]:
             {"name": "notion", "state": "ok", "is_remote": True, "last_sync_age_secs": 600},
             {"name": "local", "state": "ok", "is_remote": False, "last_sync_age_secs": None},
         ]
-        _fulfil(page, "**/api/v1/nav/counts", counts)
+        _fulfil(page, "**/api/ui/nav/counts", counts)
         page.goto(f"{seeded.base_url}/today")
         page.wait_for_selector("#side-sources .src-row")
         out = {
@@ -126,7 +126,12 @@ def _activity_paging(seeded: Seeded) -> dict[str, Any]:
                 status=200,
                 content_type="application/json",
                 body=json.dumps(
-                    {"events": [], "names": {}, "truncated": len(seen) == 1, "next_offset": 50}
+                    {
+                        "items": [],
+                        "names": {},
+                        "limit": 50,
+                        "next_cursor": "c50" if len(seen) == 1 else None,
+                    }
                 ),
             )
 
@@ -138,7 +143,9 @@ def _activity_paging(seeded: Seeded) -> dict[str, Any]:
     return out
 
 
-async def test_the_activity_feed_offers_more_when_the_server_says_truncated(seeded: Seeded) -> None:
+async def test_the_activity_feed_offers_more_while_the_server_sends_a_cursor(
+    seeded: Seeded,
+) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity_paging(seeded))
     assert out["visible"]
 

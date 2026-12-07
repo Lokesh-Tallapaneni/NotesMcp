@@ -16,6 +16,7 @@ import app.notesmcp.android.data.local.SnapshotEntity
 import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.model.MapCluster
@@ -102,7 +103,7 @@ class ReadRepositoryTest {
             ProjectsApi(client)
         )
         search = DefaultSearchRepository(api, db.itemDao()::searchTitles, reads.notes(), connectivity)
-        maps = MapRepository(api, db.snapshotDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
+        maps = MapRepository(MapApi(client), db.snapshotDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
     }
 
     @After
@@ -136,10 +137,10 @@ class ReadRepositoryTest {
     @Test
     fun anAnswerThatCannotBeMappedNeverReplacesAGoodOne() = runBlocking {
         val item = reads.item("01M7B38CR2SH15KW7PQAS8DZZC")
-        routes["/api/v1/items/01M7B38CR2SH15KW7PQAS8DZZC/view"] = ok(fixture("item_view_overdue"))
+        routes["/api/ui/items/01M7B38CR2SH15KW7PQAS8DZZC/view"] = ok(fixture("item_view_overdue"))
         item.refresh()
         val good = item.observe().first()?.value
-        routes["/api/v1/items/01M7B38CR2SH15KW7PQAS8DZZC/view"] =
+        routes["/api/ui/items/01M7B38CR2SH15KW7PQAS8DZZC/view"] =
             ok(fixture("item_view_overdue").replace("\"status\": \"overdue\"", "\"status\": \"sideways\""))
         val result = item.refresh()
         assertTrue((result as AppResult.Failure).error is AppError.BadResponse)
@@ -148,7 +149,7 @@ class ReadRepositoryTest {
 
     @Test
     fun anItemTheServerNoLongerHasIsForgotten() = runBlocking {
-        val path = "/api/v1/items/01M7B38CR2SH15KW7PQAS8DZZC/view"
+        val path = "/api/ui/items/01M7B38CR2SH15KW7PQAS8DZZC/view"
         val item = reads.item("01M7B38CR2SH15KW7PQAS8DZZC")
         routes[path] = ok(fixture("item_view_overdue"))
         item.refresh()
@@ -162,7 +163,7 @@ class ReadRepositoryTest {
 
     @Test
     fun anItemSurvivesAServerErrorOnRefresh() = runBlocking {
-        val path = "/api/v1/items/01M7B38CR2SH15KW7PQAS8DZZC/view"
+        val path = "/api/ui/items/01M7B38CR2SH15KW7PQAS8DZZC/view"
         val item = reads.item("01M7B38CR2SH15KW7PQAS8DZZC")
         routes[path] = ok(fixture("item_view_overdue"))
         item.refresh()
@@ -249,12 +250,12 @@ class ReadRepositoryTest {
     @Test
     fun onlineSearchUsesTheServerAndJump() = runBlocking {
         routes["/api/v1/queries/find-items"] = ok(fixture("search"))
-        routes["/api/v1/palette"] = ok(fixture("palette"))
+        routes["/api/ui/palette"] = ok(fixture("palette"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(!found.fromSavedData)
         assertTrue(found.items.isNotEmpty())
         assertTrue(found.jump.isNotEmpty())
-        assertTrue(requests.any { it.contains("text=ledger") })
+        assertTrue(requests.any { it.contains("q=ledger") })
     }
 
     @Test
@@ -337,7 +338,7 @@ class ReadRepositoryTest {
 
     @Test
     fun aLargeMapListsProjectClusters() = runBlocking {
-        exact["/api/v1/graph?clusters=1"] = ok(
+        exact["/api/ui/map/clusters"] = ok(
             """{"view":"clusters","total":3925,"threshold":120,"clusters":[""" +
                 """{"project_id":"p1","name":"Payments","path":"Eng / Payments","nodes":140,"blocked":61,"overdue":9}]}"""
         )
@@ -348,21 +349,31 @@ class ReadRepositoryTest {
     }
 
     @Test
-    fun aSmallMapReadsTheMapItemsAndAnOlderServerTheWholeGraph() = runBlocking {
-        exact["/api/v1/graph?clusters=1"] = ok("""{"view":"clusters","total":2,"threshold":120,"clusters":[]}""")
-        exact["/api/v1/graph?view=map"] = ok("""{"view":"map","nodes":[$node],"blocks":[["a","b"]],"total":2}""")
+    fun aSmallMapReadsTheMapItems() = runBlocking {
+        exact["/api/ui/map/clusters"] = ok("""{"view":"clusters","total":2,"threshold":120,"clusters":[]}""")
+        exact["/api/ui/map"] = ok("""{"view":"map","nodes":[$node],"blocks":[["a","b"]],"total":2}""")
         maps.overview().refresh()
-        assertEquals(2, (maps.overview().observe().first()?.value as MapOverview.Board).graph.nodes.size)
-        exact.clear()
-        routes["/api/v1/graph"] = ok("""{"nodes":[$node],"blocks":[["a","b"]]}""")
-        maps.overview().refresh()
-        assertEquals(listOf("a" to "b"), (maps.overview().observe().first()?.value as MapOverview.Board).graph.blocks)
+        val board = maps.overview().observe().first()?.value as MapOverview.Board
+        assertEquals(2, board.graph.nodes.size)
+        assertEquals(listOf("a" to "b"), board.graph.blocks)
+    }
+
+    @Test
+    fun theSavedTreeReadsEveryPageOfTheGraph() = runBlocking {
+        exact["/api/v1/graph?limit=2000"] =
+            ok("""{"items":[{"id":"a","title":"A","status":"open"}],"blocks":[],"next_cursor":"g2"}""")
+        exact["/api/v1/graph?limit=2000&cursor=g2"] =
+            ok("""{"items":[{"id":"b","title":"B","status":"open"}],"blocks":[["a","b"]],"next_cursor":null}""")
+        assertTrue(reads.graph().refresh() is AppResult.Success)
+        val graph = reads.graph().observe().first()?.value!!
+        assertEquals(listOf("a", "b"), graph.nodes.map { it.id })
+        assertEquals(listOf("a" to "b"), graph.blocks)
     }
 
     @Test
     fun anOlderServerWithoutTasksByProjectStillListsProjectsWithoutCounts() = runBlocking {
         routes["/api/v1/projects"] = ok(
-            """{"projects":[{"id":"p1","name":"Payments","created_at":"x","updated_at":"x"}],"total":1}"""
+            """{"items":[{"id":"p1","name":"Payments","created_at":"x","updated_at":"x"}],"total":1}"""
         )
         assertTrue(reads.projectsWithCounts().refresh() is AppResult.Success)
         val projects = reads.projectsWithCounts().observe().first()?.value.orEmpty()

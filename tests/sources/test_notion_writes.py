@@ -8,11 +8,13 @@ from datetime import UTC, datetime
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 _PAGE_ID = "1a2b3c-page"
 
@@ -28,9 +30,10 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=settings)
+    settings.timezone = "Europe/Berlin"
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 def _ok_db_probe(mock: respx.MockRouter) -> None:
@@ -222,3 +225,70 @@ async def test_set_due_uses_discovered_date_property_name(cache: UnifiedCache) -
         await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=when)
     body = json.loads(route.calls.last.request.content.decode())
     assert "Deadline" in body["properties"]
+
+
+@pytest.mark.parametrize(
+    ("when", "start"),
+    [
+        (datetime(2026, 7, 5, 22, 0, tzinfo=UTC), "2026-07-06"),
+        (datetime(2026, 7, 6, 7, 30, tzinfo=UTC), "2026-07-06T07:30:00+00:00"),
+    ],
+)
+async def test_a_day_due_is_written_as_a_date(
+    cache: UnifiedCache, when: datetime, start: str
+) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=when)
+    assert json.loads(route.calls.last.request.content)["properties"]["Due"]["date"] == {
+        "start": start
+    }
+
+
+async def test_a_validation_error_that_does_not_name_the_property_keeps_notions_words(
+    cache: UnifiedCache,
+) -> None:
+    src = _make_source(cache)
+    too_long = {
+        "code": "validation_error",
+        "message": "body.properties.Body.rich_text[0] is too long.",
+    }
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json=too_long))
+        with pytest.raises(AdapterError, match="is too long") as ei:
+            await src.set_body(external_id=_PAGE_ID, external_url=None, body="hi")
+    assert "missing" not in str(ei.value)
+
+
+async def test_a_long_body_is_split_into_2000_character_pieces(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_body(external_id=_PAGE_ID, external_url=None, body="x" * 4500)
+    sent = json.loads(route.calls.last.request.content)["properties"]["Body"]["rich_text"]
+    assert [len(r["text"]["content"]) for r in sent] == [2000, 2000, 500]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("6f1c2d3e-0000-4000-8000-00000000abcd", True),
+        ("6f1c2d3e00004000800000000000abcd", True),
+        ("6F1C2D3E-0000-4000-8000-00000000ABCD", True),
+        ("someone-else", False),
+    ],
+)
+def test_a_notion_user_id_matches_with_or_without_dashes(
+    cache: UnifiedCache, value: str, expected: bool
+) -> None:
+    settings = Settings()
+    settings.notion_token = SecretStr("secret_test")
+    settings.notion_database_id = "db-123"
+    settings.notion_user_id = "6f1c2d3e-0000-4000-8000-00000000abcd"
+    assert (
+        NotionSource(source_context(cache, "notion", settings)).identity_matches(value) is expected
+    )

@@ -44,8 +44,7 @@
       "tag_names": []
     }
   ],
-  "truncated": false,
   "total": null,
-  "next_offset": null,
-  "next_cursor": null
+  "next_cursor": null,
+  "limit": 100
 }

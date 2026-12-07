@@ -1,6 +1,7 @@
 package app.notesmcp.android.domain.edit
 
 import app.notesmcp.android.domain.model.Priority
+import java.util.UUID
 
 /** One change to an item that already exists on the server. All of these need a connection and a write key. */
 sealed interface ItemAction {
@@ -25,10 +26,10 @@ sealed interface ItemAction {
     data class SetPriority(val level: Priority) : ItemAction
 
     /** Repeats a local task: [rule] is a phrase the server reads (daily, weekly, every weekday, none to stop). */
-    data class SetRepeat(val rule: String) : ItemAction
+    data class SetRepeat(val rule: String?) : ItemAction
 
     /** Plans the task for [day] (today, tomorrow, a date, or none), apart from its deadline. */
-    data class SetPlan(val day: String, val evening: Boolean = false) : ItemAction
+    data class SetPlan(val day: String?, val evening: Boolean = false) : ItemAction
 
     /** [expectedUpdatedAt] makes the server refuse the edit if the item changed since it was read. */
     data class Rename(val title: String, val expectedUpdatedAt: String?) : ItemAction
@@ -45,7 +46,8 @@ sealed interface ItemAction {
 
     data object ClearDue : ItemAction
 
-    data class Comment(val body: String) : ItemAction
+    /** The key lets the server recognise a repeat of the same comment. */
+    data class Comment(val body: String, val idempotencyKey: String = UUID.randomUUID().toString()) : ItemAction
 
     /** This item points at [toId] (a "references" link). */
     data class AddLink(val toId: String) : ItemAction
@@ -59,7 +61,11 @@ sealed interface ItemAction {
     data class AddTag(val name: String) : ItemAction
 
     /** Attaches a file (at most [MAX_ATTACHMENT_BYTES]). */
-    class AddAttachment(val fileName: String, val bytes: ByteArray) : ItemAction
+    class AddAttachment(
+        val fileName: String,
+        val bytes: ByteArray,
+        val idempotencyKey: String = UUID.randomUUID().toString()
+    ) : ItemAction
 
     data class DeleteAttachment(val id: String) : ItemAction
 

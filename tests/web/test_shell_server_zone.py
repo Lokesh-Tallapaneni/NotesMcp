@@ -24,7 +24,7 @@ def test_every_shell_page_carries_the_zone_nav_counts_reports(
     client: TestClient,  # noqa: F811
     path: str,
 ) -> None:
-    zone = client.get("/api/v1/nav/counts", headers=H).json()["timezone"]
+    zone = client.get("/api/ui/nav/counts", headers=H).json()["timezone"]
     page = client.get(path, headers=H)
     assert page.status_code == 200
     assert _meta(page.text) == zone and zone

@@ -11,29 +11,31 @@ from __future__ import annotations
 from typing import ClassVar
 
 import pytest
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.blob import BlobSource
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.sources.azure.source import AzureSource
+from notesmcp.sources.blob.source import BlobSource
+from tests.providers._context import source_context
 
 
-class _NoopLocal:
+class _NoopLocal(BaseSource):
     name = "local"
     is_remote = False
 
     async def sync(self, *, since, identity):
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -55,6 +57,9 @@ class FakeBlobStore:
     async def close(self) -> None: ...
 
     async def download(self) -> bytes | None:
+        return None
+
+    async def size(self) -> int | None:
         return None
 
 
@@ -95,8 +100,8 @@ async def test_aggregator_set_body_on_azure_raises_read_only(cache: UnifiedCache
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projY"
-    settings.azure_token = "pat"
-    src = AzureSource(cache=cache, settings=settings)
+    settings.azure_token = SecretStr("pat")
+    src = AzureSource(source_context(cache, "azure", settings))
     svc = _make_svc(cache, {"local": _NoopLocal(), "azure": src})
     await cache.upsert_item(
         id="A1",
@@ -115,11 +120,11 @@ async def test_aggregator_set_body_on_azure_raises_read_only(cache: UnifiedCache
 
 @pytest.mark.asyncio
 async def test_aggregator_mark_done_on_blob_raises_read_only(cache: UnifiedCache) -> None:
-    src = BlobSource(cache=cache, settings=Settings(), store=FakeBlobStore())  # type: ignore[arg-type]
-    svc = _make_svc(cache, {"local": _NoopLocal(), "blob": src})
+    src = BlobSource(source_context(cache, "dropbox", Settings()), FakeBlobStore())  # type: ignore[arg-type]
+    svc = _make_svc(cache, {"local": _NoopLocal(), "dropbox": src})
     await cache.upsert_item(
         id="B1",
-        source="blob",
+        source="dropbox",
         external_id="abc",
         title="blob row",
         body="",
@@ -128,4 +133,4 @@ async def test_aggregator_mark_done_on_blob_raises_read_only(cache: UnifiedCache
     )
     with pytest.raises(ReadOnlyError) as ei:
         await svc.mark_done("B1")  # type: ignore[arg-type]
-    assert ei.value.source == "blob"
+    assert ei.value.source == "dropbox"

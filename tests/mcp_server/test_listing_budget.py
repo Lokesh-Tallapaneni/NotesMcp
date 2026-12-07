@@ -1,4 +1,7 @@
-"""The MCP tool listing stays inside a size budget, so new tools do not bloat every session."""
+"""The MCP tool listing stays inside a size budget, so new tools do not bloat every session.
+
+Sizes are characters of compact JSON (``scripts/tool_listing_report.py`` prints them per tool).
+"""
 
 from __future__ import annotations
 
@@ -7,10 +10,79 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-BASELINE_CHARS = 103_342
-RECORD_TOOL_ALLOWANCE = 8_000
-RECORD_TOOLS = {"record_types", "find_records", "write_record", "link_record"}
+LISTING_MAX_CHARS = 90_000
+RECORD_TOOLS = {
+    "list_record_types",
+    "get_record_type",
+    "find_records",
+    "write_record",
+    "link_record",
+    "unlink_record",
+}
 RECORD_TOOL_MAX_CHARS = 3_500
+NEW_TOOL_MAX_CHARS = 3_000
+
+# Ceiling per tool: its measured size plus about 5%, rounded up to 50; unlisted tools get
+# NEW_TOOL_MAX_CHARS. Re-measured when generated schema titles were dropped (-12,000 chars), and
+# for the idempotency_key and expected_updated_at arguments API v2 added to five tools, and for
+# the paging fields (next_cursor, limit, total) four list tools gained in API v2. Re-measured
+# again when API v2 split the manage_* and detail= multiplexers into resource tools and gave
+# every tool a title (Veloce lists it twice, as title and annotations.title): 76.5k to 86.6k.
+# get_today and get_review re-measured for the bucket, cursor and per-bucket next_cursor fields.
+TOOL_MAX_CHARS = {
+    "ack_messages": 1_100,
+    "archive_project": 1_200,
+    "broadcast_message": 950,
+    "bulk_update_items": 4_200,
+    "check_source_health": 900,
+    "create_comment": 1_100,
+    "create_dependency": 1_100,
+    "create_item": 2_900,
+    "create_link": 1_050,
+    "create_project": 1_300,
+    "create_tag": 700,
+    "delete_dependency": 650,
+    "delete_link": 550,
+    "delete_tag": 450,
+    "drain_messages": 1_400,
+    "duplicate_item": 2_350,
+    "find_items": 7_100,
+    "find_records": 2_050,
+    "get_agent_context": 4_750,
+    "get_current_agent": 900,
+    "get_health": 1_100,
+    "get_item": 5_250,
+    "get_item_relationships": 2_700,
+    "get_project": 1_050,
+    "get_record_type": 1_350,
+    "get_review": 3_250,
+    "get_source": 1_300,
+    "get_stats": 1_350,
+    "get_today": 3_350,
+    "import_item": 2_200,
+    "link_record": 1_000,
+    "list_activity": 1_300,
+    "list_agents": 1_400,
+    "list_comments": 1_300,
+    "list_item_history": 1_850,
+    "list_links": 1_700,
+    "list_messages": 1_650,
+    "list_projects": 1_600,
+    "list_record_types": 1_350,
+    "list_sources": 1_500,
+    "list_tags": 1_250,
+    "merge_tags": 800,
+    "receive_messages": 1_700,
+    "register_agent": 1_400,
+    "rename_tag": 800,
+    "send_message": 1_350,
+    "summarize_items": 1_550,
+    "sync_sources": 1_450,
+    "unlink_record": 500,
+    "update_item": 4_550,
+    "update_project": 1_650,
+    "write_record": 1_850,
+}
 
 
 def _size(value: Any) -> int:
@@ -28,7 +100,17 @@ async def _listed_tools() -> list[dict[str, Any]]:
 
 async def test_tools_list_stays_within_budget() -> None:
     tools = await _listed_tools()
-    assert _size(tools) <= BASELINE_CHARS + RECORD_TOOL_ALLOWANCE
+    assert _size(tools) <= LISTING_MAX_CHARS
+
+
+async def test_each_tool_stays_within_its_own_budget() -> None:
+    tools = await _listed_tools()
+    over = {
+        t["name"]: _size(t)
+        for t in tools
+        if _size(t) > TOOL_MAX_CHARS.get(t["name"], NEW_TOOL_MAX_CHARS)
+    }
+    assert not over, f"tools over their listing budget (chars): {over}"
 
 
 async def test_each_record_tool_entry_is_small() -> None:

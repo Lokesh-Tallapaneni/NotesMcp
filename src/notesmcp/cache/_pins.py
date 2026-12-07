@@ -5,16 +5,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
+from notesmcp.cache._protocols import writes
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
-class PinsMixin:
+class PinsMixin(CacheHost):
     """Pin, unpin and list pinned item ids."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
+    @writes
     async def pin_item(self, item_id: str) -> None:
         """Pin an item (a no-op when it is already pinned)."""
         conn = self._require_conn()
@@ -23,18 +25,33 @@ class PinsMixin:
             (item_id, datetime.now(UTC).isoformat()),
         )
 
+    @writes
     async def unpin_item(self, item_id: str) -> None:
         """Unpin an item (a no-op when it is not pinned)."""
         conn = self._require_conn()
         await conn.execute("DELETE FROM pinned_items WHERE item_id = ?", (item_id,))
 
-    async def pinned_times(self) -> dict[str, str]:
+    async def get_pinned_times(self) -> dict[str, str]:
         """Item id to the time it was pinned, most recently pinned first."""
         conn = self._require_conn()
         async with conn.execute(
             "SELECT item_id, pinned_at FROM pinned_items ORDER BY pinned_at DESC, item_id"
         ) as cur:
             return {str(r["item_id"]): str(r["pinned_at"]) async for r in cur}
+
+    async def get_pinned_times_by_ids(self, item_ids: list[str]) -> dict[str, str]:
+        """Pin time of each of ``item_ids`` that is pinned; the others are left out."""
+        conn = self._require_conn()
+        found: dict[str, str] = {}
+        for start in range(0, len(item_ids), 500):
+            chunk = item_ids[start : start + 500]
+            async with conn.execute(
+                "SELECT item_id, pinned_at FROM pinned_items "
+                f"WHERE item_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ) as cur:
+                found.update({str(r["item_id"]): str(r["pinned_at"]) async for r in cur})
+        return found
 
     async def list_pinned_ids(self) -> list[str]:
         """Pinned item ids, most recently pinned first."""

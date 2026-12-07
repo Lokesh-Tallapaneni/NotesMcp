@@ -49,7 +49,9 @@
         (editable ? s.fields.map(function (f) {
           var type = f.kind === "secret" ? "password" : "text";
           var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
-          return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">", (f.help ? NM.esc(f.help) + " · " : "") + STATE[f.state]);
+          // An optional value saved here can be removed; it goes on the next save.
+          var remove = !f.required && f.state === "saved" ? ' <button type="button" class="btn quiet" data-clear="' + NM.esc(f.key) + '" aria-pressed="false">Remove</button>' : "";
+          return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">" + remove, (f.help ? NM.esc(f.help) + " · " : "") + STATE[f.state]);
         }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" : '<p class="muted">No credentials needed.</p>') + "</form>";
     }).join("");
   }
@@ -108,7 +110,7 @@
       '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
       KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
       '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
-    html += d.keys.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
+    html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
       var dead = k.revoked_at || k.expired;
       return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
@@ -143,7 +145,7 @@
   function paintData(both) {
     var r = both[0], nav = both[1];
     var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
-    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
+    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, attachment details, agent rules, record types with their version history, records and their links to items. The attached files themselves, change history and stored source payloads are not in it; for a copy of the database run <span class="mono">notesmcp --backup FILE</span> on the server and copy the attachments folder beside it.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
   }
@@ -210,6 +212,17 @@
     say("Saved.");
   });
   document.addEventListener("click", function (e) {
+    var clear = e.target.closest("[data-clear]");
+    if (clear) {
+      // Marks the saved value for removal (or keeps it again); the form's save sends it.
+      var on = clear.getAttribute("aria-pressed") !== "true", input = clear.form.elements[clear.getAttribute("data-clear")];
+      clear.setAttribute("aria-pressed", on ? "true" : "false");
+      clear.textContent = on ? "Keep" : "Remove";
+      input.disabled = on;
+      if (on) input.value = "";
+      input.placeholder = on ? "removed when you save" : "leave blank to keep (saved)";
+      return;
+    }
     var rem = e.target.closest("#rem-on, #rem-off, #rem-test");
     if (rem) {
       if (rem.id === "rem-off") { NM.reminders.disable(); remindersTab(); return; }
@@ -268,13 +281,16 @@
 
   document.addEventListener("submit", function (e) {
     var f = e.target;
+    // Other forms (Sign out in the shell) must still submit.
+    if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "password-form", "master-form"].indexOf(f.id) >= 0)) return;
     e.preventDefault();
     say("");
     if (f.hasAttribute("data-source")) {
       var values = {};
       Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
       var name = f.getAttribute("data-source");
-      NM.server.settings.connectSource(name, values).then(function (r) { say(name + " connected (" + r.latency_ms + " ms). Source rebuilt."); NM.refreshNav(); return sources(); }).catch(fail);
+      var clear = Array.prototype.map.call(f.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
+      NM.server.settings.connectSource(name, values, clear).then(function (r) { say([name + " connected (" + r.latency_ms + " ms). Source rebuilt."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
       NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { say("Saved."); }).catch(fail);
@@ -293,6 +309,7 @@
   /* Live: keys and sources refresh on a timer and when something changes, unless you are typing. */
   function busy() {
     if (document.querySelector("dialog[open]")) return true;
+    if (pane.querySelector('[data-clear][aria-pressed="true"]')) return true;
     var a = document.activeElement;
     if (a && pane.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
     return Array.prototype.some.call(pane.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea"), function (el) { return el.value; });

@@ -24,7 +24,7 @@ def test_no_file_means_no_note(monkeypatch) -> None:
 
 
 def test_the_endpoint_returns_release_and_notes(authed_client: TestClient) -> None:
-    body = authed_client.get("/api/v1/nav/about").json()
+    body = authed_client.get("/api/ui/nav/about").json()
     assert body["release"] and isinstance(body["notes"], list) and body["notes"]
 
 

@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.models import Tag
 from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
-from notesmcp.services.pagination import clip_offset, paged_window
-from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
+from notesmcp.web.api._responses import answer_created
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     TagCountResponse,
-    TagManageResponse,
     TagsListResponse,
 )
 
@@ -26,65 +27,110 @@ _LIST_TAGS_PAGE_SIZE = 200
 @router.get(
     "",
     expose_as_mcp_tool=True,
+    summary="List tags",
     mcp_description=(
-        "List tags with their item counts. Returns "
-        "{tags: [{id, name, item_count}, ...], truncated, total, next_offset} "
-        "sorted by count desc. `total` is the pre-slice tag count; "
-        "`next_offset` is the offset to pass on the next call when truncated "
-        "(null when there are no more pages). Page size 200. Example: pick the "
-        "top 3 tags to feature on a dashboard → call list_tags with default "
-        "offset, take the first three entries in the response. Pass an `id` to "
-        "find_items(tag_ids=[...]), or the name to find_items(tags=[...])."
+        "Tags with item counts, most used first (limit up to 500; pass next_cursor back as "
+        "cursor until it is null). Use an id in find_items(tag_ids=...) or a name in tags=..."
     ),
 )
 async def list_tags(
-    svc: Annotated[WriteService, Depends(get_service)],
-    offset: int = 0,
+    svc: Agg,
+    limit: int = _LIST_TAGS_PAGE_SIZE,
+    cursor: str | None = None,
 ) -> TagsListResponse:
-    """List tags with item counts, paginated in windows of 200."""
+    """List tags with item counts, most used first."""
+    size = clip_limit(limit)
     tags = await svc.list_tags()
-    offset = clip_offset(offset)
     counts = await tag_counts(svc, include_archived=True)
     # Rank every tag before paging, so the busiest tags are on the first page.
     ranked = sorted(tags, key=lambda t: counts.get(str(t.id), 0), reverse=True)
-    page = paged_window(ranked, offset, _LIST_TAGS_PAGE_SIZE)
+    page = paged_window(ranked, cursor, size, query_fingerprint("tags"))
     out = [
         TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
         for t in page.window
     ]
     return TagsListResponse(
-        tags=out,
-        truncated=page.truncated,
-        total=page.total,
-        next_offset=page.next_offset,
+        items=out, next_cursor=page.next_cursor, limit=page.limit, total=page.total
     )
 
 
+async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:
+    counts = await tag_counts(svc, include_archived=True)
+    return TagCountResponse(id=str(tag.id), name=tag.name, item_count=counts.get(str(tag.id), 0))
+
+
 @router.post(
-    "/manage",
+    "",
     expose_as_mcp_tool=True,
+    summary="Create tag",
+    mcp_description="Create an unused tag (201); an existing name answers that tag (200).",
+)
+async def create_tag(
+    svc: Agg,
+    name: Annotated[str, Body(embed=True)],
+) -> TagCountResponse:
+    """Create a local tag."""
+    require_scope("write")
+    tag, created = await svc.create_tag(name)
+    if created:
+        answer_created()
+    return await _with_count(svc, tag)
+
+
+@router.patch(
+    "/{tag_id}",
+    expose_as_mcp_tool=True,
+    summary="Rename tag",
     mcp_description=(
-        "Create, rename, merge or delete a tag. action=create makes an unused tag (so it can be "
-        "picked before any item carries it; changed=false when it already existed); "
-        "action=rename needs new_name (must not exist); "
-        "action=merge folds `name` into the existing tag new_name and removes `name`; "
-        "action=delete removes the tag from every item. Tags used by synced provider items "
-        "are refused: change those at the source."
+        "Rename a tag (name: a name no other tag has; merge_tags folds into an existing one). "
+        "Tags on synced provider items are refused: change those at the source."
     ),
 )
-async def manage_tag(
-    agg: Annotated[AggregatorService, Depends(get_aggregator)],
-    action: Annotated[Literal["create", "rename", "merge", "delete"], Body(embed=True)],
+async def rename_tag(
+    svc: Agg,
+    tag_id: str,
     name: Annotated[str, Body(embed=True)],
-    new_name: Annotated[str | None, Body(None, embed=True)] = None,
-) -> TagManageResponse:
-    """Tag create / rename / merge / delete (multi-source deployments)."""
-    if action == "create":
-        require_scope("write")
-        tag, created = await agg.create_tag(name)
-        return TagManageResponse(action=action, name=tag.name, changed=created)
-    out = await agg.manage_tag(action, name, new_name)
-    return TagManageResponse(**out)
+) -> TagCountResponse:
+    """Rename a local tag."""
+    return await _with_count(svc, await svc.rename_tag(tag_id, name))
+
+
+@router.post(
+    "/{tag_id}/merge",
+    expose_as_mcp_tool=True,
+    summary="Merge tags",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description=(
+        "Merge a tag into another existing tag (into_id): its items move over and it is gone. "
+        "Answers the tag that remains."
+    ),
+)
+async def merge_tags(
+    svc: Agg,
+    tag_id: str,
+    into_id: Annotated[str, Body(embed=True)],
+) -> TagCountResponse:
+    """Fold one local tag into another."""
+    return await _with_count(svc, await svc.merge_tags(tag_id, into_id))
+
+
+@router.delete(
+    "/{tag_id}",
+    expose_as_mcp_tool=True,
+    summary="Delete tag",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description=(
+        "Delete a tag: it is removed from every item. Tags on synced provider items are "
+        "refused: change those at the source."
+    ),
+    status_code=204,
+)
+async def delete_tag(
+    svc: Agg,
+    tag_id: str,
+) -> None:
+    """Delete a local tag."""
+    await svc.delete_tag(tag_id)
 
 
 __all__ = ["router"]

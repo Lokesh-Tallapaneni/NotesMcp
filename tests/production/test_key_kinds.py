@@ -10,6 +10,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
@@ -23,7 +24,7 @@ def _key(client: TestClient, kind: str, scope: str = "write", label: str = "") -
 
 
 def _changes(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/v1/inbox/changes").json()["changes"]
+    return client.get("/api/v1/inbox/changes").json()["items"]
 
 
 def _set_rule(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F811
@@ -35,7 +36,7 @@ def _set_rule(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F8
 
 def _create_edit_archive(client: TestClient, headers: dict[str, str]) -> str:  # noqa: F811
     made = client.post("/api/v1/items", json={"title": "Plan", "is_task": True}, headers=headers)
-    assert made.status_code == 200
+    assert made.status_code == 201
     item = str(made.json()["id"])
     assert (
         client.patch(f"/api/v1/items/{item}", json={"title": "Plan B"}, headers=headers).status_code
@@ -51,9 +52,9 @@ def _create_edit_archive(client: TestClient, headers: dict[str, str]) -> str:  #
 def test_person_key_changes_are_not_queued_and_show_as_you(client: TestClient) -> None:  # noqa: F811
     item = _create_edit_archive(client, _key(client, "person", label="my-phone"))
     assert _changes(client) == []
-    assert client.get("/api/v1/nav/counts").json()["inbox"] == 0
+    assert client.get("/api/ui/nav/counts").json()["inbox"] == 0
     events = [
-        e for e in client.get("/api/v1/activity/feed").json()["events"] if e["item_id"] == item
+        e for e in client.get("/api/v1/activity/feed").json()["items"] if e["item_id"] == item
     ]
     assert {e["op"] for e in events} == {"add_item", "update_item", "archive_item"}
     assert all(e["is_agent"] is False and e["revertable"] is False for e in events)
@@ -63,9 +64,9 @@ def test_person_key_changes_are_not_queued_and_show_as_you(client: TestClient) -
 def test_agent_key_changes_are_still_queued_and_show_as_ai(client: TestClient) -> None:  # noqa: F811
     item = _create_edit_archive(client, _key(client, "agent", label="claude-laptop"))
     assert len(_changes(client)) == 3
-    assert client.get("/api/v1/nav/counts").json()["inbox"] == 3
+    assert client.get("/api/ui/nav/counts").json()["inbox"] == 3
     events = [
-        e for e in client.get("/api/v1/activity/feed").json()["events"] if e["item_id"] == item
+        e for e in client.get("/api/v1/activity/feed").json()["items"] if e["item_id"] == item
     ]
     assert len(events) == 3 and all(e["is_agent"] is True for e in events)
 
@@ -86,7 +87,7 @@ def test_hold_rules_hold_agent_keys_but_not_person_keys(client: TestClient) -> N
                 archive.status_code == 403 and archive.json()["details"]["rule"] == "hold_deletes"
             )
         else:
-            assert note.status_code == 200 and archive.status_code == 200
+            assert note.status_code == 201 and archive.status_code == 200
 
 
 def test_a_person_key_can_review_agent_changes_one_by_one_and_all_at_once(
@@ -132,7 +133,7 @@ def test_whoami_on_the_dashboard_is_you_with_full_access(client: TestClient) -> 
 def test_connected_keys_list_each_keys_kind(client: TestClient) -> None:  # noqa: F811
     _key(client, "person", label="my-phone")
     _key(client, "agent", label="claude-laptop")
-    keys = client.get("/api/v1/agents/connected-keys").json()["keys"]
+    keys = client.get("/api/v1/agents/connected-keys").json()["items"]
     assert {k["label"]: k["kind"] for k in keys} == {"my-phone": "person", "claude-laptop": "agent"}
 
 
@@ -141,7 +142,7 @@ async def test_mint_rejects_an_unknown_kind(tmp_path: Path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        with pytest.raises(ValueError, match="kind must be agent or person"):
+        with pytest.raises(ValidationError, match="must be agent or person"):
             await ak.mint(cache, label="x", kind="robot")
         assert await ak.list_keys(cache) == []
     finally:
@@ -186,7 +187,7 @@ async def test_upgrading_marks_old_keys_as_agents_and_old_changes_by_the_old_rul
             "VALUES ('i1', 'update_item', ?, ?, '2026-01-01', '{\"title\": [\"a\", \"b\"]}')",
             (actor, actor),
         )
-    assert (await old.schema_versions())[-1] == 21
+    assert (await old.list_schema_versions())[-1] == 21
     await old.close()
 
     upgraded = UnifiedCache(path=str(db))

@@ -14,16 +14,17 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, NotConfiguredError, ReadOnlyError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import Comment, HealthCheck, SyncResult, SyncState
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     """Test double matching the read surface of SourceProvider."""
 
     name: str
@@ -37,11 +38,10 @@ class _NoopSource:
     async def sync(self, *, since, identity):
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -386,3 +386,31 @@ async def test_concurrent_sync_does_not_clobber_remote_write(cache: UnifiedCache
 
 # Silence asyncio's "coroutine never awaited" warnings on the helper class above.
 _ = asyncio  # keep import for type hints; tests use the asyncio plugin
+
+
+class _CommentingSource(_WritableSource):
+    async def add_comment(self, *, external_id, external_url, body) -> Comment:
+        self.calls.append(("add_comment", {"external_id": external_id}))
+        return Comment(author="me", body=body, created_at="2026-01-01T00:00:00Z")
+
+    async def set_remote_status(self, *, external_id, external_url, status) -> None:
+        self.calls.append(("set_remote_status", {"external_id": external_id}))
+
+
+@pytest.mark.parametrize(
+    ("op", "args"), [("add_comment", ("Looks good",)), ("set_remote_status", ("closed",))]
+)
+async def test_a_remote_only_write_tells_live_clients(
+    cache: UnifiedCache, op: str, args: tuple[str, ...]
+) -> None:
+    gh = _CommentingSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R1", source="github", external_id="42", title="gh issue", body="", is_task=True
+    )
+    async with svc.subscribe_events() as queue:
+        await getattr(svc, op)("R1", *args)
+        events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert gh.calls[0][0] == op
+    announced = [(e["type"], e.get("item_id"), e.get("op")) for e in events]
+    assert ("item_changed", "R1", op) in announced

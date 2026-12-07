@@ -7,11 +7,14 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
-from notesmcp.sources.github import GitHubSource
+from notesmcp.providers.contract import Comment
+from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _URL = "https://github.com/owner/repo/issues/42"
 _EID = "owner/repo#42"
@@ -28,9 +31,9 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> GitHubSource:
     s = Settings()
-    s.github_token = "ghp_test"
+    s.github_token = SecretStr("ghp_test")
     s.github_owners = "owner"
-    return GitHubSource(cache=cache, settings=s)
+    return GitHubSource(source_context(cache, "github", s))
 
 
 @pytest.mark.asyncio
@@ -38,10 +41,19 @@ async def test_add_comment_posts_to_comments_endpoint(cache: UnifiedCache) -> No
     src = _make_source(cache)
     with respx.mock(base_url="https://api.github.com") as mock:
         route = mock.post("/repos/owner/repo/issues/42/comments").mock(
-            return_value=Response(201, json={"id": 1})
+            return_value=Response(
+                201,
+                json={
+                    "id": 1,
+                    "user": {"login": "octocat"},
+                    "body": "LGTM",
+                    "created_at": "2026-03-01T10:00:00Z",
+                },
+            )
         )
-        await src.add_comment(external_id=_EID, external_url=_URL, body="LGTM")
+        posted = await src.add_comment(external_id=_EID, external_url=_URL, body="LGTM")
     assert route.called
+    assert posted == Comment(author="octocat", body="LGTM", created_at="2026-03-01T10:00:00Z")
     body = route.calls.last.request.content.decode()
     assert '"body"' in body and "LGTM" in body
 

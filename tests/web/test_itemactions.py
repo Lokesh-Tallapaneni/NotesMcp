@@ -21,19 +21,25 @@ HARNESS = Path(__file__).with_name("ds_harness.js")
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 FAKE = """
-var server = { calls: [], refuse: {}, failUnsnooze: false };
+var server = { calls: [], refuse: {}, failWake: false, items: {} };
+var item = function (id) { return server.items[id] || (server.items[id] = { snoozed_until: null, done: false, archived: false, source: "local" }); };
+var FIELD = { snooze: "snoozed_until", wake: "snoozed_until", complete: "done", reopen: "done", archive: "archived", restore: "archived" };
 NM.api = function (path, opts) {
   var body = opts && opts.body;
-  var m = path.match(/items\/([^/]+)$/);
-  if (!m || !opts || opts.method !== "PATCH" || !body || body.snoozed_until === undefined) return Promise.reject(new Error("unexpected " + path));
-  var wake = body.snoozed_until === "";
-  server.calls.push({ path: path, body: body, label: m[1] + "/" + (wake ? "unsnooze" : "snooze") });
-  if (!wake && server.refuse[m[1]]) return Promise.reject(new Error(server.refuse[m[1]]));
-  if (wake && server.failUnsnooze) return Promise.reject(new Error("boom"));
-  return Promise.resolve({ id: m[1] });
+  if (path !== "/api/v1/bulk/apply" || !body || !body.ids) return Promise.reject(new Error("unexpected " + path));
+  server.calls.push({ path: path, body: body, label: body.ids.map(function (id) { return id + "/" + (body.action === "wake" ? "unsnooze" : body.action); }).join(",") });
+  if (body.action === "wake" && server.failWake) return Promise.reject(new Error("boom"));
+  var results = body.ids.map(function (id) {
+    var it = item(id), field = FIELD[body.action];
+    if (server.refuse[id]) return { id: id, source: it.source, ok: false, error: { code: "read_only", message: server.refuse[id] } };
+    var previous = {}; previous[field] = it[field];
+    it[field] = { snooze: body.until, wake: null, complete: true, reopen: false, archive: true, restore: false }[body.action];
+    return { id: id, source: it.source, ok: true, previous: previous };
+  });
+  return Promise.resolve({ matched: results.length, results: results });
 };
 var at = function (ms) { return new Date(Date.now() + ms); };
-var paths = function () { return server.calls.map(function (c) { return c.label || c.path.replace("/api/v1/items/", ""); }); };
+var paths = function () { return server.calls.map(function (c) { return c.label; }); };
 """
 
 
@@ -76,23 +82,25 @@ var u = await r.undo();
 return { ok: r.ok.map(function (o) { return o.id; }), failed: r.failed.map(function (f) { return f.id + ":" + f.error.message; }), undone: u.ok.sort(), calls: paths().sort() };
 """)
     assert out["ok"] == ["a", "c"] and out["failed"] == ["b:read only"]
-    assert out["undone"] == ["a", "c"] and out["calls"] == ["a/unsnooze", "c/unsnooze"]
+    assert out["undone"] == ["a", "c"] and out["calls"] == ["a/unsnooze,c/unsnooze"]
 
 
 def test_s05_undo_restores_an_earlier_snooze_that_is_still_in_the_future() -> None:
     out = run("""
 var prev = at(3 * 86400000).toISOString();
-var r = await NM.itemActions.snooze([{ id: "a", snoozed_until: prev }], at(86400000));
+item("a").snoozed_until = prev;
+var r = await NM.itemActions.snooze([{ id: "a" }], at(86400000));
 server.calls.length = 0;
 await r.undo();
-return { prev: prev, call: server.calls[0].label, until: server.calls[0].body && server.calls[0].body.snoozed_until };
+return { prev: prev, call: server.calls[0].label, until: server.calls[0].body.until };
 """)
     assert out["call"] == "a/snooze" and out["until"] == out["prev"]
 
 
 def test_s06_an_expired_earlier_snooze_wakes_the_item_instead() -> None:
     out = run("""
-var r = await NM.itemActions.snooze([{ id: "a", snoozed_until: at(-60000).toISOString() }], at(86400000));
+item("a").snoozed_until = at(-60000).toISOString();
+var r = await NM.itemActions.snooze([{ id: "a" }], at(86400000));
 server.calls.length = 0;
 await r.undo();
 return paths();
@@ -112,7 +120,7 @@ return { one: one.failed.length, two: two.failed.length };
 def test_s08_a_failing_undo_resolves_with_the_failure() -> None:
     out = run("""
 var r = await NM.itemActions.snooze(["a", "b"], at(86400000));
-server.failUnsnooze = true;
+server.failWake = true;
 var u = await r.undo();
 return { ok: u.ok, failed: u.failed.map(function (f) { return f.error.message; }) };
 """)
@@ -149,21 +157,18 @@ return { first: toasts[0].text, hasUndo: toasts[0].undo, reloads: reloads, refus
 # --- B9 / B7: Complete, Reopen, Archive, Restore and Copy share one implementation -------------------
 
 
-def test_b9_run_calls_each_endpoint_and_undo_reverses_only_what_changed() -> None:
+def test_b9_run_is_one_call_and_undo_reverses_only_what_changed() -> None:
     out = run("""
-server.refuse = {};
-NM.api = function (path, opts) {
-  server.calls.push({ path: path, label: path.replace("/api/v1/items/", "") + " " + opts.method + " " + JSON.stringify(opts.body) });
-  if (path === "/api/v1/items/b" && opts.body.archived === true) return Promise.reject(new Error("read only"));
-  return Promise.resolve({});
-};
+server.refuse.b = "read only";
 var r = await NM.itemActions.run("archive", ["a", "b", "c"]);
+var forward = paths();
 server.calls.length = 0;
 await r.undo();
-return { ok: r.ok.slice().sort(), failed: r.failed.map(function (f) { return f.id; }), back: paths().sort() };
+return { forward: forward, ok: r.ok.slice().sort(), failed: r.failed.map(function (f) { return f.id + ":" + f.error.code; }), back: paths() };
 """)
-    assert out["ok"] == ["a", "c"] and out["failed"] == ["b"]
-    assert out["back"] == ['a PATCH {"archived":false}', 'c PATCH {"archived":false}']
+    assert out["forward"] == ["a/archive,b/archive,c/archive"]
+    assert out["ok"] == ["a", "c"] and out["failed"] == ["b:read_only"]
+    assert out["back"] == ["a/restore,c/restore"]
 
 
 def test_b9_every_kind_has_a_reverse() -> None:
@@ -175,18 +180,39 @@ return back;
     assert out == {"done": "undone", "undone": "done", "archive": "restore", "restore": "archive"}
 
 
-def test_done_and_undone_are_one_patch_each_and_undo_reopens() -> None:
+def test_done_and_its_undo_are_one_bulk_call_each() -> None:
     out = run("""
-var seen = [];
-NM.api = function (path, opts) { seen.push({ path: path, method: opts.method, body: opts.body }); return Promise.resolve({}); };
 var r = await NM.itemActions.run("done", ["a"]);
 await r.undo();
-return seen;
+return server.calls.map(function (c) { return { path: c.path, body: c.body }; });
 """)
     assert out == [
-        {"path": "/api/v1/items/a", "method": "PATCH", "body": {"done": True}},
-        {"path": "/api/v1/items/a", "method": "PATCH", "body": {"done": False}},
+        {"path": "/api/v1/bulk/apply", "body": {"ids": ["a"], "action": "complete"}},
+        {"path": "/api/v1/bulk/apply", "body": {"ids": ["a"], "action": "reopen"}},
     ]
+
+
+def test_a_refusal_that_can_help_to_retry_is_retryable() -> None:
+    out = run("""
+var r = await NM.itemActions.run("done", ["a"]);
+NM.api = function () { return Promise.resolve({ results: [{ id: "b", source: "local", ok: false, error: { code: "time_budget", message: "ran out of time" } }] }); };
+var later = await NM.itemActions.run("done", ["b"]);
+return { retry: NM.isRetryable(later.failed[0].error), message: later.failed[0].error.message };
+""")
+    assert out == {"retry": True, "message": "ran out of time"}
+
+
+def test_undo_restores_each_item_to_its_own_earlier_snooze_in_one_call_per_value() -> None:
+    out = run("""
+var later = at(3 * 86400000).toISOString();
+item("a").snoozed_until = later;
+item("b").snoozed_until = later;
+var r = await NM.itemActions.snooze(["a", "b", "c"], at(86400000));
+server.calls.length = 0;
+await r.undo();
+return server.calls.map(function (c) { return c.body.action + ":" + c.body.ids.join("+") + ":" + (c.body.until === later); });
+""")
+    assert sorted(out) == ["snooze:a+b:true", "wake:c:false"]
 
 
 def test_b9_report_names_count_failures_and_offers_undo_only_for_changes() -> None:
@@ -194,7 +220,6 @@ def test_b9_report_names_count_failures_and_offers_undo_only_for_changes() -> No
 var toasts = [];
 NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
 NM.reportError = function (err) { toasts.push({ error: err.message }); };
-NM.api = function () { return Promise.resolve({}); };
 var r = await NM.itemActions.run("done", ["a"]);
 NM.itemActions.report(r, function () {});
 NM.itemActions.report(r, function () {}, { countLabel: true });
@@ -226,7 +251,6 @@ def test_one_task_toast_names_the_task_and_keeps_its_undo() -> None:
     out = run("""
 var toasts = [];
 NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
-NM.api = function () { return Promise.resolve({}); };
 var r = await NM.itemActions.run("done", ["a"]);
 NM.itemActions.report(r, function () {}, { title: "Call [Sam](http://x)", countLabel: true });
 var two = await NM.itemActions.run("archive", ["a", "b"]);
@@ -252,3 +276,80 @@ return toasts;
     assert out[0]["text"].startswith("Snoozed until ") and out[0]["text"].endswith(
         " 08:30: Water plants"
     )
+
+
+CATALOG_NO_REOPEN = json.dumps(
+    {
+        "providers": [
+            {
+                "name": "local",
+                "title": "Local notes",
+                "short_code": "MD",
+                "hide_ref": False,
+                "capabilities": [],
+                "family": None,
+                "can": {"done": True, "undone": True, "archive": True},
+            },
+            {
+                "name": "oneway",
+                "title": "One Way",
+                "short_code": "OW",
+                "hide_ref": False,
+                "capabilities": ["mark_done"],
+                "family": None,
+                "can": {"done": True, "undone": False, "archive": False},
+            },
+        ],
+        "states": ["ok"],
+    }
+)
+
+
+def run_with_catalog(body: str) -> Any:
+    expression = "(async function () {" + FAKE + body + "})()"
+    done = subprocess.run(
+        ["node", str(HARNESS)],
+        env={
+            **os.environ,
+            "DS_PATH": str(STATIC / "ds.js"),
+            "DS_EXTRA": str(STATIC / "itemactions.js"),
+            "DS_EXPR": expression,
+            "DS_META": json.dumps({"source-catalog": CATALOG_NO_REOPEN}),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        encoding="utf-8",
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_undo_is_not_offered_where_the_provider_cannot_reopen() -> None:
+    out = run_with_catalog("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+item("a").source = "oneway";
+var r = await NM.itemActions.run("done", ["a"]);
+NM.itemActions.report(r, function () {}, { title: "Ship it" });
+var l = await NM.itemActions.run("done", ["b"]);
+NM.itemActions.report(l, function () {}, { title: "Local one" });
+return { toasts: toasts, undo: r.undo === null };
+""")
+    assert out["toasts"] == [
+        {"text": "Completed: Ship it", "undo": False},
+        {"text": "Completed: Local one", "undo": True},
+    ]
+    assert out["undo"] is True
+
+
+def test_a_refusal_names_the_action_and_the_item() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push(text); };
+NM.api = function () { return Promise.reject(Object.assign(new Error("One Way cannot reopen a done item."), { status: 403, code: "read_only" })); };
+var bad = await NM.itemActions.run("undone", ["x"]);
+NM.itemActions.report(bad, function () {}, { title: "Ship [it](http://x)" });
+return toasts;
+""")
+    assert out == ["Could not reopen: Ship it. One Way cannot reopen a done item."]

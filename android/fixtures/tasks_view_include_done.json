@@ -1,5 +1,5 @@
 {
-  "tasks": [
+  "items": [
     {
       "id": "01M7B38CYT8358ETPYX66ZZ0B5",
       "title": "Collect PCI evidence for the audit",
@@ -532,6 +532,8 @@
     "waiting": 6
   },
   "done_total": 4,
-  "truncated": false,
-  "now": "2026-11-13T18:38:30.862548+00:00"
+  "now": "2026-11-13T18:38:30.862548+00:00",
+  "next_cursor": null,
+  "limit": 2000,
+  "total": null
 }

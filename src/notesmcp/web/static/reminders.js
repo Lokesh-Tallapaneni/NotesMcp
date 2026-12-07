@@ -30,10 +30,9 @@
       });
     },
     disable: function () { reminders.save({ on: false, lead: reminders.settings().lead }); },
-    /* A due time at exactly local midnight means "a day", not a time: it never fires a reminder. */
+    /* Midnight on the server's clock means "a day", not a time: it never fires a reminder. */
     hasTime: function (iso) {
-      var d = new Date(iso);
-      return d.getHours() !== 0 || d.getMinutes() !== 0;
+      return NM.clockIn(new Date(iso)) !== "00:00";
     },
     due: function (items, now, leadMin, seen) {
       return items.filter(function (it) {
@@ -53,7 +52,7 @@
         var fresh = reminders.due(r.items, now, s.lead, seen);
         fresh.forEach(function (it) {
           seen[it.id + "|" + it.due_at] = now;
-          var n = new window.Notification(it.title, { body: "Due " + new Date(it.due_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), tag: it.id });
+          var n = new window.Notification(it.title, { body: "Due " + NM.clockIn(new Date(it.due_at)), tag: it.id });
           n.onclick = function () { window.focus(); window.location.href = "/item/" + encodeURIComponent(it.id); };
         });
         Object.keys(seen).forEach(function (k) { if (now - seen[k] > 2 * 86400000) delete seen[k]; });

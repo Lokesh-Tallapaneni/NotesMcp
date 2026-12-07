@@ -178,7 +178,7 @@ async def test_a_large_record_can_be_read_back_by_id(agg: AggregatorService) -> 
     big = "n" * 30_000
     made = await _write(agg, project, "Company", {"name": "Google", "notes": big})
     found = await record_reads.find_records(agg, project, "Company", record_id=made.record["id"])
-    assert "error" not in found and found["rows"][0]["notes"] == big
+    assert "error" not in found and found["items"][0]["notes"] == big
 
 
 async def test_the_cap_counts_real_characters_not_escaped_ones(agg: AggregatorService) -> None:
@@ -190,7 +190,7 @@ async def test_the_cap_counts_real_characters_not_escaped_ones(agg: AggregatorSe
     found = await record_reads.find_records(agg, project, "Company")
     assert (
         "error" not in found
-        and len(found["rows"]) == 3
-        and found["truncated"] is False
+        and len(found["items"]) == 3
+        and found["next_cursor"] is None
         and "shown" not in found
     )

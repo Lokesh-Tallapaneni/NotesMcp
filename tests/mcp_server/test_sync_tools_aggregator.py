@@ -1,10 +1,7 @@
-"""Regression tests for per-source sync tools when wired through AggregatorService.
+"""Syncing and reading one source go through AggregatorService for every provider name.
 
-Task 13b flipped build_service to return AggregatorService, but the per-source
-sync tools previously dereferenced svc._adapter. These tests pin the routed
-behavior in: each backend's sync() operation must invoke
-AggregatorService.sync_source(name), and its sync_status() must read the
-source's status, instead of returning AdapterError on the aggregator code path.
+Each source's sync must run through ``AggregatorService.sync_source(name)`` and its status must
+come from the source, never from a single-backend adapter.
 """
 
 from __future__ import annotations
@@ -15,24 +12,19 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.web.api.backends import HANDLERS
-
-azure_sync, azure_sync_status = HANDLERS["azure"]
-blob_sync, blob_sync_status = HANDLERS["blob"]
-github_sync, github_sync_status = HANDLERS["github"]
-notion_sync, notion_sync_status = HANDLERS["notion"]
-todoist_sync, todoist_sync_status = HANDLERS["todoist"]
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.web.api.sources import get_source
 
 pytestmark = pytest.mark.asyncio
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     """SourceProvider test double for sync routing tests."""
 
     identity = ""
@@ -49,11 +41,10 @@ class _NoopSource:
         await self.gate.wait()
         return SyncResult(items_upserted=3, items_deleted=1, duration_ms=42, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=7,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -65,23 +56,6 @@ class _NoopSource:
 
     async def health_check(self) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
-
-
-_SYNC_OPS = {
-    "github": github_sync,
-    "todoist": todoist_sync,
-    "azure": azure_sync,
-    "notion": notion_sync,
-    "blob": blob_sync,
-}
-
-_STATUS_OPS = {
-    "github": github_sync_status,
-    "todoist": todoist_sync_status,
-    "azure": azure_sync_status,
-    "notion": notion_sync_status,
-    "blob": blob_sync_status,
-}
 
 
 @pytest_asyncio.fixture
@@ -98,7 +72,7 @@ async def svc_all_sources(tmp_path) -> AsyncIterator[AggregatorService]:
             "todoist": _NoopSource("todoist"),
             "azure": _NoopSource("azure"),
             "notion": _NoopSource("notion"),
-            "blob": _NoopSource("blob"),
+            "dropbox": _NoopSource("dropbox"),
         },
         settings=settings,
         credential_store=CredentialStore(cache=cache, master_key=None),
@@ -130,36 +104,38 @@ async def svc_without_remote_sources(tmp_path) -> AsyncIterator[AggregatorServic
         await cache.close()
 
 
-@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
+@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion"])
 async def test_sync_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
-    result = (await _SYNC_OPS[name](svc_all_sources)).model_dump()
-    assert result["ok"] is True
-    assert result["outcome"] == "ok"
-    assert result["items_upserted"] == 3
-    assert result["items_deleted"] == 1
-    assert result["duration_ms"] == 42
+    result = await svc_all_sources.sync_source(name)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 3
+    assert result.items_deleted == 1
+    assert result.duration_ms == 42
     assert svc_all_sources._sources[name].sync_calls == 1  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
+@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "dropbox"])
 async def test_sync_status_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
-    status = (await _STATUS_OPS[name](svc_all_sources)).model_dump()
+    store = svc_all_sources.cache.get_source_store(name)
+    for n in range(2):
+        await store.upsert_item(external_id=f"e{n}", title=f"item {n}")
+    status = (await get_source(svc_all_sources, name)).model_dump()
     assert status["name"] == name
-    assert status["items_total"] == 7
+    assert status["items_total"] == 2  # counted in the cache, not reported by the provider
     assert status["error"] is None
 
 
-@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "blob"])
+@pytest.mark.parametrize("name", ["github", "todoist", "azure", "notion", "dropbox"])
 async def test_sync_raises_when_source_not_configured(
     svc_without_remote_sources: AggregatorService, name: str
 ) -> None:
     with pytest.raises(NotConfiguredError) as ei:
-        await _SYNC_OPS[name](svc_without_remote_sources)
+        await svc_without_remote_sources.sync_source(name)
     assert ei.value.source == name
-    assert ei.value.status == 400
+    assert ei.value.status == 409

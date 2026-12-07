@@ -10,22 +10,20 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import pytest
+from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import (
-    HealthCheck,
-    SourceStatus,
-    SyncResult,
-    WebhookResult,
-)
 from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState, WebhookResult
 from notesmcp.web.app import create_app
+from tests.providers._context import source_context
 
 _FAKE_SCHEMA = CredentialSchema(
     source="github",
@@ -43,7 +41,7 @@ _FAKE_SCHEMA = CredentialSchema(
 
 
 @dataclass
-class _FakeSource:
+class _FakeSource(BaseSource):
     """Test double exposing the webhook surface and a no-op sync."""
 
     name: str = "github"
@@ -57,11 +55,10 @@ class _FakeSource:
         self.sync_calls += 1
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=1, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -142,21 +139,21 @@ def test_webhook_unconfigured_source_503() -> None:
 
 def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) -> None:
     # Real GitHub source path: drive end-to-end with a wrong signature.
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     async def _build_real() -> tuple[AggregatorService, GitHubSource]:
         cache = UnifiedCache(path=":memory:")
         await cache.open()
         await cache.migrate()
         settings = Settings()
-        settings.github_token = "ghp"
+        settings.github_token = SecretStr("ghp")
         settings.github_login = "me"
         settings.github_owners = "owner"
         store = CredentialStore(cache=cache, master_key=None)
         sources = await build_sources(
             names=["local"], cache=cache, settings=settings, credential_store=store
         )
-        gh = GitHubSource(cache=cache, settings=settings)
+        gh = GitHubSource(source_context(cache, "github", settings))
         sources["github"] = gh
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
@@ -229,7 +226,7 @@ def test_webhook_valid_triggers_sync_and_publishes_event(
 
 
 def test_webhook_rejects_oversized_body() -> None:
-    """Content-Length above the cap is rejected at the ASGI layer (Veloce MAX_CONTENT_LENGTH)."""
+    """A body over the webhook cap (under the app-wide 8 MiB one) is refused by the handler."""
     from notesmcp.services.webhooks import WEBHOOK_MAX_BODY_BYTES
 
     c, _ = _make_client()
@@ -241,9 +238,8 @@ def test_webhook_rejects_oversized_body() -> None:
     )
     assert r.status_code == 413
     body = r.json()
-    # Veloce's framework-level cap surfaces `limit` rather than the
-    # application-level shape; the cap value matches WEBHOOK_MAX_BODY_BYTES.
-    assert body.get("limit") == WEBHOOK_MAX_BODY_BYTES
+    assert body["code"] == "webhook_too_large"
+    assert body["details"] == {"limit": WEBHOOK_MAX_BODY_BYTES}
 
 
 def test_webhook_underreported_content_length_still_rejected() -> None:
@@ -264,21 +260,21 @@ def test_webhook_underreported_content_length_still_rejected() -> None:
 
 def test_webhook_missing_secret_returns_503() -> None:
     """A source whose schema declares webhook_secret must refuse webhooks until it's set."""
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     async def _build_real() -> AggregatorService:
         cache = UnifiedCache(path=":memory:")
         await cache.open()
         await cache.migrate()
         settings = Settings()
-        settings.github_token = "ghp"
+        settings.github_token = SecretStr("ghp")
         settings.github_login = "me"
         settings.github_owners = "owner"
         store = CredentialStore(cache=cache, master_key=None)
         sources = await build_sources(
             names=["local"], cache=cache, settings=settings, credential_store=store
         )
-        gh = GitHubSource(cache=cache, settings=settings)
+        gh = GitHubSource(source_context(cache, "github", settings))
         sources["github"] = gh
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
@@ -303,7 +299,7 @@ def test_webhook_missing_secret_returns_503() -> None:
 
 def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
     """An empty webhook_secret env var is treated the same as missing."""
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "")
 
@@ -312,14 +308,14 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
         await cache.open()
         await cache.migrate()
         settings = Settings()
-        settings.github_token = "ghp"
+        settings.github_token = SecretStr("ghp")
         settings.github_login = "me"
         settings.github_owners = "owner"
         store = CredentialStore(cache=cache, master_key=None)
         sources = await build_sources(
             names=["local"], cache=cache, settings=settings, credential_store=store
         )
-        gh = GitHubSource(cache=cache, settings=settings)
+        gh = GitHubSource(source_context(cache, "github", settings))
         sources["github"] = gh
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
@@ -340,3 +336,35 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
 
 def _sign(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def test_a_webhook_sync_joins_one_already_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "secret-value")
+    svc, _ = asyncio.run(_build_service_with_fake())
+    asked: list[dict[str, Any]] = []
+
+    async def record(name: str, **kwargs: Any) -> None:
+        asked.append({"name": name, **kwargs})
+
+    monkeypatch.setattr(svc, "sync_source", record)
+    c = TestClient(create_app(service=svc))
+    r = c.post("/webhooks/github", content=b'{"n":1}', headers={"X-GitHub-Event": "issues"})
+    assert r.status_code == 200
+    assert asked == [{"name": "github", "join_running": True}]
+
+
+async def test_joined_syncs_run_once_while_one_is_under_way() -> None:
+    svc, fake = await _build_service_with_fake()
+    release = asyncio.Event()
+    plain_sync = fake.sync
+
+    async def slow_sync(*, since: Any, identity: str | None) -> SyncResult:
+        await release.wait()
+        return await plain_sync(since=since, identity=identity)
+
+    fake.sync = slow_sync  # type: ignore[method-assign]
+    runs = [asyncio.create_task(svc.sync_source("github", join_running=True)) for _ in range(3)]
+    await asyncio.sleep(0.05)
+    release.set()
+    await asyncio.gather(*runs)
+    assert fake.sync_calls == 1

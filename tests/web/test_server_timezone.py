@@ -52,10 +52,10 @@ def _task(client: TestClient, title: str, due: str) -> dict:  # noqa: F811
 def test_today_view_and_nav_counts_use_the_configured_day(india: TestClient) -> None:
     _task(india, "due today", "2026-11-14")
     _task(india, "due tomorrow", "2026-11-15")
-    view = india.get("/api/v1/today/view", headers=H).json()
+    view = india.get("/api/ui/today/view", headers=H).json()
     assert view["date"] == "2026-11-14"
     assert [r["title"] for r in view["act_now"]] == ["due today"]
-    nav = india.get("/api/v1/nav/counts", headers=H).json()
+    nav = india.get("/api/ui/nav/counts", headers=H).json()
     assert nav["today"] == 1
     assert nav["timezone"] == "Asia/Kolkata"
 
@@ -67,12 +67,11 @@ def test_a_plain_due_date_keeps_the_local_offset_on_the_wire(india: TestClient) 
 
 def test_date_parse_preview_counts_local_days(india: TestClient) -> None:
     data = india.get("/api/v1/dates/parse", params={"text": "tomorrow"}, headers=H).json()
-    assert data["ok"] is True
     assert data["date"] == "2026-11-15" and data["days_from_today"] == 1
 
 
 def test_the_default_server_reports_utc(client: TestClient) -> None:  # noqa: F811
-    assert client.get("/api/v1/nav/counts", headers=H).json()["timezone"] == "UTC"
+    assert client.get("/api/ui/nav/counts", headers=H).json()["timezone"] == "UTC"
 
 
 def test_an_unknown_zone_stops_the_app_from_being_built(monkeypatch: pytest.MonkeyPatch) -> None:

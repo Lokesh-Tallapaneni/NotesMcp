@@ -6,15 +6,12 @@ from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.services import ItemService
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import aggregator_app
 
 
 def _client() -> TestClient:
-    svc = ItemService(adapter=FakeAdapter())
-    return TestClient(create_app(service=svc))
+    return aggregator_app()[1]
 
 
 async def _build_aggregator_with_mixed_items() -> AggregatorService:

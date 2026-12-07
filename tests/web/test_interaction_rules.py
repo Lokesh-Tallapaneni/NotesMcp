@@ -241,3 +241,32 @@ def test_only_strips_that_opt_in_get_a_sliding_ink() -> None:
     settings = (WEB / "templates" / "settingspage.html").read_text(encoding="utf-8")
     assert 'class="tabs ink' in tasks
     assert 'class="tabs ink' not in settings  # Settings has vertical, highlighted tabs
+
+
+def _static_js() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted((WEB / "static").glob("*.js"))}
+
+
+def test_scripts_set_no_literal_font_size() -> None:
+    """Sizes come from the --fs-* tokens in ds.css, never a px value in a script's markup."""
+    hits = [name for name, text in _static_js().items() if re.search(r"font-size:\s*\d+px", text)]
+    assert hits == []
+
+
+@pytest.mark.parametrize(
+    "bare",
+    [
+        'NM.toast(pinned ? "Unpinned" : "Pinned"',
+        'NM.toast("Saved")',
+        '"Target set")',
+        "Due date set on ",
+    ],
+)
+def test_toasts_name_the_item(bare: str) -> None:
+    assert [name for name, text in _static_js().items() if bare in text] == []
+
+
+def test_deleting_a_tag_names_how_many_items_carry_it() -> None:
+    admin = _static_js()["admin.js"]
+    confirm = re.search(r"data-tagdel=.*?</button>", admin)
+    assert confirm is not None and "item_count" in admin[confirm.start() - 200 : confirm.end()]

@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import copy
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources import azure as azure_module
-from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.azure import source as azure_module
+from notesmcp.sources.azure.source import AzureSource
+from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_notion_source import _PAGE
 
@@ -47,15 +50,17 @@ def _azure(cache: UnifiedCache) -> AzureSource:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
-    return AzureSource(cache=cache, settings=settings)
+    settings.azure_token = SecretStr("pat_test")
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 async def _azure_sync(cache: UnifiedCache, listed: list[int]):  # type: ignore[no-untyped-def]
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.post(_WIQL).mock(
-            return_value=Response(200, json={"workItems": [{"id": n} for n in listed]})
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": n} for n in listed]}
+            )
         )
         mock.get(_ITEMS).mock(
             return_value=Response(200, json={"value": [_work_item(n) for n in listed]})
@@ -111,32 +116,49 @@ def _page(page_id: str) -> dict[str, object]:
     return page
 
 
-def _notion(cache: UnifiedCache) -> NotionSource:
+_T0 = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+
+
+def _notion(cache: UnifiedCache, now: datetime = _T0) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings, clock=lambda: now))
 
 
-async def _notion_sync(cache: UnifiedCache, live: list[str], status: int = 200):  # type: ignore[no-untyped-def]
+async def _notion_sync(  # type: ignore[no-untyped-def]
+    cache: UnifiedCache, live: list[str], status: int = 200, now: datetime = _T0, queries=None
+):
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-123").mock(
             return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
         )
-        mock.post("/v1/databases/db-123/query").mock(
+        route = mock.post("/v1/databases/db-123/query").mock(
             return_value=Response(
                 status, json={"results": [_page(p) for p in live], "has_more": False}
             )
         )
-        return await _notion(cache).sync(since=None, identity=None)
+        result = await _notion(cache, now).sync(since=None, identity=None)
+        if queries is not None:
+            queries.append(route.call_count)
+        return result
 
 
 @pytest.mark.asyncio
 async def test_notion_removes_a_page_the_database_no_longer_lists(cache: UnifiedCache) -> None:
     await _notion_sync(cache, ["page-a", "page-b"])
-    result = await _notion_sync(cache, ["page-b"])
+    result = await _notion_sync(cache, ["page-b"], now=_T0 + timedelta(hours=6))
     assert result.items_deleted == 1
     assert await _external_ids(cache, "notion") == {"page-b"}
+
+
+@pytest.mark.asyncio
+async def test_notion_lists_every_page_at_most_every_six_hours(cache: UnifiedCache) -> None:
+    queries: list[int] = []
+    await _notion_sync(cache, ["page-a", "page-b"], queries=queries)
+    result = await _notion_sync(cache, ["page-b"], now=_T0 + timedelta(hours=1), queries=queries)
+    assert queries == [1, 1], "the first run's own listing counts; the next only reads changes"
+    assert result.items_deleted == 0
 
 
 @pytest.mark.asyncio
@@ -183,3 +205,18 @@ async def test_placeholders_and_other_sources_survive_a_pruning_pass(cache: Unif
         [],
         [],
     )
+
+
+@pytest.mark.asyncio
+async def test_a_notion_page_is_stored_whole_or_not_at_all(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.sources.notion import source as notion
+
+    async def fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("crash while linking relations")
+
+    monkeypatch.setattr(notion, "apply_relations", fail)
+    with pytest.raises(RuntimeError):
+        await _notion(cache)._upsert_page(_page("page-a"), None)
+    assert await _external_ids(cache, "notion") == set()

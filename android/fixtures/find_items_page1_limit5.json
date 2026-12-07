@@ -93,8 +93,7 @@
       "body_truncated": false
     }
   ],
-  "truncated": true,
   "total": null,
-  "next_offset": 5,
-  "next_cursor": "WyJ1cGRhdGVkIiwgImRlc2MiLCAiMjAyNi0xMS0xM1QxODozODoyOC44ODkwMjUrMDA6MDAiLCAiMDFNN0IzOEQ0Qk1LS1JINk5ERjQ1NkZYUzAiXQ"
+  "next_cursor": "WyJ1cGRhdGVkIiwgImRlc2MiLCAiMjAyNi0xMS0xM1QxODozODoyOC44ODkwMjUrMDA6MDAiLCAiMDFNN0IzOEQ0Qk1LS1JINk5ERjQ1NkZYUzAiXQ",
+  "limit": 5
 }

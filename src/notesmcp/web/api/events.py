@@ -11,11 +11,10 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable
-from typing import Annotated, Any, Final
+from typing import Any, Final
 
 from veloce import (
     APIRouter,
-    Depends,
     JSONResponse,
     Request,
     Response,
@@ -23,10 +22,10 @@ from veloce import (
     Veloce,
 )
 
-from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
-from notesmcp.aggregator.events import SHUTDOWN_EVENT
+from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
+from notesmcp.aggregator.events import SHUTDOWN_EVENT, SUBSCRIBER_RETRY_AFTER_SECS
 from notesmcp.web import state as app_state
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -94,9 +93,7 @@ router = APIRouter(prefix="/events", tags=["events"])
         503: {"model": ErrorResponse, "description": "SSE subscriber cap reached"},
     },
 )
-async def api_events(
-    request: Request, agg: Annotated[AggregatorService, Depends(get_aggregator)]
-) -> Response:
+async def api_events(request: Request, agg: Agg) -> Response:
     """Server-Sent Events stream for dashboard push notifications."""
     # Gate at the route boundary so an over-cap client sees a clean 503
     # rather than a 200 followed by a broken stream. The matching check
@@ -107,18 +104,22 @@ async def api_events(
             {
                 "code": "too_many_subscribers",
                 "message": "sse subscriber cap reached",
-                "max": MAX_SSE_SUBSCRIBERS,
+                "details": {"max": MAX_SSE_SUBSCRIBERS},
             },
             status_code=503,
+            headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},
         )
+
+    last_seq = _last_event_id(request)
 
     async def _stream() -> Any:
         # uvicorn drops writes to a closed connection silently, so a yield never fails for a client
         # that left: the stream must ask. Without this every page load left a subscriber behind
         # until the cap refused new ones.
         loop = asyncio.get_running_loop()
-        async with agg.subscribe_events() as queue:
-            yield b"event: connected\ndata: {}\n\n"
+        async with agg.subscribe_events(last_seq=last_seq) as queue:
+            # Replayed events are numbered up to here; a page that has just refetched skips them.
+            yield f"event: connected\ndata: {json.dumps({'seq': agg.event_seq()})}\n\n".encode()
             last_write = loop.time()
             while True:
                 if await request.is_disconnected():
@@ -135,13 +136,21 @@ async def api_events(
                         return
                     event_type = str(event.get("type") or "message")
                     payload = json.dumps(event)
-                    yield f"event: {event_type}\ndata: {payload}\n\n".encode()
+                    # The id lets a reconnecting EventSource ask for what it missed (Last-Event-ID).
+                    frame_id = f"id: {event['seq']}\n" if "seq" in event else ""
+                    yield f"{frame_id}event: {event_type}\ndata: {payload}\n\n".encode()
 
     return StreamingResponse(
         _stream(),
         content_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
+
+
+def _last_event_id(request: Request) -> int | None:
+    """The ``seq`` a reconnecting client last saw; a header that is not a count is ignored."""
+    raw = request.headers.get("last-event-id", "").strip()
+    return int(raw) if raw.isdigit() else None
 
 
 __all__ = ["BG_CONCURRENCY", "SSE_HEARTBEAT_SECS", "_spawn_bg", "router"]

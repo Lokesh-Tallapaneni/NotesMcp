@@ -35,21 +35,24 @@ from veloce.observability import instrument_access_log
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
+from notesmcp.core.ulid import new_ulid
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.api_key_middleware import (
+    CallActorMiddleware,
     build_api_key_gate,
     is_loopback_peer,
     rate_limit_key,
 )
 from notesmcp.security.middleware import build_gate, is_https_request
+from notesmcp.security.scope import bind_request_id
+from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
-from notesmcp.services.types import WriteService
+from notesmcp.services.catalog import source_catalog_json
+from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
-from notesmcp.web.api import API_PREFIX
-from notesmcp.web.api import agents_ws as routes_agents_ws
-from notesmcp.web.api import settings as routes_settings_api
+from notesmcp.web.api import API_PREFIX, UI_PREFIX
 from notesmcp.web.api.events import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.pages import settings as routes_settings
@@ -76,7 +79,7 @@ def request_id(request: Request) -> str:
 # `<script nonce="{{ csp_nonce }}">`.
 # style-src allows inline because several partials set data-driven inline
 # styles (source-bar widths etc.); inline styles carry no code-execution
-# risk. font/style external allow-lists are Google Fonts.
+# risk. Fonts are self-hosted, so no external font or style host is allowed.
 # Per-client rate-limit defaults + per-route overrides. Runs in-process on
 # the async InMemoryRateLimitBackend that ships with Veloce (single-worker
 # deployment, so state-per-worker matches state-per-cluster). A request the
@@ -111,6 +114,8 @@ class _ApiRateLimit(RateLimitMiddleware):
 
 
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
+    # A live health ping calls the provider: 30/min per client stops a scripted loop.
+    f"{API_PREFIX}/sources/{{name}}/health": FixedWindow(limit=30, window=60),
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
     # steady-state rate is what pins the ceiling.
@@ -122,35 +127,24 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/setup": FixedWindow(limit=10, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
-    "/api/v1/settings/api-keys": FixedWindow(limit=30, window=60),
-    "/api/v1/settings/api-keys/{prefix}": FixedWindow(limit=30, window=60),
-    "/api/v1/settings/master-key": FixedWindow(limit=10, window=60),
-    "/api/v1/settings/sign-in-password": FixedWindow(limit=10, window=60),
-    "/api/v1/settings/connect-ai": FixedWindow(limit=20, window=60),
-    "/api/v1/settings/connect-phone": FixedWindow(limit=20, window=60),
-    "/api/v1/settings/security": FixedWindow(limit=60, window=60),
+    f"{API_PREFIX}/settings/api-keys": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/settings/api-keys/{{prefix}}": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/settings/master-key": FixedWindow(limit=10, window=60),
+    f"{API_PREFIX}/settings/sign-in-password": FixedWindow(limit=10, window=60),
+    f"{API_PREFIX}/settings/connect-ai": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/settings/connect-phone": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/settings/security": FixedWindow(limit=60, window=60),
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.
     "/webhooks/{source}": SlidingWindow(limit=120, window=60),
-    # Sync fan-out — each call kicks a background task that can hit external
-    # APIs and burn rate-limit budget. 30/min per client is generous for a
-    # human clicking "sync now" and tight enough to stop a scripted loop.
-    # Per-backend concrete sync routes (backends.py) — one entry per
-    # backend since the parametric /api/v1/sources/{name}/sync route was
-    # retired in the C2 dedup.
-    "/api/v1/sources/github/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/todoist/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/azure/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/notion/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/blob/sync": FixedWindow(limit=30, window=60),
-    "/api/v1/sources/sync": FixedWindow(limit=10, window=60),
+    f"{API_PREFIX}/sources/sync": FixedWindow(limit=10, window=60),
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.
-    "/api/v1/agents/send": SlidingWindow(limit=120, window=60),
-    "/api/v1/agents/register": FixedWindow(limit=20, window=60),
-    "/api/v1/agents/drain": SlidingWindow(limit=300, window=60),
-    "/api/v1/agents/recv": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/agents/send": SlidingWindow(limit=120, window=60),
+    f"{API_PREFIX}/agents/register": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/agents/drain": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/agents/recv": SlidingWindow(limit=300, window=60),
 }
 
 
@@ -183,8 +177,7 @@ def _may_see_key_details(request: Any) -> bool:
 
 def _source_names(app: Veloce) -> list[str]:
     """The enabled sources, rendered into the shell so source chips are decided on first paint."""
-    svc = app.state.get("service")
-    return list(svc.sources) if isinstance(svc, AggregatorService) else []
+    return list(app_state.service(app).sources)
 
 
 @cache
@@ -195,8 +188,7 @@ def _release() -> str:
 
 def _server_zone(app: Veloce) -> str:
     """The zone whose "today" it is, rendered into the shell so a page need not ask for it."""
-    svc = app.state.get("service")
-    return svc.local_day.zone_name if isinstance(svc, AggregatorService) else "UTC"
+    return app_state.service(app).local_day.zone_name
 
 
 def warm_templates(templates: Jinja2Templates) -> int:
@@ -250,9 +242,10 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
+        context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
         if request is not None and "csrf_token" not in context:
-            from notesmcp.web.pages.settings import current_csrf_token
+            from notesmcp.security.settings_auth import current_csrf_token
 
             context["csrf_token"] = current_csrf_token(request)
         return super().TemplateResponse(
@@ -299,7 +292,7 @@ async def _static_cache_headers(
     return response
 
 
-def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
+def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
     Registration order = request order; response order is reversed. Veloce
@@ -308,10 +301,10 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     ``add_instrumentation`` hooks (see ``_install_observability``), not
     middleware.
 
-    Aggregator-mode extras (AppSettings + API-key gates) are conditional on
-    ``service`` being an AggregatorService — ItemService deployments share
-    the same trust posture as MCP stdio (process-owner trust).
+    The AppSettings and API-key gates are backed by the service's unified cache.
     """
+    # ASGI, so it wraps the streamed body too: an MCP answer sent over SSE keeps its caller.
+    app.add_middleware(CallActorMiddleware)
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)
@@ -324,10 +317,6 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # decorator's exclude_middleware kwarg. Default backend is the async
     # InMemoryRateLimitBackend that ships with the strategy.
     #
-    # Aggregator-only routers (/settings/*, /api/v1/agents/*) are mounted only in
-    # AggregatorService deployments; strict_overrides=False downgrades the
-    # matching overrides to a warning in single-backend mode instead of
-    # failing startup, so both deployments share one static override map.
     app.add_middleware(
         _ApiRateLimit,
         strategy=_RATE_LIMIT_DEFAULT,
@@ -339,17 +328,16 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # Session + CSRF gate for every /settings/* path (except /login and
     # /logout). Replaces the per-handler @require_master_session decorator
     # that used to sit on 9 individual handlers.
-    app.add_middleware(routes_settings.SettingsAuthMiddleware, name="settings_auth")
+    app.add_middleware(SettingsAuthMiddleware, name="settings_auth")
 
     # The gating middleware needs the aggregator's UnifiedCache as its
     # backing store. Defaults stay permissive until the operator writes
     # settings via /settings/security.
-    if isinstance(service, AggregatorService):
-        app.state.app_settings_store = AppSettingsStore(cache=service.cache)
-        app.add_http_middleware(build_gate(app.state.app_settings_store))
-        # API key gate runs after the IP/origin gate so a banned IP can't
-        # mint or test tokens even on /api/v1/*.
-        app.add_http_middleware(build_api_key_gate(service.cache))
+    app.state.app_settings_store = AppSettingsStore(cache=service.cache)
+    app.add_http_middleware(build_gate(app.state.app_settings_store))
+    # API key gate runs after the IP/origin gate so a banned IP can't
+    # mint or test tokens even on /api/v1/*.
+    app.add_http_middleware(build_api_key_gate(service.cache))
 
     # Exception logger — preserves the traceback and correlation id that
     # would otherwise be lost when Veloce's default handler turns an
@@ -400,18 +388,33 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
             "sse": Gauge(
                 "notesmcp_sse_subscribers", "Connected SSE subscribers", registry=registry
             ),
+            "hooks": Gauge(
+                "notesmcp_hook_failures",
+                "Times a hook failed or timed out since the server started",
+                ["hook"],
+                registry=registry,
+            ),
+            "jobs": Gauge(
+                "notesmcp_job_failures",
+                "Times a scheduled job failed or timed out since the server started",
+                ["job"],
+                registry=registry,
+            ),
         }
         setattr(app.state, _GAUGES_ATTR, gauges)
     return gauges
 
 
 async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> None:
-    """Scrape-time snapshot of sync lag, cache size and SSE load (aggregator mode only)."""
+    """Scrape-time snapshot of sync lag, cache size, SSE load and hook or job failures."""
     gauges = _runtime_gauges(app, registry)
     service = app_state.service(app)
-    if not isinstance(service, AggregatorService):
-        return
     gauges["sse"].set(service.event_subscriber_count())
+    failures = service.extension_failures()
+    for name, count in failures["hooks"].items():
+        gauges["hooks"].labels(name).set(count)
+    for name, count in failures["jobs"].items():
+        gauges["jobs"].labels(name).set(count)
     for card in await service.list_sources():
         if card.unconfigured:
             continue
@@ -426,13 +429,8 @@ async def _readiness(app: Veloce) -> Response:
     service = app_state.service(app)
     counts = {"ok": 0, "stale": 0, "failing": 0, "never_synced": 0, "not_configured": 0}
     try:
-        if isinstance(service, AggregatorService):
-            async with service.cache.connect() as conn:
-                await conn.execute("SELECT 1")
-            for card in await service.list_sources():
-                if not card.is_remote:
-                    continue
-                counts[card.state] += 1
+        for state in (await health_report(service)).sources.values():
+            counts[state] += 1
     except Exception:
         logger.exception("readiness_check_failed")
         return JSONResponse(
@@ -470,20 +468,16 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     # Health + metrics opt out of the rate limiter (monitoring probes hit
     # these constantly; a 429 here would confuse the observability layer
     # more than it protects us).
-    # ``instance_id`` tells a client it reached the same server as before (another address, a
-    # restart and an upgrade keep it); it is random, so it reveals nothing about the server.
-    @app.get("/health", exclude_middleware=["ratelimit"])
-    async def _health() -> dict[str, str]:
+    # Liveness (process is up) and readiness (database reachable) probes for load balancers and
+    # uptime monitors. Neither needs a key and neither reveals item or source names. Liveness
+    # carries ``instance_id`` so a client can tell it reached the same server as before (another
+    # address, a restart and an upgrade keep it); it is random, so it reveals nothing.
+    @app.get("/healthz", exclude_middleware=["ratelimit"])
+    async def _healthz() -> dict[str, str]:
         store: AppSettingsStore | None = app.state.get("app_settings_store")
         if store is None:
             return {"status": "ok"}
         return {"status": "ok", "instance_id": await store.instance_id()}
-
-    # Liveness (process is up) and readiness (database reachable) probes for load balancers and
-    # uptime monitors. Neither needs a key and neither reveals item or source names.
-    @app.get("/healthz", exclude_middleware=["ratelimit"])
-    async def _healthz() -> dict[str, str]:
-        return {"status": "ok"}
 
     @app.get("/readyz", exclude_middleware=["ratelimit"])
     async def _readyz() -> Response:
@@ -506,7 +500,7 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     instrument_with_prometheus(
         app,
         registry=metrics_registry,
-        exclude_routes=("/health", "/healthz", "/readyz", "/metrics"),
+        exclude_routes=("/healthz", "/readyz", "/metrics"),
     )
 
     def _elevate_error_logs(m: RequestMetrics) -> None:
@@ -529,7 +523,18 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     return metrics_registry
 
 
-def _mount_routers(app: Veloce, service: WriteService) -> None:
+async def _bind_call_id(request: Request) -> None:
+    """Give the call its id: the access log's over HTTP, a fresh one per MCP tool call.
+
+    Veloce replays ``before_request`` for every MCP tool call on both transports, without the
+    HTTP logging middleware that names REST requests.
+    """
+    rid = request._state.get("request_id")
+    kind = "mcp" if request._state.get("_mcp") else "req"
+    bind_request_id(str(rid) if rid else f"{kind}-{new_ulid()[-12:].lower()}")
+
+
+def _mount_routers(app: Veloce, service: AggregatorService) -> None:
     """Register error handlers + include the router tree.
 
     Every ``@router`` handler in ``web/pages`` and ``web/api`` is mounted via the
@@ -538,22 +543,17 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
     routes are exposed as MCP tools when ``app.mount_mcp()`` is called
     by the entry point.
 
-    Settings + agents-ws routers depend on aggregator-only state
-    (``_sources``, ``_credential_store``). ItemService deployments leave
-    ``/settings``, ``/api/v1/settings`` and ``/api/v1/agents/ws`` unmounted (404).
     """
     register_error_handlers(app)
-    install_argument_check(app)
+    app.before_request(_bind_call_id)
+    install_argument_check(app, api_prefixes=(API_PREFIX, UI_PREFIX))
     app.include_router(routes_main.router)
-    if isinstance(service, AggregatorService):
-        app.include_router(routes_settings.router)
-        app.include_router(routes_settings_api.router, prefix=API_PREFIX)
-        app.include_router(routes_agents_ws.router, prefix=API_PREFIX)
+    app.include_router(routes_settings.router)
 
 
 def create_app(
     *,
-    service: WriteService,
+    service: AggregatorService,
     settings: Settings | None = None,
     master_key: MasterKey | None = None,
 ) -> Veloce:
@@ -577,11 +577,8 @@ def create_app(
                 await asyncio.gather(*list(bg), return_exceptions=True)
             svc = app.state.get("service")
             if svc is not None:
-                if isinstance(svc, AggregatorService):
-                    await svc.stop_background_sync()
-                    await svc.close_adapter()
-                else:
-                    await svc.close()
+                await svc.stop_background_sync()
+                await svc.close()
 
     # `description` flows into `MCPServer.server_instructions` and out as
     # `serverInfo.instructions` on MCP initialize — clients like Claude Code
@@ -619,7 +616,7 @@ def create_app(
     app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (
         format_human_date(value, tz_name=display_tz, with_time=with_time)
     )
-    # In-process wake registry for agent_recv waiters. Single instance shared
+    # In-process wake registry for receive_messages waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
 

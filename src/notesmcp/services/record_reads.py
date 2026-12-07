@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, RecordValidationError
+from notesmcp.core.errors import (
+    NotFoundError,
+    PageTooLargeError,
+    RecordValidationError,
+    ValidationError,
+)
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.services.pagination import (
+    clip_limit,
+    offset_cursor,
+    query_fingerprint,
+    read_offset_cursor,
+)
 from notesmcp.services.record_types import TypeHandle, require_type
 
 CLIP_CHARS = 200
@@ -58,6 +67,38 @@ class _Reader:
     agg: AggregatorService
     definitions: dict[str, RecordTypeDef]
     type_names: dict[str, str]
+    records: dict[str, dict[str, Any] | None] = field(default_factory=dict)
+
+    async def prefetch(self, record_ids: Sequence[str]) -> None:
+        """Read the records not seen yet in one query, so titles of a page cost no extra reads."""
+        missing = sorted({i for i in record_ids if i not in self.records})
+        if not missing:
+            return
+        self.records.update(dict.fromkeys(missing))
+        for record in await self.agg.cache.get_records_by_ids(missing):
+            self.records[str(record["id"])] = record
+
+    async def record(self, record_id: str) -> dict[str, Any] | None:
+        await self.prefetch([record_id])
+        return self.records[record_id]
+
+    async def prefetch_references(
+        self,
+        definition: RecordTypeDef,
+        stored: Sequence[Mapping[str, Any]],
+        names: Sequence[str],
+    ) -> None:
+        """Every record that ``names`` of these records point at, read in one query."""
+        ids: list[str] = []
+        for name in names:
+            if not _is_reference(definition.field(name)):
+                continue
+            for record in stored:
+                value = record["data"].get(name)
+                ids.extend(
+                    i for i in (value if isinstance(value, list) else [value]) if isinstance(i, str)
+                )
+        await self.prefetch(ids)
 
     async def definition(self, type_id: str) -> RecordTypeDef | None:
         if type_id not in self.definitions:
@@ -78,7 +119,7 @@ class _Reader:
         return str(record["id"])
 
     async def title_of(self, record_id: str) -> str:
-        record = await self.agg.cache.get_record(record_id)
+        record = await self.record(record_id)
         return record_id if record is None else await self.title(record)
 
     async def reference(self, field: FieldDef, value: Any) -> Any:
@@ -120,7 +161,7 @@ class _Reader:
             ids = value if isinstance(value, list) else [value]
             rows = []
             for target_id in [i for i in ids if isinstance(i, str)][:RELATED_SHOWN]:
-                target = await self.agg.cache.get_record(target_id)
+                target = await self.record(target_id)
                 target_def = await self.definition(target["type_id"]) if target else None
                 if target is not None and target_def is not None:
                     rows.append(await self.compact(target_def, target, target_def.summary_fields))
@@ -140,6 +181,7 @@ class _Reader:
                 type_id=group["type_id"],
                 field=group["field"],
             )
+            await self.prefetch([str(row["record_id"]) for row in referrers])
             titles = [await self.title_of(row["record_id"]) for row in referrers]
             await self.definition(group["type_id"])
             entries.append(
@@ -174,32 +216,17 @@ def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _fingerprint(*parts: Any) -> str:
-    """A short digest of the query a cursor belongs to."""
-    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:12]
-
-
-def _decode_cursor(cursor: str | None, fingerprint: str) -> int:
-    if cursor is None:
-        return 0
+def _page_start(cursor: str | None, query: str, limit: int) -> tuple[int, int]:
+    """Where a page starts and its size, refused in the record error shape (rule + expected)."""
+    if limit < 1:
+        raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
     try:
-        label, offset_text, query = base64.urlsafe_b64decode(cursor.encode()).decode().split(":")
-        offset = int(offset_text)
-    except (ValueError, UnicodeError) as exc:
-        raise _bad_cursor() from exc
-    if label != "o" or offset < 0 or query != fingerprint:
-        raise _bad_cursor()
-    return offset
-
-
-def _bad_cursor() -> RecordValidationError:
-    return RecordValidationError.single(
-        "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
-    )
-
-
-def _encode_cursor(offset: int, fingerprint: str) -> str:
-    return base64.urlsafe_b64encode(f"o:{offset}:{fingerprint}".encode()).decode()
+        offset = read_offset_cursor(cursor, query)
+    except ValidationError as exc:
+        raise RecordValidationError.single(
+            "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
+        ) from exc
+    return offset, clip_limit(limit, limits.RECORD_MAX_LIMIT)
 
 
 def _names(definition: RecordTypeDef) -> list[str]:
@@ -269,21 +296,6 @@ def _text(response: Mapping[str, Any]) -> str:
     return json.dumps(response, separators=(",", ":"), ensure_ascii=False)
 
 
-def _too_large(total: int, cap: int) -> dict[str, Any]:
-    hint = "add a filter, lower the limit, or select fewer fields to read a smaller page"
-    return {
-        "total": total,
-        "truncated": True,
-        "next_cursor": None,
-        "rows": [],
-        "error": {
-            "code": "too_large",
-            "message": f"the response would be over {cap} characters",
-            "hint": hint,
-        },
-    }
-
-
 async def _one(
     reader: _Reader, handle: TypeHandle, record_id: str, include: Sequence[str]
 ) -> dict[str, Any]:
@@ -291,7 +303,7 @@ async def _one(
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
-    return {"total": 1, "truncated": False, "next_cursor": None, "rows": [row]}
+    return {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
 
 
 async def find_records(
@@ -301,8 +313,8 @@ async def find_records(
     *,
     record_id: str | None = None,
     filters: Sequence[RecordFilter] = (),
-    sort: str | None = None,
-    descending: bool = False,
+    order_by: str | None = None,
+    order: str = "asc",
     fields: Sequence[str] | None = None,
     include: Sequence[str] = (),
     limit: int = limits.RECORD_DEFAULT_LIMIT,
@@ -321,29 +333,36 @@ async def find_records(
     if record_id is not None:
         response = await _one(reader, handle, record_id, include)
     else:
-        if limit < 1:
-            raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
-        _check_names(definition, [sort] if sort else [], "sort")
+        _check_names(definition, [order_by] if order_by else [], "order_by")
+        if order not in ("asc", "desc"):
+            raise RecordValidationError.single("order", "invalid_order", "asc or desc", order)
+        descending = order == "desc"
         _check_names(definition, fields or [], "fields")
         conditions = _check_filters(definition, filters)
         words = (q or "").strip()
         text_fields = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
-        query = _fingerprint(
-            handle.row["id"], conditions, sort, descending, include_archived, words
+        query = query_fingerprint(
+            "find_records",
+            handle.row["id"],
+            conditions,
+            order_by,
+            descending,
+            include_archived,
+            words,
         )
 
-        offset = _decode_cursor(cursor, query)
-        size = min(limit, limits.RECORD_MAX_LIMIT)
+        offset, size = _page_start(cursor, query, limit)
         stored, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
-            sort=(sort, descending) if sort else None,
+            sort=(order_by, descending) if order_by else None,
             limit=size,
             offset=offset,
             include_archived=include_archived,
             search=(words, text_fields) if words else None,
         )
         names = list(fields) if fields else list(definition.summary_fields)
+        await reader.prefetch_references(definition, stored, [*names, *include])
         rows = []
         for record in stored:
             row = await reader.compact(definition, record, names)
@@ -351,12 +370,12 @@ async def find_records(
         more = offset + len(stored) < total
         response = {
             "total": total,
-            "truncated": more,
-            "next_cursor": _encode_cursor(offset + len(stored), query) if more else None,
-            "rows": rows,
+            "limit": size,
+            "next_cursor": offset_cursor(offset + len(stored), query) if more else None,
+            "items": rows,
         }
     cap = agg.settings.records_max_response_chars
     # A record read by id is already bounded by the record size limit, so only pages are capped.
     if record_id is None and len(_text(response)) > cap:
-        return _too_large(int(response["total"]), cap)
+        raise PageTooLargeError(total=int(response["total"]), cap=cap)
     return response

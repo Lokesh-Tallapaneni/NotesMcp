@@ -3,11 +3,13 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.providers.contract import SyncResult
+from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 # Todoist Sync API v1 item shape — fields mirror the legacy adapter's
 # fixture (`tests/adapters/todoist/test_sync.py`). Assignment in Todoist
@@ -60,9 +62,9 @@ async def cache(tmp_path):
 @pytest.mark.asyncio
 async def test_todoist_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([_TASK])))
         result = await src.sync(since=None, identity="user-uuid-1")
@@ -75,7 +77,7 @@ async def test_todoist_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert rows[0]["assigned_to_me"] == 1
     assert rows[0]["title"] == "Hello"
     assert rows[0]["body"] == "World"
-    assert rows[0]["external_url"] == "https://todoist.com/showTask?id=task-42"
+    assert rows[0]["external_url"] == "https://app.todoist.com/app/task/task-42"
     assert rows[0]["is_task"] == 1
     assert rows[0]["done"] == 0
 
@@ -86,9 +88,9 @@ async def test_todoist_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None
     # treat that as "not assigned" rather than crashing.
     task = {**_TASK, "responsible_uid": None}
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
         result = await src.sync(since=None, identity="user-uuid-1")
@@ -109,9 +111,9 @@ async def test_todoist_sync_emits_projects_and_maps_task_project_id(cache: Unifi
     }
     task = {**_TASK, "project_id": "proj-100"}
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(
             return_value=Response(200, json=_sync_response([task], [project]))
@@ -133,9 +135,9 @@ async def test_todoist_sync_extracts_priority_and_labels(cache: UnifiedCache) ->
     # Todoist's priority 4 is highest urgency; UI expects P1 highest.
     task = {**_TASK, "priority": 4, "labels": ["urgent", "blocked", "  "]}
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
         await src.sync(since=None, identity="user-uuid-1")
@@ -152,9 +154,9 @@ async def test_todoist_sync_extracts_priority_and_labels(cache: UnifiedCache) ->
 async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
     project = {"id": "proj-1", "name": "Gone", "is_deleted": True}
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    src = TodoistSource(cache=cache, settings=settings)
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(
             return_value=Response(200, json=_sync_response([_TASK], [project]))
@@ -165,8 +167,8 @@ async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
 
 async def _sync_items(cache: UnifiedCache, items: list[dict[str, object]]) -> None:
     settings = Settings()
-    settings.todoist_token = "secret_test"
-    src = TodoistSource(cache=cache, settings=settings)
+    settings.todoist_token = SecretStr("secret_test")
+    src = TodoistSource(source_context(cache, "todoist", settings))
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response(items)))
         result = await src.sync(since=None, identity=None)
@@ -205,10 +207,10 @@ async def test_todoist_resync_clears_parent_when_task_is_promoted(cache: Unified
 
 def _zoned_source(cache: UnifiedCache, zone: str) -> TodoistSource:
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
     settings.timezone = zone
-    return TodoistSource(cache=cache, settings=settings)
+    return TodoistSource(source_context(cache, "todoist", settings))
 
 
 @pytest.mark.parametrize(
@@ -250,3 +252,18 @@ async def test_todoist_due_with_an_unknown_zone_fails_the_sync(cache: UnifiedCac
         result = await src.sync(since=None, identity="user-uuid-1")
     assert result.outcome == "failed"
     assert await cache.find_item_rows(source="todoist") == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "sent"),
+    [
+        ("milk", "milk"),
+        ("R&D | ops", r"R\&D \| ops"),
+        ("!urgent (soon), later", r"\!urgent \(soon\)\, later"),
+        ("back\\slash", r"back\\slash"),
+    ],
+)
+def test_search_words_are_escaped_in_the_filter(typed: str, sent: str) -> None:
+    from notesmcp.sources.todoist.source import _filter_literal
+
+    assert _filter_literal(typed) == sent

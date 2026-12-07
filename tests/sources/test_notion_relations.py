@@ -3,12 +3,13 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
-from notesmcp.sources.notion import NotionSource, _relation_prop, _relation_refs
+from notesmcp.sources.notion.source import NotionSource, _relation_prop, _relation_refs
+from tests.providers._context import source_context
 
 _SCHEMA = {
     "properties": {
@@ -51,9 +52,9 @@ async def _sync(
     settings: Settings | None = None,
 ):
     settings = settings or Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-123").mock(return_value=Response(200, json=schema))
         mock.post("/v1/databases/db-123/query").mock(

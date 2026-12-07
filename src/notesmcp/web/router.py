@@ -1,11 +1,10 @@
-"""The composite router ``create_app`` mounts: pages, the JSON API and inbound webhooks."""
+"""The composite router ``create_app`` mounts: the pages and the JSON API (and webhooks)."""
 
 from __future__ import annotations
 
 from veloce import APIRouter, RedirectResponse
 
 from notesmcp.web import api, pages
-from notesmcp.web.api import webhooks
 
 router = APIRouter()
 
@@ -18,6 +17,5 @@ async def root() -> RedirectResponse:
 
 router.include_router(pages.router)
 router.include_router(api.router)
-router.include_router(webhooks.router)
 
 __all__ = ["router"]

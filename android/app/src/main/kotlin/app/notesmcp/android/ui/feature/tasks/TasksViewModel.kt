@@ -128,7 +128,7 @@ class TasksViewModel(
             TasksUiEvent.LoadMore -> viewModelScope.launch {
                 refresh.update { it.copy(refreshing = true) }
                 val found = search.value
-                val result = if (found != null && found.nextOffset != null) {
+                val result = if (found != null && found.nextCursor != null) {
                     repository.search(found.text, query.value.showDone, found).map { search.value = it }
                 } else {
                     repository.loadMore()
@@ -192,7 +192,7 @@ class TasksViewModel(
             refreshError = refreshState.error?.inlineNoticeOrNull(),
             truncated = list.limits?.truncated == true,
             moreLeft =
-            answer?.nextOffset?.let { (answer.total - rows.size).coerceAtLeast(0) } ?: moreLeft(tasks, list.limits),
+            answer?.nextCursor?.let { (answer.total - rows.size).coerceAtLeast(0) } ?: moreLeft(tasks, list.limits),
             mineAvailable = list.myName.isNotBlank() || tasks.any { it.assignedToMe }
         )
     }

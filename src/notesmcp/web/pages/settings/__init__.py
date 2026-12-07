@@ -1,6 +1,6 @@
 """Settings routes — APIRouter-per-area package.
 
-Auth is enforced by ``SettingsAuthMiddleware`` (see ``security.py``), not
+Auth is enforced by ``SettingsAuthMiddleware`` (``notesmcp.security.settings_auth``), not
 by a per-handler decorator: every ``/settings/*`` path except ``/login``
 and ``/logout`` requires a valid session cookie, and every state-changing
 method also requires the CSRF token.
@@ -16,19 +16,7 @@ from veloce import APIRouter
 
 from notesmcp.web.pages import setup
 from notesmcp.web.pages.settings import api_keys, master_key, security, sources
-from notesmcp.web.pages.settings.security import (
-    _LOGIN_BACKOFF_CAP_SECS,
-    _LOGIN_FAILURES,
-    SettingsAuthMiddleware,
-    _current_master_key,
-    _login_clear,
-    _login_is_loopback,
-    _login_record_failure,
-    _login_retry_after,
-    _safe_next_path,
-    current_csrf_token,
-    settings_error,
-)
+from notesmcp.web.pages.settings.security import _safe_next_path
 
 router = APIRouter(tags=["settings"])
 router.include_router(security.router)
@@ -38,17 +26,4 @@ router.include_router(master_key.router)
 router.include_router(api_keys.router)
 
 
-__all__ = [
-    "_LOGIN_BACKOFF_CAP_SECS",
-    "_LOGIN_FAILURES",
-    "SettingsAuthMiddleware",
-    "_current_master_key",
-    "_login_clear",
-    "_login_is_loopback",
-    "_login_record_failure",
-    "_login_retry_after",
-    "_safe_next_path",
-    "current_csrf_token",
-    "router",
-    "settings_error",
-]
+__all__ = ["_safe_next_path", "router"]

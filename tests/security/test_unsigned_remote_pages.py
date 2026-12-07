@@ -78,6 +78,6 @@ def test_api_calls_from_another_computer_still_answer_with_a_refusal_not_a_redir
     remote: TestClient,
 ) -> None:
     r = remote.get(
-        "/api/v1/nav/counts", headers={"X-Requested-With": "NotesMCP"}, follow_redirects=False
+        "/api/ui/nav/counts", headers={"X-Requested-With": "NotesMCP"}, follow_redirects=False
     )
     assert r.status_code == 401

@@ -21,8 +21,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         container.awaitReady()
         if (!container.settings.remindersEnabled.value) return Result.success()
         // A fresher list is nice to have, not required: with no connection the saved one is used.
-        container.taskRepository.refresh()
-        val tasks = container.taskRepository.observe().first()
+        container.sync.tasks.refresh()
+        val tasks = container.sync.tasks.observe().first()
         val due = ReminderPlanner.plan(tasks, container.clock.now(), container.settings.notified())
         if (due.isNotEmpty() && container.reminderNotifier.show(due)) {
             container.settings.markNotified(due.map { it.key })

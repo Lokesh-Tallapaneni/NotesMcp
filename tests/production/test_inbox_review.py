@@ -28,7 +28,7 @@ def _as_local(client: TestClient, path: str, **kw):  # noqa: F811
 
 
 def _changes(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/v1/inbox/changes").json()["changes"]
+    return client.get("/api/v1/inbox/changes").json()["items"]
 
 
 def _make(client: TestClient, title: str = "Plan", **body) -> str:  # noqa: F811
@@ -51,7 +51,7 @@ def test_dashboard_edits_are_not_queued_but_agent_edits_are(client: TestClient) 
     (change,) = _changes(client)
     assert change["actor"] == "claude-laptop" and change["op"] == "update_item"
     assert change["diff"] == {"title": ["mine", "agent edit"]}
-    assert client.get("/api/v1/nav/counts").json()["inbox"] == 1
+    assert client.get("/api/ui/nav/counts").json()["inbox"] == 1
 
 
 def test_revert_restores_title_and_body(client: TestClient) -> None:  # noqa: F811
@@ -72,7 +72,7 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
     item = _make(client, "Task")
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=HEADERS)
     agent = _agent(client)
-    client.patch(f"/api/v1/items/{item}", json={"clear_due": True}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"due": None}, headers=agent)
     client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=agent)
     client.patch(f"/api/v1/items/{item}", json={"add_tags": ["x"]}, headers=agent)
     changes = {c["op"]: c for c in _changes(client)}
@@ -88,9 +88,7 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
 
 
 def test_revert_of_archive_and_project_move(client: TestClient) -> None:  # noqa: F811
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=HEADERS
-    ).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "P"}, headers=HEADERS).json()["id"]
     item = _make(client, "Task")
     agent = _agent(client)
     client.patch(f"/api/v1/items/{item}", json={"project_id": project}, headers=agent)
@@ -117,8 +115,18 @@ def test_accept_keeps_the_change_and_clears_the_queue(client: TestClient) -> Non
     item = _make(client)
     client.patch(f"/api/v1/items/{item}", json={"title": "kept"}, headers=_agent(client))
     (change,) = _changes(client)
-    assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept").status_code == 200
+    answer = _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept")
+    assert answer.status_code == 200
+    assert answer.json() == {"id": change["id"], "item_id": item, "review_state": "accepted"}
     assert _changes(client) == [] and _item(client, item)["title"] == "kept"
+
+
+def test_revert_answers_the_reverted_change(client: TestClient) -> None:  # noqa: F811
+    item = _make(client)
+    client.patch(f"/api/v1/items/{item}", json={"title": "undone"}, headers=_agent(client))
+    (change,) = _changes(client)
+    answer = _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").json()
+    assert answer == {"id": change["id"], "item_id": item, "review_state": "reverted"}
 
 
 def test_a_change_can_only_be_reviewed_once(client: TestClient) -> None:  # noqa: F811
@@ -214,7 +222,7 @@ def test_any_write_key_can_still_accept_a_dashboard_change(client: TestClient) -
     item = _make(client, "Original")
     client.patch(f"/api/v1/items/{item}", json={"title": "mine"}, headers=HEADERS)
     mine = next(
-        e for e in client.get("/api/v1/activity/feed").json()["events"] if e["op"] == "update_item"
+        e for e in client.get("/api/v1/activity/feed").json()["items"] if e["op"] == "update_item"
     )
     r = client.post(f"/api/v1/inbox/changes/{mine['id']}/accept", json={}, headers=_agent(client))
     assert r.status_code == 200
@@ -238,7 +246,7 @@ def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestC
     for n in range(2):
         client.post("/api/v1/items", json={"title": f"n{n}"}, headers=agent)
     data = client.get("/api/v1/agents/connected-keys").json()
-    by_label = {k["label"]: k for k in data["keys"]}
+    by_label = {k["label"]: k for k in data["items"]}
     assert by_label["claude-laptop"]["changes_today"] == 2
     assert by_label["claude-laptop"]["changes_week"] == 2
     assert by_label["idle-phone"]["changes_today"] == 0
@@ -250,9 +258,9 @@ def test_activity_feed_lists_people_and_agents_with_diffs(client: TestClient) ->
     item = _make(client, "Plan")
     client.patch(f"/api/v1/items/{item}", json={"title": "Plan B"}, headers=_agent(client))
     feed = client.get("/api/v1/activity/feed").json()
-    assert feed["truncated"] is False and feed["next_offset"] is None
-    assert "has_more" not in feed
-    by_op = {(e["op"], e["is_agent"]): e for e in feed["events"]}
+    assert feed["next_cursor"] is None
+    assert "has_more" not in feed and "truncated" not in feed
+    by_op = {(e["op"], e["is_agent"]): e for e in feed["items"]}
     assert ("add_item", False) in by_op and ("update_item", True) in by_op
     agent_edit = by_op[("update_item", True)]
     assert agent_edit["diff"] == {"title": ["Plan", "Plan B"]}
@@ -264,21 +272,41 @@ def test_activity_feed_pages_and_validates_bounds(client: TestClient) -> None:  
     for n in range(5):
         _make(client, f"n{n}")
     first = client.get("/api/v1/activity/feed?limit=3").json()
-    assert len(first["events"]) == 3 and first["truncated"] is True
-    assert first["next_offset"] == 3
-    rest = client.get("/api/v1/activity/feed?limit=3&offset=3").json()
-    assert len(rest["events"]) == 2 and rest["truncated"] is False
-    assert rest["next_offset"] is None
-    clamped = client.get("/api/v1/activity/feed?limit=9999&offset=-5&days=0").json()
-    assert len(clamped["events"]) == 5
+    assert len(first["items"]) == 3 and first["next_cursor"] is not None
+    rest = client.get(f"/api/v1/activity/feed?limit=3&cursor={first['next_cursor']}").json()
+    assert len(rest["items"]) == 2 and rest["next_cursor"] is None
+    assert not {e["id"] for e in first["items"]} & {e["id"] for e in rest["items"]}
+    clamped = client.get("/api/v1/activity/feed?limit=9999&days=0").json()
+    assert len(clamped["items"]) == 5 and clamped["limit"] < 9999
+    assert client.get("/api/v1/activity/feed?cursor=junk").status_code == 422
+
+
+def test_activity_pages_neither_repeat_nor_skip_when_changes_arrive_between_them(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """CACHE-015: with offset paging, every change made between two pages pushed a seen row onto
+    the next page; the cursor starts after the last row read, so each row shows once."""
+    for n in range(6):
+        _make(client, f"before {n}")
+    first = client.get("/api/v1/activity/feed?limit=3").json()
+    for n in range(4):
+        _make(client, f"between {n}")
+    seen = [e["id"] for e in first["items"]]
+    cursor = first["next_cursor"]
+    while cursor:
+        page = client.get("/api/v1/activity/feed", params={"limit": 3, "cursor": cursor}).json()
+        seen += [e["id"] for e in page["items"]]
+        cursor = page["next_cursor"]
+    assert len(seen) == len(set(seen)) == 6
+    assert seen == sorted(seen, reverse=True)
 
 
 def test_activity_feed_marks_reviewed_changes(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Plan")
     client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=_agent(client))
-    events = client.get("/api/v1/activity/feed").json()["events"]
+    events = client.get("/api/v1/activity/feed").json()["items"]
     change = next(e for e in events if e["is_agent"])
     _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert")
-    events = client.get("/api/v1/activity/feed").json()["events"]
+    events = client.get("/api/v1/activity/feed").json()["items"]
     after = [next(e for e in events if e["id"] == change["id"])]
     assert after[0]["review"] == "reverted" and after[0]["revertable"] is False

@@ -1,4 +1,4 @@
-"""AggregatorService._identity_for now delegates to SourceProvider.identity.
+"""The sync collaborator reads who we are on a source from SourceProvider.identity.
 
 Pre-fix, the aggregator carried a hardcoded ``{source_name: settings_field}`` map
 that drifted from the actual source list and required editing aggregator code
@@ -42,7 +42,7 @@ async def test_identity_for_returns_provider_identity(tmp_path: Any) -> None:
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
-        assert svc._identity_for("fake") == "user-42"
+        assert svc._sync.identity_for("fake") == "user-42"
     finally:
         await cache.close()
 
@@ -59,6 +59,6 @@ async def test_identity_for_unknown_source_returns_empty(tmp_path: Any) -> None:
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
-        assert svc._identity_for("missing") == ""
+        assert svc._sync.identity_for("missing") == ""
     finally:
         await cache.close()

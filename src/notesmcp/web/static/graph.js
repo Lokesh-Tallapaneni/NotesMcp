@@ -41,33 +41,35 @@
       if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
     });
   }
-  function treeQuery(extra) { return "limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra; }
+  function treeQuery(extra, cursor) {
+    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, cursor: cursor }, extra);
+  }
   function addPage(slot, d) {
-    if (!slot) return { nodes: d.nodes, next: d.next_offset, total: d.total, loose_total: d.loose_total };
-    slot.nodes = slot.nodes.concat(d.nodes); slot.next = d.next_offset; slot.total = d.total;
+    if (!slot) return { nodes: d.items, next: d.next_cursor, total: d.total, loose_total: d.loose_total };
+    slot.nodes = slot.nodes.concat(d.items); slot.next = d.next_cursor; slot.total = d.total;
     return slot;
   }
   function fetchKids(id, more) {
     if (tree.loading[id]) return Promise.resolve();
     tree.loading[id] = true;
-    var have = tree.kids[id], offset = more && have ? have.next : 0;
-    return NM.server.graph.tree(treeQuery("&parent_id=" + encodeURIComponent(id) + "&offset=" + offset)).then(function (d) {
+    var have = tree.kids[id], cursor = more && have ? have.next : null;
+    return NM.server.graph.tree(treeQuery({ parent_id: id }, cursor)).then(function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
-      openSmall(d.nodes);
+      openSmall(d.items);
     }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading[id] = false; render(); });
   }
   function fetchLoose(more) {
     if (tree.loading.__loose) return Promise.resolve();
     tree.loading.__loose = true;
-    var offset = more && tree.loose ? tree.loose.next : 0;
-    return NM.server.graph.tree(treeQuery("&loose=true&offset=" + offset)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
+    var cursor = more && tree.loose ? tree.loose.next : null;
+    return NM.server.graph.tree(treeQuery({ loose: "true" }, cursor)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
       .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading.__loose = false; render(); });
   }
   function fetchTree(more) {
-    var offset = more && tree.top ? tree.top.next : 0, first = !tree.top;
-    return NM.server.graph.tree(treeQuery("&offset=" + offset)).then(function (d) { return { d: d, more: more, first: first }; });
+    var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
+    return NM.server.graph.tree(treeQuery({}, cursor)).then(function (d) { return { d: d, more: more, first: first }; });
   }
   function paintTree(r) {
     var d = r.d, more = r.more, first = r.first;
@@ -76,7 +78,7 @@
       if (first && d.total <= TREE_OPEN_ALL) {
         tree.autoOpen = TREE_OPEN_ALL;
         if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
-        d.nodes.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
+        d.items.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
       }
       // A refresh re-reads what was open, so the rows a person opened stay open.
       tree.kids = {}; tree.loose = null;
@@ -138,7 +140,7 @@
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
   var narrow = window.matchMedia("(max-width: 600px)").matches, view = narrow ? "list" : "graph", project = "";
-  /* A large map starts as one card per project (from /graph?clusters=1); Expand loads that project. */
+  /* A large map starts as one card per project (from /api/ui/map/clusters); Expand loads that project. */
   var clusters = null;
   function clusterCards() {
     var c = clusters;
@@ -256,19 +258,23 @@
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
   /* Map: a small graph comes whole (only items with dependencies); a large one as project
      clusters, and a project's own map when one is picked. */
+  // Resolves to what to draw; NM.page draws only the newest answer.
   function loadMap() {
     var one = project ? NM.server.graph.map(project) : null;
-    if (one) return one.then(function (d) { d.project = project; data = d; render(); });
+    if (one) return one.then(function (d) { d.project = project; return { map: { data: d, clusters: null } }; });
     return NM.server.graph.clusters().then(function (c) {
-      if (c.total > c.threshold) { clusters = c; data = null; render(); return; }
-      clusters = null;
-      return NM.server.graph.map().then(function (d) { data = d; render(); });
+      if (c.total > c.threshold) return { map: { data: null, clusters: c } };
+      return NM.server.graph.map().then(function (d) { return { map: { data: d, clusters: null } }; });
     });
   }
   var refresh = NM.page({
     host: function () { return document.getElementById("err"); },
     load: function (more) { return kind === "tree" ? fetchTree(!!more) : loadMap(); },
-    render: function (r) { if (r) paintTree(r); document.getElementById("err").textContent = ""; },
+    render: function (r) {
+      if (r && r.map) { data = r.map.data; clusters = r.map.clusters; render(); }
+      else if (r) paintTree(r);
+      document.getElementById("err").textContent = "";
+    },
     failed: function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; },
   });
   var load = refresh.load;
@@ -301,9 +307,9 @@
   document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
   if (kind === "map") {
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
-    NM.server.projects.list({ include_archived: false, limit: 500 }).then(function (r) {
+    NM.server.projects.all({ include_archived: false }).then(function (r) {
       var sel = document.getElementById("map-project");
-      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.projects);
+      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.items);
     }).catch(function () {});
   }
   /* Map zoom and pan: buttons, Ctrl+wheel, + - 0 keys on the focused map, and dragging to move around.

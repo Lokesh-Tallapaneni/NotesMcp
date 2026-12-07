@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import HealthCheck
+from notesmcp.providers.contract import HealthCheck
 
 _MARK = {"X-Requested-With": "NotesMCP"}
 
@@ -40,13 +40,16 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
         "/api/v1/settings/api-keys", json={"label": "laptop", "scope": "read", "expires_days": 7}
     ).json()
     assert minted["token"].startswith("nmcp_")
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    keys = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert [(k["label"], k["scope"], k["revoked_at"]) for k in keys] == [("laptop", "read", None)]
     assert "token" not in keys[0]
-    assert authed_client.delete(
-        f"/api/v1/settings/api-keys/{minted['prefix']}", headers=_MARK
-    ).json() == {"ok": True}
-    assert authed_client.get("/api/v1/settings/api-keys").json()["keys"][0]["revoked_at"]
+    assert (
+        authed_client.delete(
+            f"/api/v1/settings/api-keys/{minted['prefix']}", headers=_MARK
+        ).status_code
+        == 204
+    )
+    assert authed_client.get("/api/v1/settings/api-keys").json()["items"][0]["revoked_at"]
 
 
 @pytest.mark.parametrize(
@@ -66,14 +69,14 @@ def test_api_key_mint_rejects_bad_input(authed_client: TestClient, body: dict) -
 @pytest.mark.parametrize("kind", ["agent", "person"])
 def test_api_key_mint_records_the_kind(authed_client: TestClient, kind: str) -> None:
     minted = authed_client.post("/api/v1/settings/api-keys", json={"label": "k", "kind": kind})
-    assert minted.status_code == 200 and minted.json()["kind"] == kind
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    assert minted.status_code == 201 and minted.json()["kind"] == kind
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert key["kind"] == kind
 
 
 def test_api_key_kind_defaults_to_agent(authed_client: TestClient) -> None:
     authed_client.post("/api/v1/settings/api-keys", json={"label": "k"})
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert key["kind"] == "agent"
 
 
@@ -81,15 +84,15 @@ def test_the_json_key_form_mints_a_person_key_and_lists_its_kind(authed_client: 
     r = authed_client.post(
         "/api/v1/settings/api-keys", json={"label": "my-phone", "scope": "write", "kind": "person"}
     )
-    assert r.status_code == 200
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    assert r.status_code == 201
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert (key["label"], key["kind"]) == ("my-phone", "person")
 
 
 def test_the_json_key_form_rejects_an_unknown_kind(authed_client: TestClient) -> None:
     r = authed_client.post("/api/v1/settings/api-keys", json={"label": "x", "kind": "robot"})
     assert r.status_code in (400, 422)
-    assert authed_client.get("/api/v1/settings/api-keys").json()["keys"] == []
+    assert authed_client.get("/api/v1/settings/api-keys").json()["items"] == []
 
 
 def test_the_old_settings_pages_send_you_to_the_settings_shell(authed_client: TestClient) -> None:
@@ -108,6 +111,8 @@ def test_the_old_settings_forms_no_longer_exist(authed_client: TestClient) -> No
         "/settings/security",
         "/settings/security/api-keys",
         "/settings/security/master-key",
+        "/settings/github",
+        "/settings/local",
     ):
         assert authed_client.post(
             path, data={"label": "x"}, follow_redirects=False
@@ -156,7 +161,7 @@ def test_source_save_refuses_unknown_and_locked(
 def test_source_save_runs_the_provider_check(
     authed_client_unlocked: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def unhealthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def unhealthy(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         return HealthCheck(healthy=False, latency_ms=3, exc_class="AuthError")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", unhealthy)
@@ -207,7 +212,7 @@ def test_mcp_settings_need_a_session(client: TestClient) -> None:
 def _healthy_and_counted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
 
-    async def healthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def healthy(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         calls.append(name)
         return HealthCheck(healthy=True, latency_ms=3, exc_class=None)
 
@@ -273,7 +278,7 @@ def test_an_admin_key_may_use_the_settings_api_without_a_session(client: TestCli
         headers=headers,
         follow_redirects=False,
     )
-    assert minted.status_code == 200 and minted.json()["token"].startswith("nmcp_")
+    assert minted.status_code == 201 and minted.json()["token"].startswith("nmcp_")
 
 
 @pytest.mark.parametrize("scope", ["read", "write"])
@@ -298,9 +303,9 @@ def test_an_admin_key_may_revoke_a_key_without_a_session(client: TestClient) -> 
         headers=_bearer(client, "admin"),
         follow_redirects=False,
     )
-    assert r.status_code == 200
+    assert r.status_code == 204
     listed = client.get("/api/v1/settings/api-keys", headers=_bearer(client, "admin")).json()
-    (row,) = [k for k in listed["keys"] if k["prefix"] == victim.prefix]
+    (row,) = [k for k in listed["items"] if k["prefix"] == victim.prefix]
     assert row["revoked_at"]
 
 

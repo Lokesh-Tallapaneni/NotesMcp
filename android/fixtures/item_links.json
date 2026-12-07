@@ -1,29 +1,23 @@
 {
-  "outgoing": [
+  "items": [
     {
       "item_id": "01M7B38CTJWNW7BZBGTMQMMDRW",
       "link_type": "references",
       "created_at": "2026-11-13T18:38:28.818691+00:00",
       "item_title": "Write the payments migration runbook",
-      "item_source": "local"
-    }
-  ],
-  "incoming": [
+      "item_source": "local",
+      "direction": "outgoing"
+    },
     {
       "item_id": "01M7B38DXBWBVX39T7HZDX8QX2",
       "link_type": "references",
       "created_at": "2026-11-13T18:38:28.781593+00:00",
       "item_title": "Refund policy",
-      "item_source": "local"
+      "item_source": "local",
+      "direction": "incoming"
     }
   ],
-  "truncated": {
-    "outgoing": false,
-    "incoming": false
-  },
-  "totals": {
-    "outgoing": 1,
-    "incoming": 1
-  },
-  "next_offsets": null
+  "next_cursor": null,
+  "limit": 100,
+  "total": 2
 }

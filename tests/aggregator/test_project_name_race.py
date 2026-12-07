@@ -26,7 +26,7 @@ async def test_a_create_and_a_rename_to_the_same_name_leave_one_project() -> Non
     other = await svc.create_project("Other")
     results = await asyncio.gather(
         svc.create_project("Billing"),
-        svc.rename_project(other.id, "Billing"),
+        svc.update_project(other.id, name="Billing"),
         return_exceptions=True,
     )
     assert sum(isinstance(r, ConflictError) for r in results) == 1
@@ -48,6 +48,8 @@ async def test_two_moves_into_one_parent_with_the_same_name_leave_one() -> None:
     sub = await svc.create_project("Holder")
     b = await svc.create_project("Same", sub.id)
     results = await asyncio.gather(
-        svc.move_project(a.id, parent.id), svc.move_project(b.id, parent.id), return_exceptions=True
+        svc.update_project(a.id, parent_id=parent.id),
+        svc.update_project(b.id, parent_id=parent.id),
+        return_exceptions=True,
     )
     assert sum(isinstance(r, ConflictError) for r in results) == 1

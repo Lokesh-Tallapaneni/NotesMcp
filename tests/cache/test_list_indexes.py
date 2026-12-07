@@ -87,7 +87,9 @@ async def test_per_source_counts_answer_from_the_index(
 async def test_tag_counts_read_item_flags_from_an_index(
     cache: UnifiedCache, include_archived: bool
 ) -> None:
-    plans = await _plans_of(cache, lambda: cache.tag_counts(include_archived=include_archived))
+    plans = await _plans_of(
+        cache, lambda: cache.count_items_per_tag(include_archived=include_archived)
+    )
     assert "COVERING INDEX idx_items_id_state" in plans[0], plans
 
 
@@ -139,7 +141,7 @@ async def test_unlinked_mentions_search_the_index_not_every_body(cache: UnifiedC
 async def test_waiting_check_looks_up_dependencies_by_blocked_item(cache: UnifiedCache) -> None:
     plans = await _plans_of(
         cache,
-        lambda: cache.summarize(
+        lambda: cache.count_grouped(
             ["status"], day_start=datetime(2026, 1, 1, tzinfo=UTC), zone="UTC", is_task=True
         ),
     )
@@ -154,11 +156,28 @@ async def test_ready_filter_looks_up_dependencies_by_blocked_item(cache: Unified
 
 
 async def test_the_tasks_text_search_reads_titles_from_the_index(cache: UnifiedCache) -> None:
-    """A search matches the title in a covering index instead of reading whole item rows."""
+    """A search finds open tasks through the title index instead of scanning the items table.
+
+    Newer SQLite reads it as a covering index; 3.45 (Ubuntu's Python 3.12) adds row lookups.
+    """
     plans = await _plans_of(
         cache,
         lambda: cache.count_item_rows(
             is_task=True, done=False, include_snoozed=True, text_match="t1"
         ),
     )
-    assert "COVERING INDEX idx_items_task_title" in plans[0], plans
+    assert "USING COVERING INDEX idx_items_task_title" in plans[0] or (
+        "USING INDEX idx_items_task_title" in plans[0]
+    ), plans
+    assert "SCAN items" not in plans[0], plans
+
+
+async def test_link_titles_are_found_through_an_index(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, lambda: cache.find_item_ids_by_title(["T0", "t1"]))
+    assert "SEARCH items USING INDEX idx_items_title_nocase" in plans[0], plans
+
+
+async def test_each_actors_latest_change_reads_an_index(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, cache.get_last_change_by_actor)
+    assert "COVERING INDEX idx_item_changes_actor" in plans[0], plans
+    assert "TEMP B-TREE" not in plans[0], plans

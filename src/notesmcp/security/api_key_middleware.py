@@ -33,16 +33,18 @@ Two header names accepted: ``Authorization: Bearer nmcp_<prefix>.<secret>``
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from veloce import JSONResponse, Request, Response
+from veloce import Request, Response
 
 from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
-from notesmcp.security.scope import Actor, acting_as
-from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
+from notesmcp.security.errors import error_response
+from notesmcp.security.scope import Actor, acting_as, call_actor_scope, settle_call_actor
+from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy, request_policy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -125,6 +127,13 @@ def _is_loopback_client(request: Request) -> bool:
     return is_loopback_peer(request.client, request.headers)
 
 
+def _is_loopback_ip(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
     """Shared loopback decision for HTTP requests and WebSocket upgrades.
 
@@ -169,7 +178,9 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
             # the header we can trust. The left-most entry is whatever the
             # original client sent, which is attacker-controlled.
             real = xff.rsplit(",", 1)[-1].strip()
-            return real in _LOOPBACK_HOSTS
+            # A header value is text anyone upstream wrote: only a loopback IP literal counts,
+            # never a name such as "localhost" or the test client's "testclient".
+            return _is_loopback_ip(real)
     return host in _LOOPBACK_HOSTS
 
 
@@ -193,17 +204,65 @@ async def _dashboard_session_actor(request: Request) -> Actor | None:
     return Actor(prefix="local", label="local", scope="admin", kind="person")
 
 
+def _csrf_blocked() -> Response:
+    return error_response(
+        "csrf_blocked",
+        "State-changing requests need either 'X-Requested-With: NotesMCP' "
+        "or a JSON body (Content-Type: application/json).",
+        403,
+    )
+
+
 def _key_actor(key: APIKey) -> Actor:
     return Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind)
 
 
+# The open-API escape hatch acts as a reviewed agent: admin (sync, sources, keys) needs a key.
+ANONYMOUS_ACTOR: Final = Actor(prefix="anonymous", label="anonymous", scope="write", kind="agent")
+_WARNED_PEERS_MAX: Final = 1024
+
+
+def keyless_mcp_actor(session_id: str | None) -> Actor:
+    """A keyless MCP caller: a reviewed write-scope agent, one identity per MCP session."""
+    tail = hashlib.sha256(session_id.encode()).hexdigest()[:8] if session_id else "anonymous"
+    return Actor(prefix=f"mcp-{tail}", label="MCP session", scope="write", kind="agent")
+
+
+async def _call_as(
+    actor: Actor, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Run the route as ``actor`` and keep it as the caller for the rest of the request."""
+    settle_call_actor(actor)
+    with acting_as(actor):
+        return await call_next(request)
+
+
+class CallActorMiddleware:
+    """ASGI wrapper giving each request a caller slot that outlives the gate's own block.
+
+    Outermost, so a body streamed after the gate returned (an MCP tool call answered over SSE)
+    still runs as the key that made the request, never as the server itself.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        with call_actor_scope():
+            await self.app(scope, receive, send)
+
+
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
+    warned_peers: set[str] = set()
 
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        policy = TrustPolicy.from_env()
+        policy = request_policy(request)
         path = request.url.path
         # Only gate /api/* and the streamable-HTTP MCP transport. Webhooks
         # are HMAC-signed at the route; SSE, settings, /static, /health,
@@ -218,42 +277,18 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             session_actor = await _dashboard_session_actor(request)
             if session_actor is not None:
                 if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
-                    return JSONResponse(
-                        {
-                            "code": "csrf_blocked",
-                            "message": (
-                                "State-changing requests need either "
-                                "'X-Requested-With: NotesMCP' or a JSON body "
-                                "(Content-Type: application/json)."
-                            ),
-                        },
-                        status_code=403,
-                    )
-                with acting_as(session_actor):
-                    return await call_next(request)
+                    return _csrf_blocked()
+                return await _call_as(session_actor, request, call_next)
 
-        # Loopback clients are trusted under the same trust model as the
-        # MCP stdio process owner: the request came from the same host.
-        # But: if the caller DID supply a token, bind it so downstream
-        # identity-based features (agent_send, agent_recv) see the real
-        # prefix instead of falling back to __local__.
+        # A keyless loopback call to /api/* is the owner (dashboard, CLI); a keyless /mcp call
+        # is an agent, reviewed like a keyless stdio session. A supplied token always wins.
         if _is_loopback_client(request) and not policy.require_auth:
             # CSRF gate: state-changing routes require the same-origin marker
             # or a JSON content-type. A cross-origin page in the browser can
             # POST form-encoded bodies without preflight — this closes that
             # by rejecting anything that isn't clearly same-origin.
             if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
-                return JSONResponse(
-                    {
-                        "code": "csrf_blocked",
-                        "message": (
-                            "State-changing requests need either "
-                            "'X-Requested-With: NotesMCP' or a JSON body "
-                            "(Content-Type: application/json)."
-                        ),
-                    },
-                    status_code=403,
-                )
+                return _csrf_blocked()
             token = _extract_token(request)
             if token is None:
                 # No key is presented, so the loopback trust alone is being used: a page in the
@@ -262,64 +297,52 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 if reason is None and request.method in _STATE_CHANGING_METHODS:
                     reason = cross_site_refusal(request.headers)
                 if reason is not None:
-                    return JSONResponse(
-                        {"code": "browser_request_refused", "message": reason}, status_code=403
-                    )
-            actor = Actor(prefix="local", label="local", scope="admin", kind="person")
+                    return error_response("browser_request_refused", reason, 403)
+            actor = (
+                Actor(prefix="local", label="local", scope="admin", kind="person")
+                if path.startswith(_API_PREFIX)
+                else keyless_mcp_actor(request.headers.get("mcp-session-id"))
+            )
             if token is not None:
                 key = await verify(cache, token=token)
                 if key is None:
-                    return JSONResponse(
-                        {"code": "invalid_api_key", "message": "Token is invalid or revoked."},
-                        status_code=401,
-                    )
+                    return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
                 request.state.api_key_prefix = key.prefix
                 actor = _key_actor(key)
-            with acting_as(actor):
-                return await call_next(request)
+            return await _call_as(actor, request, call_next)
 
         any_active = await has_any_active_key(cache)
         if not any_active:
             if policy.allow_unauthenticated:
-                with acting_as(Actor(prefix="anonymous", label="anonymous", scope="admin")):
-                    return await call_next(request)
-            return JSONResponse(
-                {
-                    "code": "no_api_keys",
-                    "message": (
-                        "No API keys minted. Visit /settings/security/api-keys "
-                        "to create one, or set "
-                        "NOTESMCP_ALLOW_UNAUTHENTICATED_API=1 for dev."
-                    ),
-                },
-                status_code=401,
+                peer = str(getattr(request.client, "host", "") or "")
+                if peer not in warned_peers and len(warned_peers) < _WARNED_PEERS_MAX:
+                    warned_peers.add(peer)
+                    logger.warning("unauthenticated_api_caller", extra={"peer": peer})
+                return await _call_as(ANONYMOUS_ACTOR, request, call_next)
+            return error_response(
+                "no_api_keys",
+                "No API keys minted. Visit /settings/security/api-keys to create one, or set "
+                "NOTESMCP_ALLOW_UNAUTHENTICATED_API=1 for dev.",
+                401,
             )
 
         token = _extract_token(request)
         if token is None:
-            return JSONResponse(
-                {
-                    "code": "missing_api_key",
-                    "message": (
-                        "Provide Authorization: Bearer nmcp_<prefix>.<secret> "
-                        "or X-NotesMCP-API-Key header."
-                    ),
-                },
-                status_code=401,
+            return error_response(
+                "missing_api_key",
+                "Provide Authorization: Bearer nmcp_<prefix>.<secret> "
+                "or X-NotesMCP-API-Key header.",
+                401,
             )
 
         key = await verify(cache, token=token)
         if key is None:
-            return JSONResponse(
-                {"code": "invalid_api_key", "message": "Token is invalid or revoked."},
-                status_code=401,
-            )
+            return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
 
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.
         request.state.api_key_prefix = key.prefix
-        with acting_as(_key_actor(key)):
-            return await call_next(request)
+        return await _call_as(_key_actor(key), request, call_next)
 
     return gate
 

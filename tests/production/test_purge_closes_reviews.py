@@ -19,7 +19,7 @@ def _agent(client: TestClient) -> dict[str, str]:  # noqa: F811
 
 
 def _changes(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/v1/inbox/changes", headers=H).json()["changes"]
+    return client.get("/api/v1/inbox/changes", headers=H).json()["items"]
 
 
 def _edited_by_agent(client: TestClient, title: str) -> str:  # noqa: F811
@@ -39,7 +39,7 @@ def test_a_purged_items_pending_changes_leave_the_inbox_and_the_badge(
     purge = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
     assert purge.status_code == 200
     assert [c for c in _changes(client) if c["item_id"] == item] == []
-    assert client.get("/api/v1/nav/counts", headers=H).json()["inbox"] == 0
+    assert client.get("/api/ui/nav/counts", headers=H).json()["inbox"] == 0
 
 
 def test_the_activity_feed_does_not_offer_to_revert_a_purged_item(
@@ -48,7 +48,7 @@ def test_the_activity_feed_does_not_offer_to_revert_a_purged_item(
     item = _edited_by_agent(client, "doomed")
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
     client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
-    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
     assert all(not e["revertable"] for e in events if e["item_id"] == item)
 
 

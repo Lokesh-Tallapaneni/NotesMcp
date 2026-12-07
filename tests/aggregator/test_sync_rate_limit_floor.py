@@ -2,30 +2,36 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import SourceStatus, SyncResult
+from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.core.errors import RateLimitFloorReached
+from notesmcp.core.sync_changes import SyncChanges
+from notesmcp.hooks.contract import HookContext, HookSpec
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import SyncResult, SyncState
 
 
-class _Source:
+class _Source(BaseSource):
     is_remote = True
     name = "github"
+    identity = ""
 
     def __init__(self, remaining: int | None, resets_at: datetime | None = None) -> None:
         self._remaining = remaining
         self._resets_at = resets_at
         self.synced = 0
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name="github",
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=self._remaining,
             ratelimit_resets_at=self._resets_at,
             last_error=None,
@@ -40,14 +46,17 @@ class _Source:
 
 
 class _Cache:
+    def get_source_store(self, _name: str) -> Any:
+        return SimpleNamespace(take_changes=SyncChanges)
+
     async def find_item_rows(self, **_kwargs: Any) -> list[dict[str, Any]]:
         return []
 
-    async def assigned_external_ids(self, _source: str) -> set[str]:
-        return set()
-
     async def set_source_sync_state(self, _name: str, **_state: Any) -> None:
         return None
+
+    async def remove_orphan_placeholders(self, *, source: str) -> list[str]:
+        return []
 
 
 class _Settings:
@@ -64,9 +73,6 @@ def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
     from notesmcp.aggregator.events import EventBus
     from notesmcp.aggregator.locks import LockRegistry
 
-    async def _resolve(_s: str, _k: str) -> str | None:
-        return None
-
     return SyncCollaborator(
         cache=_Cache(),  # type: ignore[arg-type]
         sources={"github": source},  # type: ignore[dict-item]
@@ -75,8 +81,7 @@ def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
         clock=lambda: now or datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
-        identity_for=lambda _n: "",
-        resolve_credential=_resolve,
+        hooks=HookRunner((), context=_no_hook_context, coalesce=nullcontext),
     )
 
 
@@ -117,3 +122,7 @@ async def test_a_source_below_its_floor_syncs_again_after_the_reset_time() -> No
     source = _Source(remaining=10, resets_at=_NOW + timedelta(minutes=5))
     result = await _collab(source, now=_NOW + timedelta(minutes=5)).sync_source("github")
     assert result.outcome == "ok" and source.synced == 1
+
+
+def _no_hook_context(spec: HookSpec) -> HookContext:
+    raise AssertionError(f"no hook should run here: {spec.name}")

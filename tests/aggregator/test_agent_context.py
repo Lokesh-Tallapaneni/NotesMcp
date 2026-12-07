@@ -1,4 +1,4 @@
-"""Unit tests for AggregatorService.agent_context().
+"""Unit tests for the agent briefing (services.agent_context).
 
 Mirrors the test style of test_service.py: in-memory UnifiedCache + a
 small _NoopSource test double + direct cache upserts to seed state.
@@ -12,16 +12,17 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.aggregator.views import AGENT_CONTEXT_PRIMARY_CAP
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.services.agent_context import AGENT_CONTEXT_PRIMARY_CAP, agent_context
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     """Test double matching the SourceProvider Protocol."""
 
     identity = ""
@@ -38,11 +39,10 @@ class _NoopSource:
         await self.gate.wait()
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -78,7 +78,7 @@ async def svc(tmp_path) -> AggregatorService:
 
 @pytest.mark.asyncio
 async def test_empty_state_returns_empty_lists(svc) -> None:
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     assert ctx.overdue == ()
     assert ctx.due_today == ()
     assert ctx.inbox == ()
@@ -109,7 +109,7 @@ async def test_overdue_takes_priority_over_due_today(svc) -> None:
         assigned_to_me=False,
         due_at=yesterday,
     )
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     overdue_ids = {i.id for i in ctx.overdue}
     due_today_ids = {i.id for i in ctx.due_today}
     assert "L1" in overdue_ids
@@ -131,7 +131,7 @@ async def test_assigned_to_me_dedup_against_overdue(svc) -> None:
         assigned_to_me=True,
         due_at=yesterday,
     )
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     overdue_ids = {i.id for i in ctx.overdue}
     assigned_ids = {i.id for i in ctx.assigned_to_me}
     assert "G1" in overdue_ids
@@ -155,7 +155,7 @@ async def test_caps_respected(svc) -> None:
             assigned_to_me=False,
             due_at=yesterday,
         )
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     assert len(ctx.overdue) == AGENT_CONTEXT_PRIMARY_CAP
 
 
@@ -195,7 +195,7 @@ async def test_counts_are_full_bucket_sizes(svc) -> None:
         done=False,
         assigned_to_me=False,
     )
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     assert ctx.counts.overdue == len(ctx.overdue) == 1
     assert ctx.counts.due_today == len(ctx.due_today) == 1
     # Counts are full bucket sizes: the overdue and due-today tasks are in the inbox too,
@@ -207,7 +207,7 @@ async def test_counts_are_full_bucket_sizes(svc) -> None:
 
 @pytest.mark.asyncio
 async def test_source_health_summary(tmp_path) -> None:
-    """1 configured + 7 unconfigured stubs → 1 healthy (grey/green) + 7 amber."""
+    """1 configured + 7 unconfigured stubs → 1 healthy + 7 amber."""
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
@@ -221,12 +221,12 @@ async def test_source_health_summary(tmp_path) -> None:
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
-        ctx = await svc.agent_context()
+        ctx = await agent_context(svc)
         assert ctx.counts.sources_amber == 7
-        # local is configured but unsynced → grey, not amber/green/red.
+        # Local storage never syncs, so it is healthy, not "never synced" (grey).
         assert ctx.counts.sources_red == 0
-        assert ctx.counts.sources_healthy == 0
-        assert ctx.counts.sources_grey == 1
+        assert ctx.counts.sources_healthy == 1
+        assert ctx.counts.sources_grey == 0
         # Invariant: every source falls into exactly one bucket.
         assert (
             ctx.counts.sources_healthy
@@ -257,7 +257,7 @@ async def test_overdue_cap_keeps_oldest_due(svc) -> None:
             assigned_to_me=False,
             due_at=base - timedelta(hours=count - i),
         )
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     assert len(ctx.overdue) == AGENT_CONTEXT_PRIMARY_CAP
     returned_ids = {it.id for it in ctx.overdue}
     expected_oldest_ids = {f"O{i:03d}" for i in range(AGENT_CONTEXT_PRIMARY_CAP)}
@@ -271,11 +271,8 @@ async def test_agent_context_partial_on_subcall_failure(svc, monkeypatch) -> Non
     async def boom(*, source=None, limit=None):
         raise RuntimeError("torn cache")
 
-    # agent_context() lives on the views collaborator and calls
-    # self.find_assigned_to_me — patching svc.find_assigned_to_me (a thin
-    # proxy) does not intercept the internal call after F9.
     monkeypatch.setattr(svc._views, "find_assigned_to_me", boom)
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     assert ctx.partial is True
     assert ctx.assigned_to_me == ()
     # Other buckets still resolved.
@@ -299,7 +296,7 @@ async def test_inbox_takes_priority_over_stale(svc) -> None:
         created_at=long_ago,
         updated_at=long_ago,
     )
-    ctx = await svc.agent_context()
+    ctx = await agent_context(svc)
     inbox_ids = {i.id for i in ctx.inbox}
     stale_ids = {i.id for i in ctx.stale}
     assert "IS1" in inbox_ids

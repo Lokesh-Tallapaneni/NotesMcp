@@ -25,7 +25,7 @@ def test_get_item_works_for_an_archived_item(client: TestClient) -> None:  # noq
 
 def test_the_item_page_view_works_for_an_archived_item(client: TestClient) -> None:  # noqa: F811
     item_id = _archived(client)
-    r = client.get(f"/api/v1/items/{item_id}/view", headers=H)
+    r = client.get(f"/api/ui/items/{item_id}/view", headers=H)
     assert r.status_code == 200
     body = r.json()
     assert body["item"]["archived"] is True and body["relationships"]["children"] == []

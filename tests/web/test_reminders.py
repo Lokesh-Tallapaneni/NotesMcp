@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = ROOT / "src" / "notesmcp" / "web" / "static"
 HARNESS = Path(__file__).with_name("ds_harness.js")
@@ -118,3 +120,16 @@ return [before, calls, granted.length];
 def test_without_the_locks_api_every_tab_still_polls() -> None:
     out = run(_ON + "globalThis.navigator = {}; NM.reminders.start(); return calls;")
     assert out == 1
+
+
+def test_s05b_midnight_and_the_shown_time_are_on_the_server_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Browser in Los Angeles, server in Auckland: a date-only due (Auckland midnight) is not a time."""
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    out = run("""
+document.querySelector = function (s) { return s.indexOf('server-zone') >= 0 ? { content: 'Pacific/Auckland' } : null; };
+var aucklandMidnight = "2026-11-25T11:00:00Z", aucklandNine = "2026-11-25T20:00:00Z";
+return [NM.reminders.hasTime(aucklandMidnight), NM.reminders.hasTime(aucklandNine), NM.clockIn(new Date(aucklandNine))];
+""")
+    assert out == [False, True, "09:00"]

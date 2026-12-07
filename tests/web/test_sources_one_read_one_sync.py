@@ -55,31 +55,28 @@ def test_the_summary_is_the_default_read(client: TestClient) -> None:
     assert [s["name"] for s in r.json()["sources"]] == ["local"]
 
 
-def test_status_is_a_detail_of_the_same_read(client: TestClient) -> None:
-    r = client.get("/api/v1/sources", params={"detail": "status", "name": "local"}, headers=H)
+def test_one_source_is_read_by_name(client: TestClient) -> None:
+    r = client.get("/api/v1/sources/local", headers=H)
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "local" and "items_total" in r.json()
 
 
-def test_live_health_is_a_detail_of_the_same_read(client: TestClient) -> None:
-    r = client.get("/api/v1/sources", params={"detail": "health", "name": "local"}, headers=H)
+def test_live_health_is_read_under_the_source(client: TestClient) -> None:
+    r = client.get("/api/v1/sources/local/health", headers=H)
     assert r.status_code == 200, r.text
     assert "healthy" in r.json() and "latency_ms" in r.json()
 
 
-@pytest.mark.parametrize(
-    "params",
-    [{"detail": "status"}, {"detail": "health"}, {"detail": "nonsense", "name": "local"}],
-    ids=["status-needs-a-name", "health-needs-a-name", "unknown-detail"],
-)
-def test_a_bad_detail_is_a_422(client: TestClient, params: dict[str, str]) -> None:
-    r = client.get("/api/v1/sources", params=params, headers=H)
-    assert r.status_code == 422, (r.status_code, r.text[:160])
+@pytest.mark.parametrize("path", ["/api/v1/sources/nosuch", "/api/v1/sources/nosuch/health"])
+def test_an_unknown_source_is_not_found(client: TestClient, path: str) -> None:
+    r = client.get(path, headers=H)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text[:160]
 
 
-def test_an_unknown_source_is_refused(client: TestClient) -> None:
-    r = client.get("/api/v1/sources", params={"detail": "status", "name": "nosuch"}, headers=H)
-    assert r.status_code == 400 and r.json()["code"] == "source_not_configured", r.text[:160]
+@pytest.mark.parametrize("path", ["/api/v1/sources/github", "/api/v1/sources/github/health"])
+def test_a_known_source_that_is_not_set_up_is_a_conflict(client: TestClient, path: str) -> None:
+    r = client.get(path, headers=H)
+    assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
 
 def test_one_route_syncs_everything_or_one_source(client: TestClient) -> None:
@@ -90,13 +87,18 @@ def test_one_route_syncs_everything_or_one_source(client: TestClient) -> None:
     assert one.status_code == 200 and "local" in one.json()["results"]
 
 
-def test_syncing_an_unknown_source_is_refused(client: TestClient) -> None:
+def test_syncing_an_unknown_source_is_not_found(client: TestClient) -> None:
     r = client.post("/api/v1/sources/sync", json={"source": "nosuch"}, headers=H)
-    assert r.status_code == 400 and r.json()["code"] == "source_not_configured", r.text[:160]
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text[:160]
+
+
+def test_syncing_a_source_that_is_not_set_up_is_a_conflict(client: TestClient) -> None:
+    r = client.post("/api/v1/sources/sync", json={"source": "github"}, headers=H)
+    assert r.status_code == 409 and r.json()["code"] == "source_not_configured", r.text[:160]
 
 
 def _client_with_stuck_source() -> TestClient:
-    stuck = _NoopSource("slow")
+    stuck = _NoopSource("github")
     stuck.gate = asyncio.Event()  # never set: the sync never finishes
 
     async def build() -> AggregatorService:
@@ -105,7 +107,7 @@ def _client_with_stuck_source() -> TestClient:
         await cache.migrate()
         return AggregatorService(
             cache=cache,
-            sources={"slow": stuck},
+            sources={"github": stuck},
             settings=Settings(),
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
@@ -115,9 +117,9 @@ def _client_with_stuck_source() -> TestClient:
 
 def test_wait_false_answers_at_once_with_the_sync_still_running() -> None:
     client = _client_with_stuck_source()
-    r = client.post("/api/v1/sources/sync", json={"source": "slow", "wait": False}, headers=H)
+    r = client.post("/api/v1/sources/sync", json={"source": "github", "wait": False}, headers=H)
     assert r.status_code == 200, r.text
-    assert r.json()["results"]["slow"]["outcome"] == "running"
+    assert r.json()["results"]["github"]["outcome"] == "running"
 
 
 def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
@@ -132,9 +134,7 @@ def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
 
 def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClient) -> None:
     card = client.get("/api/v1/sources", headers=H).json()["sources"][0]
-    status = client.get(
-        "/api/v1/sources", params={"detail": "status", "name": card["name"]}, headers=H
-    ).json()
+    status = client.get(f"/api/v1/sources/{card['name']}", headers=H).json()
     assert {"items_total", "error"} <= set(card) & set(status)
     assert not {"items_cached", "last_error"} & set(status)
 
@@ -142,8 +142,8 @@ def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClien
 def test_a_remote_source_that_has_never_synced_says_so() -> None:
     client = _client_with_stuck_source()
     cards = client.get("/api/v1/sources", headers=H).json()["sources"]
-    assert [(c["name"], c["state"]) for c in cards] == [("slow", "never_synced")]
-    counts = client.get("/api/v1/nav/counts", headers=H).json()
+    assert [(c["name"], c["state"]) for c in cards] == [("github", "never_synced")]
+    counts = client.get("/api/ui/nav/counts", headers=H).json()
     assert counts["sources"][0]["state"] == "never_synced"
 
 

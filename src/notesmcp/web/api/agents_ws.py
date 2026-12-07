@@ -7,7 +7,7 @@ JSON frame per incoming ``agent_message`` addressed to their identity:
     {"id": "<message_id>", "from_prefix": "<sender_prefix>"}
 
 Bodies are intentionally omitted — subscribers fetch them via
-``agent_drain_inbox`` so this channel stays lightweight and single-purpose.
+``drain_messages`` so this channel stays lightweight and single-purpose.
 
 Auth model matches ``build_api_key_gate`` (the HTTP middleware does not run
 on WebSocket upgrades, so this handler repeats the trust decisions and shares
@@ -25,6 +25,7 @@ query strings routinely land in reverse-proxy access logs, headers do not.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Final
 
@@ -34,13 +35,12 @@ from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
     LOOPBACK_PREFIX,
 )
-from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
+from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
 from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
+from notesmcp.security.middleware import network_refusal
 from notesmcp.security.trust import TrustPolicy
-from notesmcp.services.guards import require_aggregator
-from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,8 @@ _CLOSE_BROWSER_REFUSED: Final[int] = 4403
 # when the aggregator's subscriber pool is full so the client backs off
 # rather than reconnect-storming.
 _CLOSE_TOO_MANY_SUBSCRIBERS: Final[int] = 1013
+# An idle socket re-checks its key this often, so a revoked key is cut off without a send.
+_KEY_RECHECK_SECS: Final[float] = 60.0
 
 
 def _token_from_ws(ws: WebSocket) -> str | None:
@@ -76,9 +78,15 @@ router = APIRouter(prefix="/agents", tags=["agents", "ws"])
 @router.websocket("/ws")
 async def agents_ws(ws: WebSocket) -> None:
     # Veloce 0.13+ stamps ``ws.app`` on connection, mirroring ``request.app``.
-    svc: WriteService = app_state.service(ws.app)
-    agg = require_aggregator(svc, what="agents_ws")
-    cache = agg.cache
+    svc: AggregatorService = app_state.service(ws.app)
+    cache = svc.cache
+
+    # The upgrade never passes the HTTP gate, so the IP and origin allowlists are checked here.
+    store = app_state.access_settings_store(ws.app)
+    if store is not None and network_refusal(ws, await store.snapshot()) is not None:
+        await ws.accept()
+        await ws.close(code=_CLOSE_BROWSER_REFUSED, reason="forbidden")
+        return
 
     token = _token_from_ws(ws)
     loopback = is_loopback_peer(ws.client, ws.headers)
@@ -116,21 +124,30 @@ async def agents_ws(ws: WebSocket) -> None:
         return
 
     # Same subscriber cap the HTTP SSE stream enforces (/api/v1/events). WS
-    # opens its own queue via agg.subscribe_events(), so an uncapped WS
+    # opens its own queue via svc.subscribe_events(), so an uncapped WS
     # surface would let 10k connections each hold a fan-out queue that
     # every published event pushes to. Reject at 1013 (Try Again Later)
     # before the subscription attaches so the browser sees a clean
     # rejection instead of a hung upgrade.
-    if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
+    if svc.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
         await ws.accept()
         await ws.close(code=_CLOSE_TOO_MANY_SUBSCRIBERS, reason="too_many_subscribers")
         return
 
     await ws.accept()
     try:
-        async with agg.subscribe_events() as queue:
+        async with svc.subscribe_events() as queue:
             while True:
-                event: dict[str, Any] = await queue.get()
+                try:
+                    event: dict[str, Any] = await asyncio.wait_for(
+                        queue.get(), timeout=_KEY_RECHECK_SECS
+                    )
+                except TimeoutError:
+                    event = {}
+                # A key revoked after connecting stops the socket: checked while idle and per send.
+                if token is not None and await verify(cache, token=token) is None:
+                    await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
+                    return
                 if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
                     continue
                 if event.get("recipient_prefix") != prefix:

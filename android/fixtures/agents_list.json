@@ -1,6 +1,6 @@
 {
   "you": "dBptRSll",
-  "agents": [
+  "items": [
     {
       "prefix": "dBptRSll",
       "display_name": "Android app (test)",
@@ -14,12 +14,7 @@
       "last_seen_at": "2026-11-13T18:38:28.982413+00:00"
     }
   ],
-  "peers": [
-    {
-      "prefix": "n0moDSxb",
-      "display_name": "Claude agent (test)",
-      "registered_at": "2026-11-13T18:38:28.953383+00:00",
-      "last_seen_at": "2026-11-13T18:38:28.982413+00:00"
-    }
-  ]
+  "next_cursor": null,
+  "limit": 100,
+  "total": null
 }

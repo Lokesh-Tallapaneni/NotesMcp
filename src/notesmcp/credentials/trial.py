@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
-from notesmcp.core.models import SourceName, is_local
+from notesmcp.core.models import LOCAL_SOURCE, is_local
+from notesmcp.providers.contract import SourceProvider
 
 if TYPE_CHECKING:
-    from notesmcp.aggregator.provider import HealthCheck
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.providers.contract import HealthCheck
 
 
 async def trial_health_check(
@@ -23,24 +24,26 @@ async def trial_health_check(
     creds: dict[str, str | None],
     *,
     cache: UnifiedCache,
+    settings: Settings,
 ) -> HealthCheck:
-    src = await _build_trial_source(name, creds, cache=cache)
+    src = await _build_trial_source(name, creds, cache=cache, settings=settings)
     return await src.health_check()
 
 
 async def _build_trial_source(
-    name: str, creds: dict[str, str | None], *, cache: UnifiedCache
+    name: str, creds: dict[str, str | None], *, cache: UnifiedCache, settings: Settings
 ) -> SourceProvider:
     # Imported here: the source modules import the aggregator, so a top-level import cycles.
+    from notesmcp.aggregator.registry import build_provider
     from notesmcp.sources._registry import get_source
 
     # `is_local` accepts legacy aliases for the local source.
-    key = SourceName.LOCAL.value if is_local(name) else name
+    key = LOCAL_SOURCE if is_local(name) else name
     entry = get_source(key)
     if entry is None:
         raise ConfigError(f"unknown source: {name!r}")
-    source: SourceProvider = await entry.cls.from_credentials(cache=cache, creds=creds)
-    return source
+    entry.cls.CREDENTIAL_SCHEMA.validate_values(creds)
+    return await build_provider(key, entry.cls, cache=cache, settings=settings, creds=creds)
 
 
 __all__ = ["trial_health_check"]

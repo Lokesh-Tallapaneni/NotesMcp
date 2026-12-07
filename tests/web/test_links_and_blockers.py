@@ -15,13 +15,13 @@ def _make(client: TestClient, title: str, *, body: str = "", task: bool = True) 
 
 
 def _outgoing(client: TestClient, item: str) -> list[str]:  # noqa: F811
-    links = client.get(f"/api/v1/items/{item}/links", headers=H).json()["outgoing"]
-    return [link["item_id"] for link in links]
+    links = client.get(f"/api/v1/items/{item}/links", headers=H).json()["items"]
+    return [link["item_id"] for link in links if link["direction"] == "outgoing"]
 
 
 def _link(client: TestClient, source: str, target: str):  # noqa: F811
     body = {"from_item_id": source, "to_item_id": target, "link_type": "references"}
-    return client.post("/api/v1/links/manage", json={"action": "add", **body}, headers=H)
+    return client.post("/api/v1/links", json={**body}, headers=H)
 
 
 def test_a_link_made_by_hand_survives_the_wiki_link_leaving_the_body(
@@ -30,7 +30,7 @@ def test_a_link_made_by_hand_survives_the_wiki_link_leaving_the_body(
     target = _make(client, "Target page")
     source = _make(client, "Source", body="see [[Target page]]")
     assert _outgoing(client, source) == [target]
-    assert _link(client, source, target).status_code == 200
+    assert _link(client, source, target).status_code == 201
     client.patch(f"/api/v1/items/{source}", json={"body": "no more wiki"}, headers=H)
     assert _outgoing(client, source) == [target]
 
@@ -47,24 +47,14 @@ def test_a_link_made_by_hand_can_still_be_removed(client: TestClient) -> None:  
     target = _make(client, "Target page")
     source = _make(client, "Source", body="see [[Target page]]")
     _link(client, source, target)
-    body = {"from_item_id": source, "to_item_id": target, "link_type": "references"}
-    assert (
-        client.post("/api/v1/links/manage", json={"action": "remove", **body}, headers=H).json()[
-            "removed"
-        ]
-        is True
-    )
+    gone = client.delete(f"/api/v1/links/{source}/{target}/references", headers=H)
+    assert gone.status_code == 204
     assert _outgoing(client, source) == []
 
 
 def _depends(client: TestClient, blocker: str, blocked: str) -> None:  # noqa: F811
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    assert (
-        client.post(
-            "/api/v1/dependencies/manage", json={"action": "add", **body}, headers=H
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/v1/dependencies", json={**body}, headers=H).status_code == 201
 
 
 def test_an_archived_blocker_does_not_stop_a_task_being_completed(

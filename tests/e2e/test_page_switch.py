@@ -5,6 +5,7 @@ arrive with their statuses, and nothing waits on nav/counts."""
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -40,8 +41,8 @@ def _requests(seeded: Seeded) -> dict[str, Any]:
         page.on(
             "request",
             lambda r: (
-                calls.append(r.url.split("/api/v1")[-1].split("?")[0])
-                if "/api/v1/" in r.url
+                calls.append(re.split(r"/api/(?:v1|ui)", r.url)[-1].split("?")[0])
+                if re.search(r"/api/(?:v1|ui)/", r.url)
                 else None
             ),
         )
@@ -76,7 +77,7 @@ def _does_not_wait_for_counts(seeded: Seeded) -> dict[str, Any]:
             page.wait_for_timeout(int(held["seconds"] * 1000))
             route.continue_()
 
-        page.route("**/api/v1/nav/counts", slow_counts)
+        page.route("**/api/ui/nav/counts", slow_counts)
         started = time.perf_counter()
         page.goto(f"{seeded.base_url}/upcoming")
         page.wait_for_selector(".cal-chip", timeout=10000)
@@ -129,7 +130,7 @@ def _item_page_history_start(seeded: Seeded, item_id: str) -> dict[str, float]:
             stamps["view_released"] = time.perf_counter()
             route.continue_()
 
-        page.route("**/api/v1/items/*/view", slow_view)
+        page.route("**/api/ui/items/*/view", slow_view)
         page.on(
             "request",
             lambda r: (

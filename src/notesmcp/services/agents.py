@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from notesmcp.agents import messaging
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
+from notesmcp.services.pagination import PageFields, clip_limit, paged_window, query_fingerprint
+
+if TYPE_CHECKING:
+    from notesmcp.agents.wake_registry import WakeRegistry
+    from notesmcp.cache.unified import UnifiedCache
 
 ACTIVE_WINDOW = timedelta(minutes=5)
 
@@ -21,13 +29,29 @@ def key_status(last_used_at: str | datetime | None, now: datetime) -> str:
     return "active" if now - used < ACTIVE_WINDOW else "idle"
 
 
-async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
-    """Active API keys with their scope, last use and last change (who is connected)."""
-    changes = await agg.cache.last_change_by_actor()
-    now = datetime.now(UTC)
+def _last_change(row: dict[str, Any] | None) -> dict[str, str] | None:
+    """What the connected-keys panel shows of a key's latest change: the operation and when."""
+    return None if row is None else {"op": str(row["op"]), "at": str(row["at"])}
+
+
+class ConnectedKeys(PageFields):
+    items: list[dict[str, Any]]
+    total: int | None
+    live_now: int
+    toolset: str
+    changes_week: int
+    pending_review: int
+
+
+async def connected_keys(
+    agg: AggregatorService, limit: int = 100, cursor: str | None = None
+) -> ConnectedKeys:
+    """Active API keys with their scope, last use and last change; the sums cover every key."""
+    changes = await agg.cache.get_last_change_by_actor()
     day = agg.local_day
-    today = await agg.cache.changes_by_actor_since(day.start_of(day.today()))
-    week = await agg.cache.changes_by_actor_since(now - timedelta(days=7))
+    now = day.now()
+    today = await agg.cache.list_changes_by_actor_since(day.start_of(day.today()))
+    week = await agg.cache.list_changes_by_actor_since(now - timedelta(days=7))
     keys = [
         {
             "changes_today": today.get(k.prefix, 0),
@@ -39,15 +63,57 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
             "last_used_at": k.last_used_at,
             "status": key_status(k.last_used_at, now),
             "expires_at": k.expires_at,
-            "last_change": changes.get(k.prefix),
+            "last_change": _last_change(changes.get(k.prefix)),
         }
         for k in await ak.list_keys(agg.cache)
         if k.revoked_at is None and not k.is_expired
     ]
+    page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("connected_keys"))
     return {
-        "keys": keys,
+        "items": page.window,
+        "next_cursor": page.next_cursor,
+        "limit": page.limit,
+        "total": page.total,
         "live_now": sum(1 for k in keys if k["status"] == "active"),
         "toolset": agg.settings.mcp_toolset,
         "changes_week": sum(week.get(str(k["prefix"]), 0) for k in keys),
         "pending_review": await agg.cache.count_unreviewed_changes(),
     }
+
+
+@dataclass(slots=True, frozen=True)
+class Broadcast:
+    """Who a broadcast reached, and why each skipped peer was skipped."""
+
+    sent_to: list[str]
+    skipped: dict[str, str]
+
+
+async def broadcast(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    *,
+    from_prefix: str,
+    body: str,
+    publish_event: messaging.EventPublisher | None,
+) -> Broadcast:
+    """Send ``body`` to every other live agent; a peer whose queue is full is skipped."""
+    sent: list[str] = []
+    skipped: dict[str, str] = {}
+    for peer in await messaging.list_agents(cache):
+        if peer.prefix == from_prefix:
+            continue
+        try:
+            await messaging.send(
+                cache,
+                wake,
+                from_prefix=from_prefix,
+                to_prefix=peer.prefix,
+                body=body,
+                publish_event=publish_event,
+            )
+        except ValidationError as exc:
+            skipped[peer.prefix] = str(exc)
+        else:
+            sent.append(peer.prefix)
+    return Broadcast(sent_to=sent, skipped=skipped)

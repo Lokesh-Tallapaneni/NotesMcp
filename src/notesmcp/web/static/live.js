@@ -91,17 +91,25 @@
     function catchUp() { NM.live.refreshAll(); }
     var source = null, release = null, channel = null, gone = false;
     function stream(announce) {
-      var s = new EventSource(NM.server.urls.events()), dropped = false;
+      var s = new EventSource(NM.server.urls.events()), dropped = false, caughtUp = false, skipThrough = 0;
       source = s;
+      // After a reconnect the server replays what was missed (Last-Event-ID); a page that has just refetched skips those.
+      s.addEventListener("connected", function (e) {
+        var seq = 0;
+        try { seq = Number(JSON.parse(e.data).seq) || 0; } catch (_) { /* an older server sends {} */ }
+        if (caughtUp) skipThrough = seq;
+        caughtUp = false;
+      });
       s.addEventListener("item_changed", function (e) {
         var info = null;
         try { info = JSON.parse(e.data); } catch (_) { /* a plain event is one change */ }
+        if (info && info.seq && info.seq <= skipThrough) return;
         NM.onServerChange(undefined, info);
         announce("item_changed|" + (info ? JSON.stringify(info) : ""));
       });
       s.onerror = function () { dropped = true; NM.live.streaming = false; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
-      s.onopen = function () { NM.live.streaming = true; if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
+      s.onopen = function () { NM.live.streaming = true; if (dropped) { dropped = false; caughtUp = true; catchUp(); announce("catch_up"); } };
     }
     function start() {
       gone = false;

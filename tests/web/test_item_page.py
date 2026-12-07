@@ -3,52 +3,44 @@ import asyncio
 import pytest
 from veloce import TestClient
 
-from notesmcp.core.services import ItemService
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
-from tests.web.conftest import client  # noqa: F401
-
-
-def _single_backend() -> tuple[ItemService, TestClient]:
-    svc = ItemService(adapter=FakeAdapter())
-    return svc, TestClient(create_app(service=svc))
+from tests.web.conftest import aggregator_app, client  # noqa: F401
 
 
 def test_item_page_is_a_shell_and_the_view_api_renders_the_body() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="title", body="# heading\n\ncontent"))
     page = c.get(f"/item/{item.id}")
     assert page.status_code == 200
     assert "/static/item.js?v=" in page.text and "secret-body-text" not in page.text
-    view = c.get(f"/api/v1/items/{item.id}/view").json()
+    view = c.get(f"/api/ui/items/{item.id}/view").json()
     assert "<h2>heading</h2>" in view["rendered_body"]
     assert view["item"]["title"] == "title"
 
 
 def test_view_api_exposes_the_raw_markdown_for_editing() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     raw = "## Heading\n\n- [ ] task\n- item"
     item = asyncio.run(svc.add_item(title="t", body=raw))
-    assert c.get(f"/api/v1/items/{item.id}/view").json()["item"]["body"] == raw
+    assert c.get(f"/api/ui/items/{item.id}/view").json()["item"]["body"] == raw
 
 
 def test_rendered_checkboxes_carry_their_source_line() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [x] two"))
-    html = c.get(f"/api/v1/items/{item.id}/view").json()["rendered_body"]
+    html = c.get(f"/api/ui/items/{item.id}/view").json()["rendered_body"]
     assert 'data-task-line="0"' in html and 'data-task-line="1"' in html
 
 
 def test_a_missing_item_gets_a_readable_404_page_on_this_machine() -> None:
-    _, c = _single_backend()
+    _, c = aggregator_app()
     page = c.get("/item/01NOSUCHITEM000000000000")
     assert page.status_code == 404
     assert "This item no longer exists" in page.text and 'href="/tasks"' in page.text
-    assert c.get("/api/v1/items/01NOSUCHITEM000000000000/view").status_code == 404
+    assert c.get("/api/ui/items/01NOSUCHITEM000000000000/view").status_code == 404
 
 
 def test_an_existing_item_still_gets_the_item_page() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="here"))
     page = c.get(f"/item/{item.id}")
     assert page.status_code == 200 and "no longer exists" not in page.text
@@ -58,17 +50,17 @@ def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> Non
     blocker = client.post("/api/v1/items", json={"title": "Write the spec", "is_task": True}).json()
     blocked = client.post("/api/v1/items", json={"title": "Ship it", "is_task": True}).json()
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker["id"], "blocked_id": blocked["id"]},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker["id"], "blocked_id": blocked["id"]},
     )
-    view = client.get(f"/api/v1/items/{blocked['id']}/view").json()
+    view = client.get(f"/api/ui/items/{blocked['id']}/view").json()
     assert view["status"] == "waiting"
     assert [n["title"] for n in view["relationships"]["waits_on"]] == ["Write the spec"]
-    assert client.get(f"/api/v1/items/{blocker['id']}/view").json()["status"] == "open"
+    assert client.get(f"/api/ui/items/{blocker['id']}/view").json()["status"] == "open"
 
 
 def test_toggle_body_task_route_persists_checkbox() -> None:
-    svc, c = _single_backend()
+    svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [ ] two"))
     r = c.post(
         f"/api/v1/items/{item.id}/body/task",
@@ -90,17 +82,21 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
     a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
     b = client.post("/api/v1/items", json={"title": "B", "is_task": True}).json()["id"]
     client.patch(f"/api/v1/items/{a}", json={"parent_id": epic})
-    client.post(
-        "/api/v1/dependencies/manage", json={"action": "add", "blocker_id": a, "blocked_id": b}
-    )
+    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
     data = client.get("/api/v1/graph").json()
-    nodes = {n["title"]: n for n in data["nodes"]}
+    nodes = {n["title"]: n for n in data["items"]}
     assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
     assert [a, b] in data["blocks"]
 
 
 def test_graph_view_is_empty_for_a_fresh_workspace(client: TestClient) -> None:  # noqa: F811
-    assert client.get("/api/v1/graph").json() == {"nodes": [], "blocks": []}
+    assert client.get("/api/v1/graph").json() == {
+        "items": [],
+        "blocks": [],
+        "next_cursor": None,
+        "limit": 2000,
+        "total": 0,
+    }
 
 
 def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestClient) -> None:  # noqa: F811
@@ -116,30 +112,28 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
     target = client.post("/api/v1/items", json={"title": "Target", "is_task": True}).json()["id"]
     for blocker in (late, ok):
         client.post(
-            "/api/v1/dependencies/manage",
-            json={"action": "add", "blocker_id": blocker, "blocked_id": target},
+            "/api/v1/dependencies",
+            json={"blocker_id": blocker, "blocked_id": target},
         )
-    waits = client.get(f"/api/v1/items/{target}/view").json()["relationships"]["waits_on"]
+    waits = client.get(f"/api/ui/items/{target}/view").json()["relationships"]["waits_on"]
     assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
-    assert client.get(f"/api/v1/items/{done}/view").json()["relationships"]["waits_on"] == []
+    assert client.get(f"/api/ui/items/{done}/view").json()["relationships"]["waits_on"] == []
 
 
 def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Do it", "is_task": True})
     client.post("/api/v1/items", json={"title": "Write it", "is_task": False})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["nodes"]}
+    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
     assert nodes["Do it"]["is_task"] is True and nodes["Write it"]["is_task"] is False
 
 
 def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # noqa: F811
-    proj = client.post("/api/v1/projects/manage", json={"action": "create", "name": "P"}).json()[
-        "id"
-    ]
+    proj = client.post("/api/v1/projects", json={"name": "P"}).json()["id"]
     inside = client.post(
         "/api/v1/items", json={"title": "In", "is_task": True, "project_id": proj}
     ).json()["id"]
     client.post("/api/v1/items", json={"title": "Out", "is_task": True})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["nodes"]}
+    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
     assert nodes["In"]["project_id"] == proj and nodes["In"]["id"] == inside
     assert nodes["Out"]["project_id"] is None
 
@@ -170,10 +164,10 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
             ),
         )
     )
-    view = client.get("/api/v1/items/01AZURE00000000000000000A/view").json()
+    view = client.get("/api/ui/items/01AZURE00000000000000000A/view").json()
     assert [a["name"] for a in view["remote_attachments"]] == ["flow.png"]
     plain = client.post("/api/v1/items", json={"title": "Local"}).json()["id"]
-    assert client.get(f"/api/v1/items/{plain}/view").json()["remote_attachments"] == []
+    assert client.get(f"/api/ui/items/{plain}/view").json()["remote_attachments"] == []
 
 
 def _toggle(client: TestClient, item_id: str, **extra: object) -> object:  # noqa: F811
@@ -191,7 +185,7 @@ def test_ticking_a_checkbox_after_someone_else_edited_the_note_is_refused(
     client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] new first\n- [ ] one"})
     r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
     assert r.status_code == 409
-    body = client.get(f"/api/v1/items/{item['id']}/view").json()["item"]["body"]
+    body = client.get(f"/api/ui/items/{item['id']}/view").json()["item"]["body"]
     assert body == "- [ ] new first\n- [ ] one"
 
 
@@ -217,7 +211,7 @@ def test_item_history_says_whether_a_person_or_an_agent_made_each_change(
         json={"title": "t"},
         headers={"Authorization": f"Bearer {key.token}", "X-Requested-With": "NotesMCP"},
     ).json()
-    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["changes"]
+    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["items"]
     assert change["actor"] == "phone" and change["is_agent"] is is_agent
 
 

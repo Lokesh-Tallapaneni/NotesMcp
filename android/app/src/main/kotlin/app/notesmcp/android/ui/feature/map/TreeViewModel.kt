@@ -158,7 +158,7 @@ class TreeViewModel(private val repository: TreeRepository, private val clock: A
             val children = levels.value[node.id]
             if (open && children != null) addLevel(lines, node.id, children, depth + 1)
         }
-        if (level.nextOffset != null) {
+        if (level.nextCursor != null) {
             lines +=
                 TreeLine.More(key.takeUnless { it == ROOT }, depth, (level.total - level.nodes.size).coerceAtLeast(0))
         }

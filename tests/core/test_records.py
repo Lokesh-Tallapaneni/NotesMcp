@@ -124,7 +124,7 @@ def test_check_schema_rejects_too_many_fields() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["a.b", "x y", "A", "1x", "model_config", "json", "", "n" * 65],
+    ["a.b", "x y", "A", "1x", "model_config", "json", "", "n" * 65, "abc\n"],
 )
 def test_check_schema_rejects_unsafe_field_names(name: str) -> None:
     assert "invalid_field_name" in _rules(_type(FieldDef(name, FieldKind.TEXT)))
@@ -169,3 +169,8 @@ def test_record_error_as_dict_has_the_five_keys() -> None:
     error = RecordError(path="a", rule="required", expected="a value", received=None)
     assert set(error.as_dict()) == {"path", "rule", "expected", "received", "options"}
     assert replace(error, options=("x",)).as_dict()["options"] == ["x"]
+
+
+def test_a_field_without_a_known_kind_names_the_kinds() -> None:
+    with pytest.raises(ValueError, match="kind must be one of boolean"):
+        RecordTypeDef.from_json({"name": "T", "fields": [{"name": "abc"}]})

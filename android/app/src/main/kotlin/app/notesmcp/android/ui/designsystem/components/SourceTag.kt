@@ -12,38 +12,38 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
-private val CODES = mapOf("azure" to "AZ", "github" to "GH", "todoist" to "TD", "notion" to "NT", "local" to "MD")
 private const val CODE_LENGTH = 2
 private const val MULTI_SOURCE = 2
 
 /** How many sources are enabled. Rows show a source tag only when there are two or more to tell apart. */
 val LocalSourceCount = compositionLocalOf { 0 }
 
+/** How the server's provider registry names a source: "GitHub" and its tag "GH". */
+data class SourceLabel(val title: String, val shortCode: String)
+
+/** The enabled sources' labels by source name. */
+val LocalSources = compositionLocalOf { emptyMap<String, SourceLabel>() }
+
 /** Whether a row or page should show where an item comes from, given [sourceCount] enabled sources. */
 fun showsSourceTag(sourceCount: Int): Boolean = sourceCount >= MULTI_SOURCE
 
-/** The two-letter source code: AZ, GH, TD, NT, MD for local notes, else the first two letters. */
-fun sourceCode(source: String): String = CODES[source] ?: source.take(CODE_LENGTH).uppercase()
+/** The two-letter source code from the server ("GH"); the first two letters of a source it did not list. */
+fun sourceCode(source: String, sources: Map<String, SourceLabel>): String =
+    sources[source]?.shortCode ?: source.take(CODE_LENGTH).uppercase()
 
-/** Friendly source name: "Local notes", "GitHub" and so on. */
-fun sourceName(source: String): String = when (source) {
-    "azure" -> "Azure DevOps"
-    "github" -> "GitHub"
-    "todoist" -> "Todoist"
-    "notion" -> "Notion"
-    "local" -> "Local notes"
-    else -> source
-}
+/** The name people read ("GitHub", "Local notes"); the source's own name when the server did not list it. */
+fun sourceName(source: String, sources: Map<String, SourceLabel>): String = sources[source]?.title ?: source
 
 /** Mono two-letter box that says where an item comes from. */
 @Composable
 fun SourceTag(source: String, modifier: Modifier = Modifier) {
+    val sources = LocalSources.current
     AppText(
-        text = sourceCode(source),
+        text = sourceCode(source, sources),
         style = AppTheme.type.mono,
         color = AppTheme.colors.ink2,
         modifier = modifier
-            .semantics { contentDescription = sourceName(source) }
+            .semantics { contentDescription = sourceName(source, sources) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     )

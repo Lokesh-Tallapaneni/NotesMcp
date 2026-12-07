@@ -23,6 +23,7 @@ expect = sync_api.expect
 
 from veloce import LiveServer  # noqa: E402
 
+from notesmcp.services.catalog import item_can  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
@@ -812,13 +813,13 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_role("button", name="Cancel").click()
         dialog.wait_for(state="hidden")
         out["after_cancel"] = sorted(
-            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
         )
         page.get_by_role("button", name="Merge", exact=True).click()
         dialog.get_by_role("button", name="Merge", exact=True).click()
         page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
         out["after_merge"] = sorted(
-            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["tags"]
+            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
         )
         browser.close()
     return out
@@ -955,8 +956,8 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
             ]
             route.fulfill(json=body)
 
-        page.route(f"**/api/v1/items/{made}/view", as_synced)
-        page.route("**/api/v1/nav/counts", counts)
+        page.route(f"**/api/ui/items/{made}/view", as_synced)
+        page.route("**/api/ui/nav/counts", counts)
         page.goto(f"{base}/item/{made}")
         if state == "ok":
             page.locator("#title").wait_for()
@@ -969,7 +970,7 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
         local = page.request.post(
             f"{base}/api/v1/items", data={"title": "Mine"}, headers=hdr
         ).json()["id"]
-        page.unroute(f"**/api/v1/items/{made}/view")
+        page.unroute(f"**/api/ui/items/{made}/view")
         page.goto(f"{base}/item/{local}")
         page.wait_for_timeout(600)
         out["local_visible"] = page.locator("#sync-note").is_visible()
@@ -1353,10 +1354,11 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
                 source="azure",
                 external_id="900",
                 external_url="https://dev.azure.com/acme/_workitems/edit/900",
+                can=item_can("azure"),
             )
             route.fulfill(json=body)
 
-        page.route(f"**/api/v1/items/{made}/view", as_placeholder)
+        page.route(f"**/api/ui/items/{made}/view", as_placeholder)
         page.goto(f"{base}/item/{made}")
         panel = page.locator("#no-access")
         panel.wait_for()
@@ -1368,7 +1370,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Copy access request").click()
         page.locator(".toast.show", has_text="Access request copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
-        page.unroute(f"**/api/v1/items/{made}/view")
+        page.unroute(f"**/api/ui/items/{made}/view")
         page.goto(f"{base}/item/{made}")
         page.locator("#title").wait_for()
         page.wait_for_timeout(400)
@@ -1426,7 +1428,7 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         hdr = {"X-Requested-With": "NotesMCP"}
         # Local tasks count as mine once my name is set and a task carries it.
         page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
-        tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"]
+        tasks = page.request.get(f"{base}/api/ui/tasks/view", headers=hdr).json()["items"]
         page.request.patch(
             f"{base}/api/v1/items/{tasks[0]['id']}",
             data={"assignee": "sam lee"},
@@ -1495,7 +1497,7 @@ def _insights_pivot(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Late one", "is_task": True}, headers=hdr
         ).json()["id"]
         page.request.patch(f"{base}/api/v1/items/{made}", data={"due": past}, headers=hdr)
-        open_tasks = len(page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"])
+        open_tasks = len(page.request.get(f"{base}/api/ui/tasks/view", headers=hdr).json()["items"])
         page.goto(f"{base}/insights")
         page.locator("#pivot tfoot").wait_for()
         out["open_tasks"] = open_tasks
@@ -1537,8 +1539,8 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Revamp"},
+            f"{base}/api/v1/projects",
+            data={"name": "Revamp"},
             headers=hdr,
         ).json()["id"]
         ids = {
@@ -1550,8 +1552,8 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             for t in ("Contract", "Rollout")
         }
         page.request.post(
-            f"{base}/api/v1/dependencies/manage",
-            data={"action": "add", "blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
+            f"{base}/api/v1/dependencies",
+            data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
             headers=hdr,
         )
         page.goto(f"{base}/projects")
@@ -1583,8 +1585,8 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Grouped"},
+            f"{base}/api/v1/projects",
+            data={"name": "Grouped"},
             headers=hdr,
         ).json()["id"]
         page.request.post(
@@ -1594,7 +1596,7 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         )
         page.goto(f"{base}/projects")
         page.locator("tbody tr").first.wait_for()
-        out["intro"] = page.get_by_text("A project is an Azure DevOps epic").count()
+        out["intro"] = page.get_by_text("A project is a folder of local notes").count()
         out["tag"] = page.locator("tbody tr", has_text="Grouped").locator(".src-tag").count()
         out["group_rows_before"] = page.locator("tr.group-row").count()
         page.get_by_role("button", name="By source").click()
@@ -1686,12 +1688,12 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         pa = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Alpha"},
+            f"{base}/api/v1/projects",
+            data={"name": "Alpha"},
             headers=hdr,
         ).json()["id"]
         pb = page.request.post(
-            f"{base}/api/v1/projects/manage", data={"action": "create", "name": "Beta"}, headers=hdr
+            f"{base}/api/v1/projects", data={"name": "Beta"}, headers=hdr
         ).json()["id"]
 
         def make(title: str, proj: str) -> str:
@@ -1711,8 +1713,8 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         )
         for blocker, blocked in ((a1, a2), (b1, b2)):
             page.request.post(
-                f"{base}/api/v1/dependencies/manage",
-                data={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+                f"{base}/api/v1/dependencies",
+                data={"blocker_id": blocker, "blocked_id": blocked},
                 headers=hdr,
             )
         page.goto(f"{base}/map")
@@ -1779,7 +1781,9 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
         ]
         page.route(
             "**/api/v1/agents/messages*",
-            lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
+            lambda route: route.fulfill(
+                json={"items": msgs, "next_cursor": "01", "limit": 30, "total": None}
+            ),
         )
         page.reload()
         page.get_by_text("Agent coordination (advanced)").click()
@@ -1857,8 +1861,8 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/v1/projects/manage",
-            data={"action": "create", "name": "Targeted"},
+            f"{base}/api/v1/projects",
+            data={"name": "Targeted"},
             headers=hdr,
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")
@@ -1978,14 +1982,19 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
             "**/api/v1/agents/rules",
             lambda route: (
                 route.fulfill(
-                    status=403, json={"code": "insufficient_scope", "message": "needs admin"}
+                    status=403,
+                    json={
+                        "code": "insufficient_scope",
+                        "message": "this key has scope 'write' but the operation needs 'admin'",
+                        "details": {"needed": "admin", "actual": "write"},
+                    },
                 )
                 if route.request.method == "POST"
                 else route.continue_()
             ),
         )
         page.get_by_label("Hold deletes and archives by agents").uncheck()
-        page.locator("#rules-err", has_text="needs admin").wait_for()
+        page.locator("#rules-err", has_text="It needs admin access").wait_for()
         out["rolled_back"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         browser.close()
     return out
@@ -2038,7 +2047,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
 
         def as_github(route: Any) -> None:
             body = route.fetch().json()
-            body.update(source="github", external_id="501")
+            body.update(source="github", external_id="501", can=item_can("github"))
             route.fulfill(json=body)
 
         def comments(route: Any) -> None:
@@ -2046,11 +2055,10 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
                 posted.append(route.request.post_data_json["body"])
                 route.fulfill(json={"ok": True})
             else:
-                route.fulfill(
-                    json={"comments": [{"author": "Priya", "body": "Hello", "created_at": ""}]}
-                )
+                comment = {"author": "Priya", "body": "Hello", "created_at": ""}
+                route.fulfill(json={"items": [comment], "next_cursor": None, "limit": 100})
 
-        page.route(f"**/api/v1/items/{made}/view", as_github)
+        page.route(f"**/api/ui/items/{made}/view", as_github)
         page.route(f"**/api/v1/items/{made}/comments", comments)
         page.goto(f"{base}/item/{made}")
         page.locator("#cm-note", has_text="as you").wait_for()
@@ -2100,14 +2108,14 @@ def _remote_files(seeded: Seeded) -> dict[str, object]:
             ]
             route.fulfill(json=body)
 
-        page.route(f"**/api/v1/items/{made}/view", azure_files)
+        page.route(f"**/api/ui/items/{made}/view", azure_files)
         page.goto(f"{base}/item/{made}")
         link = page.get_by_role("link", name="wallet-flow-v3.png")
         link.wait_for()
         out["href"] = link.get_attribute("href")
         out["rel"] = link.get_attribute("rel")
         out["text"] = page.locator("#remote-att").inner_text()
-        page.unroute(f"**/api/v1/items/{made}/view")
+        page.unroute(f"**/api/ui/items/{made}/view")
         page.reload()
         page.locator("#att-list").wait_for()
         out["local_hidden"] = page.locator("#remote-att").is_hidden()
@@ -2613,12 +2621,12 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
         # The search runs on the server.
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_label("Search tasks").fill("")
         page.get_by_role("tab", name="All open").click()
         page.wait_for_timeout(150)
         out["all_rows"] = page.locator(".task[data-id]").count()
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_role("tab", name="Alpha only").click()
         page.wait_for_timeout(150)
         out["view_rows"] = page.locator(".task[data-id]").count()
@@ -2661,7 +2669,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         # The search runs on the server.
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_label("Search tasks").fill("display")
         page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")

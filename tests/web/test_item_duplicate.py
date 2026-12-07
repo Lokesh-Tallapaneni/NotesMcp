@@ -8,15 +8,11 @@ from __future__ import annotations
 
 import asyncio
 
-from veloce import TestClient
-
-from notesmcp.core.services import ItemService
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import aggregator_app
 
 
 def test_duplicate_copies_editable_fields() -> None:
-    svc = ItemService(adapter=FakeAdapter())
+    svc, client = aggregator_app()
 
     async def _setup() -> str:
         project = await svc.create_project(name="Ship it")
@@ -31,9 +27,8 @@ def test_duplicate_copies_editable_fields() -> None:
 
     original_id = asyncio.run(_setup())
 
-    client = TestClient(create_app(service=svc))
     r = client.post(f"/api/v1/items/{original_id}/duplicate")
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     new_item = r.json()
 
     assert new_item["id"] != original_id
@@ -50,38 +45,35 @@ def test_duplicate_copies_editable_fields() -> None:
 
 
 def test_duplicate_respects_custom_title_suffix() -> None:
-    svc = ItemService(adapter=FakeAdapter())
+    svc, client = aggregator_app()
     original = asyncio.run(svc.add_item(title="Weekly review", body="", is_task=True))
-    client = TestClient(create_app(service=svc))
     r = client.post(
         f"/api/v1/items/{original.id}/duplicate",
         json={"title_suffix": " · 2026-08-23"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 201
     assert r.json()["title"] == "Weekly review · 2026-08-23"
 
 
 def test_duplicate_of_missing_item_404s() -> None:
-    svc = ItemService(adapter=FakeAdapter())
-    client = TestClient(create_app(service=svc))
+    _, client = aggregator_app()
     r = client.post("/api/v1/items/01ZZZZZZZZZZZZZZZZZZZZZZZZ/duplicate")
     assert r.status_code == 404
 
 
 def test_duplicate_does_not_share_dependencies() -> None:
     """A clone must start with no blockers even if the original has some."""
-    svc = ItemService(adapter=FakeAdapter())
+    svc, client = aggregator_app()
 
     async def _setup() -> tuple[str, str]:
-        blocker = await svc.add_item(title="blocker", body="")
-        target = await svc.add_item(title="target", body="")
+        blocker = await svc.add_item(title="blocker", body="", is_task=True)
+        target = await svc.add_item(title="target", body="", is_task=True)
         await svc.add_dependency(blocker.id, target.id)
         return target.id, blocker.id
 
     target_id, blocker_id = asyncio.run(_setup())
-    client = TestClient(create_app(service=svc))
     r = client.post(f"/api/v1/items/{target_id}/duplicate")
-    assert r.status_code == 200
+    assert r.status_code == 201
     new_id = r.json()["id"]
 
     # Fetch view for the clone — it should have zero blockers.

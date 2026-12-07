@@ -3,19 +3,21 @@ stop at a per-run cap or deadline, and resume from a checkpoint instead of start
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import respx
 from httpx import Request, Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.github import GitHubSource
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.azure.source import AzureSource
+from notesmcp.sources.github.source import GitHubSource
+from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 TOTAL = 300
@@ -56,10 +58,10 @@ def _issue(n: int) -> dict[str, object]:
 
 def _github_source(cache: UnifiedCache, cap: int = CAP) -> GitHubSource:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
     settings.sync_max_items_per_run = cap
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 class _GitHubServer:
@@ -68,7 +70,7 @@ class _GitHubServer:
     def __init__(self, cache: UnifiedCache) -> None:
         self.cache = cache
         self.requests: list[dict[str, str]] = []
-        self.cached_when_page_two_served: list[int] = []
+        self.cached_at_request: list[int] = []
 
     async def __call__(self, request: Request) -> Response:
         params = dict(request.url.params)
@@ -77,8 +79,7 @@ class _GitHubServer:
         since = params.get("since")
         rows = [n for n in range(1, TOTAL + 1) if since is None or _ts(n) >= since]
         window = rows[(page - 1) * 100 : page * 100]
-        if page == 2:
-            self.cached_when_page_two_served.append(await self.cache.count_items(source="github"))
+        self.cached_at_request.append(await self.cache.count_items(source="github"))
         headers = {}
         if page * 100 < len(rows):
             next_params = {**params, "page": str(page + 1)}
@@ -103,8 +104,8 @@ async def test_p17_github_streams_pages_into_the_cache(cache: UnifiedCache) -> N
     server = _GitHubServer(cache)
     result = await _sync_github(_github_source(cache, cap=10_000), server)
     assert result.outcome == "ok" and await cache.count_items(source="github") == TOTAL
-    # Page 1 was already upserted when page 2 was requested: nothing is held until the end.
-    assert server.cached_when_page_two_served == [100]
+    # Page 1 was already upserted when the next page was requested: nothing is held until the end.
+    assert server.cached_at_request[:2] == [0, 100]
     assert server.requests[0]["sort"] == "updated" and server.requests[0]["direction"] == "asc"
 
 
@@ -132,7 +133,7 @@ async def test_p17_github_stops_at_the_cap_and_resumes_from_a_checkpoint(
 
 async def test_p17_github_stops_at_the_deadline(cache: UnifiedCache) -> None:
     src = _github_source(cache, cap=10_000)
-    src._settings.sync_deadline_secs = 0
+    src._settings = dataclasses.replace(src._settings, sync_deadline_secs=0)
     result = await _sync_github(src, _GitHubServer(cache))
     assert result.outcome == "partial"
     assert 0 < await cache.count_items(source="github") < TOTAL
@@ -185,10 +186,10 @@ class _NotionServer:
 
 def _notion_source(cache: UnifiedCache, cap: int = CAP) -> NotionSource:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.sync_max_items_per_run = cap
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 async def _sync_notion(src: NotionSource, server: _NotionServer):
@@ -219,14 +220,14 @@ async def test_p17_notion_streams_and_resumes(cache: UnifiedCache) -> None:
 # ----------------------------------------------------------------------------- Azure
 
 
-def _work_item(n: int) -> dict[str, object]:
+def _work_item(n: int, minute: int | None = None) -> dict[str, object]:
     return {
         "id": n,
         "fields": {
             "System.Title": f"Item {n}",
             "System.State": "Active",
             "System.CreatedDate": _ts(0),
-            "System.ChangedDate": _ts(n),
+            "System.ChangedDate": _ts(n if minute is None else minute),
         },
         "relations": [],
     }
@@ -238,6 +239,8 @@ class _AzureServer:
         self.wiql_top: list[str | None] = []
         self.wiql_queries: list[str] = []
         self.cached_at_batch_fetch: list[int] = []
+        self.changed: dict[int, int] = {n: n for n in range(1, TOTAL + 1)}
+        self.edit_after_first_query: dict[int, int] = {}
 
     async def wiql(self, request: Request) -> Response:
         import json
@@ -247,25 +250,29 @@ class _AzureServer:
         self.wiql_queries.append(query)
         match = re.search(r"ChangedDate\] >= '([^']+)'", query)
         since = match.group(1).replace("+00:00", "Z") if match else None
-        ids = [n for n in range(1, TOTAL + 1) if since is None or _ts(n) >= since]
+        ordered = sorted(self.changed, key=lambda n: (self.changed[n], n))
+        ids = [n for n in ordered if since is None or _ts(self.changed[n]) >= since]
         top = request.url.params.get("$top")
         if top:
             ids = ids[: int(top)]
-        return Response(200, json={"workItems": [{"id": n} for n in ids]})
+        as_of = _ts(max(self.changed.values()))
+        if len(self.wiql_queries) == 1:
+            self.changed.update(self.edit_after_first_query)
+        return Response(200, json={"asOf": as_of, "workItems": [{"id": n} for n in ids]})
 
     async def items(self, request: Request) -> Response:
         self.cached_at_batch_fetch.append(await self.cache.count_items(source="azure"))
         ids = [int(i) for i in request.url.params["ids"].split(",")]
-        return Response(200, json={"value": [_work_item(n) for n in ids]})
+        return Response(200, json={"value": [_work_item(n, self.changed[n]) for n in ids]})
 
 
 def _azure_source(cache: UnifiedCache, cap: int = CAP) -> AzureSource:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
+    settings.azure_token = SecretStr("pat_test")
     settings.sync_max_items_per_run = cap
-    return AzureSource(cache=cache, settings=settings)
+    return AzureSource(source_context(cache, "azure", settings))
 
 
 async def _sync_azure(src: AzureSource, server: _AzureServer):
@@ -309,3 +316,16 @@ async def test_p17_clearing_checkpoints_forces_a_full_resync(cache: UnifiedCache
     server.wiql_queries.clear()
     await _sync_azure(src, server)
     assert "ChangedDate] >=" not in server.wiql_queries[0]
+
+
+async def test_an_item_edited_during_a_capped_run_does_not_hide_the_rest(
+    cache: UnifiedCache,
+) -> None:
+    src = _azure_source(cache)
+    server = _AzureServer(cache)
+    server.edit_after_first_query = {1: TOTAL + 60}
+    for _ in range(6):
+        result = await _sync_azure(src, server)
+        if result.outcome == "ok":
+            break
+    assert await cache.count_items(source="azure") == TOTAL

@@ -1,12 +1,7 @@
 from __future__ import annotations
 
-from notesmcp.aggregator.provider import (
-    HealthCheck,
-    SourceCard,
-    SourceProvider,
-    SourceStatus,
-    SyncResult,
-)
+from notesmcp.aggregator.source_card import SourceCard
+from notesmcp.providers.contract import HealthCheck, SourceProvider, SyncResult, SyncState
 
 
 def test_dataclasses_have_required_fields() -> None:
@@ -20,14 +15,13 @@ def test_dataclasses_have_required_fields() -> None:
         assigned_to_me=5,
         last_sync_at=None,
         last_sync_age_secs=None,
-        health="green",
+        state="ok",
         error=None,
     )
     assert sc.name == "github"
-    ss = SourceStatus(
+    ss = SyncState(
         name="github",
         last_sync_at=None,
-        items_cached=0,
         ratelimit_remaining=4999,
         ratelimit_resets_at=None,
         last_error=None,
@@ -44,7 +38,7 @@ def test_source_provider_is_runtime_checkable_protocol() -> None:
         is_remote = False
 
         async def sync(self, *, since, identity): ...
-        async def sync_status(self): ...
+        def sync_state(self): ...
         async def backend_info(self): ...
         async def health_check(self): ...
 

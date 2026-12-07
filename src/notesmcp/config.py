@@ -2,30 +2,58 @@ from __future__ import annotations
 
 import logging
 import os
+import tomllib
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
-from pydantic import Field, PrivateAttr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from notesmcp.core.clock import load_zone
-from notesmcp.core.models import SourceName
+from notesmcp.core.errors import ConfigError
+from notesmcp.core.models import LOCAL_SOURCE
+from notesmcp.credentials.master_key import default_config_dir
+from notesmcp.providers.context import ProviderSettings
+from notesmcp.registry import lookup
 
 logger = logging.getLogger(__name__)
 
-# storage_backend values that map 1:1 to a source listed in sources/_registry.py.
-# sqlite/postgres are local-storage backends with no source CREDENTIAL_SCHEMA, so they are
-# validated separately below.
-# Derived from SourceName minus LOCAL (LOCAL has no external CREDENTIAL_SCHEMA).
-_SCHEMA_DRIVEN_BACKENDS: frozenset[str] = frozenset(
-    member.value for member in SourceName if member is not SourceName.LOCAL
-)
+# storage_backend words that are not providers: both mean items stored by the local source.
+LEGACY_LOCAL_BACKENDS: frozenset[str] = frozenset({"sqlite", "postgres"})
+
+
+def _is_remote_provider(name: str) -> bool:
+    """A registered provider with its own credentials; read from the registry on each call."""
+    return name != LOCAL_SOURCE and lookup.is_registered(name)
 
 
 def _default_sqlite_path() -> Path:
     return Path(user_data_dir("notesmcp", appauthor=False)) / "notes.db"
+
+
+DEFAULT_REQUEST_TIMEOUT = 30.0
+
+
+def _default_cache_path(family: str) -> Path:
+    return Path(user_data_dir("notesmcp", appauthor=False)) / f"{family}_cache.db"
 
 
 def _default_timezone() -> str:
@@ -57,10 +85,40 @@ def detect_local_zone() -> str | None:
         return None
 
 
+def _settings_field(env_var: str) -> str:
+    """The flat Settings field a ``NOTESMCP_*`` variable sets."""
+    return env_var.removeprefix("NOTESMCP_").lower()
+
+
+def reveal(secret: SecretStr | None) -> str:
+    """The text of a secret Settings field, or "" when it is unset."""
+    return "" if secret is None else secret.get_secret_value()
+
+
 def _credential_value(env_var: str, loaded: Any) -> Any:
     """A credential set via the environment or any Settings source (``.env``, ``config.toml``)."""
-    field = env_var.removeprefix("NOTESMCP_").lower()
-    return os.environ.get(env_var) or getattr(loaded, field, None)
+    if isinstance(loaded, Settings):
+        return loaded.configured_credential(env_var)
+    return os.environ.get(env_var)
+
+
+def _unflattened_credential_vars(fields: Mapping[str, FieldInfo]) -> tuple[str, ...]:
+    """Credential variables a registered provider declares without a flat Settings field."""
+    return tuple(
+        f.env_var
+        for spec in lookup.specs()
+        for f in spec.credentials.fields
+        if _settings_field(f.env_var) not in fields
+    )
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise ConfigError(f"{path} could not be read as TOML: {e}") from e
 
 
 def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]:
@@ -72,12 +130,79 @@ def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]
     from notesmcp.sources._registry import all_sources
 
     entry = next((e for e in all_sources() if e.name == backend), None)
-    if entry is None:  # pragma: no cover - guarded by storage_backend Literal
+    if entry is None:  # pragma: no cover - storage_backend is checked against the registry
         return []
     schema = getattr(entry.cls, "CREDENTIAL_SCHEMA", None)
     if schema is None:  # pragma: no cover - registered sources declare a schema
         return []
     return [f.env_var for f in schema.required_fields() if not _credential_value(f.env_var, loaded)]
+
+
+def config_toml_path() -> Path:
+    """Where ``config.toml`` is read from: the config directory (``NOTESMCP_CONFIG_DIR``)."""
+    return default_config_dir() / "config.toml"
+
+
+class _ConfigTomlSource(PydanticBaseSettingsSource):
+    """Settings from ``config.toml``: field names as keys; a bad file stops startup."""
+
+    def __init__(self, settings_cls: type[BaseSettings], path: Path) -> None:
+        super().__init__(settings_cls)
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        path = self._path
+        data = _read_toml(path)
+        fields = self.settings_cls.model_fields
+        # A provider's credentials need no flat field; _ProviderCredentialSource collects them.
+        provider_keys = {_settings_field(v) for v in _unflattened_credential_vars(fields)}
+        for key in provider_keys & set(data):
+            if not isinstance(data.pop(key), str):
+                raise ConfigError(f"{path}: {key} is not valid: Input should be a valid string")
+        unknown = sorted(set(data) - set(fields))
+        if unknown:
+            raise ConfigError(f"{path} has unknown settings: {', '.join(unknown)}")
+        for name, value in data.items():
+            try:
+                TypeAdapter(fields[name].annotation).validate_python(value)
+            except ValidationError as e:
+                # The message names the key and the rule, never the value (it may be a secret).
+                reason = e.errors(include_input=False)[0]["msg"]
+                raise ConfigError(f"{path}: {name} is not valid: {reason}") from None
+        return data
+
+
+class _ProviderCredentialSource(PydanticBaseSettingsSource):
+    """Credentials a provider declares without a flat field, from ``.env`` then ``config.toml``.
+
+    The process environment needs no source here: ``Settings.configured_credential`` reads it live.
+    """
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], dotenv: PydanticBaseSettingsSource, path: Path
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        wanted = _unflattened_credential_vars(self.settings_cls.model_fields)
+        if not wanted:
+            return {}
+        dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
+        toml = _read_toml(self._path)
+        found: dict[str, str] = {}
+        for env_var in wanted:
+            value = dotenv_vars.get(env_var.lower()) or toml.get(_settings_field(env_var))
+            if isinstance(value, str) and value:
+                found[env_var] = value
+        return {"provider_credentials": found} if found else {}
 
 
 class Settings(BaseSettings):
@@ -88,24 +213,51 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    storage_backend: Literal[
-        "sqlite",
-        "postgres",
-        "github",
-        "todoist",
-        "azure",
-        "notion",
-        "dropbox",
-        "s3",
-        "gdrive",
-    ] = "sqlite"
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # First wins: arguments, NOTESMCP_* environment, .env, config.toml, then the defaults.
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            _ConfigTomlSource(settings_cls, config_toml_path()),
+            _ProviderCredentialSource(settings_cls, dotenv_settings, config_toml_path()),
+            file_secret_settings,
+        )
+
+    # Credentials, by NOTESMCP_* variable, of providers that have no flat field (see above).
+    provider_credentials: dict[str, str] = Field(default_factory=dict, exclude=True, repr=False)
+
+    def configured_credential(self, env_var: str) -> str | None:
+        """A credential set outside the saved store: the environment, then ``.env``, then
+        ``config.toml``. The environment is read live, so a variable set after startup counts."""
+        live = os.environ.get(env_var)
+        if live:
+            return live
+        name = _settings_field(env_var)
+        flat = getattr(self, name, None) if name in type(self).model_fields else None
+        if isinstance(flat, SecretStr):
+            flat = flat.get_secret_value()
+        if isinstance(flat, str) and flat:
+            return flat
+        return self.provider_credentials.get(env_var) or None
+
+    # sqlite, postgres or any registered remote provider (checked against the registry).
+    storage_backend: str = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     # Where uploaded attachments are stored; defaults to a folder beside the database.
     attachments_path: Path | None = None
     # Show images that notes link to on other sites: this server fetches them (never the browser or
     # the phone) with a strict guard; off turns them back into plain links.
     remote_images: bool = True
-    postgres_url: str | None = None
+    postgres_url: SecretStr | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10
     display_timezone: str = Field(default_factory=_default_timezone)
@@ -135,19 +287,19 @@ class Settings(BaseSettings):
     records_failure_retention_days: int = 30
     # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
     # session is a write-scope agent with its own per-process prefix.
-    api_key: str | None = None
+    api_key: SecretStr | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     # Development aid: log the stack of any call that holds the event loop for over 100 ms.
     event_loop_watchdog: bool = False
-    github_token: str | None = None
+    github_token: SecretStr | None = None
     github_owner: str | None = None
     github_repo: str | None = None
     github_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "github_cache.db"
     )
     github_request_timeout: float = 30.0
-    todoist_token: str | None = None
+    todoist_token: SecretStr | None = None
     todoist_cache_path: Path = Field(
         default_factory=lambda: (
             Path(user_data_dir("notesmcp", appauthor=False)) / "todoist_cache.db"
@@ -156,29 +308,30 @@ class Settings(BaseSettings):
     todoist_request_timeout: float = 30.0
     azure_org: str | None = None
     azure_project: str | None = None
-    azure_token: str | None = None
+    azure_token: SecretStr | None = None
     azure_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "azure_cache.db"
     )
     azure_request_timeout: float = 30.0
-    notion_token: str | None = None
+    notion_token: SecretStr | None = None
     notion_database_id: str | None = None
     notion_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "notion_cache.db"
     )
     notion_request_timeout: float = 30.0
     dropbox_app_key: str | None = None
-    dropbox_app_secret: str | None = None
-    dropbox_refresh_token: str | None = None
+    dropbox_app_secret: SecretStr | None = None
+    dropbox_refresh_token: SecretStr | None = None
     dropbox_path: str = "/notesmcp.json"
     s3_bucket: str | None = None
     s3_key: str = "notesmcp.json"
     s3_region: str | None = None
     s3_access_key_id: str | None = None
-    s3_secret_access_key: str | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_session_token: SecretStr | None = None
     gdrive_client_id: str | None = None
-    gdrive_client_secret: str | None = None
-    gdrive_refresh_token: str | None = None
+    gdrive_client_secret: SecretStr | None = None
+    gdrive_refresh_token: SecretStr | None = None
     gdrive_file_id: str | None = None
     blob_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "blob_cache.db"
@@ -187,6 +340,11 @@ class Settings(BaseSettings):
 
     dashboard_stale_secs: int = 600
     dashboard_stale_task_days: int = 14
+
+    # Sync hooks on or off by name ([hooks] in config.toml); built-ins are on, others off.
+    hooks: dict[str, bool] = Field(default_factory=dict)
+    # env: NOTESMCP_HOOKS_DISABLED — comma-separated hook names; wins over ``hooks``.
+    hooks_disabled: str | None = None
 
     # Multi-source aggregator
     # comma-separated; if None, synthesised from storage_backend
@@ -218,12 +376,75 @@ class Settings(BaseSettings):
     azure_ratelimit_floor: int = 50
     todoist_ratelimit_floor: int = 50
 
+    def stale_secs(self, source: str) -> int:
+        """Staleness budget: the provider's SyncPolicy, or ``<family>_stale_secs`` when set."""
+        policy = lookup.get(source).sync.stale_secs
+        return self._set_or(f"{lookup.family(source)}_stale_secs", policy)
+
+    def hook_enabled(self, name: str, *, default: bool) -> bool:
+        """Whether the sync hook ``name`` runs: switched off, set in ``hooks``, else ``default``."""
+        disabled = {n.strip() for n in (self.hooks_disabled or "").split(",") if n.strip()}
+        if name in disabled:
+            return False
+        return self.hooks.get(name, default)
+
     def ratelimit_floor(self, source: str) -> int:
-        """Requests to keep in reserve for ``source``; 0 for a source that reports no limit."""
-        value = type(self).model_fields.get(f"{source}_ratelimit_floor") and getattr(
-            self, f"{source}_ratelimit_floor"
+        """Requests to keep in reserve: the provider's SyncPolicy, or ``<name>_ratelimit_floor``."""
+        policy = lookup.get(source).sync.ratelimit_floor
+        return self._set_or(f"{source}_ratelimit_floor", policy)
+
+    def _set_or(self, field_name: str, policy: int) -> int:
+        # Only a value from some settings source overrides; field defaults are not a choice.
+        if field_name in self.model_fields_set:
+            return int(getattr(self, field_name))
+        return policy
+
+    def provider(self, name: str) -> ProviderSettings:
+        """A read-only view of a provider's settings; the flat fields stay the storage."""
+        spec = lookup.get(name)
+        family = lookup.family(name)
+        fields = type(self).model_fields
+        credentials = {
+            f.key: self.configured_credential(f.env_var) for f in spec.credentials.fields
+        }
+        # A provider added after the flat fields has none: it gets the values they default to.
+        timeout_field, cache_field = f"{family}_request_timeout", f"{family}_cache_path"
+        return ProviderSettings(
+            name=name,
+            request_timeout=float(getattr(self, timeout_field))
+            if timeout_field in fields
+            else DEFAULT_REQUEST_TIMEOUT,
+            stale_secs=self.stale_secs(name),
+            ratelimit_floor=self.ratelimit_floor(name),
+            cache_path=Path(getattr(self, cache_field))
+            if cache_field in fields
+            else _default_cache_path(family),
+            sync_max_items_per_run=self.sync_max_items_per_run,
+            sync_deadline_secs=float(self.sync_deadline_secs),
+            credentials=MappingProxyType(credentials),
+            own=self._own_settings(name, spec.load_settings),
         )
-        return int(value or 0)
+
+    def _own_settings(
+        self, name: str, load: Callable[[], type[BaseModel]] | None
+    ) -> BaseModel | None:
+        """The spec's own settings: a built-in's flat ``<name>_<field>``, else its env var."""
+        if load is None:
+            return None
+        model = load()
+        fields = type(self).model_fields
+        values: dict[str, Any] = {}
+        for key in model.model_fields:
+            flat = f"{name}_{key}"
+            if flat in fields:
+                values[key] = getattr(self, flat)
+            elif (env := os.environ.get(f"NOTESMCP_{flat}".upper())) is not None:
+                values[key] = env
+        try:
+            own: BaseModel = model.model_validate(values)
+        except ValidationError as e:
+            raise ConfigError(f"{name} settings are not valid: {e}") from e
+        return own
 
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.
@@ -235,6 +456,16 @@ class Settings(BaseSettings):
     # An upgrade that changes the database schema first copies the database aside; this many of
     # the newest copies are kept and older ones are deleted.
     migration_backups_keep: int = 3
+
+    @field_validator("storage_backend")
+    @classmethod
+    def _known_backend(cls, v: str) -> str:
+        if v in LEGACY_LOCAL_BACKENDS or _is_remote_provider(v):
+            return v
+        known = sorted(
+            LEGACY_LOCAL_BACKENDS | {n for n in lookup.names() if _is_remote_provider(n)}
+        )
+        raise ValueError(f"storage_backend must be one of {', '.join(known)}; got {v!r}")
 
     @field_validator("web_port")
     @classmethod
@@ -248,6 +479,11 @@ class Settings(BaseSettings):
     def _known_timezone(cls, v: str) -> str:
         # ConfigError is not a ValueError, so pydantic lets it through unwrapped.
         return load_zone(v).key
+
+    @field_validator("display_timezone")
+    @classmethod
+    def _known_display_timezone(cls, v: str) -> str:
+        return load_zone(v, "NOTESMCP_DISPLAY_TIMEZONE").key
 
     @field_validator("idempotency_ttl_days")
     @classmethod
@@ -296,6 +532,16 @@ class Settings(BaseSettings):
                 "from NOTESMCP_TIMEZONE" if self._timezone_source == "setting" else "this computer",
             )
 
+    def log_config_files(self) -> None:
+        """Say once, at startup, which config.toml and .env were read (paths only, never values)."""
+        toml = config_toml_path()
+        env_file = Path(str(self.model_config.get("env_file") or ".env")).resolve()
+        logger.info(
+            "config_files: config.toml: %s, .env: %s",
+            toml if toml.is_file() else f"none (looked for {toml})",
+            env_file if env_file.is_file() else f"none (looked for {env_file})",
+        )
+
     @model_validator(mode="after")
     def _display_follows_server_timezone(self) -> Settings:
         # Dates are shown in the zone that decides the calendar day unless a display zone is set
@@ -312,7 +558,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _backend_credentials_present(self) -> Settings:
-        if self.storage_backend == "postgres" and not self.postgres_url:
+        if self.storage_backend == "postgres" and not reveal(self.postgres_url):
             raise ValueError(
                 "storage_backend=postgres requires NOTESMCP_POSTGRES_URL "
                 "(format: postgresql://user:pass@host:port/dbname or "
@@ -320,7 +566,7 @@ class Settings(BaseSettings):
             )
         if self.postgres_pool_min > self.postgres_pool_max:
             raise ValueError("postgres_pool_min must be <= postgres_pool_max")
-        if self.storage_backend in _SCHEMA_DRIVEN_BACKENDS:
+        if _is_remote_provider(self.storage_backend):
             missing = _missing_env_vars_for_backend(self.storage_backend, self)
             if missing:
                 raise ValueError(

@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -51,6 +52,10 @@ class ItemView:
     blocked_by: tuple[ItemId, ...]
 
 
+TODAY_BUCKETS = ("overdue", "due_today", "snoozed_waking_today", "recently_done", "planned_today")
+REVIEW_BUCKETS = ("created", "completed", "still_open", "stale")
+
+
 @dataclass(slots=True, frozen=True)
 class TodayBuckets:
     overdue: tuple[Item, ...]
@@ -68,4 +73,4 @@ class ReviewBuckets:
     still_open: tuple[Item, ...]
     stale: tuple[Item, ...]
     # Exact bucket sizes when the lists above were cut short; None means the lists are whole.
-    totals: dict[str, int] | None = None
+    totals: Mapping[str, int] | None = None

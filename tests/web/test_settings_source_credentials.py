@@ -8,12 +8,12 @@ from collections.abc import Iterator
 import pytest
 from veloce import TestClient
 
-from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.contract import HealthCheck
 from notesmcp.web.app import create_app
 from tests.web.conftest import _TEST_PASSPHRASE, _attach_csrf
 
@@ -47,7 +47,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", _TEST_PASSPHRASE)
 
-    async def healthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def healthy(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", healthy)
@@ -211,7 +211,7 @@ def test_the_old_disconnect_route_is_gone(client: TestClient) -> None:
 def test_saving_returns_the_providers_connect_warnings(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def warns(name: str, creds: dict, *, cache: object) -> HealthCheck:
+    async def warns(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None, warnings=("no Due column",))
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", warns)
@@ -222,20 +222,14 @@ def test_saving_returns_the_providers_connect_warnings(
 def test_a_source_status_warning_reaches_the_cards_and_status(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import dataclasses
 
     _connect(client)
     source = _svc(client).get_source("github")
     assert source is not None
-    real = source.sync_status
-
-    async def with_warning():  # type: ignore[no-untyped-def]
-        return dataclasses.replace(await real(), warnings=("pruning skipped",))
-
-    monkeypatch.setattr(source, "sync_status", with_warning)
+    monkeypatch.setattr(source, "status_warnings", lambda: ("pruning skipped",))
     cards = client.get("/api/v1/sources").json()["sources"]
     assert next(c for c in cards if c["name"] == "github")["warnings"] == ["pruning skipped"]
-    status = client.get("/api/v1/sources", params={"detail": "status", "name": "github"}).json()
+    status = client.get("/api/v1/sources/github").json()
     assert status["warnings"] == ["pruning skipped"]
 
 

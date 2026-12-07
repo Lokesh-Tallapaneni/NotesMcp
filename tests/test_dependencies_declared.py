@@ -12,6 +12,9 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+POSTGRES_ADAPTER = ROOT / "src" / "notesmcp" / "adapters" / "postgres"
+# Read only by PyInstaller when someone freezes the app; PyInstaller is not a dependency.
+PYINSTALLER_HOOKS = ROOT / "src" / "notesmcp" / "_pyinstaller"
 
 # import name -> distribution that provides it
 DISTRIBUTION = {
@@ -24,14 +27,11 @@ DISTRIBUTION = {
     "mdit_py_plugins": "mdit-py-plugins",
     "platformdirs": "platformdirs",
     "prometheus_client": "veloceframework",  # via the [metrics] extra
-    "psycopg": "psycopg",
     "segno": "segno",
-    "psycopg_pool": "psycopg",
     "pydantic": "pydantic",
     "pydantic_settings": "pydantic-settings",
     "pygments": "pygments",
     "tzlocal": "tzlocal",
-    "ulid": "python-ulid",
     "uvicorn": "uvicorn",
     "veloce": "veloceframework",
 }
@@ -40,6 +40,10 @@ DISTRIBUTION = {
 def _imported_top_levels() -> set[str]:
     found: set[str] = set()
     for path in (ROOT / "src" / "notesmcp").rglob("*.py"):
+        if POSTGRES_ADAPTER in path.parents:
+            continue  # its driver is the optional "postgres" extra
+        if PYINSTALLER_HOOKS in path.parents:
+            continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 found.update(alias.name.split(".")[0] for alias in node.names)
@@ -69,3 +73,18 @@ def test_every_imported_package_is_a_declared_runtime_dependency() -> None:
         if DISTRIBUTION[module] not in declared
     )
     assert not missing, f"imported but not in [project.dependencies]: {missing}"
+
+
+def _module_names(node: ast.Import | ast.ImportFrom) -> list[str]:
+    return [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+
+
+def test_the_postgres_driver_is_imported_only_by_the_legacy_adapter() -> None:
+    importers = sorted(
+        str(path.relative_to(ROOT / "src"))
+        for path in (ROOT / "src" / "notesmcp").rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        and any(name.startswith("psycopg") for name in _module_names(node))
+    )
+    assert importers and all("adapters" in p and "postgres" in p for p in importers), importers

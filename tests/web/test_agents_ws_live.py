@@ -92,7 +92,7 @@ async def _send_to(server: LiveServer, *, sender_token: str, to_prefix: str) -> 
         json={"to_prefix": to_prefix, "body": "ping"},
         headers={"Authorization": f"Bearer {sender_token}"},
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
 
 
 async def test_bad_token_closes_4001(live: tuple[LiveServer, AggregatorService]) -> None:

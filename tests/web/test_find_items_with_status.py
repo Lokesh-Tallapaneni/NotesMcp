@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from veloce import TestClient
 
-from notesmcp.core.services import ItemService
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -35,8 +31,8 @@ def test_the_statuses_match_what_the_statuses_endpoint_answers(client: TestClien
     due = (datetime.now(UTC) - timedelta(days=4)).isoformat()
     client.patch(f"/api/v1/items/{late}", json={"due": due}, headers=H)
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
     page = _find(client, with_status="true", is_task="true")
@@ -77,24 +73,3 @@ def test_each_page_carries_the_statuses_of_its_own_items(client: TestClient) -> 
     second_ids = {i["id"] for i in second["items"]}
     assert set(first["statuses"]) == first_ids
     assert set(second["statuses"]) == second_ids and first_ids.isdisjoint(second_ids)
-
-
-def _single_source_client() -> TestClient:
-    svc = ItemService(adapter=FakeAdapter())
-    asyncio.run(svc.add_item(title="A task", is_task=True))
-    return TestClient(create_app(service=svc))
-
-
-def test_find_items_still_works_without_the_aggregator() -> None:
-    page = _find(_single_source_client())
-    assert [i["title"] for i in page["items"]] == ["A task"] and page["statuses"] is None
-
-
-def test_asking_for_statuses_without_the_aggregator_is_the_same_clear_error_as_tasks_statuses() -> (
-    None
-):
-    single = _single_source_client()
-    flagged = single.get("/api/v1/queries/find-items", params={"with_status": "true"}, headers=H)
-    separate = single.get("/api/v1/tasks/statuses", params={"ids": "x"}, headers=H)
-    assert flagged.status_code == separate.status_code == 400
-    assert flagged.json()["code"] == separate.json()["code"] == "not_aggregator"

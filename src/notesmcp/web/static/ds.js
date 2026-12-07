@@ -16,10 +16,26 @@
     return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
   };
 
+  /* What a credential save still needs you to know: the provider's warnings, then each field an
+     environment variable overrides. Plain text, one sentence each. */
+  NM.saveNotes = function (r) {
+    var notes = ((r && r.warnings) || []).slice();
+    ((r && r.env_overrides) || []).forEach(function (o) {
+      notes.push(o.field + " comes from " + o.env_var + ", which wins over the value saved here.");
+    });
+    if (r && r.cleared && r.cleared.length) notes.push("Removed: " + r.cleared.join(", ") + ".");
+    return notes;
+  };
   /* A link from a source's data: only an absolute http(s) address, else "" (no javascript: or data:). */
   NM.safeUrl = function (url) {
     var s = String(url == null ? "" : url).trim();
     return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
+  };
+  /* An href or src value ready for markup: a path on this server or a safe web link, else "#". */
+  NM.href = function (url) {
+    var s = String(url == null ? "" : url).trim();
+    var local = /^\/(?!\/)/.test(s) && !/[\u0000-\u001f\s]/.test(s);
+    return NM.esc(local || NM.safeUrl(s) ? s : "#");
   };
 
   /* One CSV cell. Text a spreadsheet would run as a formula (= + - @ tab CR) is kept as text. */
@@ -160,7 +176,8 @@
           e.details = data && data.details;
           throw e;
         }
-        return data;
+        // opts.withStatus: when the status is part of the answer (a create that found an existing row says 200, not 201).
+        return opts.withStatus ? { status: r.status, data: data } : data;
       });
     }, function (e) { guard.done(); throw e; });
   };
@@ -202,7 +219,7 @@
     function read(cursor, got) {
       return NM.server.queries.findItems(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
         if (d.statuses) NM.seedStatuses(d.statuses);
-        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.truncated ? d.next_cursor : null;
+        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.next_cursor || null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
     }
@@ -254,19 +271,6 @@
     var today = NM.todayKey(), out = [];
     for (var i = count - 1; i >= 0; i--) out.push(NM.addDays(today, -(i + (endAgo || 0))));
     return out;
-  };
-  /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
-  NM.atInZone = function (key, hour, minute) {
-    var zoneId = NM.zoneId(), wall = Date.parse(key + "T00:00:00Z") + (hour * 60 + (minute || 0)) * 60000;
-    var guess = wall;
-    for (var i = 0; i < 2; i++) {
-      var p = {};
-      new Intl.DateTimeFormat("en-US", { timeZone: zoneId, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-        .formatToParts(new Date(guess)).forEach(function (x) { p[x.type] = x.value; });
-      var shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-      guess += wall - shown;
-    }
-    return new Date(guess);
   };
   /* "HH:MM" of an instant on the server's clock. */
   NM.clockIn = function (date) {
@@ -375,6 +379,7 @@
           var e = new Error(NM.errorText(xhr.status, data));
           e.status = xhr.status;
           e.code = data && data.code;
+          e.details = data && data.details;
           reject(e);
           return;
         }
@@ -385,13 +390,22 @@
     return { promise: promise, cancel: function () { cancelled = true; xhr.abort(); }, wasCancelled: function () { return cancelled; } };
   };
 
-  /* The one table of sources: display name and the two-letter code shown in a row. */
-  var SOURCES = {
-    azure: ["Azure DevOps", "AZ"], github: ["GitHub", "GH"], todoist: ["Todoist", "TD"], notion: ["Notion", "NT"],
-    dropbox: ["Dropbox", "DB"], s3: ["Amazon S3", "S3"], gdrive: ["Google Drive", "GD"], local: ["Local notes", "MD"]
+  /* Providers and source states from the shell's source-catalog meta; without it a source is its raw name. */
+  var catalogRead = null;
+  NM.catalog = function () {
+    if (catalogRead) return catalogRead;
+    var meta = document.querySelector('meta[name="source-catalog"]'), parsed = null, providers = {};
+    try { parsed = meta && meta.content ? JSON.parse(meta.content) : null; } catch (e) { parsed = null; }
+    ((parsed && parsed.providers) || []).forEach(function (p) { if (p && p.name) providers[p.name] = p; });
+    return (catalogRead = { providers: providers, states: parsed && Array.isArray(parsed.states) ? parsed.states : null });
   };
-  NM.SOURCE_NAMES = {};
-  Object.keys(SOURCES).forEach(function (k) { if (k !== "local") NM.SOURCE_NAMES[k] = SOURCES[k][0]; });
+  NM.provider = function (name) { return NM.catalog().providers[name] || null; };
+  /* May ``item`` offer the control ``key``: its own server-computed ``can``, else its provider's in the catalog;
+     when neither says, the control is offered and the server decides. */
+  NM.can = function (item, key) {
+    var p = item ? NM.provider(item.source) : null, can = item && item.can && key in item.can ? item.can : p && p.can;
+    return can && key in can ? !!can[key] : true;
+  };
 
   /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
@@ -423,10 +437,11 @@
     if (code === "cycle_detected") return said("cycle");
     if (code === "read_only") return said("read_only");
     if ((code === "conflict" || status === 409) && !(data && data.message)) return said("conflict");
-    if (data && data.code === "source_not_configured") {
-      var named = /source '([^']+)'/.exec(data.message || "");
-      return "Connect " + (named ? (NM.SOURCE_NAMES[named[1]] || named[1]) : "that source") + " to do this. Open Settings, then Connect.";
-    }
+    var details = (data && data.details) || {};
+    if (code === "source_not_configured") return "Connect " + (details.source ? NM.srcName(details.source) : "that source") + " to do this. Open Settings, then Connect.";
+    if (code === "insufficient_scope") return said("forbidden_scope", { scope: details.needed || "the right" });
+    if (code === "csrf_failed") return "This page is out of date. Reload it and try again.";
+    if (code === "rate_limited" && details.retry_after) return said("rate_limited", { seconds: details.retry_after });
     var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
     var tooLong = /^(\w+): must be <= (\d+) bytes \(got (\d+)\)/.exec(own || "");
     if (tooLong) return NM.tooLong(tooLong[1], Number(tooLong[2]), Number(tooLong[3]));
@@ -511,7 +526,24 @@
     );
   };
 
-  NM.srcName = function (name) { return SOURCES[name] ? SOURCES[name][0] : name; };
+  NM.srcName = function (name) { var p = NM.provider(name); return p && p.title ? p.title : name; };
+  /* The one table of source-state words (label: Sources page, note: sidebar, why: item page, attention: banner).
+     A state this table or the catalog's "states" lacks reads as itself, never as healthy. */
+  var STATE_WORDS = {
+    ok: { label: "Healthy", note: "", why: "", attention: "", shape: "done" },
+    stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", shape: "waiting" },
+    failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", shape: "overdue" },
+    never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", shape: "waiting" },
+    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", shape: "placeholder" }
+  };
+  NM.sourceState = function (s) {
+    var state = String((s && s.state) || ""), listed = NM.catalog().states;
+    var words = Object.prototype.hasOwnProperty.call(STATE_WORDS, state) && (!listed || listed.indexOf(state) !== -1) ? STATE_WORDS[state] : null;
+    if (words && state === "ok" && !(s && s.is_remote)) return { label: "Local", note: "", why: "", attention: "", shape: "open", known: true };
+    if (words) return { label: words.label, note: words.note, why: words.why, attention: words.attention, shape: words.shape, known: true };
+    var said = state.replace(/_/g, " ").trim() || "unknown";
+    return { label: said.charAt(0).toUpperCase() + said.slice(1), note: said, why: "is " + said, attention: " is " + said + ".", shape: "waiting", known: false };
+  };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   };
@@ -645,14 +677,14 @@
       fitted.forEach(paintChart);
     }, 120);
   });
-  NM.ago = function (iso) {
-    if (!iso) return "";
-    var s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return "just now";
-    if (s < 3600) return Math.floor(s / 60) + " min ago";
-    if (s < 86400) return Math.floor(s / 3600) + " h ago";
-    return Math.floor(s / 86400) + " d ago";
+  /* How long ago, from an age in seconds: "12 min ago", "3 h ago"; ``bare`` drops " ago". */
+  NM.agoSecs = function (secs, bare) {
+    var s = Math.max(0, secs), tail = bare ? "" : " ago";
+    if (s < 60) return bare ? "now" : "just now";
+    if (s < 3600) return Math.floor(s / 60) + " min" + tail;
+    return (s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " d") + tail;
   };
+  NM.ago = function (iso) { return iso ? NM.agoSecs((Date.now() - new Date(iso).getTime()) / 1000) : ""; };
   /* The time until a moment, for an expiry: "in 29 days", or "expired". */
   NM.until = function (iso) {
     if (!iso) return "";
@@ -696,19 +728,23 @@
     // actor_kind comes from the key or session that made the change (person, agent or system).
     if (c.actor_kind === "agent" || (!c.actor_kind && c.is_agent)) return c.actor;
     if (c.actor_kind === "system") return "NotesMCP";
+    if (c.actor_kind === "source") return c.actor;
     if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
   };
-  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you. */
+  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you, the
+   * provider's first letters for a change a sync brought in. */
   NM.actorBadge = function (c) {
     var name = NM.actorName(c), agent = c.actor_kind === "agent" || (!c.actor_kind && c.is_agent);
-    return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + (agent ? "AI" : name === "NotesMCP" ? "NM" : "YO") + "</span>";
+    var code = agent ? "AI" : c.actor_kind === "source" ? NM.esc(String(c.actor || "").slice(0, 2).toUpperCase()) : name === "NotesMCP" ? "NM" : "YO";
+    return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + code + "</span>";
   };
   NM.authorChip = function (a) {
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
   };
   NM.srcCode = function (name) {
-    return SOURCES[name] ? SOURCES[name][1] : String(name || "").slice(0, 2).toUpperCase();
+    var p = NM.provider(name);
+    return p && p.short_code ? p.short_code : String(name || "").slice(0, 2).toUpperCase();
   };
   /* Which sources exist: rendered into <body data-sources> by the server, so the first paint already
      knows; refreshNav keeps it current. With only one, a chip says nothing, so it is left out. */
@@ -716,14 +752,15 @@
     var raw = document.body && document.body.getAttribute ? document.body.getAttribute("data-sources") : null;
     return raw == null ? null : raw.split(",").filter(Boolean);
   })();
-  /* Todoist and Notion ids are internal numbers or uuids, not references a person uses. */
-  var HIDE_REF = { todoist: 1, notion: 1 };
   NM.srcTag = function (name, ref) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
     if (!NM.sourceNames || NM.sourceNames.length < 2) return "";
-    if (HIDE_REF[name]) ref = "";
+    // Some providers' ids are internal numbers or uuids, not references a person uses.
+    var p = NM.provider(name);
+    if (p && p.hide_ref) ref = "";
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
-    return '<span class="src-tag" role="img" aria-label="' + NM.esc(name) + '" data-tip="' + NM.esc(name) + '">' + NM.esc(NM.srcName(name)) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    var title = NM.esc(NM.srcName(name));
+    return '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
@@ -750,7 +787,7 @@
   };
 
   /* What a change did to an item, as a verb ("edited", "completed"), for every op the log records. */
-  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from" };
+  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of" };
   NM.verb = function (op) { return NM.VERBS[op] || String(op || "").replace(/_/g, " "); };
 
   /* A recorded change ({field: [before, after]}) as sentences: "Due changed to Fri 27 Nov", "Marked done".
@@ -772,6 +809,9 @@
     title: function (b, a) { return ["Renamed to “" + NM.clip(NM.plainTitle(a), 80) + "”"]; },
     priority: function (b, a) { return [empty(a) ? "Priority removed" : "Priority set to " + String(a).charAt(0).toUpperCase() + String(a).slice(1)]; },
     is_task: function (b, a) { return [a ? "Turned into a task" : "Turned into a note"]; },
+    pinned: function (b, a) { return [a ? "Pinned" : "Unpinned"]; },
+    repeat: function (b, a) { return [empty(a) ? "No longer repeats" : "Set to repeat"]; },
+    plan: function (b, a) { return [empty(a) ? "Plan removed" : "Planned for " + dayWords(a.day) + (a.evening ? " evening" : "")]; },
     assignee: function (b, a) { return [empty(a) ? "Unassigned" : "Assigned to " + a]; },
     tags: function (b, a) {
       var before = listOf(b), after = listOf(a), out = [];
@@ -961,17 +1001,14 @@
                                 load fills ``host()`` with the message and a Retry (or calls ``failed(err, retry)`` for a page with its own
                                 error display), and ``render`` gets the data.
      Both return the refresh function; the object form also exposes ``.load(...args)`` for the page's own calls. */
-  /* Pages already read stay: a refresh reads up to ``want`` tasks. Once the first page says how many exist, the
-     offsets of the others are known, so they are asked for together, not one after another. */
+  /* Pages already read stay: a refresh follows next_cursor until it holds ``want`` rows. Each cursor comes
+     from the page before it, so the pages are read one after another; the caller sizes the first page to
+     what was shown, so a refresh is usually one request. */
   NM.readPages = function (want, d, pageFor) {
-    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
-    var size = d.next_offset, stop = Math.min(want, d.total), offsets = [];
-    for (var o = d.next_offset; o < stop; o += size) offsets.push(o);
-    return Promise.all(offsets.map(function (offset) { return pageFor(offset); })).then(function (pages) {
-      pages.forEach(function (p) { d.tasks = d.tasks.concat(p.tasks); });
-      var last = pages[pages.length - 1];
-      d.next_offset = last.next_offset; d.total = last.total; d.truncated = last.truncated;
-      return d;
+    if (!d.next_cursor || d.items.length >= want) return Promise.resolve(d);
+    return pageFor(d.next_cursor).then(function (p) {
+      d.items = d.items.concat(p.items); d.next_cursor = p.next_cursor; d.total = p.total;
+      return NM.readPages(want, d, pageFor);
     });
   };
 
@@ -1101,14 +1138,13 @@
       el.textContent = NM.countLabel(key, n);
     });
   }
-  var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", never_synced: "not synced yet", not_configured: "needs setup" };
   function renderSources(list) {
     var host = document.getElementById("side-sources");
     if (!host) return;
     host.innerHTML = list
       .map(function (s) {
-        var shape = s.state === "failing" ? "overdue" : s.state === "not_configured" ? "placeholder" : s.state === "stale" || s.state === "never_synced" ? "waiting" : s.is_remote ? "done" : "open";
-        var note = SRC_NOTE[s.state] || (s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min" : s.is_remote ? "" : "live");
+        var words = NM.sourceState(s), shape = words.shape;
+        var note = words.note || (s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs, true) : s.is_remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
           '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
@@ -1152,17 +1188,4 @@
   };
   /* "⌘K" on a Mac, "Ctrl K" everywhere else. */
   NM.keyLabel = function (key, nav) { return NM.isMac(nav) ? "⌘" + key : "Ctrl " + key; };
-  NM.labelShortcuts = function (root) {
-    Array.prototype.forEach.call((root || document).querySelectorAll("[data-mod]"), function (el) {
-      el.textContent = NM.keyLabel(el.getAttribute("data-mod"));
-    });
-  };
-  document.addEventListener("click", function (e) {
-    var open = e.target.closest("[data-open-palette]");
-    if (!open) return;
-    e.preventDefault();
-    var jump = document.getElementById("search-jump");
-    if (jump) jump.click();
-  });
-
 })();

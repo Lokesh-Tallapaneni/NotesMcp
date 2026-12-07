@@ -5,7 +5,7 @@ Every tool's schema and description is loaded into every agent session, so the f
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
 * ``full``   every tool (default, unchanged).
-* ``core``   the 26 tools an agent uses day to day, including every tool the server
+* ``core``   the 21 tools an agent uses day to day, including every tool the server
              instructions name (so the primer never points at an unpublished tool).
 * ``search`` three discovery tools (``search_tools`` / ``describe_tools`` / ``run_tools``) and
              nothing else; the agent looks up the rest on demand.
@@ -22,23 +22,11 @@ from veloce import JSONResponse, Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
 from veloce.contrib.mcp.plan_bridge import build_input_schema
 
-from notesmcp.agents.ulid import new_ulid
-from notesmcp.config import Settings
-from notesmcp.core.errors import (
-    AdapterError,
-    AlreadyReviewedError,
-    BlockedByDependenciesError,
-    ConfigError,
-    ConflictError,
-    CycleError,
-    HeldByRuleError,
-    NotConfiguredError,
-    NotFoundError,
-    ReadOnlyError,
-    ReviewNotAllowedError,
-    ValidationError,
-)
+from notesmcp.config import Settings, reveal
+from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
+from notesmcp.core.ulid import new_ulid
 from notesmcp.security.api_keys import verify
+from notesmcp.security.errors import SecurityError
 from notesmcp.security.scope import Actor, acting_as
 
 if TYPE_CHECKING:
@@ -56,57 +44,64 @@ __all__ = [
 
 CORE_TOOLS: Final[frozenset[str]] = frozenset(
     {
-        "add_item",
+        "create_item",
         "update_item",
         "get_item",
         "find_items",
-        "today",
-        "agent_context",
+        "get_today",
+        "get_agent_context",
         "get_item_relationships",
-        "manage_link",
-        "manage_dependency",
+        "create_link",
+        "create_dependency",
         "list_projects",
         "list_tags",
-        "sources",
-        "agent_register",
-        "agent_whoami",
-        "agent_list_agents",
-        "agent_send",
-        "agent_recv",
-        "agent_ack",
-        "agent_drain_inbox",
-        "agent_list_messages",
+        "list_sources",
+        "register_agent",
+        "get_current_agent",
+        "list_agents",
+        "send_message",
+        "broadcast_message",
+        "receive_messages",
+        "ack_messages",
+        "drain_messages",
+        "list_messages",
     }
 )
 
-# One error shape everywhere: {"code", "message", "details"}. These are the codes and statuses.
-# Domain errors carry their own code and status; the rest come from the web guards and the
-# API-key gate.
+
+def _domain_error_codes() -> dict[str, int]:
+    """Code and status of every domain error class; a shared code shares its status."""
+    # Imported for their error classes, so the walk below sees them.
+    from notesmcp.services import guards, settings, sources, webhooks  # noqa: F401
+
+    codes: dict[str, int] = {}
+    stack: list[type[NotesMCPError]] = list(NotesMCPError.__subclasses__())
+    while stack:
+        cls = stack.pop()
+        stack.extend(cls.__subclasses__())
+        # Security errors are listed below by the codes their gates answer with.
+        if not issubclass(cls, SecurityError):
+            codes[cls.code] = cls.status
+    return codes
+
+
+# One error shape everywhere: {"code", "message", "details"}. These are the codes and statuses:
+# every domain error class, the framework's own refusals, then the web guards and the key gate.
 ERROR_CODES: Final[dict[str, int]] = {
-    **{
-        cls.code: cls.status
-        for cls in (
-            NotFoundError,
-            ValidationError,
-            ConflictError,
-            CycleError,
-            BlockedByDependenciesError,
-            AdapterError,
-            ReadOnlyError,
-            NotConfiguredError,
-            ReviewNotAllowedError,
-            HeldByRuleError,
-            AlreadyReviewedError,
-        )
-    },
-    "not_aggregator": 400,
-    "unknown_source": 404,
+    **_domain_error_codes(),
+    "route_not_found": 404,
+    "method_not_allowed": 405,
+    "bad_request": 400,
+    "too_large": 413,
     "rate_limited": 429,
-    "insufficient_scope": 403,
     "csrf_blocked": 403,
     "no_api_keys": 401,
     "missing_api_key": 401,
     "invalid_api_key": 401,
+    "browser_request_refused": 403,
+    "session_required": 401,
+    "csrf_failed": 403,
+    "forbidden": 403,
 }
 
 
@@ -135,8 +130,9 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
     return table
 
 
-def install_argument_check(app: Veloce) -> None:
-    """Refuse unknown arguments: every MCP tool argument, and every key of a REST JSON body."""
+def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> None:
+    """Refuse unknown arguments: MCP tool arguments, REST JSON body keys, and the query
+    parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser)."""
     table: dict[tuple[str, str], _RouteArguments] = {}
 
     @app.before_request
@@ -151,6 +147,9 @@ def install_argument_check(app: Veloce) -> None:
         elif route.has_body and "json" in (request.headers.get("content-type") or ""):
             body = await request.json()
             supplied = body if isinstance(body, dict) else {}
+        elif request.path.startswith(api_prefixes):
+            # A misspelt filter would otherwise be ignored and return everything.
+            supplied = dict.fromkeys(request.args.keys())
         else:
             return
         missing = [name for name in route.required if name not in supplied]
@@ -176,7 +175,7 @@ async def stdio_identity(
     whose prefix, ``stdio-<id>``, is unique to this process so two sessions can tell each other
     apart.
     """
-    token = settings.api_key
+    token = reveal(settings.api_key) or None
     if not token:
         actor = Actor(
             prefix=f"stdio-{new_ulid()[-8:].lower()}",

@@ -50,7 +50,7 @@ def _patch(client: TestClient, item: str, **body: object):
 
 
 def _view(client: TestClient, item: str) -> dict:
-    body = client.get(f"/api/v1/items/{item}/view", headers=H).json()
+    body = client.get(f"/api/ui/items/{item}/view", headers=H).json()
     return {**body, **body["item"]}
 
 
@@ -72,7 +72,7 @@ def test_pinned_is_a_field_and_rides_on_every_item_read(client: TestClient) -> N
     assert client.get(f"/api/v1/items/{pinned}", headers=H).json()["item"]["pinned"] is True
     got = client.get(f"/api/v1/queries/find-items?ids={pinned}&ids={plain}", headers=H)
     assert [i["pinned"] for i in got.json()["items"]] == [True, False]
-    hits = client.get("/api/v1/queries/find-items", params={"text": "Pinned"}, headers=H).json()
+    hits = client.get("/api/v1/queries/find-items", params={"q": "Pinned"}, headers=H).json()
     assert [i["pinned"] for i in hits["items"]] == [True]
     assert _patch(client, pinned, pinned=False).json()["pinned"] is False
 
@@ -90,7 +90,7 @@ def test_priority_is_set_changed_and_cleared_by_the_field(client: TestClient) ->
     item = _task(client)
     assert _patch(client, item, priority="high").status_code == 200
     assert _view(client, item)["priority"] == "high"
-    _patch(client, item, priority="none")
+    _patch(client, item, priority=None)
     assert _view(client, item)["priority"] is None
 
 
@@ -100,7 +100,7 @@ def test_plan_and_repeat_are_set_and_cleared_by_their_fields(client: TestClient)
     assert _view(client, item)["plan"]["evening"] is True
     assert _patch(client, item, repeat="weekly").status_code == 200
     assert _view(client, item)["repeat"]["rule"]
-    _patch(client, item, plan="none", repeat="none")
+    _patch(client, item, plan=None, repeat=None)
     view = _view(client, item)
     assert view["plan"] is None and view["repeat"] is None
 

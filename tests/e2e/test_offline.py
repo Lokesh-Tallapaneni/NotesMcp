@@ -15,7 +15,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
-from tests.e2e._item_routes import ITEM_EDITS, only_patch  # noqa: E402
+from tests.e2e._item_routes import ITEM_EDITS, only_edits  # noqa: E402
 from tests.e2e.test_ui_smoke import (  # noqa: E402
     Seeded,
     _in_browser_thread,
@@ -73,7 +73,7 @@ def _failures(seeded: Seeded, item_id: str) -> dict[str, Any]:
         state = {"calls": 0}
 
         def handler(route: Any) -> None:
-            if route.request.method == "PATCH":
+            if route.request.method in ("PATCH", "POST"):
                 state["calls"] += 1
                 if state["calls"] == 1:
                     route.abort()  # S06: connection dropped
@@ -99,7 +99,7 @@ def _failures(seeded: Seeded, item_id: str) -> dict[str, Any]:
         expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
         out["calls"] = state["calls"]
         out["done"] = page.evaluate(
-            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.done",
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item.done",
             item_id,
         )
         browser.close()
@@ -124,7 +124,7 @@ def _item_page(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.locator("[data-do=done]").wait_for()
         page.route(
             ITEM_EDITS,
-            only_patch(lambda r: r.fulfill(status=500, content_type="application/json", body="{}")),
+            only_edits(lambda r: r.fulfill(status=500, content_type="application/json", body="{}")),
         )
         page.locator("[data-do=done]").click()
         expect(page.locator(".toast.show", has_text="The server had a problem")).to_be_visible()
@@ -175,7 +175,7 @@ def _timeout_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         expect(row).to_be_visible()
         page.evaluate("NM.API_TIMING = { slow: 300, abort: 1500 }")
         stuck: list[Any] = []
-        page.route(ITEM_EDITS, only_patch(lambda route: stuck.append(route)))  # never answered
+        page.route(ITEM_EDITS, only_edits(lambda route: stuck.append(route)))  # never answered
         row.get_by_role("button", name="Complete").click()
         expect(page.locator("#nm-slow")).to_have_text("Still working…")  # A6: slow note
         toast = page.locator(".toast.show", has_text="taking too long")
@@ -185,7 +185,7 @@ def _timeout_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         toast.get_by_role("button", name="Retry").click()
         expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
         out["done"] = page.evaluate(
-            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.done",
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item.done",
             item_id,
         )
         browser.close()

@@ -16,19 +16,13 @@ ERROR_KEYS = {"path", "rule", "expected", "received", "options"}
 
 
 def _project(client: TestClient, name: str = "Jobs") -> str:  # noqa: F811
-    return str(
-        client.post(
-            "/api/v1/projects/manage", json={"action": "create", "name": name}, headers=H
-        ).json()["id"]
-    )
+    return str(client.post("/api/v1/projects", json={"name": name}, headers=H).json()["id"])
 
 
 def _define(client: TestClient, project: str, name: str, mode: str = "enforce") -> dict[str, Any]:  # noqa: F811
     body = {"project_id": project, "definition": job_types(mode)[name].to_json()}  # type: ignore[arg-type]
-    response = client.post(
-        "/api/v1/record-types/manage", json={"action": "define", **body}, headers=H
-    )
-    assert response.status_code == 200, response.text
+    response = client.post("/api/v1/record-types", json={**body}, headers=H)
+    assert response.status_code == 201, response.text
     return dict(response.json())
 
 
@@ -56,9 +50,9 @@ def test_define_type_then_write_then_find_round_trips(client: TestClient) -> Non
     job = _write(
         client, project, "Job", {"title": "Backend Engineer", "company": company["record"]["id"]}
     )
-    assert job.status_code == 200 and job.json()["record"]["status"] == "applied"
+    assert job.status_code == 201 and job.json()["record"]["status"] == "applied"
     found = _find(client, project, "Job", include=["company"]).json()
-    row = found["rows"][0]
+    row = found["items"][0]
     assert (found["total"], row["title"], row["company"]) == (1, "Backend Engineer", "Google")
     assert row["related"]["company"][0]["name"] == "Google"
 
@@ -75,10 +69,10 @@ def test_invalid_write_returns_422_with_details_errors_in_the_five_key_shape(
     assert errors[0]["options"] == ["applied", "interview", "offer", "rejected"]
 
 
-def test_report_mode_write_returns_200_with_violations(client: TestClient) -> None:  # noqa: F811
+def test_report_mode_write_returns_201_with_violations(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client, mode="report")
     response = _write(client, project, "Company", {"name": "x" * 201})
-    assert response.status_code == 200
+    assert response.status_code == 201
     assert [v["rule"] for v in response.json()["violations"]] == ["max_length"]
 
 
@@ -95,34 +89,17 @@ def test_write_requires_write_scope_and_find_does_not(client: TestClient) -> Non
     )
     assert found.status_code == 200
     define = {"project_id": project, "definition": job_types()["Company"].to_json()}
-    assert (
-        client.post(
-            "/api/v1/record-types/manage", json={"action": "define", **define}, headers=reader
-        ).status_code
-        == 403
-    )
+    assert client.post("/api/v1/record-types", json={**define}, headers=reader).status_code == 403
 
 
 def test_delete_blocked_names_dependents_with_409(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client)
     company = _write(client, project, "Company", {"name": "Google"}).json()["record"]["id"]
     job = _write(client, project, "Job", {"title": "t", "company": company}).json()["record"]["id"]
-    blocked = client.post(
-        "/api/v1/records/manage", json={"action": "delete", "record_id": company}, headers=H
-    )
+    blocked = client.delete(f"/api/v1/records/{company}", headers=H)
     assert blocked.status_code == 409 and job in blocked.json()["message"]
-    assert (
-        client.post(
-            "/api/v1/records/manage", json={"action": "delete", "record_id": job}, headers=H
-        ).status_code
-        == 200
-    )
-    assert (
-        client.post(
-            "/api/v1/records/manage", json={"action": "delete", "record_id": company}, headers=H
-        ).status_code
-        == 200
-    )
+    assert client.delete(f"/api/v1/records/{job}", headers=H).status_code == 204
+    assert client.delete(f"/api/v1/records/{company}", headers=H).status_code == 204
 
 
 def test_find_unknown_filter_field_returns_422_naming_it(client: TestClient) -> None:  # noqa: F811
@@ -150,10 +127,7 @@ def test_a_wrong_json_type_is_a_4xx_never_a_500(client: TestClient) -> None:  # 
     assert _write(client, project, "Company", ["not", "a", "dict"]).status_code in {400, 422}
     bad_definition = {"project_id": project, "definition": {"name": "X"}}
     assert (
-        client.post(
-            "/api/v1/record-types/manage", json={"action": "define", **bad_definition}, headers=H
-        ).status_code
-        == 422
+        client.post("/api/v1/record-types", json={**bad_definition}, headers=H).status_code == 422
     )
 
 
@@ -161,7 +135,7 @@ def test_record_types_lists_two_levels(client: TestClient) -> None:  # noqa: F81
     project = _jobs(client)
     one = client.get(f"/api/v1/record-types?project_id={project}", headers=H).json()
     assert [t["name"] for t in one["types"]] == ["Company", "Contact", "Job"]
-    two = client.get(f"/api/v1/record-types?project_id={project}&type_name=Job", headers=H).json()
+    two = client.get(f"/api/v1/projects/{project}/record-types/Job", headers=H).json()
     assert two["name"] == "Job" and two["key_fields"] == ["company", "title"]
 
 
@@ -175,14 +149,12 @@ def test_edit_type_needs_confirmation_for_a_breaking_change_and_archive_hides_it
     edited = job_types()["Company"].to_json()
     edited["fields"].append({"name": "tier", "kind": "text", "required": True})
     edited["mode"] = "report"
-    path = "/api/v1/record-types/manage"
-    edit = {"action": "edit", "type_id": row["id"], "definition": edited}
-    refused = client.post(path, json=edit, headers=H)
+    path = f"/api/v1/record-types/{row['id']}"
+    refused = client.put(path, json={"definition": edited}, headers=H)
     assert refused.status_code == 409 and "1 record" in refused.json()["message"]
-    applied = client.post(path, json={**edit, "confirm_breaking": True}, headers=H)
+    applied = client.put(path, json={"definition": edited, "confirm_breaking": True}, headers=H)
     assert applied.status_code == 200 and applied.json()["version"] == 2
-    archive = {"action": "archive", "type_id": row["id"]}
-    assert client.post(path, json=archive, headers=H).status_code == 200
+    assert client.post(f"{path}/archive", headers=H).status_code == 200
     assert type_id["types"]
 
 
@@ -191,16 +163,12 @@ def test_archive_record_and_link_it_to_a_note(client: TestClient) -> None:  # no
     company = _write(client, project, "Company", {"name": "Google"}).json()["record"]["id"]
     note = client.post("/api/v1/items", json={"title": "Interview notes"}, headers=H).json()["id"]
     link = f"/api/v1/records/{company}/links"
-    assert client.post(link, json={"item_id": note}, headers=H).json() == {"ok": True}
-    assert (
-        client.post(link, json={"item_id": note, "action": "remove"}, headers=H).status_code == 200
-    )
-    assert client.post(link, json={"item_id": note, "action": "swap"}, headers=H).status_code == 422
-    archived = client.post(
-        "/api/v1/records/manage",
-        json={"action": "archive", "record_id": f"{company}"},
-        headers=H,
-    )
+    made = client.post(link, json={"item_id": note}, headers=H)
+    assert made.status_code == 201
+    assert made.json() == {"record_id": company, "item_id": note, "link_type": "related_to"}
+    assert client.delete(f"{link}/{note}/related_to", headers=H).status_code == 204
+    assert client.delete(f"{link}/{note}/swap", headers=H).status_code == 422
+    archived = client.post(f"/api/v1/records/{company}/archive", headers=H)
     assert archived.status_code == 200
     assert _find(client, project, "Company").json()["total"] == 0
     assert _find(client, project, "Company", include_archived=True).json()["total"] == 1

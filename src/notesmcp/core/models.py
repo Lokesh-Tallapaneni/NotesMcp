@@ -1,7 +1,7 @@
 """Frozen domain value objects and query parameter container."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
@@ -15,7 +15,7 @@ MAX_TITLE_LEN: Final[int] = limits.MAX_TITLE_CHARS
 # Tag names and how many one write may add: a tag is a short label, and each one is a row and a
 # search-index rewrite.
 MAX_TAG_LEN: Final[int] = limits.MAX_TAG_CHARS
-MAX_TAGS_PER_CALL: Final[int] = 50
+MAX_TAGS_PER_CALL: Final[int] = limits.MAX_TAGS_PER_CALL
 # Item body length ceiling — bounds a single POST /api/v1/items or set_body call
 # so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
 # is generous (fits a longer note, pasted stack trace, or a small screenshot
@@ -76,8 +76,8 @@ class Item:
     created_at: datetime
     updated_at: datetime
     archived: bool
-    # Provenance: configured source name; defaults to "local" for single-backend flows.
-    source: str = "local"
+    # Provenance: the source the item came from; required, so a new adapter cannot leave it out.
+    source: str
     parent_id: ItemId | None = None
     # Stand-in for a referenced upstream item that has not synced yet.
     is_placeholder: bool = False
@@ -225,36 +225,11 @@ class LinkType(StrEnum):
 DEFAULT_LINK_TYPE: Final[LinkType] = LinkType.RELATED_TO
 
 
-class SourceName(StrEnum):
-    """Canonical name for a source registered in the aggregator.
-
-    Every source listed in sources/_registry.py registers under one of
-    these names. `local` is the SQLite/Postgres backed aggregator adapter;
-    the rest are external providers. Values match what appears on the wire
-    (settings, API responses, MCP tool arguments), so StrEnum-vs-string
-    comparisons remain sound.
-    """
-
-    LOCAL = "local"
-    GITHUB = "github"
-    NOTION = "notion"
-    AZURE = "azure"
-    TODOIST = "todoist"
-    DROPBOX = "dropbox"
-    S3 = "s3"
-    GDRIVE = "gdrive"
-
-
-# Every registered source name in a stable, deterministic order (matches the
-# order operators see on the dashboard when no NOTESMCP_SOURCES override is
-# set). Consumers that want membership checks use `SourceName` directly.
-ALL_SOURCE_NAMES: Final[tuple[str, ...]] = tuple(member.value for member in SourceName)
-
 # Pseudo-source name for the local (SQLite/Postgres) backend. Used wherever
 # code distinguishes the local store from remote providers (read-only guards,
-# source registry). Lives in `core/` — not `aggregator/provider.py` — so
+# source registry). Lives in `core/` — not `providers/contract.py` — so
 # `core` can compare against it without importing outward (F2a).
-LOCAL_SOURCE: Final[str] = SourceName.LOCAL.value
+LOCAL_SOURCE: Final[str] = "local"
 
 
 def is_local(name: str) -> bool:
@@ -272,26 +247,7 @@ class ItemLink:
     created_at: datetime
 
 
-_FILTER_FIELDS = (
-    "is_task",
-    "done",
-    "no_project",
-    "assigned_to_me",
-    "ready_only",
-    "updated_before",
-    "project_name",
-    "tags",
-    "blocked",
-    "assignee",
-    "mine_name",
-    "item_type",
-    "state",
-    "overdue_before",
-    "due_from",
-    "due_until",
-    "no_due",
-    "snoozed_after",
-)
+_PAGING_FIELDS = frozenset({"after", "limit", "offset", "order_by", "order"})
 
 
 @dataclass(slots=True, frozen=True)
@@ -348,14 +304,18 @@ class ItemQuery:
         if other is None:
             return self
         merged: dict[str, Any] = {}
-        for name in _FILTER_FIELDS:
-            mine, theirs = getattr(self, name), getattr(other, name)
-            if name == "tags":
-                merged[name] = tuple(dict.fromkeys((*mine, *theirs)))
-            elif isinstance(mine, bool):
-                merged[name] = mine or theirs
+        for spec in fields(self):
+            if spec.name in _PAGING_FIELDS:
+                continue
+            mine, theirs = getattr(self, spec.name), getattr(other, spec.name)
+            if spec.name == "tags":
+                merged[spec.name] = tuple(dict.fromkeys((*mine, *theirs)))
+            elif spec.name == "tag_ids":
+                merged[spec.name] = mine | theirs
+            elif spec.default is False:
+                merged[spec.name] = mine or theirs  # a plain flag: either side turns it on
             else:
-                merged[name] = theirs if theirs is not None else mine
+                merged[spec.name] = theirs if theirs is not None else mine
         return replace(self, **merged)
 
     def row_filters(self) -> dict[str, Any]:

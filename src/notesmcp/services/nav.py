@@ -3,14 +3,27 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
+from notesmcp.services.catalog import source_display
 
 
-async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
+class NavCounts(TypedDict):
+    inbox: int
+    review: int
+    unsorted: int
+    tasks: int
+    notes: int
+    today: int
+    sources: list[dict[str, Any]]
+    sources_attention: int
+    timezone: str
+    timezone_source: str
+
+
+async def nav_counts(agg: AggregatorService) -> NavCounts:
     """Sidebar badges: open tasks, notes, items due today, live agents and source states.
 
     ``timezone`` names the zone whose calendar day "today" means.
@@ -30,6 +43,7 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
             "state": c.state,
             "last_sync_age_secs": c.last_sync_age_secs,
             "is_remote": c.is_remote,
+            **source_display(c.name),
         }
         for c in await agg.list_sources(with_counts=False)
     ]
@@ -59,20 +73,17 @@ async def _inbox_count(
 
     The web app now shows ``review`` and ``unsorted`` instead; the Android Inbox still reads this.
     """
-    act_now = await agg.cache.find_item_rows(
-        is_task=True, done=False, due_before=tomorrow, limit=NO_LIMIT, projection="summary"
+    count = agg.cache.count_item_rows
+    due: dict[str, Any] = {"is_task": True, "done": False, "due_before": tomorrow}
+    waking = (start, tomorrow)
+    act_now = await count(**due)
+    # Waking today and not already counted as due: the due filter plus the waking window.
+    back = await count(snoozed_between=waking, include_snoozed=True) - await count(
+        **due, snoozed_between=waking
     )
-    listed = {str(r["id"]) for r in act_now}
-    woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow),
-        include_snoozed=True,
-        limit=NO_LIMIT,
-        projection="summary",
-    )
-    back = sum(1 for r in woken if str(r["id"]) not in listed)
     return (
         await agg.cache.count_unreviewed_changes()
         + sources_attention
-        + len(act_now)
+        + act_now
         + min(back, BACK_FROM_SNOOZE_SHOWN)
     )

@@ -1,13 +1,14 @@
 {
-  "detail": [
-    {
-      "loc": [
-        "path",
-        "change_id"
-      ],
-      "msg": "Invalid value for change_id: expected int",
-      "type": "type_error"
-    }
-  ],
-  "status_code": 422
+  "code": "validation",
+  "message": "change_id: Invalid value for change_id: expected int",
+  "details": {
+    "field": "change_id",
+    "reason": "Invalid value for change_id: expected int",
+    "errors": [
+      {
+        "field": "change_id",
+        "reason": "Invalid value for change_id: expected int"
+      }
+    ]
+  }
 }

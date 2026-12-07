@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -345,3 +346,35 @@ def test_breaking_changes_flags_a_changed_key_and_ignores_additive_edits() -> No
         key_fields=("a",),
     )
     assert record_types.breaking_changes(base, wider) == []
+
+
+async def test_two_concurrent_edits_each_compare_against_the_version_before_them(
+    agg: AggregatorService,
+) -> None:
+    project = await _project(agg)
+    row = (await _define_jobs(agg, project))["Company"]
+    base = job_types()["Company"]
+    with_x = replace(base, fields=(*base.fields, FieldDef("x", FieldKind.TEXT)))
+    with_y = replace(base, fields=(*base.fields, FieldDef("y", FieldKind.TEXT)))
+    await asyncio.gather(
+        record_types.edit_type(agg, row["id"], with_x, author=AUTHOR),
+        record_types.edit_type(agg, row["id"], with_y, author=AUTHOR),
+    )
+    versions = {v["version"]: v["summary"] for v in await agg.cache.list_type_versions(row["id"])}
+    first_added = "x" if "Added field x" in versions[2] else "y"
+    assert f"Removed field {first_added}" in versions[3]
+
+
+async def test_two_concurrent_defines_never_pass_the_type_limit(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = await _project(agg)
+    monkeypatch.setattr(limits, "MAX_RECORD_TYPES_PER_PROJECT", 1)
+    plain = RecordTypeDef(name="A", purpose="p", fields=(FieldDef("t", FieldKind.TEXT),))
+    results = await asyncio.gather(
+        _define(agg, project, plain),
+        _define(agg, project, replace(plain, name="B")),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, ConflictError) for r in results) == 1
+    assert len(await agg.cache.list_record_types(project)) == 1

@@ -12,7 +12,7 @@ from tests.mcp_server._helpers import (
 
 
 @pytest.mark.asyncio
-async def test_manage_link_tool_validates_link_type() -> None:
+async def test_create_link_validates_link_type() -> None:
     svc = await make_service()
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="A")
@@ -20,8 +20,7 @@ async def test_manage_link_tool_validates_link_type() -> None:
     with pytest.raises(McpToolError) as excinfo:
         await mcp_call(
             server,
-            "manage_link",
-            action="add",
+            "create_link",
             from_item_id=a["id"],
             to_item_id=b["id"],
             link_type="bogus_kind",
@@ -30,20 +29,18 @@ async def test_manage_link_tool_validates_link_type() -> None:
 
 
 @pytest.mark.asyncio
-async def test_manage_link_tool_returns_ok_dict() -> None:
+async def test_create_link_returns_the_link() -> None:
     svc = await make_service()
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="A")
     b = await add_item_via_service(svc, title="B")
     res = await mcp_call(
         server,
-        "manage_link",
-        action="add",
+        "create_link",
         from_item_id=a["id"],
         to_item_id=b["id"],
         link_type="related_to",
     )
-    assert res["ok"] is True
     assert res["from_item_id"] == a["id"]
     assert res["to_item_id"] == b["id"]
     assert res["link_type"] == "related_to"
@@ -57,14 +54,16 @@ async def test_list_links_tool_response_shape() -> None:
     b = await add_item_via_service(svc, title="B")
     await mcp_call(
         server,
-        "manage_link",
-        action="add",
+        "create_link",
         from_item_id=a["id"],
         to_item_id=b["id"],
         link_type="references",
     )
     res = await mcp_call(server, "list_links", item_id=a["id"])
-    assert "outgoing" in res and "incoming" in res
-    assert len(res["outgoing"]) == 1
-    assert res["outgoing"][0]["item_id"] == b["id"]
-    assert res["outgoing"][0]["link_type"] == "references"
+    (link,) = res["items"]
+    assert (link["direction"], link["item_id"], link["link_type"]) == (
+        "outgoing",
+        b["id"],
+        "references",
+    )
+    assert res["next_cursor"] is None

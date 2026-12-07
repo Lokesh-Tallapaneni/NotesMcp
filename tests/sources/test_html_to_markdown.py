@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+
+from notesmcp.services.markdown import render_markdown
 from notesmcp.sources._html import html_to_markdown
 
 
@@ -46,9 +49,9 @@ def test_image_resolver_rewrites_url() -> None:
 def test_link_resolver_rewrites_href() -> None:
     out = html_to_markdown(
         '<a href="bad://x">click</a>',
-        link_resolver=lambda h: "safe://x",
+        link_resolver=lambda h: "https://x",
     )
-    assert "(safe://x)" in out
+    assert "(https://x)" in out
 
 
 def test_unordered_list() -> None:
@@ -110,7 +113,68 @@ def test_code_inline_and_block() -> None:
     assert "uv build" in block
 
 
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            "<object><param name=a value=b></object><p>Rest of the description</p>",
+            "Rest of the description",
+        ),
+        ("<svg><path d=1></svg><p>After</p>", "After"),
+        ("<head><meta charset=utf-8><title>T</title></head><p>Body</p>", "Body"),
+        ("<iframe><img src=x></iframe><p>Kept</p>", "Kept"),
+        ("<svg><svg><path></svg><text>hidden</text></svg><p>Shown</p>", "Shown"),
+    ],
+)
+def test_void_tag_inside_dropped_tag_keeps_the_rest(html: str, expected: str) -> None:
+    assert html_to_markdown(html) == expected
+
+
+def test_image_alt_and_url_are_escaped() -> None:
+    out = html_to_markdown('<img src="x y)" alt="q]">')
+    assert out == "![q\\]](x%20y%29)"
+    assert render_markdown(out).count("<img") == 1
+
+
+def test_link_text_and_href_are_escaped() -> None:
+    out = html_to_markdown('<a href="https://e.com/a b)c">see [1]</a>')
+    assert out == "[see \\[1\\]](https://e.com/a%20b%29c)"
+    html = render_markdown(out)
+    assert 'href="https://e.com/a%20b%29c"' in html
+    assert "see [1]</a>" in html
+
+
+def test_linked_image_keeps_image_markdown() -> None:
+    out = html_to_markdown('<a href="https://e.com"><img src="p.png" alt="pic"></a>')
+    assert out == "[![pic](p.png)](https://e.com)"
+
+
+def test_javascript_href_is_not_rendered_as_a_link() -> None:
+    out = html_to_markdown('<a href="javascript:alert(1)">x</a><img src="javascript:alert(1)">')
+    html = render_markdown(out)
+    assert 'href="javascript' not in html.lower()
+    assert 'src="javascript' not in html.lower()
+
+
 def test_blockquote() -> None:
     out = html_to_markdown("<blockquote>Quote me.</blockquote>")
     assert out.startswith("> ")
     assert "Quote me." in out
+
+
+@pytest.mark.parametrize(
+    ("html", "markdown"),
+    [
+        ('<a href="javascript:alert(1)">x</a>', "x"),
+        ('<a href="JavaScript :1">y</a>', "y"),
+        ('<img src="data:image/png;base64,AA" alt="p">', ""),
+        ('<a href="/item/1">rel</a>', "[rel](/item/1)"),
+        ('<a href="mailto:a@b.c">m</a>', "[m](mailto:a@b.c)"),
+        ("<svg><br></svg>visible", "visible"),
+        ('<a href="http://a/b) [z](javascript:1">t</a>', "[t](http://a/b%29%20[z]%28javascript:1)"),
+    ],
+)
+def test_only_safe_links_survive_and_void_tags_do_not_swallow_text(
+    html: str, markdown: str
+) -> None:
+    assert html_to_markdown(html) == markdown

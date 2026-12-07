@@ -11,6 +11,7 @@ from veloce import TestClient
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import Actor, ScopeError, acting_as
@@ -59,7 +60,7 @@ async def test_p4_keys_carry_scope_expiry_and_last_used(svc: AggregatorService) 
 
 
 async def test_p4_unknown_scope_is_rejected(svc: AggregatorService) -> None:
-    with pytest.raises(ValueError, match="scope"):
+    with pytest.raises(ValidationError, match="scope"):
         await ak.mint(svc.cache, label="x", scope="root")
 
 
@@ -123,10 +124,20 @@ def test_p4_read_key_over_http_gets_403_on_writes_and_200_on_reads(client: TestC
     assert denied.json()["code"] == "insufficient_scope"
 
 
+@pytest.mark.parametrize("scope", ["read", "write"])
+def test_only_an_admin_key_can_list_the_connected_keys(client: TestClient, scope: str) -> None:
+    token = _mint(client, f"{scope}er", scope=scope)
+    denied = client.get("/api/v1/agents/connected-keys", headers=_bearer(token))
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "insufficient_scope"
+    admin = _mint(client, "owner", scope="admin")
+    assert client.get("/api/v1/agents/connected-keys", headers=_bearer(admin)).status_code == 200
+
+
 def test_p4_write_key_can_write_but_not_trigger_admin_sync(client: TestClient) -> None:
     token = _mint(client, "writer", scope="write")
     assert (
-        client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token)).status_code == 200
+        client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token)).status_code == 201
     )
     r = client.post("/api/v1/sources/sync", json={"source": "local"}, headers=_bearer(token))
     assert r.status_code == 403
@@ -162,7 +173,7 @@ def test_p5_every_change_records_which_key_made_it(client: TestClient) -> None:
     detail = client.get(f"/api/v1/items/{iid}", headers=_bearer(laptop)).json()
     assert detail["last_changed"]["actor"] == "codex-desktop"
     assert detail["last_changed"]["op"] == "update_item"
-    view = client.get(f"/api/v1/items/{iid}/view").json()
+    view = client.get(f"/api/ui/items/{iid}/view").json()
     assert view["last_changed"]["actor"] == "codex-desktop"
 
 
@@ -187,7 +198,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
 def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
     client.post("/api/v1/items", json={"title": "from the laptop"}, headers=_bearer(token))
-    events = client.get("/api/v1/queries/recent-activity").json()["events"]
+    events = client.get("/api/v1/queries/recent-activity").json()["items"]
     mine = [e for e in events if e["item_title"] == "from the laptop"]
     assert mine and mine[0]["actor"] == "claude-laptop"
 
@@ -238,12 +249,12 @@ def test_scopes_and_attribution_hold_over_mcp_http(client: TestClient) -> None:
     reader = _mint(client, "mcp-reader", scope="read")
     writer = _mint(client, "mcp-writer", scope="write")
 
-    denied = _mcp_call(client, reader, "add_item", {"title": "from a read key"})
+    denied = _mcp_call(client, reader, "create_item", {"title": "from a read key"})
     flat = str(denied)
     assert "insufficient_scope" in flat or "scope" in flat.lower(), flat
     assert asyncio.run(client.app.state.service.find_items()) == []
 
-    made = _mcp_call(client, writer, "add_item", {"title": "from a write key"})
+    made = _mcp_call(client, writer, "create_item", {"title": "from a write key"})
     assert "error" not in made or not made["error"], made
     (item,) = asyncio.run(client.app.state.service.find_items())
     changes = asyncio.run(client.app.state.service.cache.list_item_changes(str(item.id)))
@@ -255,7 +266,7 @@ def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: T
     _mint(client, "idle-phone", scope="read")
     client.post("/api/v1/items", json={"title": "shared note"}, headers=_bearer(writer))
     assert client.get("/agents").status_code == 200
-    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["keys"]}
+    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["items"]}
     assert keys["claude-laptop"]["scope"] == "write"
     assert keys["claude-laptop"]["last_change"]["op"] == "add_item"
     assert keys["idle-phone"]["scope"] == "read" and keys["idle-phone"]["last_used_at"] is None

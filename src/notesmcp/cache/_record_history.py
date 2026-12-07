@@ -7,21 +7,21 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
+from notesmcp.cache._protocols import writes
 from notesmcp.core.ulid import new_ulid
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-class RecordHistoryMixin:
+class RecordHistoryMixin(CacheHost):
     """SQL for ``record_type_versions``, ``record_violations`` and ``record_failures``."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def list_type_versions(self, type_id: str) -> list[dict[str, Any]]:
         """Every saved version of a type, newest first."""
@@ -32,6 +32,7 @@ class RecordHistoryMixin:
         async with self._require_conn().execute(sql, (type_id,)) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def set_record_violations(
         self, record_id: str, type_id: str, version: int, errors: Sequence[Mapping[str, Any]] | None
     ) -> None:
@@ -48,6 +49,7 @@ class RecordHistoryMixin:
             (record_id, type_id, version, json.dumps(list(errors)), _now()),
         )
 
+    @writes
     async def replace_type_violations(
         self, type_id: str, version: int, by_record: Mapping[str, Sequence[Mapping[str, Any]]]
     ) -> None:
@@ -64,6 +66,7 @@ class RecordHistoryMixin:
             ],
         )
 
+    @writes
     async def stamp_validated_version(self, type_id: str, version: int) -> None:
         """Mark a type's records as checked against ``version`` (their edit time is left alone)."""
         await self._require_conn().execute(
@@ -128,6 +131,7 @@ class RecordHistoryMixin:
         async with self._require_conn().execute(sql, (project_id,)) as cur:
             return {str(row["type_id"]): int(row["n"]) async for row in cur}
 
+    @writes
     async def upsert_failure(
         self,
         *,
@@ -162,6 +166,7 @@ class RecordHistoryMixin:
             ),
         )
 
+    @writes
     async def prune_failures(self, project_id: str, older_than: str, keep: int) -> None:
         """Drop entries not seen since ``older_than``, then all but the newest ``keep``."""
         conn = self._require_conn()
@@ -176,8 +181,20 @@ class RecordHistoryMixin:
             (project_id, project_id, keep),
         )
 
+    @writes
+    async def prune_record_failures(self, *, older_than: str, keep: int) -> None:
+        """``prune_failures`` for every project: by age, then all but the newest ``keep``."""
+        conn = self._require_conn()
+        await conn.execute("DELETE FROM record_failures WHERE last_at < ?", (older_than,))
+        await conn.execute(
+            "DELETE FROM record_failures WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() "
+            "OVER (PARTITION BY project_id ORDER BY last_at DESC, id DESC) AS pos "
+            "FROM record_failures) WHERE pos > ?)",
+            (keep,),
+        )
+
     async def list_failures(
-        self, project_id: str, type_name: str | None, *, limit: int
+        self, project_id: str, type_name: str | None, *, limit: int, offset: int = 0
     ) -> tuple[list[dict[str, Any]], int]:
         """Logged rejected writes, newest first, and the total."""
         where, params = "project_id = ?", [project_id]
@@ -189,8 +206,11 @@ class RecordHistoryMixin:
             f"SELECT COUNT(*) AS n FROM record_failures WHERE {where}", params
         ) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
-        sql = f"SELECT * FROM record_failures WHERE {where} ORDER BY last_at DESC, id DESC LIMIT ?"
-        async with conn.execute(sql, [*params, limit]) as cur:
+        sql = (
+            f"SELECT * FROM record_failures WHERE {where} "
+            "ORDER BY last_at DESC, id DESC LIMIT ? OFFSET ?"
+        )
+        async with conn.execute(sql, [*params, limit, offset]) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)
@@ -199,8 +219,23 @@ class RecordHistoryMixin:
                 rows.append(data)
         return rows, total
 
+    @writes
     async def delete_failure(self, failure_id: str) -> bool:
         cursor = await self._require_conn().execute(
             "DELETE FROM record_failures WHERE id = ?", (failure_id,)
         )
         return cursor.rowcount > 0
+
+    async def list_all_type_versions(self) -> list[dict[str, Any]]:
+        """Every saved version of every type with its schema, oldest first (for the export)."""
+        sql = (
+            "SELECT type_id, version, schema_json, summary, author, created_at "
+            "FROM record_type_versions ORDER BY type_id, version"
+        )
+        async with self._require_conn().execute(sql) as cur:
+            rows = []
+            async for row in cur:
+                data = dict(row)
+                data["schema"] = json.loads(data.pop("schema_json"))
+                rows.append(data)
+        return rows

@@ -51,7 +51,7 @@ class NotesApiQueriesTest {
 
     @Test
     fun `the archive asks for archived items too, newest first, and follows the cursor`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
         assertTrue(api.archived("c2") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
         assertEquals("true", url.queryParameter("include_archived"))
@@ -62,53 +62,54 @@ class NotesApiQueriesTest {
 
     @Test
     fun `search is a GET that carries the text in the address`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
         assertTrue(api.search("check B") is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("/api/v1/queries/find-items", request.requestUrl!!.encodedPath)
-        assertEquals("check B", request.requestUrl!!.queryParameter("text"))
+        assertEquals("check B", request.requestUrl!!.queryParameter("q"))
         assertEquals("true", request.requestUrl!!.queryParameter("compact"))
     }
 
     @Test
-    fun `projects are a GET that pages by limit and offset`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"projects":[],"total":0,"truncated":false}"""))
+    fun `projects are a GET that pages by limit and cursor`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"total":0,"next_cursor":null}"""))
         assertTrue(api.projects() is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("/api/v1/projects", request.requestUrl!!.encodedPath)
-        assertEquals("0", request.requestUrl!!.queryParameter("offset"))
+        assertEquals("500", request.requestUrl!!.queryParameter("limit"))
+        assertEquals(null, request.requestUrl!!.queryParameter("cursor"))
     }
 
     @Test
-    fun `tags are a GET that pages by offset`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"tags":[],"total":0,"truncated":false}"""))
+    fun `tags are a GET that pages by cursor`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"total":0,"next_cursor":null}"""))
         assertTrue(api.tags() is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("/api/v1/tags", request.requestUrl!!.encodedPath)
-        assertEquals("0", request.requestUrl!!.queryParameter("offset"))
+        assertEquals(null, request.requestUrl!!.queryParameter("cursor"))
     }
 
     @Test
     fun `the first archive page sends no cursor`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[],"truncated":false}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
         api.archived()
         assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
 
     @Test
     fun `a tag repeated by overlapping pages is listed once`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"a"},{"name":"b"}],"total":3,"next_offset":2}"""))
-        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"b"},{"name":"c"}],"total":3}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[{"name":"a"},{"name":"b"}],"next_cursor":"c2"}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[{"name":"b"},{"name":"c"}],"next_cursor":null}"""))
         assertEquals(listOf("a", "b", "c"), (api.tags() as AppResult.Success).value.tags.map { it.name })
     }
 
     @Test
     fun `a project repeated by overlapping pages is listed once`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"projects":[${project("1")},${project("2")}],"next_offset":1}"""))
-        server.enqueue(MockResponse().setBody("""{"projects":[${project("2")},${project("3")}]}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[${project("1")},${project("2")}],"next_cursor":"c1"}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[${project("2")},${project("3")}]}"""))
         assertEquals(listOf("1", "2", "3"), (api.projects() as AppResult.Success).value.projects.map { it.id })
     }
 
@@ -131,37 +132,39 @@ class NotesApiQueriesTest {
         """{"id":"$id","name":"P$id","created_at":"x","updated_at":"x"}"""
 
     @Test
-    fun `projects are read page after page until the server stops naming a next offset`() = runTest {
+    fun `projects are read page after page until the server stops naming a next cursor`() = runTest {
         server.enqueue(
-            MockResponse().setBody("""{"projects":[${project("1")},${project("2")}],"total":3,"next_offset":2}""")
+            MockResponse().setBody("""{"items":[${project("1")},${project("2")}],"total":3,"next_cursor":"c2"}""")
         )
-        server.enqueue(MockResponse().setBody("""{"projects":[${project("3")}],"total":3}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[${project("3")}],"total":3,"next_cursor":null}"""))
         val all = (api.projects() as AppResult.Success).value
         assertEquals(listOf("1", "2", "3"), all.projects.map { it.id })
-        assertEquals("0", server.takeRequest().requestUrl!!.queryParameter("offset"))
-        assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("offset"))
+        assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
+        assertEquals("c2", server.takeRequest().requestUrl!!.queryParameter("cursor"))
         assertEquals(2, server.requestCount)
     }
 
     @Test
     fun `a single page of projects is one request`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"projects":[${project("1")}],"total":1}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[${project("1")}],"total":1}"""))
         assertEquals(1, (api.projects() as AppResult.Success).value.projects.size)
         assertEquals(1, server.requestCount)
     }
 
     @Test
-    fun `tags are read past the first window of two hundred`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"a","item_count":3}],"total":2,"next_offset":200}"""))
-        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"b","item_count":1}],"total":2}"""))
+    fun `tags are read past the first page`() = runTest {
+        server.enqueue(
+            MockResponse().setBody("""{"items":[{"name":"a","item_count":3}],"total":2,"next_cursor":"t1"}""")
+        )
+        server.enqueue(MockResponse().setBody("""{"items":[{"name":"b","item_count":1}],"total":2}"""))
         assertEquals(listOf("a", "b"), (api.tags() as AppResult.Success).value.tags.map { it.name })
         server.takeRequest()
-        assertEquals("200", server.takeRequest().requestUrl!!.queryParameter("offset"))
+        assertEquals("t1", server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
 
     @Test
     fun `a failure on a later page is reported, not hidden behind the first page`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"projects":[${project("1")}],"total":2,"next_offset":1}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[${project("1")}],"total":2,"next_cursor":"c1"}"""))
         server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
         assertTrue(api.projects() is AppResult.Failure)
     }

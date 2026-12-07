@@ -67,7 +67,7 @@ def _paging(seeded: Seeded) -> dict[str, Any]:
         out["second"] = page.locator(".task[data-id]").count()
         out["more_after"] = page.locator("#show-more").count()
         # The search runs on the server.
-        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+        with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.fill("#filter", "Bulk task 1")
         page.wait_for_timeout(150)
         out["filtered"] = page.locator(".task[data-id]").count()
@@ -98,6 +98,10 @@ def _spring(seeded: Seeded) -> dict[str, Any]:
         )
         expect(page.locator(".toast.show", has_text="at their source")).to_be_visible()
         out["spring"] = chip.evaluate("c => c.classList.contains('spring')")
+        out["locked_id"] = chip.get_attribute("data-id")
+        out["github_draggable"] = page.locator('.cal-chip[data-id="gh-chip"]').get_attribute(
+            "draggable"
+        )
         browser.close()
     return out
 
@@ -112,5 +116,16 @@ async def test_a_synced_chip_springs_back_and_says_why(seeded: Seeded) -> None:
         is_task=True,
         due_at=datetime.now().astimezone(),
     )
+    # a blob store cannot set a due date, so its chip stays locked
+    await seeded.svc._cache.upsert_item(
+        id="dbx-chip",
+        source="dropbox",
+        external_id="/notes/chip.md",
+        title="Dropbox chip",
+        is_task=True,
+        due_at=datetime.now().astimezone(),
+    )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _spring(seeded))
     assert out["spring"] is True and item
+    assert out["locked_id"] == "dbx-chip"
+    assert out["github_draggable"] == "true"

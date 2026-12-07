@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import date, timedelta
 
 import pytest
@@ -15,8 +16,10 @@ TODAY = date(2026, 11, 25)
 
 
 @pytest.fixture
-async def agg() -> AggregatorService:
-    return await _build_aggregator()
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
 
 
 @pytest.mark.parametrize(
@@ -93,7 +96,7 @@ async def test_s07_a_deadline_still_turns_red_when_planned(agg: AggregatorServic
 async def test_s08_clearing_and_done_and_notes(agg: AggregatorService) -> None:
     task = await agg.add_item(title="Plan then clear", is_task=True)
     await plans.set_plan(agg, str(task.id), "today")
-    assert await plans.set_plan(agg, str(task.id), "none") == {"plan": None}
+    assert await plans.set_plan(agg, str(task.id), None) == {"plan": None}
     assert await agg.cache.get_plans() == {}
     note = await agg.add_item(title="A note", is_task=False)
     with pytest.raises(ValidationError):

@@ -11,12 +11,12 @@
     return Promise.all([NM.navCounts(), NM.server.agents.connectedKeys()]);
   }
   function paintWelcome(r) {
-    var n = r[0], keys = r[1].keys;
+    var n = r[0], keys = r[1].items;
     var items = n.tasks + n.notes;
     var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
-      { done: remote > 0, title: "Connect a source", body: "Pull in GitHub issues, Azure DevOps work items, Notion pages or Todoist tasks.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
+      { done: remote > 0, title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
       { done: keys.length > 0, title: "Give an agent a key", body: "Agents connect over MCP with an API key and show up under Agents.", cta: '<a class="btn" href="/settings?tab=keys">Create a key</a>' },
       { done: false, title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
     ];
@@ -56,7 +56,9 @@
     // Nothing to connect: say so once and where to change it, without the four-step wizard.
     if (stage === "choose" && !cards.length && !d.locked) {
       $("sub").textContent = "";
-      host.innerHTML = '<p class="muted s-e2b01b0" id="nothing-to-connect">There is nothing to connect: every enabled source works without signing in. To add GitHub, Todoist, Notion or Azure DevOps, list them in <span class="mono">NOTESMCP_SOURCES</span> and restart NotesMCP.</p>';
+      // The names a person can add come from the catalog, so a new provider is named without a change here.
+      var others = Object.keys(NM.catalog().providers).filter(function (n) { return (NM.sourceNames || []).indexOf(n) === -1; });
+      host.innerHTML = '<p class="muted s-e2b01b0" id="nothing-to-connect">There is nothing to connect: every enabled source works without signing in. To add another, list its name' + (others.length ? " (" + others.map(function (n) { return '<span class="mono">' + NM.esc(n) + "</span>"; }).join(", ") + ")" : "") + ' in <span class="mono">NOTESMCP_SOURCES</span> and restart NotesMCP.</p>';
       return;
     }
     var head = stepper();
@@ -70,11 +72,11 @@
     if (stage === "signin") {
       host.innerHTML = head + '<h2 class="h2 s-3cb92d2">Sign in to ' + NM.esc(s.title) + '</h2><form class="s-71e1793" id="connect-form">' + s.fields.map(function (f) {
         return '<label class="s-66bf959"><span class="u-weight-500">' + NM.esc(f.label) + (f.required ? " *" : "") + '</span><input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ' placeholder="' + (f.state === "unset" ? "" : "leave blank to keep") + '"' + (f.required && f.state === "unset" ? " required" : "") + '><span class="meta">' + NM.esc(f.help || "") + (f.kind === "secret" ? " Stored encrypted on the server, never shown again." : "") + "</span></label>";
-      }).join("") + '<div class="s-7b0ebb9"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>' + '</details>';
+      }).join("") + '<div class="s-7b0ebb9"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>';
       return;
     }
     if (stage === "check") {
-      host.innerHTML = head + '<div class="panel s-b01a929"><div class="s-5a5e368">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta s-2da9f59">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p><div class="hstack"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
+      host.innerHTML = head + '<div class="panel s-b01a929"><div class="s-5a5e368">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta s-2da9f59">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p>' + NM.saveNotes(checked).map(function (n) { return '<p class="meta">' + NM.esc(n) + "</p>"; }).join("") + '<div class="hstack"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
       return;
     }
     var r = synced || {};

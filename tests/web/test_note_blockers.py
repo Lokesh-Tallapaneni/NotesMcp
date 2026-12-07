@@ -16,7 +16,7 @@ def _make(client: TestClient, title: str, *, task: bool) -> str:  # noqa: F811
 
 def _depend(client: TestClient, blocker: str, blocked: str):  # noqa: F811
     body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post("/api/v1/dependencies/manage", json={"action": "add", **body}, headers=H)
+    return client.post("/api/v1/dependencies", json={**body}, headers=H)
 
 
 def test_a_note_cannot_be_made_a_blocker_and_the_reason_says_what_to_do(
@@ -32,7 +32,7 @@ def test_a_note_cannot_be_made_a_blocker_and_the_reason_says_what_to_do(
 def test_a_task_can_still_block_another_task(client: TestClient) -> None:  # noqa: F811
     blocker = _make(client, "first", task=True)
     task = _make(client, "second", task=True)
-    assert _depend(client, blocker, task).status_code == 200
+    assert _depend(client, blocker, task).status_code == 201
     refused = client.patch(f"/api/v1/items/{task}", json={"done": True}, headers=H)
     assert refused.status_code == 409
 
@@ -42,6 +42,6 @@ def test_a_note_blocker_that_already_exists_does_not_stop_completion(
 ) -> None:
     note = _make(client, "was a task", task=True)
     task = _make(client, "the task", task=True)
-    assert _depend(client, note, task).status_code == 200
+    assert _depend(client, note, task).status_code == 201
     client.patch(f"/api/v1/items/{note}", json={"is_task": False}, headers=H)
     assert client.patch(f"/api/v1/items/{task}", json={"done": True}, headers=H).status_code == 200

@@ -1,0 +1,151 @@
+"""Record types and records are resources, changed over HTTP only.
+
+A type is defined with ``POST /record-types``, replaced with ``PUT /record-types/{id}``, switched
+between report and enforce with ``PATCH`` and archived with ``POST .../archive``. A record is
+archived, restored and deleted under ``/records/{id}``. The ``manage`` routes are gone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.security import api_keys as ak
+from tests.records_shapes import job_types
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+def _project(client: TestClient) -> str:  # noqa: F811
+    return str(client.post("/api/v1/projects", json={"name": "Jobs"}, headers=H).json()["id"])
+
+
+def _define(client: TestClient, project: str, name: str = "Company") -> dict[str, Any]:  # noqa: F811
+    body = {"project_id": project, "definition": job_types("enforce")[name].to_json()}
+    r = client.post("/api/v1/record-types", json=body, headers=H)
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def _company(client: TestClient, project: str, name: str = "Google") -> str:  # noqa: F811
+    r = client.post(
+        "/api/v1/records",
+        json={"project_id": project, "type_name": "Company", "values": {"name": name}},
+        headers=H,
+    )
+    return str(r.json()["record"]["id"])
+
+
+def _total(client: TestClient, project: str, **extra: Any) -> int:  # noqa: F811
+    body = {"project_id": project, "type_name": "Company", **extra}
+    return int(client.post("/api/v1/records/find", json=body, headers=H).json()["total"])
+
+
+@pytest.mark.parametrize("path", ["/api/v1/record-types/manage", "/api/v1/records/manage"])
+def test_the_manage_routes_are_gone(client: TestClient, path: str) -> None:  # noqa: F811
+    r = client.post(path, json={"action": "archive"}, headers=H)
+    assert r.status_code in {404, 405}, (r.status_code, r.text[:120])
+
+
+def test_a_type_is_defined_replaced_switched_and_archived(client: TestClient) -> None:  # noqa: F811
+    project = _project(client)
+    row = _define(client, project)
+    url = f"/api/v1/record-types/{row['id']}"
+    edited = job_types("enforce")["Company"].to_json()
+    edited["fields"].append({"name": "tier", "kind": "text", "required": False})
+    r = client.put(url, json={"definition": edited}, headers=H)
+    assert r.status_code == 200 and r.json()["version"] == 2
+    r = client.patch(url, json={"mode": "report"}, headers=H)
+    assert r.status_code == 200 and r.json()["mode"] == "report"
+    assert client.patch(url, json={"mode": "loud"}, headers=H).status_code == 422
+    archived = client.post(f"{url}/archive", headers=H)
+    assert archived.status_code == 200 and archived.json()["archived"] is True
+
+
+def test_a_breaking_edit_still_needs_confirmation(client: TestClient) -> None:  # noqa: F811
+    project = _project(client)
+    row = _define(client, project)
+    _company(client, project)
+    edited = job_types("enforce")["Company"].to_json()
+    edited["fields"].append({"name": "tier", "kind": "text", "required": True})
+    edited["mode"] = "report"
+    url = f"/api/v1/record-types/{row['id']}"
+    refused = client.put(url, json={"definition": edited}, headers=H)
+    assert refused.status_code == 409 and "1 record" in refused.json()["message"]
+    ok = client.put(url, json={"definition": edited, "confirm_breaking": True}, headers=H)
+    assert ok.status_code == 200 and ok.json()["version"] == 2
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "field"),
+    [
+        ("post", "/api/v1/record-types", {"definition": {}}, "project_id"),
+        ("post", "/api/v1/record-types", {"project_id": "p"}, "definition"),
+        ("put", "/api/v1/record-types/t", {}, "definition"),
+        ("patch", "/api/v1/record-types/t", {}, "mode"),
+    ],
+    ids=lambda v: str(v),
+)
+def test_a_missing_field_is_a_422_naming_it(
+    client: TestClient,  # noqa: F811
+    method: str,
+    path: str,
+    body: dict[str, Any],
+    field: str,
+) -> None:
+    r = getattr(client, method)(path, json=body, headers=H)
+    assert r.status_code == 422 and field in r.text, (r.status_code, r.text[:200])
+
+
+def test_an_unknown_type_is_a_404(client: TestClient) -> None:  # noqa: F811
+    assert client.post("/api/v1/record-types/nope/archive", headers=H).status_code == 404
+
+
+def test_defining_needs_the_write_scope(client: TestClient) -> None:  # noqa: F811
+    project = _project(client)
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="v", scope="read")).token
+    r = client.post(
+        "/api/v1/record-types",
+        json={"project_id": project, "definition": job_types()["Company"].to_json()},
+        headers={**H, "Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 403
+
+
+def test_a_record_is_archived_restored_and_deleted(client: TestClient) -> None:  # noqa: F811
+    project = _project(client)
+    _define(client, project)
+    record = _company(client, project)
+    archived = client.post(f"/api/v1/records/{record}/archive", headers=H)
+    assert archived.status_code == 200 and archived.json()["archived"] is True
+    assert archived.json()["name"] == "Google" and archived.headers["etag"]
+    assert _total(client, project) == 0 and _total(client, project, include_archived=True) == 1
+    restored = client.post(f"/api/v1/records/{record}/restore", headers=H)
+    assert restored.status_code == 200 and restored.json()["archived"] is False
+    assert _total(client, project) == 1
+    gone = client.delete(f"/api/v1/records/{record}", headers=H)
+    assert gone.status_code == 204 and gone.content == b""
+    assert _total(client, project, include_archived=True) == 0
+    assert client.delete(f"/api/v1/records/{record}", headers=H).status_code == 404
+
+
+def test_a_referenced_record_is_not_deleted(client: TestClient) -> None:  # noqa: F811
+    project = _project(client)
+    for name in ("Company", "Contact", "Job"):
+        _define(client, project, name)
+    company = _company(client, project)
+    job = client.post(
+        "/api/v1/records",
+        json={
+            "project_id": project,
+            "type_name": "Job",
+            "values": {"title": "t", "company": company},
+        },
+        headers=H,
+    ).json()["record"]["id"]
+    blocked = client.delete(f"/api/v1/records/{company}", headers=H)
+    assert blocked.status_code == 409 and job in blocked.json()["message"]

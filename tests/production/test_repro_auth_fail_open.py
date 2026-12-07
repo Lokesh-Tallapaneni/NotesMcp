@@ -146,14 +146,26 @@ def test_xff_is_ignored_when_the_socket_peer_is_remote_even_with_the_proxy_flag(
     assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "198.51.100.4"}) is False
 
 
+@pytest.mark.parametrize("name", ["testclient", "localhost", "LOCALHOST", "testserver"])
+def test_a_forwarded_host_name_is_never_loopback(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Only a loopback IP literal in X-Forwarded-For counts; names are text anyone can write."""
+    from notesmcp.security.api_key_middleware import is_loopback_peer
+
+    monkeypatch.setenv("NOTESMCP_TRUST_PROXY_HEADERS", "1")
+    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": name}) is False
+    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "::1"}) is True
+
+
 def test_dashboard_allowlist_ignores_forwarded_for_from_a_remote_peer() -> None:
     from types import SimpleNamespace
 
-    from notesmcp.security.middleware import _client_ip
+    from notesmcp.security.middleware import client_ip
 
     def req(host: str, xff: str) -> SimpleNamespace:
         return SimpleNamespace(client=_Peer(host), headers={"x-forwarded-for": xff})
 
-    assert _client_ip(req("203.0.113.9", "10.0.0.5"), trust_proxy=True) == "203.0.113.9"
-    assert _client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=True) == "10.0.0.5"
-    assert _client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=False) == "127.0.0.1"
+    assert client_ip(req("203.0.113.9", "10.0.0.5"), trust_proxy=True) == "203.0.113.9"
+    assert client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=True) == "10.0.0.5"
+    assert client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=False) == "127.0.0.1"

@@ -39,8 +39,8 @@ def test_each_task_reports_overdue_waiting_open_or_done(client: TestClient) -> N
     )
     _due(client, late, timedelta(days=-4))
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/dependencies",
+        json={"blocker_id": blocker, "blocked_id": blocked},
         headers=H,
     )
     client.patch(f"/api/v1/items/{finished}", json={"done": True}, headers=H)
@@ -109,7 +109,7 @@ def test_search_returns_a_plain_snippet_with_the_match_marked(client: TestClient
         "Wallets item",
         body="Apple Pay.\n\n## Acceptance\n- [x] Button appears\n- [ ] Merchant validation",
     )
-    r = client.get("/api/v1/queries/find-items?text=button&limit=5", headers=H).json()
+    r = client.get("/api/v1/queries/find-items?q=button&limit=5", headers=H).json()
     snippet = r["items"][0]["snippet"]
     assert "[Button]" in snippet
     assert "##" not in snippet and "[x]" not in snippet and "- " not in snippet

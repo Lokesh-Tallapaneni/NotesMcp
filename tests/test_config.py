@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.config import Settings
+from notesmcp.config import Settings, reveal
+from notesmcp.core.errors import ConfigError
 
 
 def _clear_notesmcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,6 +64,16 @@ def test_an_explicit_display_timezone_wins(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setenv("NOTESMCP_TIMEZONE", "Pacific/Kiritimati")
     monkeypatch.setenv("NOTESMCP_DISPLAY_TIMEZONE", "Asia/Kolkata")
     assert Settings().display_timezone == "Asia/Kolkata"
+
+
+def test_an_unknown_display_timezone_stops_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_DISPLAY_TIMEZONE", "Mars/Base")
+    with pytest.raises(ConfigError, match="NOTESMCP_DISPLAY_TIMEZONE='Mars/Base'"):
+        Settings()
 
 
 def test_display_timezone_without_any_zone_is_the_host_zone(
@@ -149,7 +160,7 @@ def test_github_backend_loads_when_all_present(
     monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat,anthropics")
     s = Settings()
     assert s.storage_backend == "github"
-    assert s.github_token == "ghp_x"
+    assert reveal(s.github_token) == "ghp_x"
     assert s.github_login == "octocat"
     assert s.github_owners == "octocat,anthropics"
     assert s.github_request_timeout == 30.0
@@ -189,7 +200,7 @@ def test_todoist_backend_loads_when_token_present(
     monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
     s = Settings()
     assert s.storage_backend == "todoist"
-    assert s.todoist_token == "td_test"
+    assert reveal(s.todoist_token) == "td_test"
     assert s.todoist_request_timeout == 30.0
 
 
@@ -259,7 +270,7 @@ def test_azure_backend_loads_when_all_present(
     assert s.storage_backend == "azure"
     assert s.azure_org == "o"
     assert s.azure_project == "p"
-    assert s.azure_token == "pat_x"
+    assert reveal(s.azure_token) == "pat_x"
     assert s.azure_upn == "u@org"
     assert s.azure_request_timeout == 30.0
 
@@ -316,7 +327,7 @@ def test_notion_backend_loads_when_all_present(
     monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
     s = Settings()
     assert s.storage_backend == "notion"
-    assert s.notion_token == "secret_x"
+    assert reveal(s.notion_token) == "secret_x"
     assert s.notion_database_id == "db_x"
     assert s.notion_user_id == "user-x"
     assert s.notion_request_timeout == 30.0
@@ -360,7 +371,11 @@ def test_dropbox_backend_loads_with_key_secret_and_refresh_token(
     monkeypatch.setenv("NOTESMCP_DROPBOX_APP_SECRET", "s")
     monkeypatch.setenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", "r")
     s = Settings()
-    assert (s.dropbox_app_key, s.dropbox_app_secret, s.dropbox_refresh_token) == ("k", "s", "r")
+    assert (s.dropbox_app_key, reveal(s.dropbox_app_secret), reveal(s.dropbox_refresh_token)) == (
+        "k",
+        "s",
+        "r",
+    )
 
 
 # --- S3 backend validation ---
@@ -392,7 +407,8 @@ def test_s3_backend_loads_when_all_present(monkeypatch: pytest.MonkeyPatch, tmp_
     assert s.s3_bucket == "my-bucket"
     assert s.s3_region == "us-east-1"
     assert s.s3_access_key_id == "AKIAXXXX"
-    assert s.s3_secret_access_key == "secret"
+    assert s.s3_secret_access_key is not None
+    assert s.s3_secret_access_key.get_secret_value() == "secret"
 
 
 # --- Google Drive backend validation ---
@@ -567,3 +583,109 @@ def test_idempotency_ttl_out_of_range_fails_startup(
 
     with pytest.raises(ValidationError, match="idempotency_ttl_days"):
         Settings()
+
+
+# --- config.toml ---
+
+
+def _config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, toml: str | None) -> Path:
+    directory = tmp_path / "cfg"
+    directory.mkdir()
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(directory))
+    if toml is not None:
+        (directory / "config.toml").write_text(toml, encoding="utf-8")
+    return directory / "config.toml"
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_config_toml_sets_a_value(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, 'web_port = 9001\nlog_level = "DEBUG"\n')
+    s = Settings()
+    assert (s.web_port, s.log_level) == (9001, "DEBUG")
+    assert "web_port" in s.model_fields_set
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_env_file_beats_config_toml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, 'web_port = 9001\nweb_host = "0.0.0.0"\n')
+    (tmp_path / ".env").write_text("NOTESMCP_WEB_PORT=9002\n", encoding="utf-8")
+    s = Settings()
+    assert (s.web_port, s.web_host) == (9002, "0.0.0.0")
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_environment_beats_env_file_and_config_toml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, "web_port = 9001\n")
+    (tmp_path / ".env").write_text("NOTESMCP_WEB_PORT=9002\n", encoding="utf-8")
+    monkeypatch.setenv("NOTESMCP_WEB_PORT", "9003")
+    assert Settings().web_port == 9003
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_a_missing_config_toml_is_fine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, None)
+    assert Settings().web_port == 8765
+
+
+@pytest.mark.usefixtures("config_toml")
+@pytest.mark.parametrize(
+    ("toml", "named"),
+    [
+        ("web_port = \n", "config.toml"),
+        ("web_prot = 9001\n", "web_prot"),
+        ('web_port = "nine"\n', "web_port"),
+        ("github_token = 12345\n", "github_token"),
+    ],
+)
+def test_a_bad_config_toml_fails_loudly_naming_the_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, toml: str, named: str
+) -> None:
+    from notesmcp.core.errors import ConfigError
+
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    path = _config_dir(monkeypatch, tmp_path, toml)
+    with pytest.raises(ConfigError) as caught:
+        Settings()
+    message = str(caught.value)
+    assert str(path) in message
+    assert named in message
+    assert "12345" not in message
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_startup_log_names_the_config_files_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    toml = _config_dir(monkeypatch, tmp_path, "web_port = 9001\n")
+    (tmp_path / ".env").write_text("NOTESMCP_API_KEY=nmcp_secret_value\n", encoding="utf-8")
+    with caplog.at_level("INFO", logger="notesmcp.config"):
+        Settings().log_config_files()
+    assert str(toml) in caplog.text
+    assert str((tmp_path / ".env").resolve()) in caplog.text
+    assert "nmcp_secret_value" not in caplog.text
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_startup_log_says_when_no_config_file_is_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, None)
+    with caplog.at_level("INFO", logger="notesmcp.config"):
+        Settings().log_config_files()
+    assert "config.toml: none" in caplog.text
+    assert ".env: none" in caplog.text

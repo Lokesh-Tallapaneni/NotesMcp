@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import iso_to_dt
+from notesmcp.aggregator._row import iso_to_dt, row_assignee
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
 TASK_ROW_CAP = 2000
+PATH_SEPARATOR = " › "  # noqa: RUF001
 BACK_FROM_SNOOZE_SHOWN = 10  # the Today view lists at most this many snooze returns
 
 
@@ -65,6 +67,28 @@ async def tag_names(agg: AggregatorService, ids: list[str]) -> dict[str, list[st
     return {i: sorted(tags[t] for t in by_item.get(i, ()) if t in tags) for i in ids}
 
 
+class TaskRow(TypedDict):
+    """One task as every task list shows it (Today, Tasks, a project)."""
+
+    id: str
+    title: str
+    status: str
+    days_overdue: int
+    due_at: str | None
+    done: bool
+    assigned_to_me: bool
+    project_id: str | None
+    project_name: str | None
+    source: str
+    ref: str | None
+    waiting_on: int
+    holds_up: int
+    tag_names: list[str]
+    priority: str | None
+    assignee: str | None
+    updated_at: str
+
+
 def task_row(
     row: dict[str, Any],
     *,
@@ -73,7 +97,7 @@ def task_row(
     tags: dict[str, list[str]],
     now: datetime,
     priorities: dict[str, str],
-) -> dict[str, Any]:
+) -> TaskRow:
     item_id = str(row["id"])
     waiting = len(open_blockers(graph, item_id))
     holds_up = len(graph.blocked_by(item_id))
@@ -93,6 +117,21 @@ def task_row(
         "holds_up": holds_up,
         "tag_names": tags.get(item_id, []),
         "priority": priorities.get(item_id),
-        "assignee": row.get("local_assignee") or None,
+        "assignee": row_assignee(row),
         "updated_at": row["updated_at"],
     }
+
+
+def project_path(
+    pid: str, projects: Mapping[str, Mapping[str, Any]], separator: str = PATH_SEPARATOR
+) -> str:
+    """The project's name after its ancestors' names, as pickers show it; stops at a cycle."""
+    names: list[str] = []
+    seen: set[str] = set()
+    at: str | None = pid
+    while at and at in projects and at not in seen:
+        seen.add(at)
+        names.append(str(projects[at]["name"]))
+        parent = projects[at]["parent_id"]
+        at = str(parent) if parent else None
+    return separator.join(reversed(names))

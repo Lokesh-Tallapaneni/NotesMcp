@@ -9,7 +9,7 @@ from pathlib import Path
 
 from veloce import TestClient
 
-from tests.web.conftest import client  # noqa: F401
+from tests.web.conftest import client, tag_id  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
 P = "/api/v1"
@@ -49,11 +49,8 @@ def _local(client: TestClient, title: str) -> str:
 
 def test_a_tag_used_by_a_synced_item_cannot_be_renamed_here(client: TestClient) -> None:
     _synced_item(client, tag="provider-label")
-    r = client.post(
-        f"{P}/tags/manage",
-        json={"action": "rename", "name": "provider-label", "new_name": "other"},
-        headers=H,
-    )
+    url = f"{P}/tags/{tag_id(client, 'provider-label', H)}"
+    r = client.patch(url, json={"name": "other"}, headers=H)
     assert r.status_code == 422
     assert "synced" in r.text
 
@@ -61,11 +58,8 @@ def test_a_tag_used_by_a_synced_item_cannot_be_renamed_here(client: TestClient) 
 def test_a_tag_used_only_by_local_items_can_be_renamed(client: TestClient) -> None:
     item = _local(client, "mine")
     client.patch(f"{P}/items/{item}", json={"add_tags": ["local-label"]}, headers=H)
-    r = client.post(
-        f"{P}/tags/manage",
-        json={"action": "rename", "name": "local-label", "new_name": "renamed-label"},
-        headers=H,
-    )
+    url = f"{P}/tags/{tag_id(client, 'local-label', H)}"
+    r = client.patch(url, json={"name": "renamed-label"}, headers=H)
     assert r.status_code == 200
 
 
@@ -83,9 +77,7 @@ def test_a_bulk_move_over_mixed_items_moves_the_local_one(client: TestClient) ->
     local = _local(client, "mixed local")
     synced = _synced_item(client)
     tag_id = _shared_tag(client, local, synced)
-    project = client.post(
-        f"{P}/projects/manage", json={"action": "create", "name": "Dest"}, headers=H
-    ).json()["id"]
+    project = client.post(f"{P}/projects", json={"name": "Dest"}, headers=H).json()["id"]
     r = client.post(
         f"{P}/bulk/apply",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": project},
@@ -132,9 +124,9 @@ def test_an_attachment_on_a_synced_item_is_listed_for_it(
     item = _synced_item(client)
     body = {"file_name": "note.txt", "content_base64": base64.b64encode(b"hello").decode()}
     r = client.post(f"{P}/items/{item}/attachments", json=body, headers=H)
-    assert r.status_code == 200
+    assert r.status_code == 201
     listed = client.get(f"{P}/items/{item}/attachments", headers=H).json()
-    assert [a["file_name"] for a in listed["attachments"]] == ["note.txt"]
+    assert [a["file_name"] for a in listed["items"]] == ["note.txt"]
 
 
 def test_an_attachment_with_bad_base64_is_refused(client: TestClient, tmp_path: Path) -> None:

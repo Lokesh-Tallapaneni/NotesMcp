@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from contextlib import _AsyncGeneratorContextManager
+import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._search import reindex_tag_items
-from notesmcp.core.errors import AdapterError
+from notesmcp.cache._types import chunks, utc_iso
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
-class CatalogMixin:
+class CatalogMixin(CacheHost):
     """Project and tag rows, and the item-tag links."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
+    @writes
     async def upsert_project(
         self,
         *,
@@ -57,8 +57,8 @@ class CatalogMixin:
                 parent_id,
                 name,
                 int(archived),
-                (created_at or now).isoformat(),
-                (updated_at or now).isoformat(),
+                utc_iso(created_at or now),
+                utc_iso(updated_at or now),
             ),
         )
 
@@ -82,6 +82,17 @@ class CatalogMixin:
                 return dict(row)
         return None
 
+    async def get_project_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
+        """Project rows for ``ids`` (any order); unknown ids are skipped."""
+        conn = self._require_conn()
+        rows: list[dict[str, Any]] = []
+        for chunk in chunks(ids):
+            async with conn.execute(
+                f"SELECT * FROM projects WHERE id IN ({','.join('?' * len(chunk))})", chunk
+            ) as cur:
+                rows.extend([dict(r) async for r in cur])
+        return rows
+
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         conn = self._require_conn()
         sql = "SELECT * FROM projects"
@@ -93,6 +104,7 @@ class CatalogMixin:
         async with conn.execute(sql, params) as cur:
             return [dict(row) async for row in cur]
 
+    @writes
     async def upsert_tag(self, *, id: str, name: str) -> str:
         """Make sure a tag called ``name`` exists; returns its id.
 
@@ -113,6 +125,13 @@ class CatalogMixin:
     async def get_tag_by_name(self, name: str) -> dict[str, Any] | None:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def get_tag_row(self, tag_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM tags WHERE id = ?", (tag_id,)) as cur:
             async for row in cur:
                 return dict(row)
         return None
@@ -152,21 +171,6 @@ class CatalogMixin:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM tags ORDER BY name") as cur:
             return [dict(row) async for row in cur]
-
-    async def source_map_for_ids(self, ids: list[str]) -> dict[str, str]:
-        """Return {item_id: source} for the given ids only.
-
-        Replaces the previous whole-table scan used purely to attach a source
-        label to a handful of already-loaded rows (dashboard recent-activity).
-        """
-        if not ids:
-            return {}
-        conn = self._require_conn()
-        placeholders = ",".join("?" * len(ids))
-        async with conn.execute(
-            f"SELECT id, source FROM items WHERE id IN ({placeholders})", ids
-        ) as cur:
-            return {str(r["id"]): str(r["source"]) async for r in cur}
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
         conn = self._require_conn()
@@ -231,6 +235,7 @@ class CatalogMixin:
                     found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))
         return found
 
+    @writes
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(
@@ -242,27 +247,42 @@ class CatalogMixin:
         """Make ``tag_ids`` the tags the item's source owns; tags the user added are kept.
 
         A listed tag becomes source-owned even if the user linked it first, because it now mirrors
-        a provider label; a source-owned tag the provider no longer lists is unlinked.
+        a provider label; a source-owned tag the provider no longer lists is unlinked. The swap is
+        all or nothing: an unknown tag id raises ``ConflictError`` and leaves the old set.
+        Only the difference is written (each link write rebuilds the item's search row), so an
+        unchanged set writes nothing.
         """
-        conn = self._require_conn()
-        async with conn.execute("SELECT source FROM items WHERE id = ?", (item_id,)) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            raise KeyError(f"unknown item: {item_id}")
-        origin = str(row["source"])
-        for tag_id in sorted(tag_ids):
-            await conn.execute(
-                "INSERT INTO item_tags (item_id, tag_id, origin) VALUES (?, ?, ?) "
-                "ON CONFLICT(item_id, tag_id) DO UPDATE SET origin = excluded.origin",
-                (item_id, tag_id, origin),
-            )
-        placeholders = ",".join("?" * len(tag_ids))
-        keep = f" AND tag_id NOT IN ({placeholders})" if tag_ids else ""
-        await conn.execute(
-            f"DELETE FROM item_tags WHERE item_id = ? AND origin = ?{keep}",
-            (item_id, origin, *sorted(tag_ids)),
-        )
+        try:
+            async with self.transaction() as conn:
+                async with conn.execute("SELECT source FROM items WHERE id = ?", (item_id,)) as cur:
+                    row = await cur.fetchone()
+                if row is None:
+                    raise NotFoundError(f"unknown item: {item_id}")
+                origin = str(row["source"])
+                async with conn.execute(
+                    "SELECT tag_id, origin FROM item_tags WHERE item_id = ?", (item_id,)
+                ) as cur:
+                    linked = {str(r["tag_id"]): r["origin"] async for r in cur}
+                for tag_id in sorted(tag_ids - linked.keys()):
+                    await conn.execute(
+                        "INSERT INTO item_tags (item_id, tag_id, origin) VALUES (?, ?, ?)",
+                        (item_id, tag_id, origin),
+                    )
+                for tag_id in sorted(t for t in tag_ids & linked.keys() if linked[t] != origin):
+                    await conn.execute(
+                        "UPDATE item_tags SET origin = ? WHERE item_id = ? AND tag_id = ?",
+                        (origin, item_id, tag_id),
+                    )
+                for tag_id in sorted(
+                    t for t, o in linked.items() if o == origin and t not in tag_ids
+                ):
+                    await conn.execute(
+                        "DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?", (item_id, tag_id)
+                    )
+        except sqlite3.IntegrityError as e:
+            raise ConflictError(f"a tag given for item {item_id} does not exist") from e
 
+    @writes
     async def remove_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(

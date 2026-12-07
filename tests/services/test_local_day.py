@@ -17,9 +17,11 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import nav, tasks, today
+from notesmcp.services.agent_context import agent_context
 
 AFTER_IST_MIDNIGHT = datetime(2026, 11, 13, 20, 0, tzinfo=UTC)
 BEFORE_IST_MIDNIGHT = datetime(2026, 11, 13, 17, 0, tzinfo=UTC)
@@ -166,7 +168,7 @@ async def test_days_overdue_counts_local_days(make: Any) -> None:
 async def test_agent_briefing_buckets_follow_the_zone(make: Any) -> None:
     agg = await make("Asia/Kolkata", AFTER_IST_MIDNIGHT)
     await _three_plain_dates(agg)
-    briefing = await agg.agent_context()
+    briefing = await agent_context(agg)
     assert [i.title for i in briefing.overdue] == ["due13"]
     assert [i.title for i in briefing.due_today] == ["due14"]
 
@@ -189,10 +191,10 @@ async def test_summary_weeks_are_local_weeks(make: Any) -> None:
     agg = await make("Asia/Kolkata", AFTER_IST_MIDNIGHT)
     await _task(agg, "monday", "2026-11-16T00:30:00+05:30")
     rows = await agg.summarize(["due_week"])
-    assert [r["group"][0] for r in rows] == ["2026-W46"]
+    assert [r["group"][0] for r in rows] == ["2026-W47"]
     utc = await make("UTC", AFTER_IST_MIDNIGHT)
     await _task(utc, "monday", "2026-11-16T00:30:00+05:30")
-    assert [r["group"][0] for r in await utc.summarize(["due_week"])] == ["2026-W45"]
+    assert [r["group"][0] for r in await utc.summarize(["due_week"])] == ["2026-W46"]
 
 
 # ---------------------------------------------------------------- mixed offsets
@@ -272,7 +274,7 @@ async def test_daily_counts_honour_the_since_boundary_as_an_instant(make: Any) -
         clock.now = datetime(2026, 11, 13, 19, 0, tzinfo=UTC)
         await agg.add_item(title="after", is_task=False)
         since = datetime(2026, 11, 14, 0, 0, tzinfo=agg.local_day.zone)  # 18:30Z
-        counts = await agg.cache.daily_counts("created_at", since=since, zone="Asia/Kolkata")
+        counts = await agg.cache.count_by_day("created_at", since=since, zone="Asia/Kolkata")
         assert counts == {"2026-11-14": 1}
     finally:
         await agg.cache.close()
@@ -280,8 +282,8 @@ async def test_daily_counts_honour_the_since_boundary_as_an_instant(make: Any) -
 
 async def test_daily_counts_reject_an_unknown_column(make: Any) -> None:
     agg = await make("UTC", AFTER_IST_MIDNIGHT)
-    with pytest.raises(ValueError, match="cannot bucket"):
-        await agg.cache.daily_counts(
+    with pytest.raises(ValidationError, match="cannot bucket"):
+        await agg.cache.count_by_day(
             "due_at", since=AFTER_IST_MIDNIGHT - timedelta(days=1), zone="UTC"
         )
 

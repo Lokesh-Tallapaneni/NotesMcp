@@ -1,0 +1,51 @@
+"""LocalSource — the pseudo-source that owns rows where source='local'.
+
+No remote API, no identity, no sync work. Exists so the aggregator can
+treat 'local' uniformly with remote sources (one tile on the dashboard
+strip, one entry in list_sources MCP tool, etc.).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import ClassVar
+
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.context import ProviderContext
+from notesmcp.providers.contract import HealthCheck, SyncResult
+from notesmcp.sources.local.spec import LOCAL_SPEC
+
+
+class LocalSource(BaseSource):
+    name = LOCAL_SPEC.name
+    is_remote = False
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = LOCAL_SPEC.credentials
+
+    def __init__(self, ctx: ProviderContext) -> None:
+        self._store = ctx.store
+
+    @classmethod
+    async def from_context(cls, ctx: ProviderContext) -> LocalSource:
+        return cls(ctx)
+
+    async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        # No remote → nothing to pull. Always returns "ok" with zero deltas.
+        return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
+
+    @property
+    def identity(self) -> str:
+        return ""
+
+    async def backend_info(self) -> dict[str, object]:
+        return {"backend": "local", "identity": {}, "is_remote": False}
+
+    async def health_check(self) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=0, exc_class=None)
+
+    # Local items go through UnifiedCache writes directly — the aggregator never
+    # routes write-through here, so mark_done / mark_undone / set_body / set_due
+    # are intentionally absent.
+
+
+__all__ = ["LocalSource"]

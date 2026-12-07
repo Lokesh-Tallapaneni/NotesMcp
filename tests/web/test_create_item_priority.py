@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import UI_PREFIX
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -16,11 +17,11 @@ def _create(client: TestClient, **body: object):  # noqa: F811
 
 
 def _priority_of(client: TestClient, item_id: str) -> str | None:  # noqa: F811
-    return client.get(f"{P}/items/{item_id}/view", headers=H).json().get("priority")
+    return client.get(f"{UI_PREFIX}/items/{item_id}/view", headers=H).json().get("priority")
 
 
 def _ops_for(client: TestClient, item_id: str) -> list[str]:  # noqa: F811
-    events = client.get(f"{P}/activity/feed?limit=50", headers=H).json()["events"]
+    events = client.get(f"{P}/activity/feed?limit=50", headers=H).json()["items"]
     return [e["op"] for e in events if e["item_id"] == item_id]
 
 
@@ -34,7 +35,7 @@ def test_a_dated_prioritised_capture_is_one_call_and_one_log_entry(client: TestC
         priority="high",
         idempotency_key="cap-1",
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     item = r.json()
     assert item["is_task"] is True
     assert item["due_at"] is not None
@@ -45,7 +46,7 @@ def test_a_dated_prioritised_capture_is_one_call_and_one_log_entry(client: TestC
 @pytest.mark.parametrize("level", ["urgent", "high", "medium", "low"])
 def test_every_level_is_accepted_without_a_key(client: TestClient, level: str) -> None:  # noqa: F811
     r = _create(client, title="t", is_task=True, priority=level)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     assert _priority_of(client, r.json()["id"]) == level
 
 
@@ -66,7 +67,7 @@ def test_a_retry_with_the_same_key_returns_the_first_item_and_priority(client: T
     body = {"title": "milk", "is_task": True, "priority": "low", "idempotency_key": "cap-2"}
     first = _create(client, **body)
     again = _create(client, **body)
-    assert first.status_code == again.status_code == 200
+    assert first.status_code == again.status_code == 201
     assert first.json()["id"] == again.json()["id"]
     assert _priority_of(client, first.json()["id"]) == "low"
 
@@ -79,7 +80,7 @@ def test_the_same_key_with_another_priority_is_a_conflict(client: TestClient) ->
 
 def test_a_create_without_a_priority_is_unchanged(client: TestClient) -> None:  # noqa: F811
     r = _create(client, title="plain", due="tomorrow")
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     assert _priority_of(client, r.json()["id"]) is None
     assert r.json()["due_at"] is not None
 

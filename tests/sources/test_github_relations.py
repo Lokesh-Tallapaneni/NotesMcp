@@ -3,11 +3,12 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource, _closing_refs, _parent_ref
+from notesmcp.sources.github.source import GitHubSource, _closing_refs, _parent_ref
+from tests.providers._context import source_context
 
 
 def _issue(number: int, **extra: object) -> dict[str, object]:
@@ -47,9 +48,9 @@ async def cache(tmp_path):
 
 async def _sync(cache: UnifiedCache, issues: list[dict[str, object]], mock_extra=None) -> None:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    src = GitHubSource(cache=cache, settings=settings)
+    src = GitHubSource(source_context(cache, "github", settings))
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
@@ -150,3 +151,25 @@ async def test_cross_repo_dependency_creates_placeholder(cache: UnifiedCache) ->
     assert ghost is not None and ghost["is_placeholder"] == 1
     assert ghost["title"] == "Dep 9"
     assert ghost["external_url"] == "https://github.com/other/lib/issues/9"
+
+
+async def test_a_closing_reference_outside_the_configured_repos_makes_no_placeholder(
+    cache: UnifiedCache,
+) -> None:
+    await _sync(cache, [_issue(2, body="Fixes stranger/elsewhere#3 and closes #7")])
+    assert (
+        await cache.get_item_by_external(source="github", external_id="stranger/elsewhere#3")
+        is None
+    )
+    inside = await cache.get_item_by_external(source="github", external_id="owner/repo#7")
+    assert inside is not None and inside["is_placeholder"] == 1
+
+
+async def test_a_placeholder_nothing_references_is_removed(cache: UnifiedCache) -> None:
+    await _sync(cache, [_issue(2, body="closes #7")])
+    assert await cache.remove_orphan_placeholders(source="github") == []
+    await _sync(cache, [_issue(2, body="no references any more")])
+    gone = await cache.remove_orphan_placeholders(source="github")
+    assert len(gone) == 1
+    assert await cache.get_item_by_external(source="github", external_id="owner/repo#7") is None
+    assert await cache.get_item_by_external(source="github", external_id="owner/repo#2") is not None

@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import logging
-from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 from zoneinfo import ZoneInfo
 
 import aiosqlite
 
-from notesmcp.cache._types import ItemTally, instant, utc_iso
+from notesmcp.cache._types import SYNCED_ASSIGNEE_SQL, ItemTally, instant, utc_iso
+from notesmcp.core.errors import ValidationError
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
@@ -19,11 +24,16 @@ def _local_strftime(value: str | None, fmt: str, zone: str) -> str | None:
     """SQL ``local_strftime(ts, fmt, zone)``: ``ts`` formatted in IANA ``zone``.
 
     SQLite's own date functions only know UTC and fixed offsets, which puts items in the wrong
-    day, week or month for any other zone (and on DST days).
+    day, week or month for any other zone (and on DST days). A malformed ``ts`` gives NULL, so one
+    bad stored value cannot fail a whole summary.
     """
     if value is None:
         return None
-    moment = datetime.fromisoformat(value)
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        logger.debug("local_strftime_unparseable", extra={"value": value[:40]})
+        return None
     aware = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
     return aware.astimezone(ZoneInfo(zone)).strftime(fmt)
 
@@ -43,16 +53,54 @@ async def register_text_functions(conn: aiosqlite.Connection) -> None:
     await conn.create_function("ulower", 1, _unicode_lower, deterministic=True)
 
 
-class AggregatesMixin:
+class AggregatesMixin(CacheHost):
     """Exact counts, tallies and group-by summaries computed in SQL."""
 
-    if TYPE_CHECKING:
+    async def list_open_task_figures(self, *, overdue_before: datetime) -> list[dict[str, Any]]:
+        """Open-task figures per project in one grouped read, for the Projects page.
 
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
+        Each row: ``project_id``, ``open``, ``overdue`` (due before ``overdue_before``),
+        ``dated``, the next task due (``next_id``, ``next_title``, ``next_due``) and the
+        ``source`` most of its open tasks come from (a tie goes to the first task in due order,
+        undated first).
+        Snoozed tasks count; archived tasks and archived projects do not.
+        """
+        async with self._require_conn().execute(
+            f"""
+            WITH open AS (
+              SELECT id, title, due_at, source, project_id,
+                ROW_NUMBER() OVER (
+                  PARTITION BY project_id ORDER BY COALESCE({instant("due_at")}, 0), id
+                ) AS pos
+              FROM items
+              WHERE is_placeholder = 0 AND archived = 0 AND is_task = 1 AND done = 0
+                AND project_id IS NOT NULL
+                AND project_id NOT IN (SELECT id FROM projects WHERE archived = 1)
+            ),
+            by_source AS (
+              SELECT project_id, source, ROW_NUMBER() OVER (
+                PARTITION BY project_id ORDER BY COUNT(*) DESC, MIN(pos)
+              ) AS rank
+              FROM open GROUP BY project_id, source
+            ),
+            next AS (
+              SELECT project_id, id, title, due_at, ROW_NUMBER() OVER (
+                PARTITION BY project_id ORDER BY {instant("due_at")}, id
+              ) AS rank
+              FROM open WHERE due_at IS NOT NULL
+            )
+            SELECT o.project_id, COUNT(*) AS open,
+              SUM(o.due_at IS NOT NULL) AS dated,
+              SUM(o.due_at IS NOT NULL AND {instant("o.due_at")} < julianday(?)) AS overdue,
+              s.source, n.id AS next_id, n.title AS next_title, n.due_at AS next_due
+            FROM open o
+            JOIN by_source s ON s.project_id = o.project_id AND s.rank = 1
+            LEFT JOIN next n ON n.project_id = o.project_id AND n.rank = 1
+            GROUP BY o.project_id
+            """,
+            (utc_iso(overdue_before),),
+        ) as cur:
+            return [dict(r) async for r in cur]
 
     async def count_items(
         self,
@@ -114,25 +162,12 @@ class AggregatesMixin:
         ) as cur:
             return {str(row["source"]): int(row["n"]) async for row in cur}
 
-    async def assigned_external_ids(self, source: str) -> set[str]:
-        """The ``external_id`` of every real item of ``source`` flagged assigned to me.
-
-        Archived and snoozed items are included; only the ids are read, never the rows.
-        """
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT external_id FROM items WHERE is_placeholder = 0 AND source = ? "
-            "AND assigned_to_me = 1 AND external_id IS NOT NULL AND external_id != ''",
-            (source,),
-        ) as cur:
-            return {str(row["external_id"]) async for row in cur}
-
-    async def tally_by(
+    async def count_by(
         self, column: str, *, source: str | None = None, include_archived: bool = False
     ) -> dict[str, ItemTally]:
         """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted)."""
         if column not in {"source", "project_id"}:
-            raise ValueError(f"cannot tally by {column!r}")
+            raise ValidationError(field="column", reason=f"cannot tally by {column!r}")
         conn = self._require_conn()
         wheres = ["is_placeholder = 0", f"{column} IS NOT NULL"]
         params: list[Any] = []
@@ -159,7 +194,7 @@ class AggregatesMixin:
                 async for r in cur
             }
 
-    async def tag_counts(
+    async def count_items_per_tag(
         self, *, source: str | None = None, include_archived: bool = True
     ) -> dict[str, int]:
         """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``."""
@@ -180,7 +215,7 @@ class AggregatesMixin:
         async with conn.execute(sql, params) as cur:
             return {str(r["tag_id"]): int(r["n"]) async for r in cur}
 
-    async def daily_counts(
+    async def count_by_day(
         self, column: str, *, since: datetime, zone: str, source: str | None = None
     ) -> dict[str, int]:
         """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``.
@@ -188,7 +223,7 @@ class AggregatesMixin:
         Days are calendar days in IANA ``zone``.
         """
         if column not in {"created_at", "done_at"}:
-            raise ValueError(f"cannot bucket by {column!r}")
+            raise ValidationError(field="column", reason=f"cannot bucket by {column!r}")
         conn = self._require_conn()
         wheres = ["is_placeholder = 0", "archived = 0", f"{instant(column)} >= julianday(?)"]
         params: list[Any] = [zone, utc_iso(since)]
@@ -213,7 +248,7 @@ class AggregatesMixin:
         "done_week",
     )
 
-    async def summarize(
+    async def count_grouped(
         self,
         dimensions: list[str],
         *,
@@ -231,12 +266,12 @@ class AggregatesMixin:
         months are calendar weeks and months in IANA ``zone``.
         """
         if not 1 <= len(dimensions) <= 2:
-            raise ValueError("group by one or two dimensions")
+            raise ValidationError(field="group_by", reason="group by one or two dimensions")
         if len(set(dimensions)) != len(dimensions):
-            raise ValueError("dimensions must differ")
+            raise ValidationError(field="group_by", reason="dimensions must differ")
         unknown = [d for d in dimensions if d not in self.SUMMARY_DIMENSIONS]
         if unknown:
-            raise ValueError(f"unknown dimension {unknown[0]!r}")
+            raise ValidationError(field="group_by", reason=f"unknown dimension {unknown[0]!r}")
         today = utc_iso(day_start)
         blocked = (
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
@@ -244,13 +279,13 @@ class AggregatesMixin:
         )
         status = (
             "CASE WHEN i.done = 1 THEN 'done' WHEN i.due_at IS NOT NULL "
-            f"AND {instant('i.due_at')} < julianday(?) "
+            f"AND {instant('i.due_at')} < julianday(:today) "
             f"THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
         )
+        # A local item's own assignee first, as row_assignee reads it.
         assignee = (
-            "COALESCE(NULLIF(json_extract(i.raw_payload, '$.assignee.displayName'), ''), "
-            "NULLIF(json_extract(i.raw_payload, '$.assignee.login'), ''), "
-            "NULLIF(json_extract(i.raw_payload, '$.assignee.uniqueName'), ''), 'Unassigned')"
+            "COALESCE((SELECT a.assignee FROM item_assignees a WHERE a.item_id = i.id), "
+            f"{SYNCED_ASSIGNEE_SQL.format(p='i.')}, 'Unassigned')"
         )
         exprs = {
             "source": "i.source",
@@ -258,43 +293,37 @@ class AggregatesMixin:
             "status": status,
             "assignee": assignee,
             "tag": "COALESCE(tg.name, 'No tag')",
-            "due_week": "COALESCE(local_strftime(i.due_at, '%Y-W%W', ?), 'No due date')",
-            "created_month": "local_strftime(i.created_at, '%Y-%m', ?)",
-            "done_week": "COALESCE(local_strftime(i.done_at, '%Y-W%W', ?), 'Not done')",
+            "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', :zone), 'No due date')",
+            "created_month": "local_strftime(i.created_at, '%Y-%m', :zone)",
+            "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', :zone), 'Not done')",
         }
         joins = ["LEFT JOIN projects p ON p.id = i.project_id"]
         if "tag" in dimensions:
             joins.append(
                 "LEFT JOIN item_tags it ON it.item_id = i.id LEFT JOIN tags tg ON tg.id = it.tag_id"
             )
-        label_params = [
-            today if dim == "status" else zone
-            for dim in dimensions
-            if dim in {"status", "due_week", "created_month", "done_week"}
-        ]
         labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
-        params: list[Any] = []
+        params: dict[str, Any] = {"today": today, "zone": zone}
         wheres = ["i.is_placeholder = 0", "i.archived = 0"]
         if source is not None:
-            wheres.append("i.source = ?")
-            params.append(source)
+            wheres.append("i.source = :source")
+            params["source"] = source
         if is_task is not None:
-            wheres.append("i.is_task = ?")
-            params.append(int(is_task))
+            wheres.append("i.is_task = :is_task")
+            params["is_task"] = int(is_task)
         group = ", ".join(f"g{n}" for n in range(len(dimensions)))
         sql = (
             f"SELECT {', '.join(labels)}, COUNT(DISTINCT i.id) AS count, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
             "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.due_at IS NOT NULL "
-            f"AND {instant('i.due_at')} < julianday(?) THEN i.id END) AS overdue, "
+            f"AND {instant('i.due_at')} < julianday(:today) THEN i.id END) AS overdue, "
             f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {blocked} THEN i.id END) AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
             f"GROUP BY {group} ORDER BY count DESC, {group}"
         )
         conn = self._require_conn()
-        # Placeholders appear in this order: group labels, overdue column, WHERE clause.
-        async with conn.execute(sql, [*label_params, today, *params]) as cur:
+        async with conn.execute(sql, params) as cur:
             rows = [dict(r) async for r in cur]
         return [
             {

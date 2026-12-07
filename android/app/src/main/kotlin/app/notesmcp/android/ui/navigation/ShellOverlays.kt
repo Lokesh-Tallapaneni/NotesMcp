@@ -1,0 +1,107 @@
+package app.notesmcp.android.ui.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.CaptureUndo
+import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.quickAddFactory
+import app.notesmcp.android.domain.model.RecordNotice
+import app.notesmcp.android.domain.quickadd.AddedItem
+import app.notesmcp.android.domain.quickadd.AddedPlace
+import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
+import app.notesmcp.android.ui.feature.quickadd.QuickAddEvent
+import app.notesmcp.android.ui.feature.quickadd.QuickAddSheet
+import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+@Composable
+internal fun QuickAdd(
+    container: AppContainer,
+    scope: String,
+    session: Int,
+    visible: Boolean,
+    onSaved: (AddedItem) -> Unit,
+    onClose: () -> Unit
+) {
+    val shared by container.sharedText.collectAsStateWithLifecycle()
+    val viewModel: QuickAddViewModel =
+        viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
+    val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
+    // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
+    LaunchedEffect(shared, visible) {
+        val text = shared ?: return@LaunchedEffect
+        if (!visible) return@LaunchedEffect
+        viewModel.onEvent(QuickAddEvent.Shared(text.take(MAX_SHARED_TEXT)))
+        container.sharedText.value = null
+    }
+    QuickAddSheet(viewModel, visible, onClose, onSaved)
+}
+
+private const val MAX_SHARED_TEXT = 2000
+
+/** Names what was captured and where it went ("Added to Inbox: Buy milk"), with Undo; offline it says not sent. */
+@Composable
+internal fun AddedToast(item: AddedItem?, session: Int, onUndo: (AddedItem) -> Unit, onDone: () -> Unit) {
+    val text = item?.let { addedText(it) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ToastHost(
+            message = item?.let { ToastMessage(session.toLong(), text.orEmpty(), undo = { onUndo(it) }) },
+            onDismiss = { onDone() }
+        )
+    }
+}
+
+/** Says why a capture could not be taken back; the item stays where it is. */
+@Composable
+internal fun UndoFailedToast(error: AppError?, onDone: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ToastHost(message = error?.let { ToastMessage(UNDO_FAILED_TOAST_ID, it.message()) }, onDismiss = { onDone() })
+    }
+}
+
+private const val UNDO_FAILED_TOAST_ID = -1L
+private const val RECORD_SAVED_TOAST_ID = -2L
+
+/** "Added Job: Backend" / "Saved Job: Backend": the page the form came back to says what was stored. */
+@Composable
+internal fun RecordSavedToast(notice: MutableStateFlow<RecordNotice?>) {
+    val saved by notice.collectAsStateWithLifecycle()
+    val text = saved?.let {
+        stringResource(if (it.edited) R.string.record_saved else R.string.record_added, it.typeName, it.title)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ToastHost(
+            message = text?.let { ToastMessage(RECORD_SAVED_TOAST_ID, it) },
+            onDismiss = { notice.value = null }
+        )
+    }
+}
+
+@Composable
+private fun addedText(item: AddedItem): String = when {
+    item.offline -> stringResource(R.string.quick_add_added_offline, item.title)
+    else -> when (val place = item.place) {
+        is AddedPlace.InProject -> stringResource(R.string.quick_add_added_to, place.name, item.title)
+        AddedPlace.Notes -> stringResource(R.string.quick_add_added_to, stringResource(R.string.nav_notes), item.title)
+        AddedPlace.Inbox -> stringResource(R.string.quick_add_added_to, stringResource(R.string.nav_inbox), item.title)
+        AddedPlace.Elsewhere -> stringResource(R.string.quick_add_added, item.title)
+    }
+}
+
+/** Takes the capture back, whether it was queued, being sent or already on the server, as on the web. */
+internal suspend fun undoAdded(container: AppContainer, item: AddedItem): AppResult<Unit> =
+    CaptureUndo(container.outbox.repository, container.editing.items).undo(item.localRef)

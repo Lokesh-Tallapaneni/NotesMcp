@@ -11,7 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
-from tests.e2e._item_routes import ITEM_EDITS, only_patch  # noqa: E402
+from tests.e2e._item_routes import ITEM_EDITS, only_edits  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -25,7 +25,7 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/item/{item_id}")
         # M-23: a slow action shows the busy mark only after 300 ms
         stuck: list[Any] = []
-        page.route(ITEM_EDITS, only_patch(lambda r: stuck.append(r)))
+        page.route(ITEM_EDITS, only_edits(lambda r: stuck.append(r)))
         complete = page.get_by_role("button", name="Complete")
         complete.click()
         out["busy_at_once"] = complete.get_attribute("aria-busy")

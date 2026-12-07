@@ -7,8 +7,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from notesmcp.aggregator._idempotency import _fingerprint
+from notesmcp.aggregator.item_writes import _item_request_hash
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.aggregator.writes import _fingerprint, _item_request_hash
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConflictError, ValidationError

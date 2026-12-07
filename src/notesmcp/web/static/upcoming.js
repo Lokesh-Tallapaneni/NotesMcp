@@ -58,7 +58,7 @@
       NM.server.queries.findItems("is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
       covered ? Promise.resolve(null) : NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(today(), "00:00")) + "&due_before=" + encodeURIComponent(serverTime(soon, "00:00")) + "&limit=100&order_by=due&order=asc&compact=true&with_status=true"),
     ]).then(function (res) {
-      state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].truncated;
+      state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = !!res[1].next_cursor;
       state.undated = res[2].total;
       state.upNext = res[3] ? res[3].items : null;
       NM.seedStatuses(res[1].statuses);
@@ -67,7 +67,7 @@
     });
   }
 
-  function movable(i) { return i.source === "local"; }
+  function movable(i) { return NM.can(i, "due"); }
   function chip(i) {
     var drag = movable(i) ? ' draggable="true"' : "";
     var tip = movable(i) ? NM.plainTitle(i.title) : NM.plainTitle(i.title) + " (synced: change its date at the source)";
@@ -81,7 +81,7 @@
     var before = was && was.due_at ? was.due_at : null;
     return NM.server.items.edit(id, { due: due }).then(function () {
       NM.toast("Moved to " + NM.day(due) + (was ? ": " + NM.plainTitle(was.title) : ""), function () {
-        NM.server.items.edit(id, before ? { due: before } : { clear_due: true }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
+        NM.server.items.edit(id, { due: before || null }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
       });
       return load();
     }).catch(function (e) {

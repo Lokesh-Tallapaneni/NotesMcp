@@ -1,5 +1,5 @@
 {
-  "nodes": [
+  "items": [
     {
       "id": "01M7B38CR2SH15KW7PQAS8DZZC",
       "title": "Reconcile failed refunds from last sprint",
@@ -455,5 +455,8 @@
       "01M7B38D51GZ2DYW00JH13FFGF",
       "01M7B38D8FSJJYDY67CSKKJFHF"
     ]
-  ]
+  ],
+  "next_cursor": null,
+  "limit": 2000,
+  "total": null
 }

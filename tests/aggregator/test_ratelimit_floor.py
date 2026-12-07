@@ -6,15 +6,17 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.providers._context import source_context
 
 
-class _FakeSource:
+class _FakeSource(BaseSource):
     def __init__(self, *, ratelimit_remaining: int | None) -> None:
         self.name = "github"
         self.is_remote = True
@@ -26,11 +28,10 @@ class _FakeSource:
         self.sync_calls += 1
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=self._ratelimit_remaining,
             ratelimit_resets_at=None,
             last_error=None,
@@ -88,7 +89,7 @@ async def test_manual_sync_proceeds_when_at_or_above_floor(tmp_path) -> None:  #
 @pytest.mark.asyncio
 async def test_github_source_sync_refused_by_floor_makes_no_http(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """When AggregatorService refuses the sync, the GitHub source does no HTTP."""
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     cache = UnifiedCache(path=str(tmp_path / "u.db"))
     await cache.open()
@@ -100,9 +101,9 @@ async def test_github_source_sync_refused_by_floor_makes_no_http(tmp_path) -> No
             github_owners="me/repo",
             github_ratelimit_floor=50,
         )
-        source = GitHubSource(cache=cache, settings=settings)
+        source = GitHubSource(source_context(cache, "github", settings))
         # Prime a low remaining budget directly so the floor triggers without HTTP.
-        source._ratelimit_remaining = 10
+        source._client._ratelimit_remaining = 10
         source._last_sync_at = datetime.now(UTC)
 
         svc = AggregatorService(

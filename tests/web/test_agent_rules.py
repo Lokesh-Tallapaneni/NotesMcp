@@ -12,7 +12,7 @@ from notesmcp.core.errors import HeldByRuleError
 from notesmcp.core.ids import ItemId
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import Actor, acting_as
-from tests.web.conftest import client  # noqa: F401
+from tests.web.conftest import client, tag_id  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
 AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
@@ -88,7 +88,7 @@ def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noq
     _set(client, "hold_deletes", True)
     with contextlib.suppress(HeldByRuleError):
         _as_agent(client, svc.archive_item(ItemId(item)))
-    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["items"]
     assert any(
         e["op"] == "refused:archive_item:rule" and e["actor"] == "claude-desktop" for e in events
     )
@@ -199,21 +199,17 @@ def test_remote_only_writes_reach_the_provider_when_the_rule_is_off(client: Test
 def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
     client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     _set(client, "hold_deletes", True)
-    assert _held(client, svc.manage_tag("delete", "old")) == "hold_deletes"
+    assert _held(client, svc.delete_tag(tag_id(client, "old", H))) == "hold_deletes"
     assert _held(client, svc.archive_project(project)) == "hold_deletes"
-    tags = {t["name"] for t in client.get("/api/v1/tags", headers=H).json()["tags"]}
+    tags = {t["name"] for t in client.get("/api/v1/tags", headers=H).json()["items"]}
     assert "old" in tags
 
 
 def test_tag_delete_and_project_archive_pass_with_the_rule_off(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
     client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
-    project = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
-    assert _held(client, svc.manage_tag("delete", "old")) is None
+    project = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
+    assert _held(client, svc.delete_tag(tag_id(client, "old", H))) is None
     assert _held(client, svc.archive_project(project)) is None

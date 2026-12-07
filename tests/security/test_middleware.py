@@ -278,6 +278,6 @@ async def test_gate_exempts_health_and_webhooks(monkeypatch: pytest.MonkeyPatch)
         return "passed"
 
     gate = build_gate(_Store())  # type: ignore[arg-type]
-    for path in ("/health", "/webhooks/github", "/static/ds.js"):
+    for path in ("/healthz", "/webhooks/github", "/static/ds.js"):
         req = _req(path, app=_FakeApp(None))
         assert await gate(req, call_next) == "passed", path  # type: ignore[arg-type]

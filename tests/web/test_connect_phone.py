@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+from collections.abc import Awaitable, Callable
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -13,6 +15,13 @@ from notesmcp.services import connect_phone as cp
 API = "/api/v1/settings/connect-phone"
 KEY_RE = re.compile(r"nmcp_[A-Za-z0-9._-]{1,200}")  # what the Android app accepts (DeepLink.kt)
 ADDRESS_RE = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
+
+
+def _found(addresses: list[str]) -> Callable[[], Awaitable[list[str]]]:
+    async def local_addresses() -> list[str]:
+        return addresses
+
+    return local_addresses
 
 
 def test_s01_the_link_carries_the_address_and_key_the_app_parser_accepts() -> None:
@@ -47,14 +56,14 @@ def test_s02_a_loopback_page_is_swapped_for_an_address_a_phone_can_reach(
 
 
 def test_s02_local_addresses_never_include_loopback_or_link_local() -> None:
-    for address in cp.local_addresses():
+    for address in asyncio.run(cp.local_addresses()):
         assert not address.startswith(("127.", "169.254."))
 
 
 def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55"])
+    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
     authed_client.app.state.settings.web_host = "0.0.0.0"  # listens on every interface
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is True and body["address"].startswith("http://192.0.2.55:")
@@ -62,11 +71,11 @@ def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
     query = parse_qs(urlsplit(body["link"]).query)
     token = query["key"][0]
     assert KEY_RE.fullmatch(token) and token.startswith("nmcp_" + body["key_prefix"])
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
     assert (key["kind"], key["scope"], key["label"]) == ("person", "write", cp.PHONE_LABEL)
     fresh = TestClient(authed_client.app)
     assert (
-        fresh.get("/api/v1/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
+        fresh.get("/api/ui/nav/counts", headers={"Authorization": f"Bearer {token}"}).status_code
         == 200
     )
 
@@ -74,7 +83,7 @@ def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
 def test_s03_without_any_reachable_address_it_says_so(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cp, "local_addresses", lambda: [])
+    monkeypatch.setattr(cp, "local_addresses", _found([]))
     authed_client.app.state.settings.web_host = "0.0.0.0"
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is False and body["other_addresses"] == []
@@ -103,14 +112,14 @@ def test_n3_only_addresses_the_server_listens_on_are_offered(
 
 
 def _phone_keys(client: TestClient) -> list[dict[str, object]]:
-    keys = client.get("/api/v1/settings/api-keys").json()["keys"]
+    keys = client.get("/api/v1/settings/api-keys").json()["items"]
     return [k for k in keys if k["label"] == cp.PHONE_LABEL and not k["revoked_at"]]
 
 
 def test_n3_a_server_that_listens_on_this_computer_only_says_so_and_makes_no_key(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55"])
+    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
     assert authed_client.app.state.settings.web_host == "127.0.0.1"  # the default
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is False
@@ -122,7 +131,7 @@ def test_n3_a_server_that_listens_on_this_computer_only_says_so_and_makes_no_key
 def test_n3_a_server_bound_to_one_address_offers_only_that_address(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55", "100.64.0.5"])
+    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55", "100.64.0.5"]))
     authed_client.app.state.settings.web_host = "100.64.0.5"
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["address"].startswith("http://100.64.0.5:")
@@ -132,7 +141,7 @@ def test_n3_a_server_bound_to_one_address_offers_only_that_address(
 def test_n3_showing_the_code_again_replaces_an_unused_key_instead_of_piling_up(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55"])
+    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
     authed_client.app.state.settings.web_host = "0.0.0.0"
     prefixes = [
         authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()["key_prefix"]

@@ -6,7 +6,7 @@ each synced item to it. Without a cache, every item upsert in a sync would
 re-run ``get_project_by_external`` + ``upsert_project`` — pure overhead since
 the owning project is stable across the loop.
 
-``_ProjectIdCache`` owns the one-line memo + indexed-lookup-or-mint pattern that
+``ProjectIdCache`` owns the one-line memo + indexed-lookup-or-mint pattern that
 ``azure.py``, ``github.py``, and ``notion.py`` previously open-coded. It is
 created once per ``SourceProvider`` instance and reused across syncs; the source
 calls ``ensure(external_id=..., display_name=...)`` everywhere it previously
@@ -19,11 +19,15 @@ per sync, which is a different pattern.
 
 from __future__ import annotations
 
-from notesmcp.cache.unified import UnifiedCache
+from typing import TYPE_CHECKING
+
 from notesmcp.core.ids import new_project_id
 
+if TYPE_CHECKING:
+    from notesmcp.providers.context import ProviderStore
 
-class _ProjectIdCache:
+
+class ProjectIdCache:
     """Per-instance memo over ``upsert_project`` keyed by external id.
 
     The first ``ensure(external_id=...)`` resolves an existing row via the
@@ -33,12 +37,12 @@ class _ProjectIdCache:
     the database.
     """
 
-    __slots__ = ("_cache", "_ids", "_source")
+    __slots__ = ("_ids", "_store")
 
-    def __init__(self, *, cache: UnifiedCache, source: str) -> None:
-        self._cache = cache
-        self._source = source
-        self._ids: dict[str, str] = {}
+    def __init__(self, store: ProviderStore) -> None:
+        self._store = store
+        # external id -> (project id, name and archived flag last written)
+        self._ids: dict[str, tuple[str, str, bool]] = {}
 
     async def ensure(
         self,
@@ -50,25 +54,23 @@ class _ProjectIdCache:
         """Upsert one project row for ``external_id`` and return its internal id.
 
         Idempotent across calls within the same instance: a second call with
-        the same ``external_id`` is a dict lookup, not a DB round-trip. The
+        the same ``external_id``, name and archived flag is a dict lookup, not
+        a DB round-trip; a changed name or flag is written again. The
         first call seeds from ``get_project_by_external`` so re-instantiating
         the source (or calling ``reset``) never mints a duplicate row.
         """
         cached = self._ids.get(external_id)
-        if cached is not None:
-            return cached
-        existing = await self._cache.get_project_by_external(
-            source=self._source, external_id=external_id
-        )
+        if cached is not None and cached[1:] == (display_name, archived):
+            return cached[0]
+        existing = await self._store.project_by_external(external_id)
         project_id = str(existing["id"]) if existing else str(new_project_id())
-        await self._cache.upsert_project(
+        await self._store.upsert_project(
             id=project_id,
-            source=self._source,
             external_id=external_id,
             name=display_name,
             archived=archived,
         )
-        self._ids[external_id] = project_id
+        self._ids[external_id] = (project_id, display_name, archived)
         return project_id
 
     def reset(self) -> None:
@@ -76,4 +78,4 @@ class _ProjectIdCache:
         self._ids.clear()
 
 
-__all__ = ["_ProjectIdCache"]
+__all__ = ["ProjectIdCache"]

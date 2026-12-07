@@ -64,12 +64,12 @@ class SessionRepositoryTest {
     )
 
     private fun healthyServer() {
-        routes["/health"] = json("""{"status":"ok"}""")
+        routes["/healthz"] = json("""{"status":"ok"}""")
         routes["/api/v1/health"] = json(Fixtures.load("health_api"))
         routes["/api/v1/agents/whoami"] = json(
             """{"prefix":"abcd1234","display_name":"Phone","registered":true,"scope":"write","kind":"person"}"""
         )
-        routes["/api/v1/nav/counts"] = json(
+        routes["/api/ui/nav/counts"] = json(
             """{"inbox":0,"tasks":0,"notes":0,"today":0,"sources_attention":0,"timezone":"Asia/Kolkata"}"""
         )
     }
@@ -171,7 +171,7 @@ class SessionRepositoryTest {
         healthyServer()
         routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","display_name":null,"registered":false}""")
         routes["/api/v1/agents/connected-keys"] = json(
-            """{"keys":[{"prefix":"zzzz","scope":"admin"},{"prefix":"abcd1234","label":"Phone","scope":"read"}]}"""
+            """{"items":[{"prefix":"zzzz","scope":"admin"},{"prefix":"abcd1234","label":"Phone","scope":"read"}]}"""
         )
         val account = (connect() as ConnectOutcome.Connected).account
         assertNull(account.kind)
@@ -184,7 +184,7 @@ class SessionRepositoryTest {
     fun `scope stays unknown when the fallback list does not have the key`() = runTest {
         healthyServer()
         routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234"}""")
-        routes["/api/v1/agents/connected-keys"] = json("""{"keys":[]}""")
+        routes["/api/v1/agents/connected-keys"] = json("""{"items":[]}""")
         val account = (connect() as ConnectOutcome.Connected).account
         assertNull(account.scope)
         assertFalse(account.canWrite)
@@ -224,7 +224,7 @@ class SessionRepositoryTest {
 
     @Test
     fun `an unknown route is not NotesMCP`() = runTest {
-        routes["/health"] = json("""{"status":"ok"}""")
+        routes["/healthz"] = json("""{"status":"ok"}""")
         assertEquals(ConnectOutcome.Failed(ConnectFailure.NotNotesMcp), connect())
     }
 
@@ -237,7 +237,7 @@ class SessionRepositoryTest {
 
     @Test
     fun `a rate limited server asks the user to wait`() = runTest {
-        routes["/health"] =
+        routes["/healthz"] =
             MockResponse().setResponseCode(429).setBody("Too Many Requests").addHeader("Retry-After", "12")
         assertEquals(ConnectOutcome.Failed(ConnectFailure.RateLimited(12)), connect())
     }
@@ -289,7 +289,7 @@ class SessionRepositoryTest {
 
     private fun serverWithId(id: String?) {
         healthyServer()
-        routes["/health"] = json(if (id == null) """{"status":"ok"}""" else """{"status":"ok","instance_id":"$id"}""")
+        routes["/healthz"] = json(if (id == null) """{"status":"ok"}""" else """{"status":"ok","instance_id":"$id"}""")
     }
 
     @Test
@@ -302,7 +302,7 @@ class SessionRepositoryTest {
     @Test
     fun `the same server under a new address keeps the queue and the saved copies`() = runTest {
         serverWithId("srv-1")
-        store.session = stored("http://203.0.113.9:8767", "srv-1")
+        store.session = stored("http://203.0.113.7:8767", "srv-1")
         unsent = 2
         val outcome = connect()
         assertTrue(outcome is ConnectOutcome.Connected)

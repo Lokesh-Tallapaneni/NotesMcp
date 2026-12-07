@@ -7,11 +7,14 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.providers.contract import Comment
+from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 _TASK_STATES = {
     "value": [
@@ -34,8 +37,8 @@ def _make_source(cache: UnifiedCache) -> AzureSource:
     s = Settings()
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat_test"
-    return AzureSource(cache=cache, settings=s)
+    s.azure_token = SecretStr("pat_test")
+    return AzureSource(source_context(cache, "azure", s))
 
 
 def _install_probes(mock: respx.MockRouter) -> None:
@@ -53,10 +56,21 @@ async def test_add_comment_posts_to_comments_endpoint(cache: UnifiedCache) -> No
         route = mock.post(
             "/orgX/projectY/_apis/wit/workItems/42/comments",
             params={"api-version": "7.1-preview.4"},
-        ).mock(return_value=Response(200, json={"id": 1}))
-        await src.add_comment(external_id="42", external_url=None, body="hi")
+        ).mock(
+            return_value=Response(
+                200,
+                json={
+                    "id": 1,
+                    "text": "hi",
+                    "createdBy": {"displayName": "Ana"},
+                    "createdDate": "2026-03-01T10:00:00Z",
+                },
+            )
+        )
+        posted = await src.add_comment(external_id="42", external_url=None, body="hi")
     body = json.loads(route.calls.last.request.content)
     assert body["text"] == "hi"
+    assert posted == Comment(author="Ana", body="hi", created_at="2026-03-01T10:00:00Z")
 
 
 @pytest.mark.asyncio
@@ -207,7 +221,7 @@ def test_identity_matches_case_insensitive_upn(
     s = Settings()
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat_test"
+    s.azure_token = SecretStr("pat_test")
     s.azure_upn = upn_setting
 
     import asyncio
@@ -217,7 +231,7 @@ def test_identity_matches_case_insensitive_upn(
         await c.open()
         await c.migrate()
         try:
-            src = AzureSource(cache=c, settings=s)
+            src = AzureSource(source_context(c, "azure", s))
             assert src.identity_matches(assignee_call) is expected
         finally:
             await c.close()

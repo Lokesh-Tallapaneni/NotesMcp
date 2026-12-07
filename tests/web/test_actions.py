@@ -1,23 +1,20 @@
 import asyncio
 
 import pytest
-from veloce import TestClient
 
-from notesmcp.core.services import ItemService
-from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import aggregator_app
 
 
 @pytest.fixture
 def setup():
-    svc = ItemService(adapter=FakeAdapter())
-    yield TestClient(create_app(service=svc)), svc
+    svc, client = aggregator_app()
+    yield client, svc
 
 
 def test_quick_capture(setup) -> None:
     c, _ = setup
     r = c.post("/api/v1/items", json={"title": "hello"})
-    assert r.status_code == 200
+    assert r.status_code == 201
     assert r.json()["title"] == "hello"
 
 

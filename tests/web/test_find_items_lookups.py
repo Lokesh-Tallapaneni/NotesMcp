@@ -1,8 +1,8 @@
-"""``find_items`` also reads by ids, by provider id and by text.
+"""``find_items`` also reads by ids, by provider id and by words (q).
 
 ``POST /queries/get-items``, ``POST /queries/find-by-external`` and ``GET /queries/search`` (and
 the tools ``get_items``, ``find_by_external``, ``search``) are gone; their jobs are the ``ids``,
-``source`` + ``external_id`` and ``text`` parameters of ``GET /queries/find-items``.
+``source`` + ``external_id`` and ``q`` parameters of ``GET /queries/find-items``.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def test_ids_come_back_in_the_order_given_and_unknown_ids_are_skipped(client: Te
     a, b = _add(client, "A"), _add(client, "B")
     body = _find(client, ids=[b, "01NOSUCHITEM000000000000", a]).json()
     assert [i["title"] for i in body["items"]] == ["B", "A"]
-    assert body["truncated"] is False and body["total"] == 2
+    assert body["next_cursor"] is None and body["total"] == 2
     assert all("snippet" not in i for i in body["items"])
 
 
@@ -66,13 +66,13 @@ def test_more_than_100_ids_are_refused(client: TestClient) -> None:  # noqa: F81
 @pytest.mark.parametrize(
     ("params", "fields"),
     [
-        ({"ids": ["x"], "text": "a"}, ["ids", "text"]),
+        ({"ids": ["x"], "q": "a"}, ["ids", "q"]),
         ({"ids": ["x"], "project_id": "p"}, ["ids", "project_id"]),
-        ({"text": "a", "is_task": "true"}, ["text", "is_task"]),
-        ({"text": "a", "source": "local", "external_id": "1"}, ["text", "external_id"]),
+        ({"q": "a", "is_task": "true"}, ["q", "is_task"]),
+        ({"q": "a", "source": "local", "external_id": "1"}, ["q", "external_id"]),
         ({"external_id": "1", "done": "false", "source": "local"}, ["external_id", "done"]),
         ({"external_id": "1"}, ["external_id", "source"]),
-        ({"remote": "off"}, ["remote", "text"]),
+        ({"remote": "off"}, ["remote", "q"]),
     ],
     ids=lambda v: str(v)[:40],
 )
@@ -103,10 +103,10 @@ def test_external_id_resolves_a_synced_item_and_matches_nothing_quietly(client: 
 def test_text_ranks_and_carries_snippets_and_the_searched_sources(client: TestClient) -> None:  # noqa: F811
     _add(client, "Buy needle thread")
     _add(client, "Unrelated")
-    body = _find(client, text="needle").json()
+    body = _find(client, q="needle").json()
     assert [i["title"] for i in body["items"]] == ["Buy needle thread"]
     assert "[needle]" in body["items"][0]["snippet"]
-    assert body["truncated"] is False and body["searched_sources"][0]["name"] == "local"
+    assert body["next_cursor"] is None and body["searched_sources"][0]["name"] == "local"
     assert body["remote_hits"] == [] and "did_you_mean" not in body
 
 
@@ -118,11 +118,45 @@ def test_a_plain_listing_has_no_search_facts(client: TestClient) -> None:  # noq
     )
 
 
-def test_text_pages_with_limit_and_offset_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
+def test_every_way_of_reading_returns_the_same_row(client: TestClient) -> None:  # noqa: F811
+    item_id = _add(client, "Needle row", tags=["red"])
+    client.patch(f"/api/v1/items/{item_id}", json={"pinned": True}, headers=H)
+    rows = {
+        "list": _find(client).json()["items"],
+        "ids": _find(client, ids=[item_id]).json()["items"],
+        # A local item's provider id is its own id.
+        "external": _find(client, source="local", external_id=item_id).json()["items"],
+        "text": _find(client, q="needle").json()["items"],
+    }
+    shapes = {
+        mode: {k: v for k, v in found[0].items() if k != "snippet"} for mode, found in rows.items()
+    }
+    assert shapes["list"]["tag_names"] == ["red"] and shapes["list"]["pinned"] is True
+    for mode, shape in shapes.items():
+        assert shape == shapes["list"], mode
+
+
+def test_text_pages_with_limit_and_cursor_and_filters_by_source(client: TestClient) -> None:  # noqa: F811
     for n in range(3):
         _add(client, f"needle {n}")
-    first = _find(client, text="needle", limit=2).json()
-    assert len(first["items"]) == 2 and first["truncated"] is True
-    rest = _find(client, text="needle", limit=2, offset=first["next_offset"]).json()
-    assert len(rest["items"]) == 1 and rest["truncated"] is False
-    assert _find(client, text="needle", source="github").json()["items"] == []
+    first = _find(client, q="needle", limit=2).json()
+    assert len(first["items"]) == 2 and first["next_cursor"] is not None
+    rest = _find(client, q="needle", limit=2, cursor=first["next_cursor"]).json()
+    assert len(rest["items"]) == 1 and rest["next_cursor"] is None
+    other = _find(client, q="thread", limit=2, cursor=first["next_cursor"])
+    assert other.status_code == 422
+    assert _find(client, q="needle", source="github").json()["items"] == []
+
+
+def test_ids_sent_as_one_comma_list_are_refused_not_matched_to_nothing(client: TestClient) -> None:  # noqa: F811
+    first, second = _add(client, "First"), _add(client, "Second")
+    joined = _find(client, ids=f"{first},{second}")
+    assert joined.status_code == 422, joined.text[:200]
+    assert joined.json()["details"]["field"] == "ids"
+    repeated = _find(client, ids=[first, second])
+    assert [i["id"] for i in repeated.json()["items"]] == [first, second]
+
+
+def test_purging_by_a_comma_list_is_refused(client: TestClient) -> None:  # noqa: F811
+    r = client.delete("/api/v1/archive/items?ids=a,b", headers=H)
+    assert r.status_code == 422 and r.json()["details"]["field"] == "ids"

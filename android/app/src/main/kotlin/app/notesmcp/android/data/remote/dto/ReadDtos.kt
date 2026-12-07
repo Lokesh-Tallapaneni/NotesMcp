@@ -76,7 +76,7 @@ data class ChangeDto(
 )
 
 @Serializable
-data class HistoryDto(val changes: List<ChangeDto> = emptyList())
+data class HistoryDto(@SerialName("items") val changes: List<ChangeDto> = emptyList())
 
 @Serializable
 data class AttachmentDto(
@@ -88,7 +88,7 @@ data class AttachmentDto(
 )
 
 @Serializable
-data class AttachmentsDto(val attachments: List<AttachmentDto> = emptyList())
+data class AttachmentsDto(@SerialName("items") val attachments: List<AttachmentDto> = emptyList())
 
 @Serializable
 data class CountsDto(val done: Int = 0, val total: Int = 0, val overdue: Int = 0, val waiting: Int = 0)
@@ -146,7 +146,10 @@ data class ChangeEventDto(
 data class ChangePreviewDto(@SerialName("is_task") val isTask: Boolean? = null)
 
 @Serializable
-data class InboxDto(val count: Int = 0, val changes: List<ChangeEventDto> = emptyList())
+data class InboxDto(
+    @SerialName("total") val count: Int = 0,
+    @SerialName("items") val changes: List<ChangeEventDto> = emptyList()
+)
 
 @Serializable
 data class ActivityEventDto(
@@ -170,9 +173,8 @@ data class ActivityEventDto(
 
 @Serializable
 data class ActivityDto(
-    val truncated: Boolean = false,
-    @SerialName("next_offset") val nextOffset: Int? = null,
-    val events: List<ActivityEventDto> = emptyList()
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    @SerialName("items") val events: List<ActivityEventDto> = emptyList()
 )
 
 @Serializable
@@ -188,6 +190,14 @@ data class GraphNodeDto(
     @SerialName("is_task") val isTask: Boolean = true,
     /** Map views: the item's project, so a project's map can tell its own items from linked ones elsewhere. */
     @SerialName("project_id") val projectId: String? = null
+)
+
+/** One page of the whole graph (`GET /graph`): nodes by id, and the edges whose blocker is on the page. */
+@Serializable
+data class GraphPageDto(
+    val items: List<GraphNodeDto> = emptyList(),
+    val blocks: List<List<String>> = emptyList(),
+    @SerialName("next_cursor") val nextCursor: String? = null
 )
 
 @Serializable
@@ -245,7 +255,7 @@ data class AgentKeyDto(
 
 @Serializable
 data class AgentKeysDto(
-    val keys: List<AgentKeyDto> = emptyList(),
+    @SerialName("items") val keys: List<AgentKeyDto> = emptyList(),
     @SerialName("changes_week") val changesWeek: Int = 0,
     @SerialName("pending_review") val pendingReview: Int = 0
 )
@@ -345,7 +355,7 @@ data class PinnedNoteDto(val id: String, val title: String, @SerialName("updated
 data class SavedViewDto(val id: String, val name: String, val state: Map<String, JsonElement> = emptyMap())
 
 @Serializable
-data class SavedViewsDto(val views: List<SavedViewDto> = emptyList())
+data class SavedViewsDto(@SerialName("items") val views: List<SavedViewDto> = emptyList())
 
 /** Comments exist only on items from connected sources; every field is optional because sources differ. */
 @Serializable
@@ -357,7 +367,7 @@ data class CommentDto(
 )
 
 @Serializable
-data class CommentsDto(val comments: List<CommentDto> = emptyList())
+data class CommentsDto(@SerialName("items") val comments: List<CommentDto> = emptyList())
 
 /** One item in `GET /tree`: its children and progress below it, for the Tree a level at a time. */
 @Serializable
@@ -379,8 +389,8 @@ data class TreeNodeDto(
 /** One page of a tree level. [looseTotal]: top-level items without children (top-level call only). */
 @Serializable
 data class TreePageDto(
-    val nodes: List<TreeNodeDto> = emptyList(),
+    @SerialName("items") val nodes: List<TreeNodeDto> = emptyList(),
     val total: Int = 0,
-    @SerialName("next_offset") val nextOffset: Int? = null,
+    @SerialName("next_cursor") val nextCursor: String? = null,
     @SerialName("loose_total") val looseTotal: Int? = null
 )

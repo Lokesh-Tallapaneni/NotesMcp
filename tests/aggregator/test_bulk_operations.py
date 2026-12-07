@@ -10,16 +10,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 
 
-class _NoopSource:
+class _NoopSource(BaseSource):
     identity = ""
 
     def __init__(self, name: str, *, is_remote: bool = True) -> None:
@@ -32,11 +33,10 @@ class _NoopSource:
         await self.gate.wait()
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
-    async def sync_status(self) -> SourceStatus:
-        return SourceStatus(
+    def sync_state(self) -> SyncState:
+        return SyncState(
             name=self.name,
             last_sync_at=None,
-            items_cached=0,
             ratelimit_remaining=None,
             ratelimit_resets_at=None,
             last_error=None,
@@ -100,9 +100,11 @@ async def test_bulk_snooze_skips_remote_items(svc) -> None:
     assert result.matched == 15
     assert result.applied == 10
     assert result.skipped == 5
-    assert len(result.skipped_items) == 5
-    assert all(s.reason == "read_only" for s in result.skipped_items)
-    assert all(s.source == "github" for s in result.skipped_items)
+    refused = [r for r in result.results if not r.ok]
+    assert len(refused) == 5
+    assert all(r.error == "read_only" for r in refused)
+    assert all(r.source == "github" for r in refused)
+    assert all(r.previous == {"snoozed_until": None} for r in result.results if r.ok)
 
 
 @pytest.mark.asyncio
@@ -123,7 +125,7 @@ async def test_bulk_archive_empty_match_is_noop(svc) -> None:
     assert result.matched == 0
     assert result.applied == 0
     assert result.skipped == 0
-    assert result.skipped_items == ()
+    assert all(r.ok for r in result.results)
 
 
 @pytest.mark.asyncio
@@ -193,7 +195,7 @@ async def test_bulk_snooze_respects_source_filter(svc) -> None:
     assert result.matched == 3
     assert result.applied == 3
     assert result.skipped == 0
-    assert result.skipped_items == ()
+    assert all(r.ok for r in result.results)
 
 
 @pytest.mark.asyncio
@@ -213,7 +215,7 @@ async def test_bulk_archive_does_not_silently_truncate_at_default_limit(svc) -> 
 
 
 @pytest.mark.asyncio
-async def test_skipped_items_capped_at_50(svc) -> None:
+async def test_every_item_gets_a_result(svc) -> None:
     for i in range(60):
         await _seed_item(svc, item_id=f"G{i:02d}", source="github")
 
@@ -223,4 +225,53 @@ async def test_skipped_items_capped_at_50(svc) -> None:
     assert result.matched == 60
     assert result.applied == 0
     assert result.skipped == 60
-    assert len(result.skipped_items) == 50
+    assert len(result.results) == 60 and not any(r.ok for r in result.results)
+
+
+async def test_a_provider_failure_skips_that_item_and_the_batch_goes_on(svc) -> None:
+    from notesmcp.core.errors import AdapterError, RateLimitFloorReached
+
+    for item_id in ("L1", "L2", "L3"):
+        await _seed_item(svc, item_id=item_id, source="local")
+    for item_id in ("G1", "G2"):
+        await _seed_item(svc, item_id=item_id, source="github")
+    tried: list[str] = []
+
+    async def mark_done(item_id, *, force=False) -> None:
+        tried.append(str(item_id))
+        if item_id == "L2":
+            raise AdapterError(backend="local", message="disk full")
+        if str(item_id).startswith("G"):
+            raise RateLimitFloorReached(source="github", remaining=3, floor=10)
+
+    svc._writes.mark_done = mark_done
+    result = await svc.bulk_complete(query=ItemQuery(is_task=True))
+    reasons = {r.item_id: r.error for r in result.results if not r.ok}
+    assert {r.item_id for r in result.results if r.ok} == {"L1", "L3"}
+    assert reasons == {
+        "L2": "adapter_error",
+        "G1": "ratelimit_floor",
+        "G2": "ratelimit_floor",
+    }
+    # The rest of a source past its rate-limit floor is not tried.
+    assert len([t for t in tried if t.startswith("G")]) == 1
+    assert result.applied + result.skipped == result.matched == 5
+
+
+async def test_a_bulk_run_past_its_time_budget_skips_the_rest(svc: AggregatorService) -> None:
+    from notesmcp.aggregator.bulk import BULK_TIME_BUDGET, TIME_BUDGET_REASON
+
+    ids = [str((await svc.add_item(title=f"Task {n}", is_task=True)).id) for n in range(4)]
+    start = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
+    ticks = iter(range(100))
+
+    def slow_clock() -> datetime:  # every reading is a third of the budget later
+        return start + next(ticks) * (BULK_TIME_BUDGET / 3)
+
+    svc._bulk._clock = slow_clock
+    result = await svc.bulk_complete(query=ItemQuery(is_task=True))
+    assert result.matched == 4 and result.applied + result.skipped == 4
+    assert 0 < result.applied < 4
+    assert {r.error for r in result.results if not r.ok} == {TIME_BUDGET_REASON}
+    done = {i for i in ids if (await svc.cache.get_item_row(i) or {}).get("done")}
+    assert done == {r.item_id for r in result.results if r.ok}

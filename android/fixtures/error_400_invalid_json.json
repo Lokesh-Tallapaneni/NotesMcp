@@ -1,4 +1,5 @@
 {
-  "detail": "Invalid JSON body",
-  "status_code": 400
+  "code": "bad_request",
+  "message": "Invalid JSON body",
+  "details": {}
 }

@@ -1,6 +1,6 @@
 {
-  "count": 6,
-  "changes": [
+  "total": 6,
+  "items": [
     {
       "id": 73,
       "item_id": "01M7B38DY976DBP9KGDJHM2P7X",
@@ -105,5 +105,7 @@
       "is_task": null,
       "is_agent": true
     }
-  ]
+  ],
+  "next_cursor": null,
+  "limit": 100
 }

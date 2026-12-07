@@ -32,11 +32,10 @@ data class ItemDto(
     @SerialName("pinned_at") val pinnedAt: String? = null
 )
 
-/** One page of items. [nextCursor] drives paging; [truncated] says there is more to ask for. */
+/** One page of items; [nextCursor] is null on the last page. */
 @Serializable
 data class ItemPageDto(
     val items: List<ItemDto>,
-    val truncated: Boolean = false,
     val total: Int? = null,
     @SerialName("next_cursor") val nextCursor: String? = null
 )
@@ -66,16 +65,15 @@ data class TaskRowDto(
 
 @Serializable
 data class TaskListDto(
-    val tasks: List<TaskRowDto>,
+    @SerialName("items") val tasks: List<TaskRowDto>,
     val counts: Map<String, Int> = emptyMap(),
     @SerialName("done_total") val doneTotal: Int = 0,
-    val truncated: Boolean = false,
-    /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row; newer servers. */
+    /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row. */
     @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null,
-    /** Rows the query matches across all pages; newer servers. */
+    /** Rows the query matches across all pages. */
     val total: Int? = null,
-    /** The `offset` of the next page, null on the last one (or from a server without paging). */
-    @SerialName("next_offset") val nextOffset: Int? = null
+    /** The cursor of the next page, null on the last one. */
+    @SerialName("next_cursor") val nextCursor: String? = null
 )
 
 /** Minimal row used where the server only names a task (Today's "holding up" group). */
@@ -109,19 +107,19 @@ data class ProjectDto(
 
 @Serializable
 data class ProjectListDto(
-    val projects: List<ProjectDto>,
-    val total: Int = 0,
-    @SerialName("next_offset") val nextOffset: Int? = null
+    @SerialName("items") val projects: List<ProjectDto>,
+    val total: Int? = null,
+    @SerialName("next_cursor") val nextCursor: String? = null
 )
 
 @Serializable
-data class TagDto(val name: String, @SerialName("item_count") val itemCount: Int = 0)
+data class TagDto(val id: String = "", val name: String, @SerialName("item_count") val itemCount: Int = 0)
 
 @Serializable
 data class TagListDto(
-    val tags: List<TagDto>,
-    val total: Int = 0,
-    @SerialName("next_offset") val nextOffset: Int? = null
+    @SerialName("items") val tags: List<TagDto>,
+    val total: Int? = null,
+    @SerialName("next_cursor") val nextCursor: String? = null
 )
 
 /** The sidebar counters shown as badges. */

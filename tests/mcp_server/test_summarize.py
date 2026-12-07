@@ -47,14 +47,14 @@ def _rows(out: dict) -> dict[tuple[str, ...], dict]:
 
 async def test_by_project_counts_and_buckets_items_without_one() -> None:
     _, server = await _corpus()
-    rows = _rows(await mcp_call(server, "summarize", group_by=["project"]))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["project"]))
     assert rows[("Alpha",)]["count"] == 2 and rows[("Beta",)]["count"] == 2
     assert rows[("No project",)]["count"] == 1 and rows[("No project",)]["done"] == 1
 
 
 async def test_by_status_classifies_done_overdue_waiting_open() -> None:
     _, server = await _corpus()
-    rows = _rows(await mcp_call(server, "summarize", group_by=["status"], is_task=True))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["status"], is_task=True))
     assert {k[0]: v["count"] for k, v in rows.items()} == {
         "done": 1,
         "overdue": 1,
@@ -65,20 +65,20 @@ async def test_by_status_classifies_done_overdue_waiting_open() -> None:
 
 async def test_by_assignee_has_an_unassigned_bucket() -> None:
     _, server = await _corpus()
-    rows = _rows(await mcp_call(server, "summarize", group_by=["assignee"]))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["assignee"]))
     assert rows[("Priya",)]["count"] == 1 and rows[("Unassigned",)]["count"] == 4
 
 
 async def test_by_tag_counts_items_per_tag_and_those_without() -> None:
     _, server = await _corpus()
-    rows = _rows(await mcp_call(server, "summarize", group_by=["tag"]))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["tag"]))
     assert rows[("x",)]["count"] == 2 and rows[("y",)]["count"] == 1
     assert rows[("No tag",)]["count"] == 3
 
 
 async def test_by_due_week_has_a_no_due_date_bucket() -> None:
     _, server = await _corpus()
-    out = await mcp_call(server, "summarize", group_by=["due_week"])
+    out = await mcp_call(server, "summarize_items", group_by=["due_week"])
     labels = {r["group"][0] for r in out["rows"]}
     assert "No due date" in labels and len(labels) == 3
 
@@ -86,17 +86,19 @@ async def test_by_due_week_has_a_no_due_date_bucket() -> None:
 async def test_by_created_month_and_done_week() -> None:
     _, server = await _corpus()
     month = datetime.now(UTC).strftime("%Y-%m")
-    created = _rows(await mcp_call(server, "summarize", group_by=["created_month"]))
+    created = _rows(await mcp_call(server, "summarize_items", group_by=["created_month"]))
     assert created[(month,)]["count"] == 5
-    done = _rows(await mcp_call(server, "summarize", group_by=["done_week"]))
+    done = _rows(await mcp_call(server, "summarize_items", group_by=["done_week"]))
     assert done[("Not done",)]["count"] == 4
 
 
 async def test_by_source_and_two_dimensions_together() -> None:
     _, server = await _corpus()
-    by_source = _rows(await mcp_call(server, "summarize", group_by=["source"]))
+    by_source = _rows(await mcp_call(server, "summarize_items", group_by=["source"]))
     assert by_source[("local",)]["count"] == 5
-    pair = _rows(await mcp_call(server, "summarize", group_by=["project", "status"], is_task=True))
+    pair = _rows(
+        await mcp_call(server, "summarize_items", group_by=["project", "status"], is_task=True)
+    )
     assert pair[("Alpha", "overdue")]["count"] == 1
     assert pair[("Beta", "waiting")]["count"] == 1
     assert pair[("No project", "done")]["count"] == 1
@@ -104,7 +106,7 @@ async def test_by_source_and_two_dimensions_together() -> None:
 
 async def test_summary_columns_overdue_and_waiting() -> None:
     _, server = await _corpus()
-    rows = _rows(await mcp_call(server, "summarize", group_by=["project"], is_task=True))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["project"], is_task=True))
     assert rows[("Alpha",)]["overdue"] == 1 and rows[("Beta",)]["waiting"] == 1
 
 
@@ -112,7 +114,7 @@ async def test_archived_items_are_excluded() -> None:
     svc, server = await _corpus()
     (item,) = [i for i in await svc.find_items() if i.title == "note"]
     await svc.archive_item(item.id)
-    rows = _rows(await mcp_call(server, "summarize", group_by=["project"]))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["project"]))
     assert rows[("Beta",)]["count"] == 1
 
 
@@ -123,5 +125,5 @@ async def test_archived_items_are_excluded() -> None:
 async def test_bad_dimensions_are_refused(bad: list[str]) -> None:
     _, server = await _corpus()
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "summarize", group_by=bad)
+        await mcp_call(server, "summarize_items", group_by=bad)
     assert err.value.code == "validation"

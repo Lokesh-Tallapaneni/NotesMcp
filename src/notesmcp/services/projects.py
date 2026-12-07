@@ -1,23 +1,105 @@
-"""Project page read model."""
+"""Project edits and the project page read model."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import ProjectId, as_project_id
+from notesmcp.core.models import Project
+from notesmcp.services import project_updates
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
+    TaskRow,
     parse_time,
-    require_project,
     tag_names,
     task_row,
 )
 
 
-async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any]:
-    """One project's counts, the tasks holding it up, what is due next and its notes."""
-    project = await require_project(agg, project_id)
+@dataclass(frozen=True, slots=True)
+class ProjectWithTarget:
+    """A project and its target date (ISO, or None)."""
+
+    project: Project
+    target_at: str | None
+
+
+async def get_project(agg: AggregatorService, project_id: str) -> ProjectWithTarget:
+    project = await agg.get_project(ProjectId(project_id))
+    return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
+
+
+async def list_projects(
+    agg: AggregatorService, *, include_archived: bool
+) -> list[ProjectWithTarget]:
+    projects = await agg.list_projects(include_archived=include_archived)
+    targets = await project_updates.targets_by_project(agg)
+    return [ProjectWithTarget(p, targets.get(str(p.id))) for p in projects]
+
+
+async def update_project(
+    agg: AggregatorService,
+    project_id: str,
+    sent: Collection[str],
+    *,
+    name: str | None,
+    parent_id: str | None,
+    target: str | None,
+    expected_updated_at: datetime | None,
+) -> ProjectWithTarget:
+    """Apply a merge patch: only the ``sent`` fields change, and ``null`` clears one.
+
+    Every value is checked before anything is written; name and parent change in one write.
+    """
+    if "name" in sent and name is None:
+        raise ValidationError(field="name", reason="a project needs a name")
+    if parent_id == "":
+        raise ValidationError(field="parent_id", reason="null moves it to the top level")
+    when = project_updates.parse_target(agg, target) if "target" in sent else None
+    moves = {"parent_id": as_project_id(parent_id)} if "parent_id" in sent else {}
+    if "name" in sent or moves:
+        project = await agg.update_project(
+            ProjectId(project_id), name=name, expected_updated_at=expected_updated_at, **moves
+        )
+    elif expected_updated_at is not None:
+        raise ValidationError(
+            field="expected_updated_at", reason="applies when name or parent_id changes"
+        )
+    else:
+        project = await agg.get_project(ProjectId(project_id))
+    if "target" in sent:
+        await agg.cache.set_project_target(project_id, when)
+        return ProjectWithTarget(project, when.isoformat() if when is not None else None)
+    return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
+
+
+class ProjectView(TypedDict):
+    project: dict[str, Any]
+    counts: dict[str, int]
+    target_at: str | None
+    days_to_target: int | None
+    health: str
+    health_reported: bool
+    updates: list[dict[str, Any]]
+    burnup: list[dict[str, Any]]
+    blocking: list[TaskRow]
+    next_due: list[TaskRow]
+    tasks: list[TaskRow]
+    notes: list[dict[str, Any]]
+
+
+async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
+    """One project's counts, the tasks holding it up, what is due next and its notes.
+
+    It starts from ``get_project``, as ``GET /projects/{id}`` does.
+    """
+    found = await get_project(agg, project_id)
+    project = found.project
     now = agg.local_day.now()
     rows = await agg.cache.find_item_rows(
         project_id=project_id,
@@ -28,7 +110,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
         order="asc",
     )
     graph = await agg.relationship_graph()
-    names = {project_id: str(project["name"])}
+    names = {project_id: project.name}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
     priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
     tasks = [
@@ -38,22 +120,17 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
     ]
     open_tasks = [t for t in tasks if not t["done"]]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
-    counts = {
-        "done": sum(1 for t in tasks if t["done"]),
-        "total": len(tasks),
-        "overdue": sum(1 for t in open_tasks if t["status"] == "overdue"),
-        "waiting": sum(1 for t in open_tasks if t["status"] == "waiting"),
-    }
+    counts = await _counts(agg, project_id)
     updates = await agg.cache.list_project_updates(project_id, limit=20)
-    target_at = await agg.cache.get_project_target(project_id)
+    target_at = found.target_at
     target = parse_time(target_at)
     reported = next((u["health"] for u in updates if u["health"]), None)
     computed = "off_track" if counts["overdue"] else "at_risk" if counts["waiting"] else "on_track"
     return {
         "project": {
             "id": project_id,
-            "name": project["name"],
-            "archived": bool(project["archived"]),
+            "name": project.name,
+            "archived": project.archived,
         },
         "counts": counts,
         "target_at": target_at,
@@ -74,6 +151,24 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
             for r in rows
             if not r["is_task"] and not r["archived"]
         ],
+    }
+
+
+async def _counts(agg: AggregatorService, project_id: str) -> dict[str, int]:
+    """The project's task figures, counted in SQL so they hold past the row cap.
+
+    Same precedence as a row's status: an overdue task that also waits on a blocker is overdue.
+    """
+    start = agg.local_day.start_of(agg.local_day.today())
+    count = agg.cache.count_item_rows
+    tasks: dict[str, Any] = {"project_id": project_id, "is_task": True, "include_snoozed": True}
+    open_tasks = {**tasks, "done": False}
+    blocked = await count(**open_tasks, blocked=True)
+    return {
+        "done": await count(**tasks, done=True),
+        "total": await count(**tasks),
+        "overdue": await count(**open_tasks, overdue_before=start),
+        "waiting": blocked - await count(**open_tasks, blocked=True, overdue_before=start),
     }
 
 

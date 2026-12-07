@@ -39,7 +39,7 @@ async def _task(*, moving_clock: bool = False) -> tuple[MCPServer, Any, dict[str
     """A server with one task; a frozen clock unless the test needs edits to change updated_at."""
     svc = await make_service() if moving_clock else await make_service(clock=_fixed_clock)
     server = await make_server(svc)
-    return server, svc, await mcp_call(server, "add_item", title="t", is_task=True)
+    return server, svc, await mcp_call(server, "create_item", title="t", is_task=True)
 
 
 async def test_done_true_completes_and_done_false_reopens() -> None:
@@ -66,9 +66,7 @@ async def test_done_is_blocked_by_open_blockers_unless_forced() -> None:
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="a", is_task=True)
     b = await add_item_via_service(svc, title="b", is_task=True)
-    await mcp_call(
-        server, "manage_dependency", action="add", blocker_id=a["id"], blocked_id=b["id"]
-    )
+    await mcp_call(server, "create_dependency", blocker_id=a["id"], blocked_id=b["id"])
     with pytest.raises(McpToolError) as ctx:
         await mcp_call(server, "update_item", item_id=b["id"], done=True)
     assert ctx.value.code == "blocked_by_dependencies"
@@ -91,7 +89,7 @@ async def test_snoozed_until_snoozes_and_an_empty_value_clears() -> None:
         server, "update_item", item_id=task["id"], snoozed_until="2026-05-18T09:00:00+00:00"
     )
     assert snoozed["snoozed_until"].startswith("2026-05-18")
-    cleared = await mcp_call(server, "update_item", item_id=task["id"], snoozed_until="")
+    cleared = await mcp_call(server, "update_item", item_id=task["id"], snoozed_until=None)
     assert cleared["snoozed_until"] is None
 
 
@@ -112,7 +110,7 @@ async def test_a_snooze_in_the_past_is_refused_and_no_other_field_changes() -> N
         {"done": True},
         {"done": False},
         {"snoozed_until": "2099-01-01"},
-        {"snoozed_until": ""},
+        {"snoozed_until": None},
         {"archived": True},
         {"archived": False},
     ],
@@ -125,7 +123,7 @@ async def test_a_stale_state_edit_is_a_409_with_the_current_value(fields: dict[s
     is_error, payload = await _raw(
         server, "update_item", item_id=task["id"], expected_updated_at=old, **fields
     )
-    assert is_error and payload["code"] == "conflict"
+    assert is_error and payload["code"] == "stale_write"
     assert payload["details"]["current_updated_at"] == edited["updated_at"]
 
 
@@ -163,8 +161,9 @@ async def test_an_archive_and_another_field_apply_together() -> None:
     assert out["archived"] is True and out["title"] == "gone"
 
 
-async def test_manage_link_is_the_one_link_tool() -> None:
+async def test_links_have_one_create_and_one_delete_tool() -> None:
     server = await make_server(await make_service(clock=_fixed_clock))
     resp = await server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     names = {t["name"] for t in resp["result"]["tools"]}
-    assert "manage_link" in names
+    assert {"create_link", "delete_link"} <= names
+    assert not {n for n in names if n.startswith("manage_")}

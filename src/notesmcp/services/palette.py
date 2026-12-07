@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
 from urllib.parse import urlencode
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.services.types import WriteService
+from notesmcp.core.models import Project
+from notesmcp.services._shared import project_path
 
 # Commands the palette can run: id, label, hint. The client knows how to perform each id.
 COMMANDS: tuple[tuple[str, str, str], ...] = (
@@ -14,6 +17,22 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("shortcuts", "Show keyboard shortcuts", "?"),
     ("create-key", "Create an agent key", "Settings"),
 )
+
+
+def _paths(projects: Sequence[Project]) -> dict[str, str]:
+    rows = {str(p.id): {"name": p.name, "parent_id": p.parent_id} for p in projects}
+    return {pid: project_path(pid, rows) for pid in rows}
+
+
+def _project_entry(project: Project, paths: dict[str, str]) -> dict[str, Any]:
+    """A project by its path, opening its own page: sibling projects may share a name."""
+    return {
+        "kind": "project",
+        "id": str(project.id),
+        "label": paths[str(project.id)],
+        "sub": "",
+        "href": f"/projects/{project.id}",
+    }
 
 
 def _commands(fragment: str) -> list[dict[str, str]]:
@@ -25,7 +44,7 @@ def _commands(fragment: str) -> list[dict[str, str]]:
     ]
 
 
-async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
+async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]]:
     """Entries for a palette query (``#tag``, ``project:x``, ``source:x``, ``>cmd``, ``@who``).
 
     Capped at 30 after de-duplicating by (kind, href); item and note entries carry the item id.
@@ -119,19 +138,13 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
     # Project lookup — `project:foo` or bare match against project name
     elif q.lower().startswith("project:"):
         frag = q.split(":", 1)[1].strip().lower()
-        for p in await svc.list_projects():
+        projects = await svc.list_projects()
+        paths = _paths(projects)
+        for p in projects:
             if not frag or frag in p.name.lower():
-                items.append(
-                    {
-                        "kind": "project",
-                        "id": str(p.id),
-                        "label": p.name,
-                        "sub": "",
-                        "href": "/search?" + urlencode({"q": "project:" + p.name}),
-                    }
-                )
+                items.append(_project_entry(p, paths))
     # Source lookup
-    elif q.lower().startswith("source:") and isinstance(svc, AggregatorService):
+    elif q.lower().startswith("source:"):
         frag = q.split(":", 1)[1].strip().lower()
         for s in await svc.list_sources(with_counts=False):
             if s.unconfigured:
@@ -159,17 +172,11 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
                     }
                 )
             # Also match projects/tags by substring so a bare query surfaces facets
-            for p in await svc.list_projects():
+            projects = await svc.list_projects()
+            paths = _paths(projects)
+            for p in projects:
                 if ql in p.name.lower():
-                    items.append(
-                        {
-                            "kind": "project",
-                            "id": str(p.id),
-                            "label": p.name,
-                            "sub": "",
-                            "href": "/search?" + urlencode({"q": "project:" + p.name}),
-                        }
-                    )
+                    items.append(_project_entry(p, paths))
             for t in await svc.list_tags():
                 if ql in t.name.lower():
                     items.append(

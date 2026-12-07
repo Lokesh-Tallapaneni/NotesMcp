@@ -35,7 +35,7 @@ async def test_tagging_two_items_with_one_new_tag_at_once_succeeds() -> None:
         )
         assert tagged[0].tag_ids == tagged[1].tag_ids and len(tagged[0].tag_ids) == 1
     finally:
-        await svc.close_adapter()
+        await svc.close()
 
 
 async def test_a_second_id_for_an_existing_tag_name_keeps_the_first() -> None:

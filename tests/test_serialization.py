@@ -12,22 +12,19 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.aggregator.provider import SourceCard, SyncResult
-from notesmcp.aggregator.service import (
-    AgentContext,
-    AgentContextCounts,
-    BulkResult,
-    BulkSkip,
-)
+from notesmcp.aggregator.service import BulkItemResult, BulkResult
+from notesmcp.aggregator.source_card import SourceCard
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
-from notesmcp.operations.serialization import (
+from notesmcp.providers.contract import SyncResult
+from notesmcp.services.agent_context import AgentContext, AgentContextCounts
+from notesmcp.web.schemas import ItemQueryRequest
+from notesmcp.web.serialization import (
     serialize_agent_context,
     serialize_bulk_result,
     serialize_source_card,
     serialize_sync_result,
 )
-from notesmcp.web.schemas import ItemQueryRequest
 
 
 def _to_domain(payload: dict) -> tuple:
@@ -58,7 +55,7 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         assigned_to_me=2,
         last_sync_at=when,
         last_sync_age_secs=30,
-        health="green",
+        state="ok",
         error=None,
     )
     out = serialize_source_card(card).model_dump(mode="json")
@@ -73,6 +70,9 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         "state": "ok",
         "error": None,
         "warnings": [],
+        "title": "GitHub",
+        "short_code": "GH",
+        "hide_ref": False,
     }
 
 
@@ -85,7 +85,7 @@ def test_serialize_source_card_none_last_sync_at_emits_null() -> None:
         assigned_to_me=0,
         last_sync_at=None,
         last_sync_age_secs=None,
-        health="grey",
+        state="never_synced",
         error="not_configured",
     )
     out = serialize_source_card(card).model_dump(mode="json")
@@ -112,23 +112,37 @@ def test_serialize_sync_result_passthrough() -> None:
     }
 
 
-def test_serialize_bulk_result_skipped_items_shape() -> None:
+def test_serialize_bulk_result_shape() -> None:
     result = BulkResult(
         matched=2,
         applied=1,
         skipped=1,
-        skipped_items=(BulkSkip(item_id="42", source="github", reason="read_only"),),
         duration_ms=7,
+        results=(
+            BulkItemResult(item_id="41", source="local", ok=True, previous={"archived": False}),
+            BulkItemResult(
+                item_id="42", source="github", ok=False, error="read_only", message="read only"
+            ),
+        ),
     )
     out = serialize_bulk_result(result).model_dump()
     assert out["matched"] == 2
     assert out["applied"] == 1
     assert out["skipped"] == 1
     assert out["duration_ms"] == 7
-    assert out["skipped_items"] == [{"item_id": "42", "source": "github", "reason": "read_only"}]
+    assert out["results"] == [
+        {"id": "41", "source": "local", "ok": True, "error": None, "previous": {"archived": False}},
+        {
+            "id": "42",
+            "source": "github",
+            "ok": False,
+            "error": {"code": "read_only", "message": "read only"},
+            "previous": None,
+        },
+    ]
 
 
-def test_serialize_agent_context_empty() -> None:
+async def test_serialize_agent_context_empty() -> None:
     ctx = AgentContext(
         generated_at="2026-06-19T00:00:00+00:00",
         overdue=(),
@@ -141,7 +155,8 @@ def test_serialize_agent_context_empty() -> None:
         sources=(),
         counts=_empty_counts(),
     )
-    out = serialize_agent_context(ctx).model_dump()
+    # Empty buckets need no tag or pin lookup, so no service is needed.
+    out = (await serialize_agent_context(None, ctx)).model_dump()  # type: ignore[arg-type]
     assert out["generated_at"] == "2026-06-19T00:00:00+00:00"
     assert out["sources"] == []
     assert out["overdue"] == []
@@ -203,47 +218,3 @@ def test_item_query_request_accepts_all_documented_order_by_values() -> None:
     for value in ("created", "updated", "due", "title"):
         query, _ = _to_domain({"order_by": value})
         assert query.order_by == value
-
-
-def _items(n: int):
-    from datetime import UTC, datetime
-
-    from notesmcp.core.ids import new_item_id
-    from notesmcp.core.models import Item
-
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    return [
-        Item(
-            id=new_item_id(),
-            title=f"t{i}",
-            body="",
-            is_task=True,
-            done=False,
-            done_at=None,
-            due_at=None,
-            snoozed_until=None,
-            project_id=None,
-            tag_ids=frozenset(),
-            created_at=now,
-            updated_at=now,
-            archived=False,
-        )
-        for i in range(n)
-    ]
-
-
-def test_serialize_items_page_reports_truncation_and_next_offset() -> None:
-    from notesmcp.operations.serialization import serialize_items_page
-
-    page = serialize_items_page(_items(25), offset=10, limit=10)
-    assert [i.title for i in page.items] == [f"t{i}" for i in range(10, 20)]
-    assert (page.total, page.truncated, page.next_offset) == (25, True, 20)
-
-
-def test_serialize_items_page_last_page_and_past_the_end() -> None:
-    from notesmcp.operations.serialization import serialize_items_page
-
-    last = serialize_items_page(_items(25), offset=20, limit=10)
-    assert len(last.items) == 5 and last.truncated is False and last.next_offset is None
-    beyond = serialize_items_page(_items(25), offset=40, limit=10)
-    assert beyond.items == [] and beyond.next_offset is None and beyond.total == 25

@@ -66,13 +66,15 @@ async def guard(cache: UnifiedCache, op: str, *, item_id: str, synced: bool, is_
         broken = HOLD_SYNCED_EDITS
     if broken is None:
         return
-    await cache.record_item_change(
+    await cache.record_refusal(
         item_id=item_id,
-        op=f"refused:{op}:rule",
+        op=op,
+        needed="rule",
         actor_prefix=actor.prefix,
         actor_label=actor.label,
+        by_agent=is_agent(actor),
         request_id=current_request_id(),
-        by_agent=True,
+        require_item=False,
     )
     raise HeldByRuleError(
         broken,

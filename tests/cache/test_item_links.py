@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import LinkType
 
 
@@ -45,7 +46,7 @@ async def test_add_link_persists(cache: UnifiedCache) -> None:
 @pytest.mark.asyncio
 async def test_add_link_self_raises(cache: UnifiedCache) -> None:
     await _seed_item(cache, id="A")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         await cache.add_link(
             from_item_id="A",
             to_item_id="A",
@@ -115,3 +116,15 @@ async def test_cascade_delete_with_items(cache: UnifiedCache) -> None:
         await conn.execute("DELETE FROM items WHERE id = ?", ("A",))
     assert await cache.list_links_from("A") == []
     assert await cache.list_links_to("B") == []
+
+
+async def test_upsert_returns_the_id_a_provider_item_is_already_stored_as(
+    cache: UnifiedCache,
+) -> None:
+    first = await cache.upsert_item(
+        id="01J000000000000000000FIRST", source="github", external_id="a/b#1", title="t"
+    )
+    again = await cache.upsert_item(
+        id="01J00000000000000000SECOND", source="github", external_id="a/b#1", title="t2"
+    )
+    assert (first, again) == ("01J000000000000000000FIRST", "01J000000000000000000FIRST")

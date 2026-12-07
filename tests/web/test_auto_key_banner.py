@@ -55,7 +55,7 @@ def test_no_banner_when_master_key_source_is_file() -> None:
 
 
 def test_no_banner_when_master_key_not_set() -> None:
-    """Pure ItemService / no MasterKey configured: don't crash, don't show banner."""
+    """No MasterKey configured: don't crash, don't show banner."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc, master_key=None))
     r = client.get("/today")

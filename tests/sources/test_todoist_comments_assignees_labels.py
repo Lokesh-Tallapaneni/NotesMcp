@@ -7,11 +7,14 @@ import json
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.providers.contract import Comment
+from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 
 @pytest.fixture
@@ -25,9 +28,9 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> TodoistSource:
     s = Settings()
-    s.todoist_token = "secret_test"
+    s.todoist_token = SecretStr("secret_test")
     s.todoist_user_id = "user-1"
-    return TodoistSource(cache=cache, settings=s)
+    return TodoistSource(source_context(cache, "todoist", s))
 
 
 def _ok_probe(mock: respx.MockRouter) -> None:
@@ -39,10 +42,17 @@ async def test_add_comment_posts_to_comments_endpoint(cache: UnifiedCache) -> No
     src = _make_source(cache)
     with respx.mock(base_url="https://api.todoist.com") as mock:
         _ok_probe(mock)
-        route = mock.post("/api/v1/comments").mock(return_value=Response(200, json={"id": "c1"}))
-        await src.add_comment(external_id="t-42", external_url=None, body="ack")
+        route = mock.post("/api/v1/comments").mock(
+            return_value=Response(
+                200,
+                json={"id": "c1", "posted_uid": "u1", "content": "ack", "posted_at": "2026-03-01"},
+            )
+        )
+        src._people = {"u1": "Ana"}
+        posted = await src.add_comment(external_id="t-42", external_url=None, body="ack")
     body = json.loads(route.calls.last.request.content)
     assert body["task_id"] == "t-42" and body["content"] == "ack"
+    assert posted == Comment(author="Ana", body="ack", created_at="2026-03-01")
 
 
 @pytest.mark.asyncio

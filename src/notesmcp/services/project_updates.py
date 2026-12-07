@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -9,16 +10,35 @@ from notesmcp.core import limits
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.services._shared import require_project
+from notesmcp.services.pagination import (
+    Page,
+    clip_limit,
+    keyset_page,
+    query_fingerprint,
+    read_after_cursor,
+)
 
 HEALTHS = ("on_track", "at_risk", "off_track")
 MAX_UPDATE_CHARS = limits.MAX_PROJECT_UPDATE_CHARS
 MAX_LIST = 200
 
 
-async def list_updates(agg: AggregatorService, project_id: str, limit: int) -> list[dict[str, Any]]:
-    """Status updates on a project, newest first."""
+async def list_updates(
+    agg: AggregatorService, project_id: str, limit: int, cursor: str | None = None
+) -> Page[dict[str, Any]]:
+    """Status updates on a project, newest first; the cursor continues below the last one shown."""
+    size = clip_limit(limit, MAX_LIST)
     await require_project(agg, project_id)
-    return await agg.cache.list_project_updates(project_id, limit=min(max(limit, 1), MAX_LIST))
+    query = query_fingerprint("project_updates", project_id)
+    last = read_after_cursor(cursor, query)
+    before = None
+    if last is not None:
+        created_at, _, update_id = str(last).partition(" ")
+        if not update_id:
+            raise ValidationError(field="cursor", reason="not a valid cursor")
+        before = (created_at, update_id)
+    rows = await agg.cache.list_project_updates(project_id, limit=size + 1, before=before)
+    return keyset_page(rows, size, query, lambda r: f"{r['created_at']} {r['id']}")
 
 
 async def post_update(
@@ -38,16 +58,37 @@ async def post_update(
     return await agg.cache.add_project_update(project_id, author=author, body=text, health=health)
 
 
-async def set_target(agg: AggregatorService, project_id: str, target: str | None) -> str | None:
-    """Set the target from a date or plain words (empty clears it); returns the stored ISO date."""
-    await require_project(agg, project_id)
-    if target is None or not target.strip():
-        await agg.cache.set_project_target(project_id, None)
+def parse_target(agg: AggregatorService, target: str | None) -> datetime | None:
+    """A target from a date or plain words; ``None`` clears it."""
+    if target is None:
         return None
+    if not target.strip():
+        raise ValidationError(field="target", reason="send a date or words; null clears it")
     try:
         when = parse_when(target, day=agg.local_day)
     except ValueError as exc:
         raise ValidationError(field="target", reason=f"not a date I can read: {target!r}") from exc
-    assert when is not None
+    if when is None:
+        raise ValidationError(field="target", reason=f"not a date I can read: {target!r}")
+    return when
+
+
+async def set_target(agg: AggregatorService, project_id: str, target: str | None) -> str | None:
+    """Set the target from a date or words (``None`` clears it); returns the stored ISO date."""
+    when = parse_target(agg, target)
+    await require_project(agg, project_id)
     await agg.cache.set_project_target(project_id, when)
-    return when.isoformat()
+    return when.isoformat() if when is not None else None
+
+
+async def target_of(agg: AggregatorService, project_id: str) -> str | None:
+    """One project's stored target date (ISO), or None."""
+    return await agg.cache.get_project_target(project_id)
+
+
+async def targets_by_project(agg: AggregatorService) -> dict[str, str]:
+    """Every project's stored target date (ISO), by project id."""
+    return {
+        str(row["project_id"]): str(row["target_at"])
+        for row in await agg.cache.list_project_targets()
+    }

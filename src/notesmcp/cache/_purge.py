@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 _DEPENDENT_TABLES = (
     ("item_tags", "item_id"),
@@ -17,16 +20,15 @@ _DEPENDENT_TABLES = (
     ("pinned_items", "item_id"),
     ("item_priorities", "item_id"),
     ("item_assignees", "item_id"),
+    ("item_plans", "item_id"),
+    ("item_recurrence", "item_id"),
+    ("item_recurrence_spawn", "item_id"),
     ("idempotency_keys", "target_id"),
 )
 
 
-class PurgeMixin:
+class PurgeMixin(CacheHost):
     """Delete archived local items for good."""
-
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
 
     async def delete_archived_items(
         self, item_ids: list[str]
@@ -57,18 +59,19 @@ class PurgeMixin:
         return deleted, skipped, files
 
     async def _remove_item(self, item_id: str) -> list[str]:
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT stored_name FROM attachments WHERE item_id = ? AND stored_name IS NOT NULL",
-            (item_id,),
-        ) as cur:
-            files = [str(r["stored_name"]) async for r in cur]
-        for table, column in _DEPENDENT_TABLES:
-            await conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
-        await conn.execute(
-            "UPDATE items SET parent_item_id = NULL WHERE parent_item_id = ?", (item_id,)
-        )
-        await conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+        """Delete one item and its dependent rows in one transaction; returns its file names."""
+        async with self.transaction() as conn:
+            async with conn.execute(
+                "SELECT stored_name FROM attachments WHERE item_id = ? AND stored_name IS NOT NULL",
+                (item_id,),
+            ) as cur:
+                files = [str(r["stored_name"]) async for r in cur]
+            for table, column in _DEPENDENT_TABLES:
+                await conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
+            await conn.execute(
+                "UPDATE items SET parent_item_id = NULL WHERE parent_item_id = ?", (item_id,)
+            )
+            await conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
         return files
 
     async def list_archived_local_ids(
@@ -140,3 +143,28 @@ class PurgeMixin:
         for item_id in gone:
             files.extend(await self._remove_item(item_id))
         return gone, files
+
+    async def remove_orphan_placeholders(self, *, source: str) -> list[str]:
+        """Drop ``source``'s placeholder rows that no item, edge, link or user data points at.
+
+        A placeholder stands in for an upstream item named by a reference ("fixes #9") that has
+        not synced; once nothing references it any more it is noise in the cache.
+        """
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT p.id FROM items p WHERE p.source = ? AND p.is_placeholder = 1"
+            " AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM dependencies d"
+            "   WHERE d.blocker_id = p.id OR d.blocked_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM item_links l"
+            "   WHERE l.from_item_id = p.id OR l.to_item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM record_item_links r WHERE r.item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM pinned_items x WHERE x.item_id = p.id)"
+            " AND NOT EXISTS (SELECT 1 FROM item_plans x WHERE x.item_id = p.id)",
+            (source,),
+        ) as cur:
+            orphans = [str(r["id"]) for r in await cur.fetchall()]
+        for item_id in orphans:
+            await self._remove_item(item_id)
+        return orphans

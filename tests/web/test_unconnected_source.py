@@ -36,7 +36,7 @@ def test_comments_of_an_unconnected_source_say_it_is_not_connected() -> None:
     svc, item = asyncio.run(_aggregator_with_unconnected_github())
     client = TestClient(create_app(service=svc))
     r = client.get(f"/api/v1/items/{item}/comments", headers=H)
-    assert r.status_code == 400, r.text
+    assert r.status_code == 409, r.text
     body = r.json()
     assert body["code"] == "source_not_configured" and "github" in body["message"]
     assert "does not support" not in r.text
@@ -47,4 +47,4 @@ def test_local_items_still_have_an_empty_thread() -> None:
     note = asyncio.run(svc.add_item(title="mine"))
     client = TestClient(create_app(service=svc))
     r = client.get(f"/api/v1/items/{note.id}/comments", headers=H)
-    assert r.status_code == 200 and r.json()["comments"] == []
+    assert r.status_code == 200 and r.json()["items"] == []

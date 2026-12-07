@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import ipaddress
 import logging
+import weakref
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.credentials.master_key import MasterKey, rotate_to
+from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
+from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.middleware import ip_allowed
 from notesmcp.security.settings_store import AppSettings
 
 logger = logging.getLogger(__name__)
+
+_rotation_locks: weakref.WeakKeyDictionary[CredentialStore, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 # Shown when a rotation is refused because the environment supplies the key.
@@ -22,13 +29,11 @@ ENV_ROTATION_MESSAGE = (
 )
 
 
-class PasswordRefused(Exception):
+class PasswordRefused(ValidationError):
     """A sign-in password change that must not proceed; ``field`` names the form field."""
 
     def __init__(self, field: str, reason: str) -> None:
-        super().__init__(reason)
-        self.field = field
-        self.reason = reason
+        super().__init__(field=field, reason=reason)
 
 
 def check_new_password(
@@ -53,17 +58,21 @@ def check_new_password(
     return hash_password(new_password)
 
 
-class RotationRefused(Exception):
+_ROTATION_REASONS = {
+    "current_mismatch": "current master key did not match",
+    "empty_or_unconfirmed": "empty or does not match the confirmation",
+    "identical": "identical to the current key",
+    "from_environment": ENV_ROTATION_MESSAGE,
+}
+
+
+class RotationRefused(ValidationError):
     """A master-key rotation request that must not proceed; ``kind`` says why."""
 
     def __init__(self, kind: str) -> None:
-        super().__init__(kind)
         self.kind = kind  # current_mismatch | empty_or_unconfirmed | identical | from_environment
-
-    @property
-    def field(self) -> str:
-        """The form field the refusal is about."""
-        return "current" if self.kind in {"current_mismatch", "from_environment"} else "new_key"
+        field = "current" if kind in {"current_mismatch", "from_environment"} else "new_key"
+        super().__init__(field=field, reason=_ROTATION_REASONS[kind])
 
 
 def check_rotation(
@@ -93,12 +102,31 @@ async def rotate_master_key(
     confirm: str,
     source: str = "file",
 ) -> MasterKey:
-    """Re-encrypt every credential under a new key, persist it, and return the new key."""
+    """Re-encrypt every credential under a new key, persist it, and return the new key.
+
+    The new key is staged, the database committed, then the key file swapped. A failure or
+    cancellation in between is reconciled from what is on disk, so it is recoverable at the
+    latest at the next start.
+    """
     cleaned = check_rotation(
         existing, current=current, new_key=new_key, confirm=confirm, source=source
     )
-    rotated = await store.rotate_master_key(new_key=cleaned)
-    path = rotate_to(new_key=cleaned)
+    store_rotated = False
+    # Rotations share master.key.new, so stage, re-encrypt and swap run one rotation at a time.
+    async with _rotation_locks.setdefault(store, asyncio.Lock()):
+        try:
+            stage_rotation(new_key=cleaned)
+            rotated = await store.rotate_master_key(new_key=cleaned)
+            store_rotated = True
+            path = commit_rotation()
+        except BaseException:
+            try:
+                await asyncio.shield(
+                    reconcile_staged_rotation(store, promote_when_empty=store_rotated)
+                )
+            except Exception:
+                logger.exception("master_key_rotation_reconcile_failed")
+            raise
     logger.info(
         "master_key_rotated", extra={"path": str(path), "credentials_re_encrypted": rotated}
     )

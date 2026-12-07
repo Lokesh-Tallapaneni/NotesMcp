@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
+from notesmcp.cache._protocols import writes
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 _COLUMNS = (
     "id, item_id, source, external_id, file_name, mime_type, size_bytes, upstream_url, "
@@ -12,13 +17,10 @@ _COLUMNS = (
 )
 
 
-class AttachmentsMixin:
+class AttachmentsMixin(CacheHost):
     """Create, list, read and delete attachment rows."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
+    @writes
     async def add_attachment(
         self,
         *,
@@ -71,8 +73,17 @@ class AttachmentsMixin:
             row = await cur.fetchone()
         return dict(row) if row else None
 
+    @writes
     async def delete_attachment(self, attachment_id: str) -> bool:
         """Remove one attachment row. True when a row was deleted."""
         conn = self._require_conn()
         cur = await conn.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
         return cur.rowcount > 0
+
+    async def list_all_attachments(self) -> list[dict[str, Any]]:
+        """Every attachment row of every item, oldest first (for the export)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            f"SELECT {_COLUMNS} FROM attachments ORDER BY created_at, id"
+        ) as cur:
+            return [dict(r) async for r in cur]

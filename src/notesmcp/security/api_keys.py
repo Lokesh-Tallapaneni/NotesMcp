@@ -33,10 +33,12 @@ import hmac
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+import weakref
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.security.scope import KINDS
 
 if TYPE_CHECKING:
@@ -97,32 +99,46 @@ def _now_iso() -> str:
 # translate to 600 DB point-lookups per client per minute per key just
 # for auth, hammering the Postgres pool. Keyed on sha256(secret) bytes so
 # a submitted-wrong-secret request never cache-hits a different key's
-# APIKey. TTL is also the revocation window — a revoked key keeps
-# authenticating for at most _VERIFY_TTL_SECS after revocation.
+# APIKey. One cache per database; revoke() clears it and bumps its generation, so a
+# verify() that read the row before the revoke cannot put it back afterwards.
 _VERIFY_TTL_SECS: Final[float] = 60.0
 _VERIFY_CACHE_MAX: Final[int] = 4096
-_VERIFY_CACHE: dict[bytes, tuple[APIKey, float]] = {}
 
 
-def _trim_verify_cache_if_full() -> None:
-    """Approximate-LRU: at cap, drop the oldest half of entries.
+@dataclass(slots=True)
+class _VerifyCache:
+    entries: dict[bytes, tuple[APIKey, float]] = field(default_factory=dict)
+    generation: int = 0
 
-    Same drop-oldest-half strategy as _LOGIN_FAILURES /
-    WakeRegistry._events — dict is insertion-
-    ordered on py3.7+, so `list(...)` gives us LRU-ish order cheaply.
-    """
-    if len(_VERIFY_CACHE) < _VERIFY_CACHE_MAX:
-        return
-    to_drop = len(_VERIFY_CACHE) - (_VERIFY_CACHE_MAX // 2)
-    for old_key in list(_VERIFY_CACHE)[:to_drop]:
-        _VERIFY_CACHE.pop(old_key, None)
+    def store(self, secret_hash: bytes, key: APIKey, until: float, *, generation: int) -> None:
+        if generation != self.generation:
+            return
+        if len(self.entries) >= _VERIFY_CACHE_MAX:
+            # Approximate LRU: dicts keep insertion order, so drop the oldest half.
+            for old_key in list(self.entries)[: len(self.entries) - _VERIFY_CACHE_MAX // 2]:
+                self.entries.pop(old_key, None)
+        self.entries[secret_hash] = (key, until)
+
+    def clear(self) -> None:
+        self.entries.clear()
+        self.generation += 1
 
 
-def clear_verify_cache() -> None:
-    """Drop every cached verification. Called from revoke() so a freshly
-    revoked key stops authenticating immediately instead of after TTL.
-    """
-    _VERIFY_CACHE.clear()
+_VERIFY_CACHES: weakref.WeakKeyDictionary[UnifiedCache, _VerifyCache] = weakref.WeakKeyDictionary()
+
+
+def _verify_cache(cache: UnifiedCache) -> _VerifyCache:
+    found = _VERIFY_CACHES.get(cache)
+    if found is None:
+        found = _VERIFY_CACHES[cache] = _VerifyCache()
+    return found
+
+
+def clear_verify_cache(cache: UnifiedCache | None = None) -> None:
+    """Drop cached verifications for ``cache`` (every database when None)."""
+    targets = [_verify_cache(cache)] if cache is not None else list(_VERIFY_CACHES.values())
+    for target in targets:
+        target.clear()
 
 
 def parse_token(raw: str) -> tuple[str, str] | None:
@@ -167,34 +183,28 @@ async def mint(
     owner uses, treated like the dashboard).
     """
     if not label or not label.strip():
-        raise ValueError("label must be non-empty")
+        raise ValidationError(field="label", reason="must be non-empty")
     if scope not in {"read", "write", "admin"}:
-        raise ValueError(f"scope must be read, write or admin (got {scope!r})")
+        raise ValidationError(field="scope", reason=f"must be read, write or admin (got {scope!r})")
     if kind not in KINDS:
-        raise ValueError(f"kind must be agent or person (got {kind!r})")
+        raise ValidationError(field="kind", reason=f"must be agent or person (got {kind!r})")
     if expires_at is not None and expires_at <= datetime.now(UTC):
-        raise ValueError("expires_at must be in the future")
+        raise ValidationError(field="expires_at", reason="must be in the future")
     label = label.strip()
     # Prefix has its own 48-bit entropy so collisions are negligible; retry
     # at the SQL layer if one ever fires.
     prefix = secrets.token_urlsafe(_PREFIX_LEN)[:_PREFIX_LEN]
     secret = secrets.token_urlsafe(_SECRET_BYTES)
     secret_hash = _hash_secret(secret)
-    async with cache.connect() as conn:
-        await conn.execute(
-            "INSERT INTO api_keys "
-            "(prefix, secret_sha256, label, created_at, scope, expires_at, kind) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                prefix,
-                secret_hash,
-                label,
-                _now_iso(),
-                scope,
-                expires_at.astimezone(UTC).isoformat() if expires_at else None,
-                kind,
-            ),
-        )
+    await cache.insert_api_key(
+        prefix=prefix,
+        secret_sha256=secret_hash,
+        label=label,
+        created_at=_now_iso(),
+        scope=scope,
+        expires_at=expires_at.astimezone(UTC).isoformat() if expires_at else None,
+        kind=kind,
+    )
     token = f"{_TOKEN_PREFIX}{prefix}{_SEP}{secret}"
     logger.info(
         "api_key_minted", extra={"prefix": prefix, "label": label, "scope": scope, "kind": kind}
@@ -208,12 +218,9 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     On success the row's ``last_used_at`` is stamped. Constant-time hash
     comparison is the load-bearing security property.
 
-    Cache-hit fast path skips the DB entirely — see _VERIFY_CACHE. The
-    revoked/last_used consequences of that skip are: a revoked key keeps
-    authenticating for up to _VERIFY_TTL_SECS after revocation (mitigated
-    by clear_verify_cache() from revoke()); last_used_at only stamps on
-    cache-miss (accurate to within one TTL window, plenty for the human
-    "when was this key last used" question the UI answers).
+    Cache-hit fast path skips the DB entirely (see _VerifyCache); revoke() clears that cache.
+    last_used_at only stamps on a cache miss (accurate to within one TTL window, plenty for
+    the "when was this key last used" question the UI answers).
     """
     parsed = parse_token(token)
     if parsed is None:
@@ -222,72 +229,55 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     secret_hash = _hash_secret(secret)
 
     now_mono = time.monotonic()
-    cached = _VERIFY_CACHE.get(secret_hash)
+    verify_cache = _verify_cache(cache)
+    generation = verify_cache.generation
+    cached = verify_cache.entries.get(secret_hash)
     if cached is not None and cached[1] > now_mono:
         return None if cached[0].is_expired else cached[0]
 
-    async with cache.connect() as conn:
-        async with conn.execute(
-            "SELECT secret_sha256, label, created_at, last_used_at, revoked_at, scope, "
-            "expires_at, kind FROM api_keys WHERE prefix=? AND revoked_at IS NULL",
-            (prefix,),
-        ) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            return None
-        stored_hash, label, created_at, _last_used_at, revoked_at, scope, expires_at, kind = row
-        if not hmac.compare_digest(bytes(stored_hash), secret_hash):
-            return None
-        if expires_at is not None and str(expires_at) <= _now_iso():
-            return None
-        # Stamp last_used_at. Best-effort; a failure here shouldn't deny access.
-        now = _now_iso()
-        try:
-            await conn.execute("UPDATE api_keys SET last_used_at=? WHERE prefix=?", (now, prefix))
-        except Exception:
-            # exc_info=True so the root cause survives the best-effort swallow.
-            logger.warning(
-                "api_key_last_used_update_failed",
-                extra={"prefix": prefix},
-                exc_info=True,
-            )
-        key = APIKey(
-            prefix=prefix,
-            label=label,
-            created_at=created_at,
-            last_used_at=now,
-            revoked_at=revoked_at,
-            scope=str(scope),
-            expires_at=str(expires_at) if expires_at else None,
-            kind=str(kind),
-        )
-        _trim_verify_cache_if_full()
-        _VERIFY_CACHE[secret_hash] = (key, now_mono + _VERIFY_TTL_SECS)
-        return key
+    row = await cache.get_active_api_key(prefix)
+    if row is None:
+        return None
+    if not hmac.compare_digest(bytes(row["secret_sha256"]), secret_hash):
+        return None
+    expires_at = row["expires_at"]
+    if expires_at is not None and str(expires_at) <= _now_iso():
+        return None
+    # Stamp last_used_at. Best-effort; a failure here shouldn't deny access.
+    now = _now_iso()
+    try:
+        await cache.stamp_api_key_used(prefix, now)
+    except Exception:
+        # exc_info=True so the root cause survives the best-effort swallow.
+        logger.warning("api_key_last_used_update_failed", extra={"prefix": prefix}, exc_info=True)
+    key = APIKey(
+        prefix=prefix,
+        label=row["label"],
+        created_at=row["created_at"],
+        last_used_at=now,
+        revoked_at=row["revoked_at"],
+        scope=str(row["scope"]),
+        expires_at=str(expires_at) if expires_at else None,
+        kind=str(row["kind"]),
+    )
+    verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
+    return key
 
 
 async def list_keys(cache: UnifiedCache) -> list[APIKey]:
     """Return every minted key (active + revoked) for the UI list view."""
-    async with (
-        cache.connect() as conn,
-        conn.execute(
-            "SELECT prefix, label, created_at, last_used_at, revoked_at, scope, expires_at, kind "
-            "FROM api_keys ORDER BY revoked_at IS NULL DESC, created_at DESC"
-        ) as cur,
-    ):
-        rows = list(await cur.fetchall())
     return [
         APIKey(
-            prefix=str(prefix),
-            label=str(label),
-            created_at=str(created_at),
-            last_used_at=str(last_used_at) if last_used_at else None,
-            revoked_at=str(revoked_at) if revoked_at else None,
-            scope=str(scope),
-            expires_at=str(expires_at) if expires_at else None,
-            kind=str(kind),
+            prefix=str(r["prefix"]),
+            label=str(r["label"]),
+            created_at=str(r["created_at"]),
+            last_used_at=str(r["last_used_at"]) if r["last_used_at"] else None,
+            revoked_at=str(r["revoked_at"]) if r["revoked_at"] else None,
+            scope=str(r["scope"]),
+            expires_at=str(r["expires_at"]) if r["expires_at"] else None,
+            kind=str(r["kind"]),
         )
-        for (prefix, label, created_at, last_used_at, revoked_at, scope, expires_at, kind) in rows
+        for r in await cache.list_api_keys()
     ]
 
 
@@ -295,32 +285,17 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
     """Mark a key as revoked so it stops authenticating. Returns False on miss."""
     if not prefix:
         return False
-    async with cache.connect() as conn:
-        cur = await conn.execute(
-            "UPDATE api_keys SET revoked_at=? WHERE prefix=? AND revoked_at IS NULL",
-            (_now_iso(), prefix),
-        )
-        affected = cur.rowcount
+    affected = await cache.mark_api_key_revoked(prefix, _now_iso())
     if affected:
-        # Clear the verify cache so the revoked key stops authenticating
-        # immediately instead of after _VERIFY_TTL_SECS. Whole-cache clear
-        # (not per-key) because the cache is keyed on secret_hash and we
-        # only have the prefix here — reverse-lookup would need a second
-        # index we don't want to maintain. Cache re-fills lazily on next
-        # verify() call per key; not a hot path.
-        clear_verify_cache()
+        # Whole-cache clear: entries are keyed on secret_hash and only the prefix is known here.
+        clear_verify_cache(cache)
         logger.info("api_key_revoked", extra={"prefix": prefix})
-    return bool(affected)
+    return affected
 
 
 async def has_any_active_key(cache: UnifiedCache) -> bool:
     """True if at least one non-revoked API key exists."""
-    async with (
-        cache.connect() as conn,
-        conn.execute("SELECT 1 FROM api_keys WHERE revoked_at IS NULL LIMIT 1") as cur,
-    ):
-        row = await cur.fetchone()
-    return row is not None
+    return await cache.has_active_api_key()
 
 
 __all__ = [

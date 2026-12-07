@@ -1,6 +1,6 @@
 {
   "item_id": "01M7B38D4BMKKRH6NDF456FXS0",
-  "changes": [
+  "items": [
     {
       "op": "set_due",
       "actor": "Claude agent (test)",
@@ -19,5 +19,8 @@
       "at": "2026-11-13T18:38:27.981311+00:00",
       "request_id": "400063cd-e2a9-4ce8-a3bf-491fbc7fa87b"
     }
-  ]
+  ],
+  "next_cursor": null,
+  "limit": 50,
+  "total": null
 }

@@ -38,12 +38,12 @@ def _upload(client: TestClient, item: str, name: str, data: bytes, **kw):  # noq
 def test_upload_lists_and_serves_an_image_inline(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     made = _upload(client, item, "flow.png", PNG)
-    assert made.status_code == 200
+    assert made.status_code == 201
     att = made.json()
     assert (
         att["mime_type"] == "image/png" and att["inline"] is True and att["size_bytes"] == len(PNG)
     )
-    listed = client.get(f"/api/v1/items/{item}/attachments", headers=HEADERS).json()["attachments"]
+    listed = client.get(f"/api/v1/items/{item}/attachments", headers=HEADERS).json()["items"]
     assert [a["id"] for a in listed] == [att["id"]]
     served = client.get(att["url"], headers=HEADERS)
     assert served.status_code == 200 and served.body == PNG
@@ -126,7 +126,7 @@ def test_invalid_base64_and_empty_files_are_rejected(client: TestClient) -> None
 
 def test_the_size_cap_is_enforced_at_the_limit(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    assert _upload(client, item, "ok.bin", b"x" * MAX_ATTACHMENT_BYTES).status_code == 200
+    assert _upload(client, item, "ok.bin", b"x" * MAX_ATTACHMENT_BYTES).status_code == 201
     over = _upload(client, item, "big.bin", b"x" * (MAX_ATTACHMENT_BYTES + 1))
     assert over.status_code == 422 and "larger than" in over.text
 
@@ -144,8 +144,8 @@ def test_delete_removes_the_row_and_the_stored_file(
 ) -> None:
     item = _item(client)
     att = _upload(client, item, "a.png", PNG).json()
-    assert client.delete(f"/api/v1/attachments/{att['id']}", headers=HEADERS).status_code == 200
-    assert client.get(f"/api/v1/items/{item}/attachments").json()["attachments"] == []
+    assert client.delete(f"/api/v1/attachments/{att['id']}", headers=HEADERS).status_code == 204
+    assert client.get(f"/api/v1/items/{item}/attachments").json()["items"] == []
     assert list(_attachments_in_tmp.iterdir()) == []
     assert client.get(att["url"], headers=HEADERS).status_code == 404
 

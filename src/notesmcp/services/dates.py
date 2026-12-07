@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
+
+from notesmcp.core.clock import load_zone
 
 __all__ = ["format_human_date", "format_relative_time"]
 
@@ -16,7 +18,7 @@ def _to_local(value: datetime, tz: ZoneInfo) -> datetime:
 def format_human_date(
     value: datetime | str | None,
     *,
-    tz_name: str = "UTC",
+    tz_name: str,
     now: datetime | None = None,
     with_time: bool = False,
 ) -> str:
@@ -25,10 +27,7 @@ def format_human_date(
         return "—"
     if isinstance(value, str):
         value = datetime.fromisoformat(value)
-    try:
-        tz = ZoneInfo(tz_name)
-    except ZoneInfoNotFoundError:
-        tz = ZoneInfo("UTC")
+    tz = load_zone(tz_name, "NOTESMCP_DISPLAY_TIMEZONE")
     local = _to_local(value, tz)
     today: date = _to_local(now or datetime.now(UTC), tz).date()
     days = (local.date() - today).days

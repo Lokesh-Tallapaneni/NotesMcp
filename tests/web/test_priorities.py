@@ -20,7 +20,7 @@ def _make(client: TestClient, title: str = "T") -> str:  # noqa: F811
     )
 
 
-def _set(client: TestClient, item: str, level: str):  # noqa: F811
+def _set(client: TestClient, item: str, level: str | None):  # noqa: F811
     return client.patch(f"/api/v1/items/{item}", json={"priority": level}, headers=H)
 
 
@@ -35,12 +35,13 @@ def test_each_level_can_be_set_and_is_listed(client: TestClient, level: str) -> 
     assert _priorities(client) == {item: level}
 
 
-def test_changing_the_level_replaces_it_and_none_clears_it(client: TestClient) -> None:  # noqa: F811
+def test_changing_the_level_replaces_it_and_null_clears_it(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
     _set(client, item, "low")
     _set(client, item, "urgent")
     assert _priorities(client) == {item: "urgent"}
-    assert _set(client, item, "none").status_code == 200
+    assert _set(client, item, None).status_code == 200
+    assert _set(client, item, "none").status_code == 422
     assert _priorities(client) == {}
 
 
@@ -60,11 +61,11 @@ def test_the_task_list_and_item_view_carry_the_priority(client: TestClient) -> N
     hot, plain = _make(client, "Hot"), _make(client, "Plain")
     _set(client, hot, "high")
     tasks = {
-        t["id"]: t["priority"] for t in client.get("/api/v1/tasks/view", headers=H).json()["tasks"]
+        t["id"]: t["priority"] for t in client.get("/api/ui/tasks/view", headers=H).json()["items"]
     }
     assert tasks == {hot: "high", plain: None}
-    assert client.get(f"/api/v1/items/{hot}/view", headers=H).json()["priority"] == "high"
-    assert client.get(f"/api/v1/items/{plain}/view", headers=H).json()["priority"] is None
+    assert client.get(f"/api/ui/items/{hot}/view", headers=H).json()["priority"] == "high"
+    assert client.get(f"/api/ui/items/{plain}/view", headers=H).json()["priority"] is None
 
 
 def test_the_export_includes_priorities(client: TestClient) -> None:  # noqa: F811
@@ -101,7 +102,7 @@ def test_a_saved_view_can_order_by_priority(client: TestClient) -> None:  # noqa
     ok = client.post(
         "/api/v1/saved-views", json={"name": "Hot first", "state": {"order": "priority"}}, headers=H
     )
-    assert ok.status_code == 200 and ok.json()["state"] == {"order": "priority"}
+    assert ok.status_code == 201 and ok.json()["state"] == {"order": "priority"}
     bad = client.post(
         "/api/v1/saved-views", json={"name": "Nope", "state": {"order": "urgency"}}, headers=H
     )

@@ -5,8 +5,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from notesmcp.adapters import _http_base
-from notesmcp.adapters._http_base import shared_tls_context, warm_tls_context
+from notesmcp.adapters import http_base
+from notesmcp.adapters.http_base import shared_tls_context, warm_tls_context
 
 
 @pytest.fixture
@@ -18,7 +18,7 @@ def counted_contexts(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         calls.append(1)
         return real(*args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(_http_base.httpx, "create_ssl_context", counting)
+    monkeypatch.setattr(http_base.httpx, "create_ssl_context", counting)
     shared_tls_context.cache_clear()
     yield calls
     shared_tls_context.cache_clear()

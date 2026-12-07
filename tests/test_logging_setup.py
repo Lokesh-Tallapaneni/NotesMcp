@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -119,10 +120,10 @@ def test_each_request_writes_one_access_line_through_the_configured_handler(
         access.removeHandler(stray)
     configure_logging(level="INFO", fmt="text")
     client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
-    client.get("/api/v1/nav/about", headers={"X-Request-ID": "probe-43"})
+    client.get("/api/ui/nav/about", headers={"X-Request-ID": "probe-43"})
     err = capsys.readouterr().err
     assert access.handlers == []
-    lines = [line for line in err.splitlines() if '"route":"/api/v1/nav/about"' in line]
+    lines = [line for line in err.splitlines() if '"route":"/api/ui/nav/about"' in line]
     assert len(lines) == 1 and "veloce.access" in lines[0] and "request_id=probe-43" in lines[0]
     assert not re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - \{", err, re.M)
 
@@ -168,3 +169,48 @@ def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatc
     logging.getLogger("notesmcp.test").info("GET /ws?token=nmcp_abc.secret123 done")
     stop_background_logging()
     assert "secret123" not in sink.getvalue()
+
+
+ADAPTER_MODULES = [
+    "notesmcp.adapters.http_base",
+    "notesmcp.sources.github.client",
+    "notesmcp.sources.blob.s3_store",
+    "notesmcp.sources.blob._oauth",
+    "httpx",
+]
+
+
+@pytest.mark.parametrize("name", ADAPTER_MODULES)
+def test_adapter_loggers_are_quieted_above_debug(name: str) -> None:
+    configure_logging(level="INFO", fmt="text")
+    assert logging.getLogger(name).getEffectiveLevel() == logging.WARNING
+
+
+@pytest.mark.parametrize("name", ADAPTER_MODULES)
+def test_debug_reaches_the_adapters(name: str) -> None:
+    configure_logging(level="DEBUG", fmt="text")
+    assert logging.getLogger(name).getEffectiveLevel() == logging.DEBUG
+
+
+def test_logging_setup_does_not_name_sources() -> None:
+    import notesmcp.logging_setup as module
+
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    assert "SourceName" not in source
+
+
+def test_every_provider_http_module_is_found_and_no_source_module() -> None:
+    from notesmcp.logging_setup import provider_http_loggers
+
+    found = provider_http_loggers()
+    for provider in ("github", "notion", "azure", "todoist"):
+        assert f"notesmcp.sources.{provider}.client" in found
+    assert {"dropbox_store", "s3_store", "gdrive_store", "_oauth"} <= {
+        n.rsplit(".", 1)[1] for n in found if ".blob." in n
+    }
+    assert not any(n.endswith((".source", ".spec")) for n in found)
+
+
+def test_a_provider_source_keeps_its_info_lines() -> None:
+    configure_logging(level="INFO", fmt="text")
+    assert logging.getLogger("notesmcp.sources.github.source").getEffectiveLevel() == logging.INFO

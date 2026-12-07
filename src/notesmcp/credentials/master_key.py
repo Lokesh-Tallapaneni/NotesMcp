@@ -9,9 +9,9 @@ The master key is resolved on startup in this order:
    path and the dashboard shows a one-time banner reminding the operator to
    either set ``NOTESMCP_MASTER_KEY`` or rotate the key from the UI.
 
-``rotate_to`` writes a new key to the same file with the same mode and is
-used by the ``/settings/security/master-key`` POST handler after the
-in-memory store and every stored ciphertext have been re-encrypted.
+A rotation writes the new key to ``master.key.new`` (``stage_rotation``), re-encrypts the
+store, then replaces ``master.key`` with it (``commit_rotation``). A rotation interrupted in
+between is settled by ``notesmcp.credentials.rotation``, at the latest at the next start.
 
 There is no global default password. Shipping the same hard-coded key in
 every install would make every deploy trivially decryptable — instead each
@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import platformdirs
+
+from notesmcp.core.errors import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -148,26 +150,33 @@ def load_or_generate(*, config_dir: Path | None = None) -> MasterKey:
     return MasterKey(value=generated, source="auto", path=key_path)
 
 
-def rotate_to(*, new_key: str, config_dir: Path | None = None) -> Path:
-    """Persist ``new_key`` to disk so the next boot picks it up.
+def _staged_path(config_dir: Path | None) -> Path:
+    return (config_dir or default_config_dir()) / "master.key.new"
 
-    Returns the file path so callers can include it in audit logs. Raises
-    ``ValueError`` on empty input so the request handler fails loudly before
-    touching any credential ciphertext.
-    """
+
+def stage_rotation(*, new_key: str, config_dir: Path | None = None) -> Path:
+    """Write ``new_key`` beside the live key file without touching it; returns the staged path."""
     if not new_key:
-        raise ValueError("new master key must be non-empty")
-    cfg = config_dir or default_config_dir()
-    path = cfg / "master.key"
-    _write_file(path, new_key)
+        raise ValidationError(field="new_key", reason="must be non-empty")
+    staged = _staged_path(config_dir)
+    _write_file(staged, new_key)
+    return staged
+
+
+def commit_rotation(*, config_dir: Path | None = None) -> Path:
+    """Atomically make the staged key the live ``master.key``; returns the live path."""
+    staged = _staged_path(config_dir)
+    path = staged.with_name("master.key")
+    os.replace(staged, path)
     logger.info("master_key_rotated", extra={"path": str(path)})
     return path
 
 
 __all__ = [
     "MasterKey",
+    "commit_rotation",
     "default_config_dir",
     "generate",
     "load_or_generate",
-    "rotate_to",
+    "stage_rotation",
 ]

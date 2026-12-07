@@ -37,7 +37,7 @@ async def _project(agg: AggregatorService) -> str:
 
 async def _names(agg: AggregatorService, project: str, **kwargs: object) -> list[str]:
     found = await record_reads.find_records(agg, project, "Company", **kwargs)  # type: ignore[arg-type]
-    return [row["name"] for row in found["rows"]]
+    return [row["name"] for row in found["items"]]
 
 
 async def test_q_matches_words_in_any_text_field_ignoring_case(agg: AggregatorService) -> None:
@@ -50,7 +50,7 @@ async def test_q_matches_words_in_any_text_field_ignoring_case(agg: AggregatorSe
 async def test_q_finds_nothing_when_no_text_matches(agg: AggregatorService) -> None:
     project = await _project(agg)
     found = await record_reads.find_records(agg, project, "Company", q="zebra")
-    assert (found["total"], found["rows"]) == (0, [])
+    assert (found["total"], found["items"]) == (0, [])
 
 
 async def test_q_combines_with_filters_and_paging(agg: AggregatorService) -> None:
@@ -72,7 +72,7 @@ async def test_a_blank_q_searches_nothing_extra(agg: AggregatorService) -> None:
 
 async def test_q_ignores_references_and_non_text_fields(agg: AggregatorService) -> None:
     project = await _project(agg)
-    company = (await record_reads.find_records(agg, project, "Company", q="Stripe"))["rows"][0]
+    company = (await record_reads.find_records(agg, project, "Company", q="Stripe"))["items"][0]
     await records.write_record(
         agg, project, "Job", {"title": "Engineer", "company": company["id"]}, author="t"
     )

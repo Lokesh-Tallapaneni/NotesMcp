@@ -1,15 +1,14 @@
-"""Reads answer on GET only; adding and removing a link is one consolidated route.
+"""Reads answer on GET only, and a link is added with POST and removed with DELETE.
 
 The ``/queries/*`` reads used to answer on POST as well as GET with the same function. Clients
 send GET with a query string, and an MCP tool rides the GET, so the POST copies go.
-``POST /links/manage`` takes an ``action`` like ``/dependencies/manage``; ``/links`` and
-``/links/remove`` are gone.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from veloce import TestClient
@@ -46,7 +45,7 @@ def test_a_read_no_longer_answers_on_post(
     assert r.status_code == 405, (r.status_code, r.text[:120])
 
 
-@pytest.mark.parametrize("path", ["/api/v1/links", "/api/v1/links/remove"])
+@pytest.mark.parametrize("path", ["/api/v1/links/manage", "/api/v1/links/remove"])
 def test_the_single_purpose_link_routes_are_gone(client: TestClient, path: str) -> None:
     r = client.post(path, json={}, headers=H)
     assert r.status_code in {404, 405}, (r.status_code, r.text[:120])
@@ -58,35 +57,30 @@ def _two_items(client: TestClient) -> tuple[str, str]:
     return a, b
 
 
-def _manage(client: TestClient, **body: object) -> object:
-    return client.post("/api/v1/links/manage", json=body, headers=H)
+def _add(client: TestClient, **body: object) -> Any:
+    return client.post("/api/v1/links", json=body, headers=H)
 
 
-def test_one_route_adds_and_removes_a_link(client: TestClient) -> None:
+def test_a_link_is_added_and_removed(client: TestClient) -> None:
     a, b = _two_items(client)
-    added = _manage(client, action="add", from_item_id=a, to_item_id=b, link_type="references")
-    assert added.status_code == 200, added.text
-    assert added.json() == {
-        "ok": True,
-        "from_item_id": a,
-        "to_item_id": b,
-        "link_type": "references",
-    }
-    again = _manage(client, action="add", from_item_id=a, to_item_id=b, link_type="references")
-    assert again.status_code == 200  # a repeated link is idempotent
-    removed = _manage(client, action="remove", from_item_id=a, to_item_id=b, link_type="references")
-    assert removed.json() == {"ok": True, "removed": True}
-    nothing = _manage(client, action="remove", from_item_id=a, to_item_id=b, link_type="references")
-    assert nothing.json() == {"ok": True, "removed": False}
+    added = _add(client, from_item_id=a, to_item_id=b, link_type="references")
+    assert added.status_code == 201, added.text
+    assert added.json() == {"from_item_id": a, "to_item_id": b, "link_type": "references"}
+    again = _add(client, from_item_id=a, to_item_id=b, link_type="references")
+    assert again.status_code == 201  # a repeated link is idempotent
+    removed = client.delete(f"/api/v1/links/{a}/{b}/references", headers=H)
+    assert removed.status_code == 204
+    nothing = client.delete(f"/api/v1/links/{a}/{b}/references", headers=H)
+    assert nothing.status_code == 404
 
 
 def test_adding_a_link_without_a_type_uses_the_default(client: TestClient) -> None:
     a, b = _two_items(client)
-    added = _manage(client, action="add", from_item_id=a, to_item_id=b)
-    assert added.status_code == 200 and added.json()["link_type"]
+    added = _add(client, from_item_id=a, to_item_id=b)
+    assert added.status_code == 201 and added.json()["link_type"] == "related_to"
 
 
-def test_removing_a_link_needs_its_type(client: TestClient) -> None:
+def test_removing_a_link_needs_a_known_type(client: TestClient) -> None:
     a, b = _two_items(client)
-    r = _manage(client, action="remove", from_item_id=a, to_item_id=b)
+    r = client.delete(f"/api/v1/links/{a}/{b}/nonsense", headers=H)
     assert r.status_code == 422, r.text

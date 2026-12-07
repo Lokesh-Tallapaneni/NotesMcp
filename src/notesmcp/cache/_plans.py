@@ -5,16 +5,19 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
+from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import chunks
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 
-class PlansMixin:
+class PlansMixin(CacheHost):
     """Set, clear and read the plan for an item."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
+    @writes
     async def set_plan(self, item_id: str, plan_date: str | None, *, evening: bool = False) -> None:
         """Plan an item for a local day (``YYYY-MM-DD``); ``None`` clears the plan."""
         conn = self._require_conn()
@@ -35,19 +38,24 @@ class PlansMixin:
         conn = self._require_conn()
         if item_ids is not None and not item_ids:
             return {}
-        wheres: list[str] = []
-        params: list[str] = []
-        if item_ids is not None:
-            wheres.append(f"item_id IN ({','.join('?' * len(item_ids))})")
-            params += item_ids
-        if up_to is not None:
-            wheres.append("plan_date <= ?")
-            params.append(up_to)
-        sql = "SELECT item_id, plan_date, evening FROM item_plans"
-        if wheres:
-            sql += " WHERE " + " AND ".join(wheres)
-        async with conn.execute(sql, params) as cur:
-            return {
-                str(r["item_id"]): {"day": str(r["plan_date"]), "evening": bool(r["evening"])}
-                async for r in cur
-            }
+        found: dict[str, dict[str, object]] = {}
+        groups: list[list[str] | None] = [None] if item_ids is None else list(chunks(item_ids))
+        for chunk in groups:
+            wheres: list[str] = []
+            params: list[str] = []
+            if chunk is not None:
+                wheres.append(f"item_id IN ({','.join('?' * len(chunk))})")
+                params += chunk
+            if up_to is not None:
+                wheres.append("plan_date <= ?")
+                params.append(up_to)
+            sql = "SELECT item_id, plan_date, evening FROM item_plans"
+            if wheres:
+                sql += " WHERE " + " AND ".join(wheres)
+            async with conn.execute(sql, params) as cur:
+                async for r in cur:
+                    found[str(r["item_id"])] = {
+                        "day": str(r["plan_date"]),
+                        "evening": bool(r["evening"]),
+                    }
+        return found

@@ -34,7 +34,7 @@ def test_record_validation_error_is_served_with_all_errors() -> None:
     response = _client().get("/record")
     body = response.json()
     assert response.status_code == 422
-    assert body["code"] == "validation"
+    assert body["code"] == "record_invalid"
     assert body["details"]["errors"] == ERRORS
 
 

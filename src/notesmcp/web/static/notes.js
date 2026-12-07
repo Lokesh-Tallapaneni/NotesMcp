@@ -43,10 +43,9 @@
 
   function bar(v, id) {
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
-    var local = v.source === "local";
     return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
-      '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
-      (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
+      '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
+      (v.can.body ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
   }
   /* Open the editor; a draft kept in this tab (from before a reload or a sign-in) comes back with the
@@ -82,7 +81,7 @@
     return NM.server.items.edit(v.item.id, { title: title, body: $("note-body").value, expected_updated_at: state.base }).then(function () {
       state.editing = false;
       NM.draft.clear(v.item.id);
-      NM.toast("Saved");
+      NM.toast("Saved: " + NM.plainTitle(title));
       return load().then(function () { return open(v.item.id); });
     }).catch(function (e) {
       btn.disabled = false;
@@ -127,7 +126,7 @@
     return NM.server.items.view(id).then(function (v) {
       var i = v.item;
       state.view = v;
-      if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
+      if (v.can.body && NM.draft.get(id)) { state.editing = true; editor(v); return; }
       $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p class="s-c94d43e">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
@@ -186,7 +185,8 @@
     if (pin) {
       var pid = pin.getAttribute("data-note-pin"), row = state.items.filter(function (i) { return i.id === pid; })[0], was = !!(row ? row.pinned : state.view && state.view.item.pinned);
       (was ? NM.server.pins.unpin : NM.server.pins.pin)(pid).then(function (done) {
-        NM.toast(was ? "Unpinned" : "Pinned to the top");
+        var pinnedTitle = NM.plainTitle(row ? row.title : state.view ? state.view.item.title : "");
+        NM.toast((was ? "Unpinned: " : "Pinned to the top: ") + pinnedTitle);
         if (row) { row.pinned = !was; row.pinned_at = was ? null : done.pinned_at; }
         renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
       return;

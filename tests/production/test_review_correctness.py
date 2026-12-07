@@ -17,21 +17,20 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import MAX_BODY_LEN
-from notesmcp.core.services import ItemService
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import _build_aggregator
 
 # --- body size is enforced on update_item ---------------------------------------------------
 
 
 async def test_update_item_rejects_an_oversized_body() -> None:
-    service = ItemService(adapter=FakeAdapter())
+    service = await _build_aggregator()
     item = await service.add_item(title="t", body="ok")
     with pytest.raises(ValidationError):
         await service.update_item(item.id, body="x" * (MAX_BODY_LEN + 1))
 
 
 async def test_update_item_accepts_a_body_at_the_limit() -> None:
-    service = ItemService(adapter=FakeAdapter())
+    service = await _build_aggregator()
     item = await service.add_item(title="t", body="ok")
     updated = await service.update_item(item.id, body="x" * MAX_BODY_LEN)
     assert len(updated.body) == MAX_BODY_LEN
@@ -304,7 +303,7 @@ async def test_mint_rejects_a_key_that_is_already_expired(tmp_path: Path) -> Non
     await cache.open()
     await cache.migrate()
     try:
-        with pytest.raises(ValueError, match="future"):
+        with pytest.raises(ValidationError, match="future"):
             await ak.mint(cache, label="old", expires_at=datetime.now(UTC) - timedelta(days=1))
         key = await ak.mint(cache, label="ok", expires_at=datetime.now(UTC) + timedelta(days=1))
         assert key.token.startswith("nmcp_")

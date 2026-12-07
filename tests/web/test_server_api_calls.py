@@ -64,33 +64,78 @@ def test_item_reads_are_gets() -> None:
         "body": None,
     }
     assert one("NM.server.items.view('i1')") == {
-        "path": "/api/v1/items/i1/view",
+        "path": "/api/ui/items/i1/view",
         "method": None,
         "body": None,
     }
 
 
-def test_projects_dependencies_links_and_tags_manage_post_their_body() -> None:
-    body = "{ action: 'add' }"
-    assert one(f"NM.server.projects.manage({body})") == {
-        "path": "/api/v1/projects/manage",
+def test_projects_are_resources() -> None:
+    assert one("NM.server.projects.create('P', null)") == {
+        "path": "/api/v1/projects",
         "method": None,
-        "body": {"action": "add"},
+        "body": {"name": "P", "parent_id": None},
     }
-    assert one(f"NM.server.dependencies.manage({body})") == {
-        "path": "/api/v1/dependencies/manage",
-        "method": None,
-        "body": {"action": "add"},
+    assert one("NM.server.projects.update('p1', { name: 'Q' })") == {
+        "path": "/api/v1/projects/p1",
+        "method": "PATCH",
+        "body": {"name": "Q"},
     }
-    assert one(f"NM.server.links.manage({body})") == {
-        "path": "/api/v1/links/manage",
+    assert one("NM.server.projects.archive('p1')") == {
+        "path": "/api/v1/projects/p1/archive",
         "method": None,
-        "body": {"action": "add"},
+        "body": {},
     }
-    assert one(f"NM.server.tags.manage({body})") == {
-        "path": "/api/v1/tags/manage",
+    assert one("NM.server.projects.restore('p1')") == {
+        "path": "/api/v1/projects/p1/restore",
         "method": None,
-        "body": {"action": "add"},
+        "body": {},
+    }
+
+
+def test_dependencies_and_links_are_created_and_deleted() -> None:
+    assert one("NM.server.dependencies.add('a', 'b')") == {
+        "path": "/api/v1/dependencies",
+        "method": None,
+        "body": {"blocker_id": "a", "blocked_id": "b"},
+    }
+    assert one("NM.server.dependencies.remove('a', 'b')") == {
+        "path": "/api/v1/dependencies/a/b",
+        "method": "DELETE",
+        "body": None,
+    }
+    assert one("NM.server.links.add('a', 'b')") == {
+        "path": "/api/v1/links",
+        "method": None,
+        "body": {"from_item_id": "a", "to_item_id": "b", "link_type": None},
+    }
+    assert one("NM.server.links.remove('a', 'b', 'implements')") == {
+        "path": "/api/v1/links/a/b/implements",
+        "method": "DELETE",
+        "body": None,
+    }
+
+
+def test_tags_are_changed_by_id() -> None:
+    assert one("NM.server.tags.create('x')") == {
+        "path": "/api/v1/tags",
+        "method": None,
+        "body": {"name": "x"},
+    }
+    assert one("NM.server.tags.rename('t1', 'y')") == {
+        "path": "/api/v1/tags/t1",
+        "method": "PATCH",
+        "body": {"name": "y"},
+    }
+    assert one("NM.server.tags.merge('t1', 't2')") == {
+        "path": "/api/v1/tags/t1/merge",
+        "method": None,
+        "body": {"into_id": "t2"},
+    }
+    assert one("NM.server.tags.remove('t1')") == {
+        "path": "/api/v1/tags/t1",
+        "method": "DELETE",
+        "body": None,
     }
 
 
@@ -104,7 +149,7 @@ def test_find_items_takes_the_query_string() -> None:
 
 def test_a_project_path_encodes_its_id() -> None:
     assert one("NM.server.projects.view('a/b')") == {
-        "path": "/api/v1/projects/a%2Fb/view",
+        "path": "/api/ui/projects/a%2Fb/view",
         "method": None,
         "body": None,
     }
@@ -168,9 +213,7 @@ def test_pin_priority_plan_and_repeat_are_item_patches() -> None:
 
 def test_sources_are_one_read_and_one_sync() -> None:
     assert one("NM.server.sources.list()") == _call("/api/v1/sources", None, None)
-    assert one("NM.server.sources.status('github')") == _call(
-        "/api/v1/sources?detail=status&name=github", None, None
-    )
+    assert one("NM.server.sources.status('github')") == _call("/api/v1/sources/github", None, None)
     assert one("NM.server.sources.sync('github')") == _call(
         "/api/v1/sources/sync", None, {"source": "github", "wait": True}
     )
@@ -182,41 +225,30 @@ def test_sources_are_one_read_and_one_sync() -> None:
     )
 
 
-def test_a_tag_is_created_by_the_manage_action() -> None:
-    assert one("NM.server.tags.create('x')") == _call(
-        "/api/v1/tags/manage", None, {"action": "create", "name": "x"}
+def test_record_types_and_records_are_resources() -> None:
+    assert one("NM.server.records.types('p1')") == _call(
+        "/api/v1/record-types?project_id=p1", None, None
     )
-
-
-def test_record_types_and_records_change_through_the_manage_routes() -> None:
-    types = "/api/v1/record-types/manage"
+    assert one("NM.server.records.type('p1', 'Job')") == _call(
+        "/api/v1/projects/p1/record-types/Job", None, None
+    )
     assert one("NM.server.records.defineType('p1', { name: 'Job' })") == _call(
-        types, None, {"action": "define", "project_id": "p1", "definition": {"name": "Job"}}
+        "/api/v1/record-types", None, {"project_id": "p1", "definition": {"name": "Job"}}
     )
     assert one("NM.server.records.editType('t1', { name: 'Job' }, true)") == _call(
-        types,
-        None,
-        {
-            "action": "edit",
-            "type_id": "t1",
-            "definition": {"name": "Job"},
-            "confirm_breaking": True,
-        },
+        "/api/v1/record-types/t1", "PUT", {"definition": {"name": "Job"}, "confirm_breaking": True}
     )
     assert (
         one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]
         is False
     )
-    records = "/api/v1/records/manage"
     assert one("NM.server.records.archive('r1', true)") == _call(
-        records, None, {"action": "archive", "record_id": "r1"}
+        "/api/v1/records/r1/archive", None, {}
     )
     assert one("NM.server.records.archive('r1', false)") == _call(
-        records, None, {"action": "restore", "record_id": "r1"}
+        "/api/v1/records/r1/restore", None, {}
     )
-    assert one("NM.server.records.remove('r1')") == _call(
-        records, None, {"action": "delete", "record_id": "r1"}
-    )
+    assert one("NM.server.records.remove('r1')") == _call("/api/v1/records/r1", "DELETE", None)
 
 
 def test_the_all_agents_messages_are_the_messages_read_without_a_peer() -> None:
@@ -234,22 +266,22 @@ def test_assignee_and_target_ride_the_consolidated_routes() -> None:
         "/items/i1", "PATCH", {"assignee": "ann"}
     )
     assert one("NM.server.items.assignee('i1', null)") == _req(
-        "/items/i1", "PATCH", {"assignee": ""}
+        "/items/i1", "PATCH", {"assignee": None}
     )
     assert one("NM.server.projects.setTarget('p1', '2026-12-31')") == _req(
-        "/projects/manage", None, {"action": "target", "project_id": "p1", "target": "2026-12-31"}
+        "/projects/p1", "PATCH", {"target": "2026-12-31"}
     )
     assert one("NM.server.projects.setTarget('p1', null)") == _req(
-        "/projects/manage", None, {"action": "target", "project_id": "p1", "target": None}
+        "/projects/p1", "PATCH", {"target": None}
     )
 
 
 def test_search_is_find_items_with_text() -> None:
     assert one("NM.server.queries.search('a b', 8, 'off')") == _req(
-        "/queries/find-items?text=a%20b&limit=8&remote=off"
+        "/queries/find-items?q=a%20b&limit=8&remote=off"
     )
     assert one("NM.server.queries.search('x', 50, 'auto', true)") == _req(
-        "/queries/find-items?text=x&limit=50&remote=auto&compact=true"
+        "/queries/find-items?q=x&limit=50&remote=auto&compact=true"
     )
 
 
@@ -258,7 +290,9 @@ def test_list_reads_are_gets_with_query_strings() -> None:
         "/projects?include_archived=true&limit=500"
     )
     assert one("NM.server.projects.list({ limit: 200 })") == _req("/projects?limit=200")
-    assert one("NM.server.tags.list({ offset: 200 })") == _req("/tags?offset=200")
+    assert one("NM.server.tags.list({ cursor: 'abc' })") == _req("/tags?cursor=abc")
+    assert one("NM.server.inbox.changes('abc')") == _req("/inbox/changes?cursor=abc")
+    assert one("NM.server.inbox.changes(null)") == _req("/inbox/changes")
     assert one("NM.server.tags.list({})") == _req("/tags")
     assert one(
         "NM.server.queries.summarize({ group_by: ['tag', 'status'], is_task: true })"

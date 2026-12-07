@@ -5,18 +5,21 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
+from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import chunks
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 PRIORITY_LEVELS = ("urgent", "high", "medium", "low")
 
 
-class PrioritiesMixin:
+class PrioritiesMixin(CacheHost):
     """Set, clear and read item priorities."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
+    @writes
     async def set_priority(self, item_id: str, level: str | None) -> None:
         """Set an item's priority; ``None`` clears it."""
         conn = self._require_conn()
@@ -35,9 +38,12 @@ class PrioritiesMixin:
         if item_ids is not None and not item_ids:
             return {}
         sql = "SELECT item_id, level FROM item_priorities"
-        params: list[str] = []
-        if item_ids is not None:
-            sql += f" WHERE item_id IN ({','.join('?' * len(item_ids))})"
-            params = list(item_ids)
-        async with conn.execute(sql, params) as cur:
-            return {str(r["item_id"]): str(r["level"]) async for r in cur}
+        if item_ids is None:
+            async with conn.execute(sql) as cur:
+                return {str(r["item_id"]): str(r["level"]) async for r in cur}
+        found: dict[str, str] = {}
+        for chunk in chunks(item_ids):
+            where = f" WHERE item_id IN ({','.join('?' * len(chunk))})"
+            async with conn.execute(sql + where, chunk) as cur:
+                found.update({str(r["item_id"]): str(r["level"]) async for r in cur})
+        return found

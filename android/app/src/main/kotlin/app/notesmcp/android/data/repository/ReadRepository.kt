@@ -138,7 +138,7 @@ class ReadRepository(
 
     /** The same saved answer as [notes], with the server's total and whether more can be read. */
     private fun notesPage(): Resource<NotesPage> = resource("notes", ItemPageDto.serializer(), fetchNotes()) { page ->
-        NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.truncated)
+        NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
     }
 
     /** Archived items among everything, page after page, so a hundred recent active items cannot hide them. */
@@ -208,7 +208,7 @@ class ReadRepository(
         }
     ) { overview(it.keys, it.rules) }
 
-    fun graph(): Resource<Graph> = resource("graph", GraphDto.serializer(), { api.graph() }, GraphDto::toGraph)
+    fun graph(): Resource<Graph> = resource("graph", GraphDto.serializer(), { api.wholeGraph() }, GraphDto::toGraph)
 
     fun insights(): Resource<Insights> = resource(
         "insights",
@@ -255,10 +255,10 @@ internal suspend fun collectPages(
             is AppResult.Success -> {
                 items += result.value.items.filter(keep)
                 total = total ?: result.value.total
-                cursor = result.value.nextCursor.takeIf { result.value.truncated }
+                cursor = result.value.nextCursor
             }
         }
         if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total))
     }
-    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, truncated = true, total = total))
+    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total, nextCursor = cursor))
 }

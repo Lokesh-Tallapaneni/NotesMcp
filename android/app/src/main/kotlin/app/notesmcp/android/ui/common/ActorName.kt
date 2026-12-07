@@ -5,10 +5,10 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ActorKind
 
-/** "You" for a person's own change, "NotesMCP" for the server's, else the agent's label (contract round 4). */
+/** "You" for a person's own change, "NotesMCP" for the server's, else the agent's or provider's label. */
 @Composable
 fun actorName(label: String, kind: ActorKind): String = when (kind) {
     ActorKind.PERSON -> stringResource(R.string.actor_you)
     ActorKind.SYSTEM -> stringResource(R.string.actor_system)
-    ActorKind.AGENT, ActorKind.UNKNOWN -> label
+    ActorKind.AGENT, ActorKind.SOURCE, ActorKind.UNKNOWN -> label
 }

@@ -2,6 +2,11 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.data.remote.BulkAction
+import app.notesmcp.android.data.remote.BulkApi
+import app.notesmcp.android.data.remote.ErrorMapper
+import app.notesmcp.android.data.remote.bulkAction
 import app.notesmcp.android.domain.edit.ItemAction
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,25 +22,56 @@ data class BatchResult(val succeeded: Int, val failures: Map<String, AppError>) 
 }
 
 /**
- * One action on several items, done as a loop of single-item calls, at most four in flight (spec 8.2). The server's
- * bulk endpoints are not used: they cannot select by id.
+ * One action on several items. Online, with a write key, an action that has a bulk form is one call for all of them;
+ * otherwise (offline, where only queueable actions wait in the outbox, or an action without a bulk form) each item is
+ * its own call, at most four in flight (spec 8.2).
  */
 interface BatchEditor {
     suspend fun perform(ids: List<String>, action: ItemAction): BatchResult
 }
 
-class DefaultBatchEditor(private val editor: ItemEditor, private val afterBatch: suspend () -> Unit) : BatchEditor {
+class DefaultBatchEditor(
+    private val editor: ItemEditor,
+    private val bulk: BulkApi,
+    private val afterBatch: suspend () -> Unit
+) : BatchEditor {
     override suspend fun perform(ids: List<String>, action: ItemAction): BatchResult {
+        val distinct = ids.distinct()
+        val wire = action.bulkAction()
+        val result = if (wire == null || !editor.canSendNow() || distinct.any(::isLocalRef)) {
+            itemByItem(distinct, action)
+        } else {
+            inOneCall(distinct, wire)
+        }
+        // The lists are re-read once for the whole batch, not once per item.
+        if (result.succeeded > 0) afterBatch()
+        return result
+    }
+
+    private suspend fun inOneCall(ids: List<String>, wire: BulkAction): BatchResult = when (
+        val answer = bulk.apply(
+            ids,
+            wire
+        )
+    ) {
+        is AppResult.Success -> {
+            val results = answer.value.results
+            val failures = results.filterNot { it.ok }.associate { result ->
+                result.id to ErrorMapper.fromItemError(result.error?.code.orEmpty(), result.error?.message.orEmpty())
+            }
+            BatchResult(results.count { it.ok }, failures)
+        }
+        is AppResult.Failure -> BatchResult(0, ids.associateWith { answer.error })
+    }
+
+    private suspend fun itemByItem(ids: List<String>, action: ItemAction): BatchResult {
         val gate = Semaphore(MAX_IN_FLIGHT)
         val results = coroutineScope {
-            ids.distinct().map { id ->
+            ids.map { id ->
                 async { gate.withPermit { id to editor.perform(id, action, refreshAfter = false) } }
             }.awaitAll()
         }
         val failures = results.mapNotNull { (id, result) -> (result as? AppResult.Failure)?.let { id to it.error } }
-        val succeeded = results.size - failures.size
-        // The lists are re-read once for the whole batch, not once per item.
-        if (succeeded > 0) afterBatch()
-        return BatchResult(succeeded, failures.toMap())
+        return BatchResult(results.size - failures.size, failures.toMap())
     }
 }

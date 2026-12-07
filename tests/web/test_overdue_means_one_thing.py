@@ -22,13 +22,13 @@ def _task(client: TestClient, title: str, due: datetime | None) -> str:  # noqa:
 
 
 def _overdue_titles(client: TestClient) -> set[str]:  # noqa: F811
-    query = urlencode({"text": "is:overdue", "limit": 50})
+    query = urlencode({"q": "is:overdue", "limit": 50})
     found = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()["items"]
     return {item["title"] for item in found}
 
 
 def _statuses(client: TestClient) -> dict[str, str]:  # noqa: F811
-    tasks = client.get("/api/v1/tasks/view", headers=H).json()["tasks"]
+    tasks = client.get("/api/ui/tasks/view", headers=H).json()["items"]
     return {t["title"]: t["status"] for t in tasks}
 
 

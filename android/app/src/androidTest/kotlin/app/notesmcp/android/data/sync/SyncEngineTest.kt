@@ -95,7 +95,7 @@ class SyncEngineTest {
 
     @Test
     fun tasksRefreshStoresEveryTaskWithItsStatusTagsAndPriority() = runBlocking {
-        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
         assertTrue(engine.refreshTasks() is AppResult.Success)
         val rows = db.itemDao().observeScope(SyncScope.TASKS_ALL).first()
         assertTrue(rows.size > 10)
@@ -106,7 +106,7 @@ class SyncEngineTest {
 
     @Test
     fun todayRefreshFillsAllFourGroupsInOneStep() = runBlocking {
-        routes["/api/v1/today/view"] = ok(fixture("today_view"))
+        routes["/api/ui/today/view"] = ok(fixture("today_view"))
         assertTrue(engine.refreshToday() is AppResult.Success)
         assertTrue(scopeIds(SyncScope.TODAY_ACT_NOW).isNotEmpty())
         assertTrue(scopeIds(SyncScope.TODAY_HOLDING_UP).isNotEmpty())
@@ -115,8 +115,8 @@ class SyncEngineTest {
 
     @Test
     fun aHoldingUpRowDoesNotEraseTheFullRowTasksStored() = runBlocking {
-        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
-        routes["/api/v1/today/view"] = ok(fixture("today_view"))
+        routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/ui/today/view"] = ok(fixture("today_view"))
         engine.refreshTasks()
         engine.refreshToday()
         val holding = db.itemDao().observeScope(SyncScope.TODAY_HOLDING_UP).first()
@@ -127,12 +127,12 @@ class SyncEngineTest {
 
     @Test
     fun aFailedRefreshKeepsTheOldDataAndRecordsWhy() = runBlocking {
-        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
         engine.refreshTasks()
         val before = scopeIds(SyncScope.TASKS_ALL)
         val firstSuccess = db.syncStateDao().get(SyncScope.TASKS)?.lastSuccessAt
         now = now.plusSeconds(600)
-        routes["/api/v1/tasks/view"] = MockResponse().setResponseCode(503).setBody("down")
+        routes["/api/ui/tasks/view"] = MockResponse().setResponseCode(503).setBody("down")
         val result = engine.refreshTasks()
         assertEquals(AppError.ServerTrouble(503), (result as AppResult.Failure).error)
         assertEquals(before, scopeIds(SyncScope.TASKS_ALL))
@@ -144,11 +144,11 @@ class SyncEngineTest {
 
     @Test
     fun anUnknownStatusIsRejectedAndNothingIsHalfWritten() = runBlocking {
-        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
         engine.refreshTasks()
         val before = scopeIds(SyncScope.TASKS_ALL)
         val broken = fixture("tasks_view").replaceFirst("\"status\": \"open\"", "\"status\": \"sideways\"")
-        routes["/api/v1/tasks/view"] = ok(broken)
+        routes["/api/ui/tasks/view"] = ok(broken)
         val result = engine.refreshTasks()
         assertTrue((result as AppResult.Failure).error is AppError.BadResponse)
         assertEquals(before, scopeIds(SyncScope.TASKS_ALL))
@@ -156,7 +156,7 @@ class SyncEngineTest {
 
     @Test
     fun openTasksAreAskedForFirstAndDoneOnesSeparately() = runBlocking {
-        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
         assertTrue(engine.refreshTasks() is AppResult.Success)
         assertEquals("false", server.takeRequest().requestUrl?.queryParameter("include_done"))
         assertEquals("true", server.takeRequest().requestUrl?.queryParameter("include_done"))
@@ -166,7 +166,7 @@ class SyncEngineTest {
 
     @Test
     fun aRejectedKeyIsReportedOnce() = runBlocking {
-        routes["/api/v1/tasks/view"] = MockResponse().setResponseCode(401).setBody(fixture("error_401_revoked_key"))
+        routes["/api/ui/tasks/view"] = MockResponse().setResponseCode(401).setBody(fixture("error_401_revoked_key"))
         val result = engine.refreshTasks()
         assertEquals(AppError.Unauthorized, (result as AppResult.Failure).error)
         assertEquals(1, unauthorized)
@@ -174,13 +174,13 @@ class SyncEngineTest {
 
     @Test
     fun tasksTheServerDroppedDisappearOnTheNextRefresh() = runBlocking {
-        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
         engine.refreshTasks()
         val all = scopeIds(SyncScope.TASKS_ALL)
         val trimmed = fixture(
             "tasks_view"
         ).replace(Regex("\\{\\s*\"id\": \"${all.first()}\"[\\s\\S]*?\"updated_at\": \"[^\"]+\"\\s*\\},?"), "")
-        routes["/api/v1/tasks/view"] = ok(trimmed)
+        routes["/api/ui/tasks/view"] = ok(trimmed)
         engine.refreshTasks()
         assertTrue(all.first() !in scopeIds(SyncScope.TASKS_ALL))
         assertEquals(all.size - 1, scopeIds(SyncScope.TASKS_ALL).size)
@@ -188,7 +188,7 @@ class SyncEngineTest {
 
     @Test
     fun countsAreSavedWithTheServerTimezone() = runBlocking {
-        routes["/api/v1/nav/counts"] =
+        routes["/api/ui/nav/counts"] =
             ok("""{"inbox":3,"tasks":9,"notes":2,"today":4,"sources_attention":1,"timezone":"Asia/Kolkata"}""")
         engine.refreshCounts()
         val saved = db.navCountsDao().observe().first()
@@ -198,20 +198,20 @@ class SyncEngineTest {
 
     @Test
     fun aServerWithoutTimezoneLeavesItNull() = runBlocking {
-        routes["/api/v1/nav/counts"] = ok(fixture("nav_counts"))
+        routes["/api/ui/nav/counts"] = ok(fixture("nav_counts"))
         engine.refreshCounts()
         assertNull(db.navCountsDao().observe().first()?.timezone)
     }
 
-    private fun taskPage(ids: List<String>, total: Int, next: Int?) = ok(
-        """{"tasks":[${ids.joinToString(",") { "{\"id\":\"$it\",\"title\":\"$it\",\"status\":\"open\"}" }}],""" +
-            """"total":$total,"next_offset":${next ?: "null"},"truncated":${next != null}}"""
+    private fun taskPage(ids: List<String>, total: Int, next: String?) = ok(
+        """{"items":[${ids.joinToString(",") { "{\"id\":\"$it\",\"title\":\"$it\",\"status\":\"open\"}" }}],""" +
+            """"total":$total,"next_cursor":${next?.let { "\"$it\"" } ?: "null"}}"""
     )
 
     @Test
     fun loadMoreReadsTheNextPageAndLaterRefreshesKeepIt() = runBlocking {
-        exact["/api/v1/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 4, next = 2)
-        exact["/api/v1/tasks/view?include_done=false&offset=2&limit=1000"] = taskPage(listOf("c", "d"), 4, null)
+        exact["/api/ui/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 4, next = "c2")
+        exact["/api/ui/tasks/view?include_done=false&cursor=c2&limit=1000"] = taskPage(listOf("c", "d"), 4, null)
         engine.refreshTasks()
         assertEquals(listOf("a", "b"), scopeIds(SyncScope.TASKS_ALL))
         val before = decodeLimits(db.snapshotDao().observe(SyncScope.TASKS_LIMITS).first()?.json)!!

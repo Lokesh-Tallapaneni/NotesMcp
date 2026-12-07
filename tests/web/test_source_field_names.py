@@ -16,8 +16,16 @@ def test_source_cards_report_state_not_a_health_light(client) -> None:  # noqa: 
 
 
 def test_nav_sources_use_the_card_names(client) -> None:  # noqa: F811
-    [source] = client.get("/api/v1/nav/counts", headers=H).json()["sources"]
-    assert set(source) == {"name", "state", "last_sync_age_secs", "is_remote"}
+    [source] = client.get("/api/ui/nav/counts", headers=H).json()["sources"]
+    assert set(source) == {
+        "name",
+        "state",
+        "last_sync_age_secs",
+        "is_remote",
+        "title",
+        "short_code",
+        "hide_ref",
+    }
     assert source["state"] in STATES
 
 

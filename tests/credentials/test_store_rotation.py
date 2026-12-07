@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import CredentialsLockedError
+from notesmcp.core.errors import CredentialsLockedError, ValidationError
 from notesmcp.credentials.crypto import decrypt
 from notesmcp.credentials.store import CredentialStore
 
@@ -56,7 +56,7 @@ async def test_rotation_rejects_empty_new_key(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
         store = CredentialStore(cache=cache, master_key="old-secret")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError):
             await store.rotate_master_key(new_key="")
     finally:
         await cache.close()

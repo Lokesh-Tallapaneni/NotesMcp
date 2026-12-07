@@ -1,8 +1,6 @@
 """Veloce ``Depends()`` resolvers for the web layer.
 
-Removes the ``svc = request.app.state.service`` + ``require_aggregator(svc,
-what=…)`` boilerplate that opens every handler today. Two calls become one
-default-value parameter:
+Replaces the ``svc = request.app.state.service`` boilerplate with one default-value parameter:
 
     async def foo(agg: AggregatorService = Depends(get_aggregator)) -> ...:
         ...
@@ -19,15 +17,13 @@ The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
 from notesmcp.security.scope import current_actor, require_scope
-from notesmcp.services.guards import NotAggregatorError
-from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
 
 if TYPE_CHECKING:
@@ -52,24 +48,13 @@ def needs_scope(scope: str) -> Any:
     return Depends(check)
 
 
-def get_service(request: Request) -> WriteService:
-    """Return the app-scoped write service (ItemService or AggregatorService)."""
+def get_aggregator(request: Request) -> AggregatorService:
+    """Return the app-scoped ``AggregatorService``."""
     return app_state.service(request.app)
 
 
-def get_aggregator(request: Request) -> AggregatorService:
-    """Return the AggregatorService or raise NotAggregatorError.
-
-    The message intentionally omits the per-endpoint ``what="…"`` label the
-    old ``require_aggregator`` carried — a Depends resolver runs before the
-    handler dispatches, so per-endpoint context isn't available at raise
-    time. The error handler still turns this into the same
-    ``code=not_aggregator`` 400 the boilerplate produced.
-    """
-    svc = app_state.service(request.app)
-    if not isinstance(svc, AggregatorService):
-        raise NotAggregatorError("endpoint requires multi-source aggregator")
-    return svc
+# The one spelling a route uses for the service: ``agg: Agg``.
+Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 _UNKEYED_ACTORS = frozenset({"local", "anonymous"})
@@ -98,8 +83,7 @@ def get_identity(request: Request) -> str:
 def get_cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
     """Return the aggregator's cache + app-scoped WakeRegistry.
 
-    Raises ``NotAggregatorError`` if the app is single-backend and
-    ``AdapterError`` if the WakeRegistry is missing on ``app.state`` (the
+    Raises ``AdapterError`` if the WakeRegistry is missing on ``app.state`` (the
     entry point must install it — agent messaging can't function without
     it).
     """
@@ -119,11 +103,10 @@ def get_event_publisher(request: Request) -> EventPublisher:
 
 
 __all__ = [
-    "WriteService",
+    "Agg",
     "get_aggregator",
     "get_cache_and_wake",
     "get_event_publisher",
     "get_identity",
-    "get_service",
     "needs_scope",
 ]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator.registry import build_sources
@@ -9,6 +10,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.registry import lookup
 from notesmcp.web.app import create_app
 
 
@@ -40,11 +42,8 @@ def test_get_api_sources_returns_card_list() -> None:
     assert any(card["name"] == "local" for card in body["sources"])
 
 
-# NOTE: the parametric ``POST /api/v1/sources/{name}/sync`` route was retired
-# in the C2 dedup — per-backend routes live in web/api/backends.py now
-# (``/api/v1/sources/github/sync`` etc.). ``/api/v1/sources/nope/sync`` returns
-# 404 because the path itself is no longer registered, not because of the
-# old adapter-mismatch branch.
+# ``/api/v1/sources/{name}/sync`` (web/api/backends.py) answers for registered remote providers
+# and provider families only; any other name is a 404.
 def test_post_api_sources_sync_unknown_returns_404() -> None:
     c = _build_app_client()
     r = c.post("/api/v1/sources/nope/sync")
@@ -57,14 +56,18 @@ def test_dashboard_sync_endpoint_is_gone() -> None:
     assert c.post("/api/v1/dashboard/sync").status_code == 404
 
 
-def test_every_backend_has_its_own_sync_and_status_route() -> None:
-    from notesmcp.web.api.backends import HANDLERS
-
+def test_every_provider_answers_on_its_resource() -> None:
     client = _build_app_client()
-    for name in HANDLERS:
-        assert client.post(f"/api/v1/sources/{name}/sync").status_code != 404
-        assert client.get(f"/api/v1/sources/{name}/sync-status").status_code != 404
+    for name in lookup.names():
+        assert client.get(f"/api/v1/sources/{name}").status_code != 404, name
 
 
-def test_an_unknown_backend_has_no_status_route() -> None:
-    assert _build_app_client().get("/api/v1/sources/nope/sync-status").status_code == 404
+def test_an_unknown_source_is_a_404() -> None:
+    assert _build_app_client().get("/api/v1/sources/nope").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["github", "local"])
+def test_the_per_source_sync_routes_are_gone(name: str) -> None:
+    client = _build_app_client()
+    assert client.get(f"/api/v1/sources/{name}/sync-status").status_code in {404, 405}
+    assert client.post(f"/api/v1/sources/{name}/sync").status_code in {404, 405}

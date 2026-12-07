@@ -1,34 +1,51 @@
-"""The one filtered, ordered, paged read over the items table."""
+"""Item rows: the one insert-or-update, and the one filtered, ordered, paged read."""
 
 from __future__ import annotations
 
 import re
+import sqlite3
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-import aiosqlite
-
-from notesmcp.cache._types import fold_function, instant, search_filters_sql, utc_iso
+from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import (
+    SYNCED_ASSIGNEE_SQL,
+    contains_pattern,
+    fold_function,
+    instant,
+    search_filters_sql,
+    utc_iso,
+)
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
-Projection = Literal["row", "summary", "title", "count"]
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
+
+Projection = Literal["row", "summary", "title", "count", "count_by_project"]
 # "summary" is every column but body and raw_payload: list read models never show them, and
 # loading thousands of bodies is most of a list's cost.
 # A local item's free-text assignee lives beside it (item_assignees); one primary-key lookup a row.
 LOCAL_ASSIGNEE = (
     "(SELECT assignee FROM item_assignees a WHERE a.item_id = items.id) AS local_assignee"
 )
+ASSIGNEES = LOCAL_ASSIGNEE + ", " + SYNCED_ASSIGNEE_SQL.format(p="items.") + " AS synced_assignee"
 SUMMARY_COLUMNS = (
     "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
     "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
-    "parent_item_id, is_placeholder, " + LOCAL_ASSIGNEE
+    "parent_item_id, is_placeholder, " + ASSIGNEES
 )
 _PROJECTIONS: dict[Projection, str] = {
-    "row": "*, " + LOCAL_ASSIGNEE,
+    "row": "*, " + ASSIGNEES,
     "summary": SUMMARY_COLUMNS,
     "title": "title",
     "count": "COUNT(*) AS n",
+    "count_by_project": "project_id AS grp, COUNT(*) AS n",
 }
+_COUNTS: frozenset[Projection] = frozenset({"count", "count_by_project"})
 
 
 MIN_MENTION_LENGTH = 4
@@ -36,12 +53,186 @@ MIN_MENTION_LENGTH = 4
 _WORD = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
-class ItemRowsMixin:
+_UPSERT_ITEM = """
+INSERT INTO items (
+  id, source, external_id, external_url, title, body,
+  is_task, done, done_at, due_at, snoozed_until,
+  project_id, assigned_to_me, archived,
+  created_at, updated_at, raw_payload
+) VALUES (
+  ?, ?, ?, ?, ?, ?,
+  ?, ?, ?, ?, ?,
+  ?, ?, ?,
+  ?, ?, ?
+)
+ON CONFLICT(source, external_id) DO UPDATE SET
+  external_url   = excluded.external_url,
+  title          = excluded.title,
+  body           = excluded.body,
+  is_task        = excluded.is_task,
+  done           = excluded.done,
+  done_at        = excluded.done_at,
+  due_at         = excluded.due_at,
+  snoozed_until  = excluded.snoozed_until,
+  project_id     = excluded.project_id,
+  assigned_to_me = excluded.assigned_to_me,
+  archived       = excluded.archived,
+  updated_at     = excluded.updated_at,
+  raw_payload    = excluded.raw_payload,
+  is_placeholder = 0
+-- An unchanged re-sync writes nothing: a write re-indexes search and moves the graph.
+WHERE items.is_placeholder <> 0
+   OR items.external_url IS NOT excluded.external_url
+   OR items.title IS NOT excluded.title
+   OR items.body IS NOT excluded.body
+   OR items.is_task IS NOT excluded.is_task
+   OR items.done IS NOT excluded.done
+   OR items.done_at IS NOT excluded.done_at
+   OR items.due_at IS NOT excluded.due_at
+   OR items.snoozed_until IS NOT excluded.snoozed_until
+   OR items.project_id IS NOT excluded.project_id
+   OR items.assigned_to_me IS NOT excluded.assigned_to_me
+   OR items.archived IS NOT excluded.archived
+   OR items.updated_at IS NOT excluded.updated_at
+   OR items.raw_payload IS NOT excluded.raw_payload
+"""
+_ITEM_BY_KEY = "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1"
+
+
+@dataclass(slots=True, frozen=True)
+class ItemUpsert:
+    """One item upsert: the id it is stored as, whether it was rewritten, its row before and after.
+
+    ``before`` is None for an item new to the cache; ``after`` is None unless an existing row
+    was rewritten.
+    """
+
+    item_id: str
+    written: bool
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
+class ItemRowsMixin(CacheHost):
     """``find_item_rows``: every item list in the app goes through this one query."""
 
-    if TYPE_CHECKING:
+    @writes
+    async def upsert_item(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str | None,
+        title: str,
+        body: str = "",
+        external_url: str | None = None,
+        is_task: bool = False,
+        done: bool = False,
+        done_at: datetime | None = None,
+        due_at: datetime | None = None,
+        snoozed_until: datetime | None = None,
+        project_id: str | None = None,
+        assigned_to_me: bool = False,
+        archived: bool = False,
+        created_at: datetime | None = None,
+        updated_at: datetime | None = None,
+        raw_payload: str | None = None,
+    ) -> str:
+        """Insert or update the row for ``(source, external_id)``; returns the id it is stored as.
 
-        def _require_conn(self) -> aiosqlite.Connection: ...
+        A row already stored for that pair keeps its id, so the returned id can differ from ``id``.
+        """
+        stored = await self.upsert_item_tracking(
+            id=id,
+            source=source,
+            external_id=external_id,
+            title=title,
+            body=body,
+            external_url=external_url,
+            is_task=is_task,
+            done=done,
+            done_at=done_at,
+            due_at=due_at,
+            snoozed_until=snoozed_until,
+            project_id=project_id,
+            assigned_to_me=assigned_to_me,
+            archived=archived,
+            created_at=created_at,
+            updated_at=updated_at,
+            raw_payload=raw_payload,
+        )
+        return stored.item_id
+
+    @writes
+    async def upsert_item_tracking(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str | None,
+        title: str,
+        body: str = "",
+        external_url: str | None = None,
+        is_task: bool = False,
+        done: bool = False,
+        done_at: datetime | None = None,
+        due_at: datetime | None = None,
+        snoozed_until: datetime | None = None,
+        project_id: str | None = None,
+        assigned_to_me: bool = False,
+        archived: bool = False,
+        created_at: datetime | None = None,
+        updated_at: datetime | None = None,
+        raw_payload: str | None = None,
+    ) -> ItemUpsert:
+        """``upsert_item``, also giving the row before and, when it was rewritten, after.
+
+        One thread hand-off for the whole step: a sync calls this once per upstream item.
+        """
+        if not source:
+            raise ValidationError(field="source", reason="must not be empty")
+        now = datetime.now(UTC)
+        # Local-source rows use id as external_id so (source, external_id) is
+        # never NULL and ON CONFLICT fires correctly on re-upsert.
+        key = (source, external_id if external_id is not None else id)
+        values = (
+            id,
+            *key,
+            external_url,
+            title,
+            body,
+            int(is_task),
+            int(done),
+            utc_iso(done_at) if done_at else None,
+            due_at.isoformat() if due_at else None,
+            snoozed_until.isoformat() if snoozed_until else None,
+            project_id,
+            int(assigned_to_me),
+            int(archived),
+            utc_iso(created_at or now),
+            utc_iso(updated_at or now),
+            raw_payload,
+        )
+
+        def run(conn: sqlite3.Connection) -> ItemUpsert:
+            before = None
+            if external_id is not None:
+                found = conn.execute(_ITEM_BY_KEY, key).fetchone()
+                before = dict(found) if found is not None else None
+            written = conn.execute(_UPSERT_ITEM, values).rowcount > 0
+            stored = conn.execute("SELECT id FROM items WHERE source = ? AND external_id = ?", key)
+            row = stored.fetchone()
+            if row is None:
+                raise RuntimeError(f"upsert stored no row for {key[0]}:{key[1]}")
+            item_id = str(row[0])
+            after = None
+            if written and before is not None:
+                changed = conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (item_id,))
+                found = changed.fetchone()
+                after = dict(found) if found is not None else None
+            return ItemUpsert(item_id=item_id, written=written, before=before, after=after)
+
+        return await self.batch(run)
 
     async def find_item_rows(
         self,
@@ -92,9 +283,6 @@ class ItemRowsMixin:
         if source is not None:
             wheres.append("source = ?")
             params.append(source)
-        if assigned_to_me is not None:
-            wheres.append("assigned_to_me = ?")
-            params.append(int(assigned_to_me))
         if pinned is not None:
             wheres.append(f"id {'' if pinned else 'NOT '}IN (SELECT item_id FROM pinned_items)")
         if archived_only:
@@ -111,8 +299,6 @@ class ItemRowsMixin:
         if project_id is not None:
             wheres.append("project_id = ?")
             params.append(project_id)
-        if no_project:
-            wheres.append("project_id IS NULL")
         if snoozed_between is not None:
             wheres.append(
                 f"{instant('snoozed_until')} >= julianday(?) "
@@ -125,15 +311,6 @@ class ItemRowsMixin:
         if done_after is not None:
             wheres.append("done_at >= ?")
             params.append(utc_iso(done_after))
-        if updated_before is not None:
-            wheres.append("updated_at < ?")
-            params.append(utc_iso(updated_before))
-        if is_task is not None:
-            wheres.append("is_task = ?")
-            params.append(int(is_task))
-        if done is not None:
-            wheres.append("done = ?")
-            params.append(int(done))
         if due_before is not None:
             wheres.append(f"{instant('due_at')} < julianday(?)")
             params.append(utc_iso(due_before))
@@ -150,12 +327,14 @@ class ItemRowsMixin:
             )
             params.extend(list(tag_ids))
             params.append(len(tag_ids))
-        if ready_only:
-            wheres.append(
-                "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-                "WHERE d.blocked_id = items.id AND b.done = 0 AND b.archived = 0)"
-            )
+        # Every filter search_filters_sql knows is written there once, not again here.
         named = ItemQuery(
+            is_task=is_task,
+            done=done,
+            no_project=no_project,
+            assigned_to_me=assigned_to_me,
+            ready_only=ready_only,
+            updated_before=updated_before,
             project_name=project_name,
             tags=tags,
             blocked=blocked,
@@ -171,9 +350,7 @@ class ItemRowsMixin:
         )
         if text_match:
             # The Tasks search: part of the title, a tag, the project name or a local assignee.
-            # "!" escapes LIKE's own wildcards, so "50%" or "a_b" match literally.
-            escaped = text_match.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
-            like = f"%{escaped}%"
+            like = contains_pattern(text_match)
             # ASCII text keeps the indexed lower(); other scripts need the Unicode-aware ulower().
             fold = fold_function(text_match)
             # Tags, projects and assignees are matched once (IN lists), not per item row.
@@ -189,18 +366,26 @@ class ItemRowsMixin:
         named_clauses, named_params = search_filters_sql(named)
         wheres.extend(named_clauses)
         params.extend(named_params)
-        # Only due_at can be NULL; wrapping a NOT NULL column would stop the index serving the sort.
+        # due_at keeps the client's offset, so it sorts by instant (no due first, as 0);
+        # other columns stay bare so their index serves the sort.
         column = ORDER_BY_COLUMN[order_by]
-        sort_expr = f"COALESCE({column}, '')" if column == "due_at" else column
+        sort_expr, cursor_expr = column, "?"
+        if column == "due_at":
+            sort_expr, cursor_expr = (
+                f"COALESCE({instant(column)}, 0)",
+                f"COALESCE({instant('?')}, 0)",
+            )
         direction = ORDER_DIRECTION[order]
         if after is not None:
             # Keyset paging: continue strictly after the last row seen, in sort order.
             comparison = ">" if order == "asc" else "<"
-            wheres.append(f"({sort_expr}, id) {comparison} (?, ?)")
+            wheres.append(f"({sort_expr}, id) {comparison} ({cursor_expr}, ?)")
             params.extend(after)
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
-        if projection != "count":
+        if projection == "count_by_project":
+            sql.append("GROUP BY project_id")
+        if projection not in _COUNTS:
             # id is the tie-breaker: a stable total order, so a cursor never skips or repeats rows.
             sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
             sql.append("LIMIT ? OFFSET ?")
@@ -236,7 +421,26 @@ class ItemRowsMixin:
         rows = await self.find_item_rows(projection="count", **filters)
         return int(rows[0]["n"])
 
+    async def count_item_rows_by_project(self, **filters: Any) -> dict[str | None, int]:
+        """``count_item_rows`` per project id (None: no project), in one grouped query."""
+        rows = await self.find_item_rows(projection="count_by_project", **filters)
+        return {None if r["grp"] is None else str(r["grp"]): int(r["n"]) for r in rows}
+
     async def list_item_titles(self, *, limit: int) -> list[str]:
         """Titles of the most recently updated visible items, without loading whole rows."""
         rows = await self.find_item_rows(projection="title", limit=limit)
         return [str(r["title"]) for r in rows]
+
+    async def is_self_or_ancestor(self, *, candidate_id: str, item_id: str) -> bool:
+        """Whether ``candidate_id`` is ``item_id`` or one of its parents, in one query."""
+        conn = self._require_conn()
+        # UNION (not UNION ALL) ends the walk on a cycle already in the data.
+        async with conn.execute(
+            "WITH RECURSIVE chain(id) AS ("
+            " SELECT ? UNION"
+            " SELECT i.parent_item_id FROM items i JOIN chain c ON i.id = c.id"
+            " WHERE i.parent_item_id IS NOT NULL"
+            ") SELECT 1 FROM chain WHERE id = ? LIMIT 1",
+            (item_id, candidate_id),
+        ) as cur:
+            return await cur.fetchone() is not None

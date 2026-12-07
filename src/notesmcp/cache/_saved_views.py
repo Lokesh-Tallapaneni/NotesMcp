@@ -6,18 +6,19 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
+from notesmcp.cache._protocols import writes
 from notesmcp.core.ulid import new_ulid
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
-class SavedViewsMixin:
+
+class SavedViewsMixin(CacheHost):
     """Create, list and delete saved views."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
+    @writes
     async def save_view(self, name: str, state: dict[str, Any]) -> dict[str, Any] | None:
         """Store a view; ``None`` when a view with that name (any case) already exists."""
         conn = self._require_conn()
@@ -40,6 +41,7 @@ class SavedViewsMixin:
                 async for r in cur
             ]
 
+    @writes
     async def delete_saved_view(self, view_id: str) -> bool:
         conn = self._require_conn()
         cur = await conn.execute("DELETE FROM saved_views WHERE id = ?", (view_id,))

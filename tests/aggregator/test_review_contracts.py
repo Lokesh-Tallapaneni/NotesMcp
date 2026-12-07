@@ -9,21 +9,32 @@ import inspect
 
 import pytest
 
-from notesmcp.aggregator import writes
+from notesmcp.aggregator import _change_log as change_log
+from notesmcp.aggregator import item_writes, provider_writes, state_writes, write_base, writes
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.provider import WebhookAcceptingSource
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
+from notesmcp.providers.base import BaseSource
+from notesmcp.providers.contract import Comment, WebhookAcceptingSource
 from notesmcp.sources._registry import all_sources
-from notesmcp.sources.base import BaseSource
 from tests.web.conftest import _build_aggregator
+
+_WRITE_MODULES = (writes, write_base, item_writes, state_writes, provider_writes)
+
+
+def _write_source() -> str:
+    """The item write path's source, across the modules it is split into."""
+    return "".join(inspect.getsource(m) for m in _WRITE_MODULES)
 
 
 class _OneOpSource(BaseSource):
     name = "fake"
 
-    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> Comment:
         self.seen = body
+        return Comment(author="me", body=body, created_at="")
 
 
 def _remote_row() -> dict[str, object]:
@@ -45,7 +56,7 @@ async def test_k1_an_op_the_source_does_not_implement_is_still_read_only() -> No
 
 
 def test_k1_the_unconfigured_stub_has_every_remote_write_op() -> None:
-    missing = [op for op in writes.REMOTE_OPS if not hasattr(UnconfiguredSource, op)]
+    missing = [op for op in write_base.REMOTE_OPS if not hasattr(UnconfiguredSource, op)]
     assert missing == []
 
 
@@ -77,18 +88,18 @@ async def test_k4_a_provider_without_a_webhook_method_is_rejected_not_crashed() 
 
 def test_k5_every_logged_op_is_a_real_write_method() -> None:
     methods = {n for n, _ in inspect.getmembers(writes.WritesCollaborator)}
-    assert sorted(writes._LOGGED_OPS - methods) == []
-    assert sorted(set(writes._ITEM_ARG) - writes._LOGGED_OPS) == []
-    assert sorted(writes._NO_DIFF_OPS - writes._LOGGED_OPS) == []
+    assert sorted(change_log._LOGGED_OPS - methods) == []
+    assert sorted(set(change_log._ITEM_ARG) - change_log._LOGGED_OPS) == []
+    assert sorted(change_log._NO_DIFF_OPS - change_log._LOGGED_OPS) == []
 
 
 # A public write method that changes no item, so it is not in the item change log.
 _NOT_ITEM_CHANGES = frozenset(
     {
         "accept_change", "revert_change", "archive_project", "unarchive_project", "create_project",
-        "rename_project", "move_project", "create_tag", "manage_tag", "duplicate_item",
+        "update_project", "create_tag", "rename_tag", "merge_tags", "delete_tag", "duplicate_item",
         "refresh_wikilinks", "check_parent", "check_provider_writes", "get_project", "list_links",
-        "wikilink_warnings",
+        "wikilink_warnings", "run_once",
     }
 )  # fmt: skip
 
@@ -99,7 +110,7 @@ def test_k5_a_new_public_write_method_must_be_logged_or_listed_as_not_an_item_ch
         for n, f in inspect.getmembers(writes.WritesCollaborator, inspect.iscoroutinefunction)
         if not n.startswith("_")
     }
-    assert sorted(public - writes._LOGGED_OPS - _NOT_ITEM_CHANGES) == []
+    assert sorted(public - change_log._LOGGED_OPS - _NOT_ITEM_CHANGES) == []
 
 
 # Sources that never report a rate limit, so they need no floor setting.
@@ -140,9 +151,15 @@ def test_c3_parse_time_and_iso_to_dt_agree(value: str | None) -> None:
 
 
 def test_c3_there_is_one_function_that_closes_a_source() -> None:
-    from notesmcp.aggregator import service, sync
+    from pathlib import Path
 
-    assert service.safe_close is sync.safe_close
+    root = Path(writes.__file__).resolve().parents[1]
+    sites = [
+        p.relative_to(root).as_posix()
+        for p in sorted(root.rglob("*.py"))
+        if "def safe_close(" in p.read_text(encoding="utf-8")
+    ]
+    assert sites == ["aggregator/sync.py"], sites
 
 
 def test_k3_only_the_stub_module_tests_whether_a_source_is_unconfigured() -> None:
@@ -174,12 +191,12 @@ async def test_c2_rebuilding_a_source_needs_admin_scope() -> None:
 
 
 def test_c1_the_read_back_check_is_written_once() -> None:
-    text = inspect.getsource(writes)
+    text = _write_source()
     assert text.count("vanished") <= 2, f"{text.count('vanished')} copies of the read-back check"
 
 
 def test_c1_a_row_is_written_through_few_call_sites() -> None:
-    text = inspect.getsource(writes)
+    text = _write_source()
     assert text.count("_cache.upsert_item(") <= 2, "item rows are spelled out column by column"
     assert text.count("_cache.upsert_project(") <= 2, (
         "project rows are spelled out column by column"
@@ -187,17 +204,17 @@ def test_c1_a_row_is_written_through_few_call_sites() -> None:
 
 
 def test_c1_the_two_remote_label_writes_share_their_drift_handling() -> None:
-    assert inspect.getsource(writes).count('"tag_mirror_drift"') == 1
+    assert _write_source().count('"tag_mirror_drift"') == 1
 
 
 def test_c1_local_item_edits_share_one_lock_read_check_write_sequence() -> None:
-    text = inspect.getsource(writes)
+    text = _write_source()
     assert text.count("async with self._lock(LOCAL_SOURCE):") <= 4
 
 
-def test_c1_writes_py_is_split_along_its_sections() -> None:
-    lines = inspect.getsource(writes).count("\n")
-    assert lines <= 1250, f"writes.py is {lines} lines"
+def test_c1_the_write_modules_stay_split_along_their_sections() -> None:
+    sizes = {m.__name__: len(inspect.getsource(m).splitlines()) for m in _WRITE_MODULES}
+    assert max(sizes.values()) <= 500, sizes
 
 
 async def test_c1_the_moved_project_writes_are_still_guarded_by_scope() -> None:

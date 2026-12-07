@@ -1,7 +1,7 @@
-"""In-process wake-up registry for agent_recv waiters.
+"""In-process wake-up registry for receive_messages waiters.
 
-Each receiver prefix gets one ``asyncio.Event``. ``agent_send`` sets the
-recipient's event after the SQLite commit; ``agent_recv(wait_secs > 0)``
+Each receiver prefix gets one ``asyncio.Event``. ``send_message`` sets the
+recipient's event after the SQLite commit; ``receive_messages(wait_secs > 0)``
 awaits the event with a timeout. Multiple concurrent waiters on the same
 prefix all wake on a single send (the writer sets-and-clears the event so
 new waiters block again immediately).
@@ -32,6 +32,7 @@ class WakeRegistry:
     def __init__(self) -> None:
         self._events: dict[str, asyncio.Event] = {}
         self._waiting: Counter[str] = Counter()
+        self.closing = False
 
     def subscribe(self, prefix: str) -> asyncio.Event:
         """Return (or lazily create) the event that signals new mail for ``prefix``."""
@@ -69,6 +70,7 @@ class WakeRegistry:
 
     def wake_all(self) -> None:
         """Wake every waiting receiver (used on shutdown so long-polls return at once)."""
+        self.closing = True
         for event in list(self._events.values()):
             event.set()
             event.clear()

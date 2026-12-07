@@ -13,12 +13,13 @@ import binascii
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
+from notesmcp.core.paths import attachment_file_url
 from notesmcp.services._shared import require_item
 
 MAX_ATTACHMENT_BYTES: Final[int] = limits.MAX_ATTACHMENT_BYTES
@@ -51,7 +52,8 @@ def sniff_image_type(data: bytes) -> str | None:
 def attachments_dir(agg: AggregatorService) -> Path:
     """Where uploaded files live (``NOTESMCP_ATTACHMENTS_PATH``, default beside the database)."""
     path = agg.settings.attachments_path
-    assert path is not None  # filled in by Settings
+    if path is None:
+        raise ConfigError("attachments_path is not set; Settings fills it in at startup")
     return path
 
 
@@ -70,7 +72,21 @@ def detect_mime(data: bytes) -> str:
     return sniff_image_type(data) or "application/octet-stream"
 
 
-def public_view(row: dict[str, Any]) -> dict[str, Any]:
+class AttachmentView(TypedDict):
+    id: str
+    item_id: str
+    file_name: str
+    mime_type: str
+    size_bytes: int
+    source: str | None
+    upstream_url: str | None
+    added_by: str | None
+    created_at: str
+    inline: bool
+    url: str
+
+
+def public_view(row: dict[str, Any]) -> AttachmentView:
     """The attachment as the API shows it, with the URL it is served from."""
     return {
         "id": row["id"],
@@ -83,11 +99,11 @@ def public_view(row: dict[str, Any]) -> dict[str, Any]:
         "added_by": row["added_by"],
         "created_at": row["created_at"],
         "inline": row["mime_type"] in INLINE_TYPES,
-        "url": f"/api/v1/attachments/{row['id']}/file",
+        "url": attachment_file_url(str(row["id"])),
     }
 
 
-async def list_for_item(agg: AggregatorService, item_id: str) -> list[dict[str, Any]]:
+async def list_for_item(agg: AggregatorService, item_id: str) -> list[AttachmentView]:
     """The files attached to an item."""
     await require_item(agg, item_id)
     return [public_view(r) for r in await agg.cache.list_attachments(item_id)]
@@ -95,7 +111,7 @@ async def list_for_item(agg: AggregatorService, item_id: str) -> list[dict[str, 
 
 async def store(
     agg: AggregatorService, item_id: str, *, file_name: str, content_base64: str, added_by: str
-) -> dict[str, Any]:
+) -> AttachmentView:
     """Validate and save an uploaded file, then record it."""
     await require_item(agg, item_id)
     name = clean_file_name(file_name)
@@ -113,19 +129,26 @@ async def store(
     attachment_id = str(new_item_id())
     folder = attachments_dir(agg)
     await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread((folder / attachment_id).write_bytes, data)
-    await agg.cache.add_attachment(
-        id=attachment_id,
-        item_id=item_id,
-        file_name=name,
-        mime_type=detect_mime(data),
-        size_bytes=len(data),
-        stored_name=attachment_id,
-        added_by=added_by,
-        created_at=datetime.now(UTC).isoformat(),
-    )
+    path = folder / attachment_id
+    try:
+        await asyncio.to_thread(path.write_bytes, data)
+        await agg.cache.add_attachment(
+            id=attachment_id,
+            item_id=item_id,
+            file_name=name,
+            mime_type=detect_mime(data),
+            size_bytes=len(data),
+            stored_name=attachment_id,
+            added_by=added_by,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+    except Exception:
+        # No row points at the file, so nothing would ever remove it.
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        raise
     row = await agg.cache.get_attachment(attachment_id)
-    assert row is not None
+    if row is None:
+        raise NotFoundError(f"attachment {attachment_id} vanished right after it was saved")
     return public_view(row)
 
 

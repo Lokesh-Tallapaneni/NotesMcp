@@ -76,7 +76,7 @@ def test_a_read_only_key_can_read_pins_but_not_change_them(client: TestClient) -
 
 
 def _today_pinned(client: TestClient) -> list[str]:  # noqa: F811
-    return [n["title"] for n in client.get("/api/v1/today/view", headers=H).json()["pinned_notes"]]
+    return [n["title"] for n in client.get("/api/ui/today/view", headers=H).json()["pinned_notes"]]
 
 
 def test_today_lists_pinned_notes_most_recent_first(client: TestClient) -> None:  # noqa: F811

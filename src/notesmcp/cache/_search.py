@@ -6,13 +6,19 @@ import logging
 import re
 import sqlite3
 from collections.abc import Collection
-from contextlib import _AsyncGeneratorContextManager
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import FtsStatus, search_filters_sql
 from notesmcp.core.models import ItemQuery
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
 logger = logging.getLogger(__name__)
 
@@ -91,18 +97,10 @@ def tidy_snippet(raw: str) -> str:
     return text.replace(_MARK_OPEN, "[").replace(_MARK_CLOSE, "]")
 
 
-class SearchMixin:
+class SearchMixin(CacheHost):
     """Full-text index maintenance and ranked search."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
-        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
-
-        _change_writes: int
-
-    async def fts_status(self) -> FtsStatus:
+    async def get_fts_status(self) -> FtsStatus:
         """Item rows vs documents in the search index (docsize holds one row per document)."""
         conn = self._require_conn()
         async with conn.execute("SELECT COUNT(*) AS n FROM items") as cur:
@@ -111,12 +109,14 @@ class SearchMixin:
             indexed = int((await cur.fetchone())["n"])  # type: ignore[index]
         return FtsStatus(items=items, indexed=indexed)
 
+    @writes
     async def rebuild_fts(self) -> None:
         """Re-index every item from scratch (repairs drift between items and the index)."""
         conn = self._require_conn()
         await conn.execute("DELETE FROM items_search")
         await conn.execute(_REINDEX_SQL)
 
+    @writes
     async def optimize_fts(self) -> None:
         """Merge FTS segments; keeps queries fast as the index grows."""
         conn = self._require_conn()
@@ -227,8 +227,12 @@ class SearchMixin:
                     snip = tidy_snippet(str(d.pop("_snippet", "") or ""))
                     out.append((d, snip))
                 return out
-        except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
-            logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
+        except sqlite3.OperationalError:
+            # Search text is user content: log only its length and a short fingerprint.
+            logger.warning(
+                "fts_query_failed_falling_back",
+                extra={"q_len": len(text), "q_hash": sha256(text.encode()).hexdigest()[:8]},
+            )
         rows = await self._list_matching(
             text, limit=limit, offset=offset, source=source, filters=filters
         )

@@ -171,6 +171,6 @@ def test_record_validation_error_is_a_validation_error_with_every_error() -> Non
     errors = validate_record(JOB, {"company": 5}).errors
     exc = RecordValidationError([e.as_dict() for e in errors])
     assert isinstance(exc, ValidationError)
-    assert exc.status == 422 and exc.code == "validation"
+    assert exc.status == 422 and exc.code == "record_invalid"
     assert [e["path"] for e in exc.errors] == [e.path for e in errors]
     assert exc.field == errors[0].path

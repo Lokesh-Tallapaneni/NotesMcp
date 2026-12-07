@@ -13,12 +13,10 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _failed_field(payload: dict[str, object]) -> str:
-    """The field a 422 names: our envelope, or the framework's `detail[].loc`."""
-    details = payload.get("details")
-    if isinstance(details, dict):
-        return str(details["field"])
-    loc = payload["detail"][0]["loc"]  # type: ignore[index]
-    return str(loc[-1])
+    """The field a 422 names in ``details.field``."""
+    details = payload["details"]
+    assert isinstance(details, dict), payload
+    return str(details["field"])
 
 
 @pytest.mark.parametrize(
@@ -30,8 +28,8 @@ def _failed_field(payload: dict[str, object]) -> str:
         ("/api/v1/items", {"body": {"x": 1}}, "body"),
         ("/api/v1/items", {"title": "a", "due": 5}, "due"),
         ("/api/v1/items", {"title": "a", "tags": [1]}, None),
-        ("/api/v1/tags/manage", {"action": "create", "name": 5}, ("tags", "name")),
-        ("/api/v1/projects/manage", {"action": "create", "name": 7}, "name"),
+        ("/api/v1/tags", {"name": 5}, ("tags", "name")),
+        ("/api/v1/projects", {"name": 7}, "name"),
     ],
 )
 def test_a_wrong_type_is_a_422(

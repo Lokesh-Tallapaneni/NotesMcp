@@ -1,7 +1,7 @@
 """Pure agent-to-agent messaging functions.
 
 Operate on a ``UnifiedCache`` (storage) + a ``WakeRegistry`` (wake-up). No
-HTTP, no MCP, no auth — those concerns live in ``operations/agent_messaging.py`` and
+HTTP, no MCP, no auth — those concerns live in ``web/api/agents.py`` and
 the API-key middleware. Identity is just a string ``prefix`` argument; the
 caller (the operation handler) maps an API-key prefix from
 ``request.state.api_key_prefix`` onto it.
@@ -9,7 +9,8 @@ caller (the operation handler) maps an API-key prefix from
 Conversation model: every unordered ``(A, B)`` prefix pair shares one
 thread. Each ``recv`` SELECT filters by ``to_prefix = me`` (and optionally
 ``from_prefix``); cursor is the message ULID so callers loop with
-``after = last_msg.id``.
+``after = last_msg.id``. Pages follow insertion order (rowid), which holds across processes
+sharing the database; ULID order alone holds only within one process.
 
 Body cap: 64 KiB. wait_secs cap: 60 s (clamped + WARNING log).
 """
@@ -17,15 +18,16 @@ Body cap: 64 KiB. wait_secs cap: 60 s (clamped + WARNING log).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from notesmcp.agents.ulid import new_ulid
 from notesmcp.core import limits
-from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.ulid import new_ulid
 from notesmcp.security.scope import requires_scope
 
 if TYPE_CHECKING:
@@ -50,9 +52,15 @@ MAX_WAIT_SECS: Final[int] = 60
 # Per-pair unacked cap. Modelled on NATS JetStream's MaxAckPending=1000
 # default — bounds log growth when one consumer is stuck without breaking
 # normal traffic.
-MAX_UNACKED_PER_PAIR: Final[int] = 1000
-DEFAULT_LIST_LIMIT: Final[int] = 50
-MAX_LIST_LIMIT: Final[int] = 500
+MAX_UNACKED_PER_PAIR: Final[int] = limits.MAX_UNACKED_PER_PAIR
+# Read messages stay this long so an agent can recover context; unread ones are never dropped.
+ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
+# An agent not seen for this long is left out of the roster and broadcasts (each keyless stdio
+# session registers its own prefix, so old ones would otherwise stay forever).
+ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
+DISPLAY_NAME_MAX: Final[int] = 64
+DEFAULT_LIST_LIMIT: Final[int] = limits.DEFAULT_MESSAGE_PAGE
+MAX_LIST_LIMIT: Final[int] = limits.MAX_MESSAGE_PAGE
 LOOPBACK_PREFIX: Final[str] = "__local__"
 
 
@@ -83,6 +91,28 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _message(r: dict[str, Any], *, acked_at: str | None = None) -> Message:
+    acked = acked_at or r["acked_at"]
+    return Message(
+        id=str(r["id"]),
+        from_prefix=str(r["from_prefix"]),
+        to_prefix=str(r["to_prefix"]),
+        reply_to=str(r["reply_to"]) if r["reply_to"] else None,
+        body=str(r["body"]),
+        created_at=str(r["created_at"]),
+        acked_at=str(acked) if acked else None,
+    )
+
+
+def _agent(r: dict[str, Any]) -> Agent:
+    return Agent(
+        prefix=str(r["prefix"]),
+        display_name=str(r["display_name"]),
+        registered_at=str(r["registered_at"]),
+        last_seen_at=str(r["last_seen_at"]),
+    )
+
+
 @requires_scope("write")
 async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Agent:
     """Create or update an agent's display name + last_seen.
@@ -95,80 +125,47 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
     if not display_name or not display_name.strip():
         raise ValidationError(field="display_name", reason="display_name must be non-empty")
     display_name = display_name.strip()
-    now = _now_iso()
-    async with cache.connect() as conn:
-        await conn.execute(
-            """
-            INSERT INTO agents (prefix, display_name, registered_at, last_seen_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(prefix) DO UPDATE SET
-              display_name  = excluded.display_name,
-              last_seen_at  = excluded.last_seen_at
-            """,
-            (prefix, display_name, now, now),
+    # Other agents read this name, so it stays a short, printable label.
+    if len(display_name) > DISPLAY_NAME_MAX or not display_name.isprintable():
+        raise ValidationError(
+            field="display_name",
+            reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
         )
-        async with conn.execute(
-            "SELECT prefix, display_name, registered_at, last_seen_at FROM agents WHERE prefix=?",
-            (prefix,),
-        ) as cur:
-            row = await cur.fetchone()
-    if row is None:
-        # Post-write invariant: the row we just upserted must be visible on read.
-        raise AdapterError(backend="agents", message=f"agent row {prefix!r} vanished after upsert")
-    return Agent(
-        prefix=str(row["prefix"]),
-        display_name=str(row["display_name"]),
-        registered_at=str(row["registered_at"]),
-        last_seen_at=str(row["last_seen_at"]),
-    )
+    return _agent(await cache.upsert_agent(prefix, display_name, _now_iso()))
 
 
 async def _touch_last_seen(cache: UnifiedCache, prefix: str) -> None:
     """Bump last_seen_at without changing display_name. Best-effort."""
-    async with cache.connect() as conn:
-        await conn.execute("UPDATE agents SET last_seen_at=? WHERE prefix=?", (_now_iso(), prefix))
+    await cache.stamp_agent_seen(prefix, _now_iso())
 
 
 async def _agent_exists(cache: UnifiedCache, prefix: str) -> bool:
-    async with (
-        cache.connect() as conn,
-        conn.execute("SELECT 1 FROM agents WHERE prefix=? LIMIT 1", (prefix,)) as cur,
-    ):
-        return (await cur.fetchone()) is not None
+    return await cache.has_agent(prefix)
 
 
-# Prefixes whose API key no longer authenticates (revoked or expired).
-_DEAD_KEYS_SQL = (
-    "SELECT prefix FROM api_keys WHERE revoked_at IS NOT NULL "
-    "OR (expires_at IS NOT NULL AND expires_at <= ?)"
-)
 # How often an open long-poll re-checks that its own key still works.
 _REVOCATION_CHECK_SECS = 2.0
 
 
 async def is_key_dead(cache: UnifiedCache, prefix: str) -> bool:
     """Whether ``prefix`` belongs to a revoked or expired API key."""
-    async with (
-        cache.connect() as conn,
-        conn.execute(
-            f"SELECT 1 FROM ({_DEAD_KEYS_SQL}) WHERE prefix = ? LIMIT 1", (_now_iso(), prefix)
-        ) as cur,
-    ):
-        return (await cur.fetchone()) is not None
+    return await cache.has_dead_api_key(prefix, _now_iso())
 
 
 async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_prefix: str) -> int:
     """Count unacked messages from one sender to one recipient — used for backpressure."""
-    async with (
-        cache.connect() as conn,
-        conn.execute(
-            "SELECT COUNT(*) AS n FROM agent_messages "
-            "WHERE to_prefix=? AND from_prefix=? AND acked_at IS NULL",
-            (to_prefix, from_prefix),
-        ) as cur,
-    ):
-        row = await cur.fetchone()
-    return int(row["n"]) if row is not None else 0
+    return await cache.count_unacked_messages(to_prefix=to_prefix, from_prefix=from_prefix)
+
+
+def _pending_limit_exceeded(pending: int, *, from_prefix: str, to_prefix: str) -> ValidationError:
+    return ValidationError(
+        field="to_prefix",
+        reason=(
+            f"pending_limit_exceeded; {pending} unacked messages from "
+            f"{from_prefix!r} to {to_prefix!r} (cap={MAX_UNACKED_PER_PAIR}). "
+            f"Recipient must ack_messages older messages first."
+        ),
+    )
 
 
 @requires_scope("write")
@@ -217,14 +214,7 @@ async def send(
 
     pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
     if pending >= MAX_UNACKED_PER_PAIR:
-        raise ValidationError(
-            field="to_prefix",
-            reason=(
-                f"pending_limit_exceeded; {pending} unacked messages from "
-                f"{from_prefix!r} to {to_prefix!r} (cap={MAX_UNACKED_PER_PAIR}). "
-                f"Recipient must agent_ack older messages first."
-            ),
-        )
+        raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
 
     if reply_to is not None and not reply_to:
         raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
@@ -238,20 +228,24 @@ async def send(
 
     message_id = new_ulid()
     now = _now_iso()
-    async with cache.connect() as conn:
-        await conn.execute(
-            """
-            INSERT INTO agent_messages
-              (id, from_prefix, to_prefix, reply_to, body, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (message_id, from_prefix, to_prefix, reply_to, body, now),
-        )
+    inserted = await cache.insert_agent_message(
+        message_id=message_id,
+        from_prefix=from_prefix,
+        to_prefix=to_prefix,
+        reply_to=reply_to,
+        body=body,
+        created_at=now,
+        max_unacked=MAX_UNACKED_PER_PAIR,
+        prune_acked_before=(datetime.now(UTC) - ACKED_MESSAGE_RETENTION).isoformat(),
+    )
+    if not inserted:
+        pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
+        raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
     # Wake any current waiters on to_prefix AFTER the commit so their re-read
     # is guaranteed to see the row.
     wake.wake(to_prefix)
     # Emit for out-of-process subscribers (WebSocket push, SSE). Body is
-    # deliberately NOT in the frame — subscribers fetch via agent_drain_inbox
+    # deliberately NOT in the frame — subscribers fetch via drain_messages
     # so the event bus stays cheap and large bodies aren't double-encoded.
     if publish_event is not None:
         await publish_event(
@@ -291,36 +285,13 @@ async def _select_inbox(
     after_message_id: str | None,
     limit: int,
 ) -> list[Message]:
-    sql = ["SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at"]
-    sql.append("FROM agent_messages WHERE to_prefix = ?")
-    params: list[object] = [recipient_prefix]
-    if from_prefix is not None:
-        sql.append("AND from_prefix = ?")
-        params.append(from_prefix)
-    if after_message_id is not None:
-        sql.append("AND id > ?")
-        params.append(after_message_id)
-    else:
-        sql.append("AND acked_at IS NULL")  # without a cursor, only what is still to be handled
-    sql.append("ORDER BY id ASC LIMIT ?")
-    params.append(limit)
-    async with (
-        cache.connect() as conn,
-        conn.execute(" ".join(sql), params) as cur,
-    ):
-        rows = [dict(row) async for row in cur]
-    return [
-        Message(
-            id=str(r["id"]),
-            from_prefix=str(r["from_prefix"]),
-            to_prefix=str(r["to_prefix"]),
-            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
-            body=str(r["body"]),
-            created_at=str(r["created_at"]),
-            acked_at=str(r["acked_at"]) if r["acked_at"] else None,
-        )
-        for r in rows
-    ]
+    rows = await cache.list_inbox_messages(
+        recipient_prefix=recipient_prefix,
+        from_prefix=from_prefix,
+        after_message_id=after_message_id,
+        limit=limit,
+    )
+    return [_message(r) for r in rows]
 
 
 async def recv(
@@ -379,26 +350,19 @@ async def recv(
                 after_message_id=after_message_id,
                 limit=limit,
             )
-            if rows:
+            if rows or wake.closing:  # on shutdown, answer with whatever is there now
                 return rows
             if await is_key_dead(cache, recipient_prefix):
                 return []
-            try:
+            # A wake may come from a sender the filter skips, so every wake loops to look again.
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(event.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS))
-            except TimeoutError:
-                continue
-            # Woken (a send, or shutdown): answer with whatever is there now.
-            return await _select_inbox(
-                cache,
-                recipient_prefix=recipient_prefix,
-                from_prefix=from_prefix,
-                after_message_id=after_message_id,
-                limit=limit,
-            )
     return []
 
 
-@requires_scope("write")
+# Acking touches only the caller's own inbox, so a read key may do it; otherwise its unacked
+# count would climb until every sender is refused.
+@requires_scope("read")
 async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     """Mark a message as read by its recipient.
 
@@ -410,34 +374,13 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
     if not message_id:
         raise ValidationError(field="message_id", reason="message_id must be non-empty")
-    async with cache.connect() as conn:
-        async with conn.execute(
-            "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
-            "FROM agent_messages WHERE id=? AND to_prefix=?",
-            (message_id, prefix),
-        ) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            raise NotFoundError(f"agent message not found: {message_id}")
-        acked_at = row["acked_at"]
-        if acked_at is None:
-            acked_at = _now_iso()
-            await conn.execute(
-                "UPDATE agent_messages SET acked_at=? WHERE id=?",
-                (acked_at, message_id),
-            )
-    return Message(
-        id=str(row["id"]),
-        from_prefix=str(row["from_prefix"]),
-        to_prefix=str(row["to_prefix"]),
-        reply_to=str(row["reply_to"]) if row["reply_to"] else None,
-        body=str(row["body"]),
-        created_at=str(row["created_at"]),
-        acked_at=str(acked_at),
-    )
+    row = await cache.mark_agent_message_acked(message_id, to_prefix=prefix, at=_now_iso())
+    if row is None:
+        raise NotFoundError(f"agent message not found: {message_id}")
+    return _message(row)
 
 
-@requires_scope("write")
+@requires_scope("read")
 async def drain_inbox(
     cache: UnifiedCache, *, prefix: str, limit: int | None = None
 ) -> list[Message]:
@@ -461,72 +404,32 @@ async def drain_inbox(
         raise ValidationError(field="limit", reason="limit must be >= 1")
     now = _now_iso()
     await _touch_last_seen(cache, prefix)
-    # UPDATE ... RETURNING is a single statement, so the ack and the read
-    # of what got acked are one atomic unit — a concurrent send that lands
-    # after the WHERE match cannot slip into the RETURNING output nor be
-    # silently acked without delivery. ORDER BY on the RETURNING clause
-    # is not portable; sort by id in Python.
-    # When limit is set, restrict via `id IN (SELECT ... LIMIT ?)` so the
-    # ack is scoped to exactly what gets returned — otherwise a bounded
-    # response would silently ack (and lose) messages that never shipped.
-    if limit is None:
-        stmt = (
-            "UPDATE agent_messages SET acked_at=? "
-            "WHERE to_prefix=? AND acked_at IS NULL "
-            "RETURNING id, from_prefix, to_prefix, reply_to, body, created_at, acked_at"
-        )
-        params: tuple[Any, ...] = (now, prefix)
-    else:
-        stmt = (
-            "UPDATE agent_messages SET acked_at=? "
-            "WHERE id IN ("
-            "  SELECT id FROM agent_messages "
-            "  WHERE to_prefix=? AND acked_at IS NULL "
-            "  ORDER BY id ASC LIMIT ?"
-            ") "
-            "RETURNING id, from_prefix, to_prefix, reply_to, body, created_at, acked_at"
-        )
-        params = (now, prefix, limit)
-    async with (
-        cache.connect() as conn,
-        conn.execute(stmt, params) as cur,
-    ):
-        rows = [dict(row) async for row in cur]
-    rows.sort(key=lambda r: r["id"])
-    return [
-        Message(
-            id=str(r["id"]),
-            from_prefix=str(r["from_prefix"]),
-            to_prefix=str(r["to_prefix"]),
-            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
-            body=str(r["body"]),
-            created_at=str(r["created_at"]),
-            acked_at=now,
-        )
-        for r in rows
-    ]
+    rows = await cache.mark_inbox_drained(prefix, at=now, limit=limit)
+    return [_message(r, acked_at=now) for r in rows]
 
 
-async def list_agents(cache: UnifiedCache) -> list[Agent]:
-    """Every registered agent whose key still works, most-recently-seen first."""
-    async with (
-        cache.connect() as conn,
-        conn.execute(
-            "SELECT prefix, display_name, registered_at, last_seen_at FROM agents "
-            f"WHERE prefix NOT IN ({_DEAD_KEYS_SQL}) ORDER BY last_seen_at DESC",
-            (_now_iso(),),
-        ) as cur,
-    ):
-        rows = [dict(row) async for row in cur]
-    return [
-        Agent(
-            prefix=str(r["prefix"]),
-            display_name=str(r["display_name"]),
-            registered_at=str(r["registered_at"]),
-            last_seen_at=str(r["last_seen_at"]),
-        )
-        for r in rows
-    ]
+async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
+    """Whether any message addressed to ``prefix`` is still unacked."""
+    return await cache.has_unacked_messages(prefix)
+
+
+async def list_agents(
+    cache: UnifiedCache, *, seen_within: timedelta | None = ACTIVE_AGENT_WINDOW
+) -> list[Agent]:
+    """Registered agents whose key still works and that were seen within ``seen_within``
+    (``None``: any time), most-recently-seen first."""
+    now = datetime.now(UTC)
+    since = (now - seen_within).isoformat() if seen_within is not None else ""
+    rows = await cache.list_live_agents(now=now.isoformat(), seen_since=since)
+    return [_agent(r) for r in rows]
+
+
+def effective_list_limit(limit: int) -> int:
+    """The rows a history read fetches: ``limit`` clamped to 1..MAX_LIST_LIMIT + 1.
+
+    The one row past the largest page lets a caller tell the last page without a count.
+    """
+    return max(1, min(limit, MAX_LIST_LIMIT + 1))
 
 
 async def list_messages(
@@ -547,68 +450,30 @@ async def list_messages(
         raise ValidationError(
             field="prefix", reason="prefix and with_prefix must both be non-empty"
         )
-    if limit <= 0 or limit > MAX_LIST_LIMIT:
-        limit = DEFAULT_LIST_LIMIT
-    sql = [
-        "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at",
-        "FROM agent_messages",
-        "WHERE ((from_prefix=? AND to_prefix=?) OR (from_prefix=? AND to_prefix=?))",
-    ]
-    params: list[object] = [prefix, with_prefix, with_prefix, prefix]
-    if before_message_id is not None:
-        sql.append("AND id < ?")
-        params.append(before_message_id)
-    sql.append("ORDER BY id DESC LIMIT ?")
-    params.append(limit)
-    async with (
-        cache.connect() as conn,
-        conn.execute(" ".join(sql), params) as cur,
-    ):
-        rows = [dict(row) async for row in cur]
-    return [
-        Message(
-            id=str(r["id"]),
-            from_prefix=str(r["from_prefix"]),
-            to_prefix=str(r["to_prefix"]),
-            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
-            body=str(r["body"]),
-            created_at=str(r["created_at"]),
-            acked_at=str(r["acked_at"]) if r["acked_at"] else None,
-        )
-        for r in rows
-    ]
+    limit = effective_list_limit(limit)
+    rows = await cache.list_thread_messages(
+        prefix, with_prefix, before_message_id=before_message_id, limit=limit
+    )
+    return [_message(r) for r in rows]
 
 
-async def recent_messages(cache: UnifiedCache, *, limit: int = DEFAULT_LIST_LIMIT) -> list[Message]:
+async def recent_messages(
+    cache: UnifiedCache,
+    *,
+    limit: int = DEFAULT_LIST_LIMIT,
+    before_message_id: str | None = None,
+) -> list[Message]:
     """The newest messages across every agent pair, newest first (for the human-facing thread)."""
-    if limit <= 0 or limit > MAX_LIST_LIMIT:
-        limit = DEFAULT_LIST_LIMIT
-    async with (
-        cache.connect() as conn,
-        conn.execute(
-            "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
-            "FROM agent_messages ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ) as cur,
-    ):
-        rows = [dict(row) async for row in cur]
-    return [
-        Message(
-            id=str(r["id"]),
-            from_prefix=str(r["from_prefix"]),
-            to_prefix=str(r["to_prefix"]),
-            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
-            body=str(r["body"]),
-            created_at=str(r["created_at"]),
-            acked_at=str(r["acked_at"]) if r["acked_at"] else None,
-        )
-        for r in rows
-    ]
+    limit = effective_list_limit(limit)
+    rows = await cache.list_recent_messages(before_message_id=before_message_id, limit=limit)
+    return [_message(r) for r in rows]
 
 
 __all__ = [
+    "ACTIVE_AGENT_WINDOW",
     "AGENT_MESSAGE_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
+    "DISPLAY_NAME_MAX",
     "LOOPBACK_PREFIX",
     "MAX_BODY_BYTES",
     "MAX_LIST_LIMIT",
@@ -619,6 +484,8 @@ __all__ = [
     "Message",
     "ack",
     "drain_inbox",
+    "effective_list_limit",
+    "has_unacked",
     "list_agents",
     "list_messages",
     "recent_messages",

@@ -8,6 +8,8 @@ from pathlib import Path
 def open_url(host: str, port: int) -> str:
     """The address to open on this machine (a wildcard bind is reached through loopback)."""
     shown = "127.0.0.1" if host in {"0.0.0.0", "::", ""} else host
+    if ":" in shown and not shown.startswith("["):
+        shown = f"[{shown}]"  # an IPv6 address needs brackets in a URL (RFC 3986 3.2.2)
     return f"http://{shown}:{port}"
 
 

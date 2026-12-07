@@ -11,17 +11,26 @@ from zoneinfo import ZoneInfo
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
-from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 from tests.sources.test_notion_source import _PAGE
 
 _API = "https://api.notion.com"
 _DB = "/v1/databases/db-123"
 _QUERY = "/v1/databases/db-123/query"
 _PAGE_ID = "1a2b3c-page"
+# import_remote takes a real page id and keeps only pages of the configured database.
+_IMPORT_ID = "11112222-3333-4444-5555-666677778888"
+
+
+def _importable(page: dict[str, Any]) -> dict[str, Any]:
+    return {**page, "id": _IMPORT_ID, "parent": {"type": "database_id", "database_id": "db-123"}}
+
 
 _STATUS_SCHEMA: dict[str, Any] = {
     "type": "status",
@@ -59,11 +68,11 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
 
 
 def _source(cache: UnifiedCache, *, user_id: str = "", zone: str = "UTC") -> NotionSource:
-    settings = Settings(display_timezone=zone)
-    settings.notion_token = "secret_test"
+    settings = Settings(timezone=zone)
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
     settings.notion_user_id = user_id
-    return NotionSource(cache=cache, settings=settings)
+    return NotionSource(source_context(cache, "notion", settings))
 
 
 def _page(**props: Any) -> dict[str, Any]:
@@ -205,27 +214,27 @@ async def test_failed_discovery_fails_the_sync_and_is_retried(cache: UnifiedCach
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         db = mock.get(_DB)
         schema = Response(200, json={"properties": _FULL_SCHEMA})
-        # The connection probe reads the same URL: probe ok, schema read fails, then both ok.
-        db.side_effect = [schema, Response(502), schema]
+        # The probe reads the same URL: probe ok, schema read and its retry fail, then both ok.
+        db.side_effect = [schema, Response(502), Response(502), schema]
         mock.post(_QUERY).mock(return_value=Response(200, json={"results": [page]}))
         first = await src.sync(since=None, identity=None)
         second = await src.sync(since=None, identity=None)
     assert first.outcome == "failed"
     assert second.outcome == "ok"
-    assert db.call_count == 3
+    assert db.call_count == 4
     rows = await cache.find_item_rows(source="notion", include_archived=True)
     assert rows[0]["done"] == 1
 
 
 @pytest.mark.asyncio
-async def test_successful_discovery_runs_once(cache: UnifiedCache) -> None:
+async def test_each_sync_reads_the_schema_once(cache: UnifiedCache) -> None:
     src = _source(cache)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         db = mock.get(_DB).mock(return_value=Response(200, json={"properties": _FULL_SCHEMA}))
         mock.post(_QUERY).mock(return_value=Response(200, json={"results": []}))
         await src.sync(since=None, identity=None)
         await src.sync(since=None, identity=None)
-    assert db.call_count == 2  # the connection probe and one schema read
+    assert db.call_count == 3  # the connection probe, then one schema read a sync
 
 
 # --- PG13: done_at survives a re-sync -------------------------------------------------------
@@ -294,8 +303,10 @@ async def test_import_remote_flags_assigned_to_me(
     src = _source(cache, user_id=user_id)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         mock.get(_DB).mock(return_value=Response(200, json={"properties": _FULL_SCHEMA}))
-        mock.get(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json=_PAGE))
-        item_id = await src.import_remote(_PAGE_ID)
+        mock.get(f"/v1/pages/{_IMPORT_ID}").mock(
+            return_value=Response(200, json=_importable(_PAGE))
+        )
+        item_id = await src.import_remote(_IMPORT_ID)
     row = await cache.get_item_row(item_id)
     assert row is not None
     assert row["assigned_to_me"] == assigned
@@ -372,6 +383,22 @@ async def test_import_remote_maps_multi_select_tags(cache: UnifiedCache) -> None
     src = _source(cache)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         mock.get(_DB).mock(return_value=Response(200, json={"properties": schema}))
-        mock.get(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json=page))
-        item_id = await src.import_remote(_PAGE_ID)
+        mock.get(f"/v1/pages/{_IMPORT_ID}").mock(return_value=Response(200, json=_importable(page)))
+        item_id = await src.import_remote(_IMPORT_ID)
     assert await _tag_names(cache, item_id) == {"later"}
+
+
+async def test_a_column_renamed_in_notion_is_seen_by_the_next_sync(cache: UnifiedCache) -> None:
+    src = _source(cache)
+    old = {"Name": {"type": "title"}, "Body": {"type": "rich_text"}}
+    new = {"Name": {"type": "title"}, "Notes": {"type": "rich_text"}}
+    schemas = iter([old, old, new])  # the connection probe, then one read a sync
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            side_effect=lambda request: Response(200, json={"properties": next(schemas)})
+        )
+        mock.post(_QUERY).mock(return_value=Response(200, json={"results": [], "has_more": False}))
+        await src.sync(since=None, identity=None)
+        assert src._body_prop == "Body"
+        await src.sync(since=None, identity=None)
+    assert src._body_prop == "Notes"

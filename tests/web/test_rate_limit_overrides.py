@@ -28,3 +28,14 @@ def test_every_override_key_is_a_registered_route(client: TestClient) -> None:
 def test_the_sync_route_has_its_own_limit(client: TestClient) -> None:
     limit = app_module._RATE_LIMIT_OVERRIDES[_SYNC]
     assert limit.limit == 10
+
+
+def _is_sync_or_webhook(path: str) -> bool:
+    on_sources = "/sources/" in path and path.endswith(("/sync", "/health"))
+    return on_sources or path.startswith("/webhooks/")
+
+
+def test_every_sync_and_webhook_route_has_its_own_limit(client: TestClient) -> None:
+    paths = [p for p in client.get("/openapi.json").json()["paths"] if _is_sync_or_webhook(p)]
+    assert paths, "no sync or webhook route found"
+    assert sorted(p for p in paths if p not in app_module._RATE_LIMIT_OVERRIDES) == []

@@ -21,6 +21,7 @@ def _item(**kw: Any) -> Item:
         created_at=datetime(2026, 5, 17, 12, 0, 30, 123456, tzinfo=UTC),
         updated_at=datetime(2026, 5, 17, 12, 0, 30, 123456, tzinfo=UTC),
         archived=False,
+        source="local",
     )
     base.update(kw)
     return Item(**base)

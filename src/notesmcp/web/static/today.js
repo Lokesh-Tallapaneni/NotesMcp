@@ -7,7 +7,7 @@
 
   function taskRow(t, actions) {
     var meta = [];
-    if (t.status === "overdue") meta.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
+    if (t.status === "overdue") meta.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
     else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
     meta.push(NM.srcTag(t.source, t.ref));
     if (t.project_name) meta.push(NM.esc(t.project_name));
@@ -114,7 +114,7 @@
 
     $("pin-sec").hidden = !d.pinned_notes.length;
     $("pin").innerHTML = d.pinned_notes.map(function (n) {
-      return '<div class="row s-99fb937"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
+      return '<div class="row s-99fb937"><div class="grow"><a class="title" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
     }).join("");
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();
@@ -154,7 +154,7 @@
       slip.disabled = false;
       var moved = res.ok.length;
       NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
-        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, "none"); }).then(load);
+        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, null); }).then(load);
       } : null);
       $("close-dialog").close();
       return load();

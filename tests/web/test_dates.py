@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from notesmcp.core.errors import ConfigError
 from notesmcp.services.dates import format_human_date
 
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
@@ -21,7 +22,7 @@ NOW = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
     ],
 )
 def test_format_human_date(value: datetime | None, expected: str) -> None:
-    assert format_human_date(value, now=NOW) == expected
+    assert format_human_date(value, tz_name="UTC", now=NOW) == expected
 
 
 def test_format_human_date_uses_display_timezone() -> None:
@@ -30,4 +31,9 @@ def test_format_human_date_uses_display_timezone() -> None:
 
 
 def test_format_human_date_accepts_iso_string() -> None:
-    assert format_human_date("2026-11-11T09:00:00+00:00", now=NOW) == "Today"
+    assert format_human_date("2026-11-11T09:00:00+00:00", tz_name="UTC", now=NOW) == "Today"
+
+
+def test_an_unknown_display_zone_is_an_error_not_utc() -> None:
+    with pytest.raises(ConfigError, match="NOTESMCP_DISPLAY_TIMEZONE"):
+        format_human_date(NOW, tz_name="Mars/Base", now=NOW)

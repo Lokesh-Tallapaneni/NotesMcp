@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, Any
 
 from veloce import Request
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.settings_store import AppSettingsStore
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
-    from notesmcp.services.types import WriteService
 
 
 def _state(request: Any) -> Any:
@@ -49,15 +49,21 @@ def settings_store(request: Request) -> AppSettingsStore | None:
 # --- accessors that take the Veloce app itself (background tasks and websockets have no Request)
 
 
-def service(app: Any) -> WriteService:
-    """The write service (``ItemService`` or ``AggregatorService``) the app was built with."""
-    value: WriteService = app.state.service
+def service(app: Any) -> AggregatorService:
+    """The ``AggregatorService`` the app was built with."""
+    value: AggregatorService = app.state.service
     return value
 
 
 def app_settings(app: Any) -> Settings:
     """The runtime ``Settings`` the app was built with."""
     value: Settings = app.state.settings
+    return value
+
+
+def access_settings_store(app: Any) -> AppSettingsStore | None:
+    """The access-control settings store, or None outside aggregator deployments."""
+    value: AppSettingsStore | None = app.state.get("app_settings_store")
     return value
 
 

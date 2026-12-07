@@ -5,11 +5,13 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 from tests.sources.test_github_source import _ISSUE
 
 
@@ -24,9 +26,9 @@ async def cache(tmp_path):
 
 def _source(cache: UnifiedCache, owners: str) -> GitHubSource:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = owners
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 @pytest.mark.parametrize("owners", ["owner", "Owner", "owner/repo", "acme, owner"])
@@ -63,3 +65,12 @@ async def test_a_malformed_reference_is_refused_with_an_example(
     with pytest.raises(ValidationError) as err:
         await _source(cache, "owner").import_remote(external_id)
     assert "owner/repo#number" in str(err.value.reason)
+
+
+async def test_a_pull_request_is_refused(cache: UnifiedCache) -> None:
+    pr = {**_ISSUE, "pull_request": {"url": "https://api.github.com/repos/owner/repo/pulls/42"}}
+    with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/repos/owner/repo/issues/42").mock(return_value=Response(200, json=pr))
+        with pytest.raises(ValidationError, match="pull request"):
+            await _source(cache, "owner").import_remote("owner/repo#42")
+    assert await cache.get_item_by_external(source="github", external_id="owner/repo#42") is None

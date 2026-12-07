@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache._types import IdempotencyRecord
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
 
 NOW = datetime(2026, 3, 1, tzinfo=UTC)
 TTL = timedelta(days=30)
@@ -26,7 +27,7 @@ async def cache() -> AsyncIterator[UnifiedCache]:
 
 async def _record(cache: UnifiedCache, kind: str, key: str, target: str, at: datetime) -> None:
     await cache.record_idempotency_key(
-        kind=kind, key=key, target_id=target, request_hash="h", now=at, expire_before=at - TTL
+        kind=kind, key=key, target_id=target, request_hash="h", now=at
     )
 
 
@@ -50,11 +51,18 @@ async def test_a_record_older_than_the_cutoff_is_not_returned(cache: UnifiedCach
     assert await cache.get_idempotency_record(kind="item", key="k", not_before=later - TTL) is None
 
 
-async def test_recording_purges_expired_keys_and_keeps_live_ones(cache: UnifiedCache) -> None:
+async def test_recording_leaves_expired_keys_to_the_purge_and_never_returns_them(
+    cache: UnifiedCache,
+) -> None:
     await _record(cache, "item", "old", "a", NOW)
-    await _record(cache, "item", "young", "b", NOW + timedelta(days=10))
-    await _record(cache, "project", "new", "c", NOW + TTL + timedelta(days=1))
-    assert await _keys(cache) == {("item", "young"), ("project", "new")}
+    later = NOW + TTL + timedelta(days=1)
+    await _record(cache, "project", "new", "c", later)
+    assert await _keys(cache) == {("item", "old"), ("project", "new")}
+    assert (
+        await cache.get_idempotency_record(kind="item", key="old", not_before=later - TTL) is None
+    )
+    assert await cache.purge_idempotency_keys(before=later - TTL) == 1
+    assert await _keys(cache) == {("project", "new")}
 
 
 async def test_an_expired_key_can_be_recorded_again(cache: UnifiedCache) -> None:
@@ -63,7 +71,7 @@ async def test_an_expired_key_can_be_recorded_again(cache: UnifiedCache) -> None
         "UPDATE idempotency_keys SET created_at = ?", ((NOW - TTL * 2).isoformat(),)
     )
     await cache.record_idempotency_key(
-        kind="item", key="k", target_id="second", request_hash="h2", now=NOW, expire_before=NOW
+        kind="item", key="k", target_id="second", request_hash="h2", now=NOW
     )
     got = await cache.get_idempotency_record(kind="item", key="k", not_before=NOW - TTL)
     assert got == IdempotencyRecord(target_id="second", request_hash="h2")
@@ -76,33 +84,36 @@ async def test_purge_reports_how_many_expired(cache: UnifiedCache) -> None:
     assert await _keys(cache) == {("item", "b")}
 
 
-async def _as_before_0023(cache: UnifiedCache) -> None:
-    """Put the table back in its 0011 shape with one key, as an older server left it."""
-    conn = cache._require_conn()
-    await conn.execute("DROP TABLE idempotency_keys")
-    await conn.execute(
-        "CREATE TABLE idempotency_keys "
-        "(key TEXT PRIMARY KEY, item_id TEXT NOT NULL, created_at TEXT NOT NULL)"
-    )
-    await conn.execute(
+async def _database_before_0023(tmp_path: Path) -> Path:
+    """A database an older server left: migrated to 0022, one key in the 0011 table shape."""
+    older = tmp_path / "before_0023"
+    older.mkdir()
+    for sql in _MIGRATIONS_DIR.glob("*.sql"):
+        if int(sql.stem.split("_", 1)[0]) < 23:
+            shutil.copy(sql, older / sql.name)
+
+    class _Before0023(UnifiedCache):
+        _MIGRATIONS_DIR = older
+
+    path = tmp_path / "old.db"
+    cache = _Before0023(path=str(path))
+    await cache.open()
+    await cache.migrate()
+    await cache._require_conn().execute(
         "INSERT INTO idempotency_keys VALUES ('call-1', 'item-1', ?)", (NOW.isoformat(),)
     )
-    await conn.execute("DELETE FROM _schema_version WHERE version = 23")
+    await cache.close()
+    return path
 
 
 async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: Path) -> None:
-    path = tmp_path / "old.db"
-    cache = UnifiedCache(path=str(path))
-    await cache.open()
-    await cache.migrate()
-    await _as_before_0023(cache)
-    await cache.close()
+    path = await _database_before_0023(tmp_path)
 
     upgraded = UnifiedCache(path=str(path))
     await upgraded.open()
     try:
         await upgraded.migrate()
-        assert 22 in await upgraded.schema_versions()
+        assert 23 in await upgraded.list_schema_versions()
         got = await upgraded.get_idempotency_record(kind="item", key="call-1", not_before=NOW)
         assert got == IdempotencyRecord(target_id="item-1", request_hash=None)
         assert (
@@ -114,22 +125,19 @@ async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: 
 
 
 async def test_upgrade_survives_a_stale_trigger_in_the_schema(tmp_path: Path) -> None:
-    path = tmp_path / "stale.db"
+    path = await _database_before_0023(tmp_path)
     cache = UnifiedCache(path=str(path))
     await cache.open()
-    await cache.migrate()
-    conn = cache._require_conn()
-    await conn.execute(
+    await cache._require_conn().execute(
         "CREATE TRIGGER stale_ai AFTER INSERT ON items "
         "BEGIN INSERT INTO missing_fts(rowid) VALUES (new.rowid); END"
     )
-    await _as_before_0023(cache)
     await cache.close()
 
     upgraded = UnifiedCache(path=str(path))
     await upgraded.open()
     try:
         await upgraded.migrate()
-        assert 22 in await upgraded.schema_versions()
+        assert 23 in await upgraded.list_schema_versions()
     finally:
         await upgraded.close()

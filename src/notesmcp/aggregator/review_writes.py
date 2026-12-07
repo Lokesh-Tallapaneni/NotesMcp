@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.core.models import Item
 
 
 class ReviewWrites:
@@ -34,7 +35,75 @@ class ReviewWrites:
 
     if TYPE_CHECKING:  # the item writes a revert replays, provided by the collaborator
 
-        def __getattr__(self, name: str) -> Any: ...
+        async def update_item(
+            self,
+            item_id: ItemId | str,
+            *,
+            title: str | None = None,
+            body: str | None = None,
+            is_task: bool | None = None,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def set_due(self, item_id: ItemId, due: datetime | None) -> Item: ...
+
+        async def mark_done(
+            self,
+            item_id: ItemId,
+            *,
+            force: bool = False,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def mark_undone(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> Item: ...
+
+        async def archive_item(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> None: ...
+
+        async def restore_item(
+            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+        ) -> None: ...
+
+        async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item: ...
+
+        async def snooze(
+            self, item_id: ItemId, until: datetime, *, expected_updated_at: datetime | None = None
+        ) -> Item: ...
+
+        async def unsnooze(
+            self, item_id: ItemId | str, *, expected_updated_at: datetime | None = None
+        ) -> Item: ...
+
+        async def add_tags(
+            self,
+            item_id: ItemId,
+            names: Iterable[str],
+            *,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def remove_tags(
+            self,
+            item_id: ItemId,
+            names: Iterable[str],
+            *,
+            expected_updated_at: datetime | None = None,
+        ) -> Item: ...
+
+        async def pin_item(self, item_id: ItemId | str) -> None: ...
+
+        async def unpin_item(self, item_id: ItemId | str) -> None: ...
+
+        async def set_priority(self, item_id: ItemId | str, level: str | None) -> None: ...
+
+        async def set_plan(
+            self, item_id: ItemId | str, day: str | None, *, evening: bool = False
+        ) -> None: ...
+
+        async def set_repeat(self, item_id: ItemId | str, rule: str | None) -> None: ...
 
     async def revert_change(self, change_id: int) -> None:
         """Undo one logged change; reviews run one at a time so a change is never applied twice."""
@@ -65,13 +134,17 @@ class ReviewWrites:
         if "__created__" in diff:
             await self.archive_item(item_id)
         else:
-            from notesmcp.aggregator.writes import _item_state
+            from notesmcp.aggregator._change_log import OVERLAY_FIELDS, _item_state
 
-            current = await _item_state(self, str(item_id))
+            overlays = tuple(f for f in OVERLAY_FIELDS if f in diff)
+            current = await _item_state(self, str(item_id), overlays)
             if current is None:
                 raise NotFoundError(f"item not found: {item_id}")
             for field, (_, new) in diff.items():
-                if current.get(field) != new:
+                held = current.get(field)
+                if field == "tags":  # a tag set: the order names come back in means nothing
+                    held, new = set(held or ()), set(new or ())
+                if held != new:
                     raise ConflictError(f"{field} changed since this edit; revert it by hand")
             await self._apply_inverse(item_id, diff)
         await self._cache.mark_change_reviewed(change_id, "reverted")
@@ -122,3 +195,17 @@ class ReviewWrites:
                 await self.add_tags(item_id, sorted(old_tags - new_tags))
             if new_tags - old_tags:
                 await self.remove_tags(item_id, sorted(new_tags - old_tags))
+        await self._apply_overlay_inverse(item_id, diff)
+
+    async def _apply_overlay_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
+        if "pinned" in diff:
+            await (self.pin_item if diff["pinned"][0] else self.unpin_item)(item_id)
+        if "priority" in diff:
+            await self.set_priority(item_id, diff["priority"][0])
+        if "plan" in diff:
+            # A plan day that has passed since is restored as is: past plans roll over to today.
+            old_plan = diff["plan"][0]
+            day = str(old_plan["day"]) if old_plan else None
+            await self.set_plan(item_id, day, evening=bool(old_plan and old_plan["evening"]))
+        if "repeat" in diff:
+            await self.set_repeat(item_id, diff["repeat"][0])

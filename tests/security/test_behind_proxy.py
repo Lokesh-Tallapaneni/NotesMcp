@@ -10,10 +10,10 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.entrypoint import build_server
+from notesmcp.security import settings_auth
 from notesmcp.security.api_key_middleware import rate_limit_key
 from notesmcp.security.session import COOKIE_NAME, issue
 from notesmcp.web.app import create_app
-from notesmcp.web.pages import settings as sroutes
 from tests.web.conftest import _build_aggregator
 
 PASSPHRASE = "test-passphrase-behind-a-proxy"
@@ -32,7 +32,7 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", PASSPHRASE)
-    sroutes._LOGIN_FAILURES.clear()
+    settings_auth._LOGIN_FAILURES.clear()
 
 
 @pytest.fixture
@@ -109,7 +109,7 @@ def test_hsts_is_sent_over_https_through_a_trusted_proxy(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
-    r = client.get("/health", headers=HTTPS)
+    r = client.get("/healthz", headers=HTTPS)
     assert r.headers.get("strict-transport-security", "").startswith("max-age=")
 
 
@@ -117,7 +117,7 @@ def test_hsts_is_sent_over_https_through_a_trusted_proxy(
 def test_hsts_is_not_sent_over_plain_http_or_a_forged_header(
     client: TestClient, headers: dict[str, str]
 ) -> None:
-    assert "strict-transport-security" not in client.get("/health", headers=headers).headers
+    assert "strict-transport-security" not in client.get("/healthz", headers=headers).headers
 
 
 # --- R2: rate-limit buckets ---------------------------------------------------------------------

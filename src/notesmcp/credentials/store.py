@@ -1,17 +1,38 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.core.errors import CredentialsLockedError, CredentialsUnreadableError
-from notesmcp.credentials.crypto import decrypt, encrypt
+from notesmcp.core.errors import (
+    CredentialsLockedError,
+    CredentialsUnreadableError,
+    ValidationError,
+)
+from notesmcp.credentials.crypto import (
+    SALT_BYTES,
+    decrypt,
+    derive_key_off_loop,
+    encrypt,
+    new_salt,
+)
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
+
+# One random PBKDF2 salt per install: every row is written with it, so the key is derived once.
+_SALT_KEY = "credential_kdf_salt"
+_V2_PREFIX = b"\x02"
+
+
+def _salt_of(ciphertext: bytes) -> bytes | None:
+    """The salt a v2 ciphertext carries, or None for the legacy formats."""
+    if ciphertext[:1] == _V2_PREFIX and len(ciphertext) > 1 + SALT_BYTES:
+        return bytes(ciphertext[1 : 1 + SALT_BYTES])
+    return None
 
 
 class CredentialStore:
@@ -30,6 +51,8 @@ class CredentialStore:
         # then attempt to decrypt rows that are already encrypted under
         # caller A's new key.
         self._rotation_lock = asyncio.Lock()
+        self._derived_for: str | None = None
+        self._salt: bytes | None = None
 
     @property
     def is_locked(self) -> bool:
@@ -40,49 +63,48 @@ class CredentialStore:
             raise CredentialsLockedError("master key not configured")
         return self._master_key
 
-    async def set(self, source: str, key: str, value: str) -> None:
-        mk = self._require_key()
-        ct = encrypt(value, master_key=mk)
-        now = datetime.now(UTC).isoformat()
-        async with self._cache.connect() as conn:
-            await conn.execute(
-                "INSERT INTO credentials (source, key, value_encrypted, updated_at) "
-                "VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(source, key) DO UPDATE SET "
-                "value_encrypted=excluded.value_encrypted, "
-                "updated_at=excluded.updated_at",
-                (source, key, ct, now),
+    async def _install_salt(self) -> bytes:
+        """This install's salt, created on first use and kept in ``app_settings``."""
+        if self._salt is None:
+            stored = await self._cache.ensure_app_setting(
+                _SALT_KEY, base64.b64encode(new_salt()).decode("ascii")
             )
+            self._salt = base64.b64decode(stored)
+        return self._salt
+
+    async def _derive_for_rows(self, master_key: str, ciphertexts: list[bytes]) -> None:
+        """Derive, off the event loop, every key these rows need (legacy rows: the v1 key)."""
+        for salt in {_salt_of(ct) for ct in ciphertexts}:
+            await derive_key_off_loop(master_key, salt)
+
+    async def _ready_key(self) -> str:
+        """The current key, its PBKDF2 derivations done off the event loop on first use."""
+        mk = self._require_key()
+        if mk != self._derived_for:
+            await derive_key_off_loop(mk, await self._install_salt())
+            legacy = await self._cache.list_credential_ciphertexts_not_starting(_V2_PREFIX)
+            await self._derive_for_rows(mk, legacy)
+            self._derived_for = mk
+        return mk
+
+    async def set(self, source: str, key: str, value: str) -> None:
+        mk = await self._ready_key()
+        ct = encrypt(value, master_key=mk, salt=await self._install_salt())
+        await self._cache.set_credential(source, key, ct)
 
     async def get(self, source: str, key: str) -> str | None:
-        mk = self._require_key()
-        async with (
-            self._cache.connect() as conn,
-            conn.execute(
-                "SELECT value_encrypted FROM credentials WHERE source=? AND key=?",
-                (source, key),
-            ) as cur,
-        ):
-            row = await cur.fetchone()
-        if row is None:
-            return None
-        return decrypt(row[0], master_key=mk)
+        mk = await self._ready_key()
+        ciphertext = await self._cache.get_credential(source, key)
+        return None if ciphertext is None else decrypt(ciphertext, master_key=mk)
 
     async def delete(self, source: str, key: str) -> None:
         self._require_key()
-        async with self._cache.connect() as conn:
-            await conn.execute("DELETE FROM credentials WHERE source=? AND key=?", (source, key))
+        await self._cache.delete_credential(source, key)
 
     async def delete_all(self, source: str) -> list[str]:
         """Remove every stored field of ``source``; returns the keys that were stored."""
         self._require_key()
-        async with self._cache.connect() as conn:
-            async with conn.execute(
-                "SELECT key FROM credentials WHERE source=? ORDER BY key", (source,)
-            ) as cur:
-                keys = [str(r[0]) for r in await cur.fetchall()]
-            await conn.execute("DELETE FROM credentials WHERE source=?", (source,))
-        return keys
+        return await self._cache.delete_credentials(source)
 
     async def readable_for(self, source: str) -> dict[str, str]:
         """The saved fields of ``source`` that the current key can decrypt.
@@ -90,17 +112,9 @@ class CredentialStore:
         A field saved under another master key reads as not saved (and is logged by name, never by
         value), so a Settings page can still show the source and let it be entered again.
         """
-        mk = self._require_key()
-        async with (
-            self._cache.connect() as conn,
-            conn.execute(
-                "SELECT key, value_encrypted FROM credentials WHERE source=?",
-                (source,),
-            ) as cur,
-        ):
-            rows = await cur.fetchall()
+        mk = await self._ready_key()
         readable: dict[str, str] = {}
-        for key, ciphertext in rows:
+        for _, key, ciphertext in await self._cache.list_credential_rows(source):
             try:
                 readable[key] = decrypt(ciphertext, master_key=mk)
             except CredentialsUnreadableError:
@@ -110,16 +124,25 @@ class CredentialStore:
         return readable
 
     async def list_for(self, source: str) -> dict[str, str]:
-        mk = self._require_key()
-        async with (
-            self._cache.connect() as conn,
-            conn.execute(
-                "SELECT key, value_encrypted FROM credentials WHERE source=?",
-                (source,),
-            ) as cur,
-        ):
-            rows = await cur.fetchall()
-        return {k: decrypt(ct, master_key=mk) for (k, ct) in rows}
+        mk = await self._ready_key()
+        rows = await self._cache.list_credential_rows(source)
+        return {k: decrypt(ct, master_key=mk) for (_, k, ct) in rows}
+
+    async def has_credentials(self) -> bool:
+        """Whether any credential is stored; works on a locked store."""
+        return await self._cache.has_credentials()
+
+    async def any_readable_with(self, master_key: str) -> bool:
+        """Whether ``master_key`` decrypts any stored credential; works on a locked store."""
+        ciphertexts = [ct for _, _, ct in await self._cache.list_credential_rows()]
+        await self._derive_for_rows(master_key, ciphertexts)
+        for ciphertext in ciphertexts:
+            try:
+                decrypt(ciphertext, master_key=master_key)
+            except (CredentialsUnreadableError, ValueError):
+                continue
+            return True
+        return False
 
     async def rotate_master_key(self, *, new_key: str) -> int:
         """Re-encrypt every stored credential under ``new_key`` and swap.
@@ -131,35 +154,32 @@ class CredentialStore:
         of credential rows re-encrypted.
 
         Raises ``CredentialsLockedError`` if the store is currently locked
-        (no current key to decrypt with) or ``ValueError`` if ``new_key`` is
+        (no current key to decrypt with) or ``ValidationError`` if ``new_key`` is
         empty.
         """
         if not new_key:
-            raise ValueError("new master key must be non-empty")
+            raise ValidationError(field="new_key", reason="must be non-empty")
         async with self._rotation_lock:
-            old = self._require_key()
-            async with self._cache.connect() as conn:
-                await conn.execute("BEGIN")
-                try:
-                    # ORDER BY pins the per-row update sequence so the rollback
-                    # behaviour stays deterministic across SQLite versions and
-                    # makes the corresponding rollback test reproducible.
-                    async with conn.execute(
-                        "SELECT source, key, value_encrypted FROM credentials ORDER BY source, key"
-                    ) as cur:
-                        rows = list(await cur.fetchall())
-                    for source, key, ct in rows:
-                        plaintext = decrypt(ct, master_key=old)
-                        new_ct = encrypt(plaintext, master_key=new_key)
-                        await conn.execute(
-                            "UPDATE credentials SET value_encrypted=? WHERE source=? AND key=?",
-                            (new_ct, source, key),
-                        )
-                    await conn.execute("COMMIT")
-                except BaseException:
-                    await conn.execute("ROLLBACK")
-                    raise
+            old = await self._ready_key()
+            # Rotation also draws a fresh salt, and rewrites legacy rows in the current format.
+            salt = new_salt()
+            await derive_key_off_loop(new_key, salt)
+            async with self._cache.transaction():
+                rows = await self._cache.list_credential_rows()
+                # Every row decrypts before anything is written: one bad row rotates nothing.
+                rewritten = [
+                    (
+                        source,
+                        key,
+                        encrypt(decrypt(ct, master_key=old), master_key=new_key, salt=salt),
+                    )
+                    for source, key, ct in rows
+                ]
+                await self._cache.replace_credential_ciphertexts(rewritten)
+                await self._cache.set_app_setting(_SALT_KEY, base64.b64encode(salt).decode("ascii"))
             self._master_key = new_key
+            self._salt = salt
+            self._derived_for = new_key
             return len(rows)
 
 

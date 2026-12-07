@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import timedelta
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
+from notesmcp.core import limits
+from notesmcp.core.errors import NotFoundError
+from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
+from notesmcp.services.pagination import (
+    PageFields,
+    clip_limit,
+    keyset_page,
+    query_fingerprint,
+    read_after_id,
+)
 
-MAX_REVIEW_ROWS = 500
-MAX_FEED_ROWS = 200
+MAX_REVIEW_ROWS = limits.MAX_REVIEW_ROWS
+MAX_FEED_ROWS = limits.MAX_FEED_ROWS
 
 
 # The server's own housekeeping; any other unkeyed in-process write is the owner's.
@@ -18,9 +28,11 @@ HOUSEKEEPING_OPS = frozenset({"purge_item", "import_remote"})
 
 
 def actor_kind(r: dict[str, Any]) -> str:
-    """Who made a logged change: "agent" (an agent key), "system" (housekeeping), else "person"."""
+    """Who made a logged change: "agent", "system" (housekeeping), "source" (a sync) or "person"."""
     if r.get("by_agent"):
         return "agent"
+    if str(r.get("actor_prefix") or "").startswith(SOURCE_ACTOR_PREFIX):
+        return "source"
     if r.get("actor_prefix") == "system" and r.get("op") in HOUSEKEEPING_OPS:
         return "system"
     return "person"
@@ -57,46 +69,102 @@ async def _names(agg: AggregatorService, diffs: list[dict[str, Any] | None]) -> 
             for value in (diff or {}).get(key, []):
                 if value:
                     ids.add((key, str(value)))
-    names: dict[str, str] = {}
-    for key, value in ids:
-        row = (
-            await agg.cache.get_project_row(value)
-            if key == "project_id"
-            else await agg.cache.get_item_row(value)
-        )
-        if row is not None:
-            names[value] = str(row.get("name") or row.get("title") or "")
+    projects = await agg.cache.get_project_rows_by_ids(
+        sorted(v for k, v in ids if k == "project_id")
+    )
+    items = await agg.cache.get_item_rows_by_ids(sorted(v for k, v in ids if k == "parent_id"))
+    names = {str(r["id"]): str(r["name"] or "") for r in projects}
+    names.update({str(r["id"]): str(r["title"] or "") for r in items})
     return names
 
 
-async def _preview(agg: AggregatorService, row: dict[str, Any]) -> dict[str, Any] | None:
-    """A new item as it looks now: title, project, due date and the start of its notes."""
-    if row["op"] != "add_item":
-        return None
-    item = await agg.cache.get_item_row(str(row["item_id"]))
-    if item is None:
-        return None
-    project = (
-        await agg.cache.get_project_row(str(item["project_id"])) if item.get("project_id") else None
-    )
-    body = str(item.get("body") or "").strip()
+async def _previews(
+    agg: AggregatorService, rows: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Each created item as it looks now: title, project, due date and the start of its notes."""
+    created = sorted({str(r["item_id"]) for r in rows if r["op"] == "add_item"})
+    items = await agg.cache.get_item_rows_by_ids(created)
+    project_ids = sorted({str(i["project_id"]) for i in items if i.get("project_id")})
+    projects = {str(p["id"]): p for p in await agg.cache.get_project_rows_by_ids(project_ids)}
+    previews: dict[str, dict[str, Any]] = {}
+    for item in items:
+        project = projects.get(str(item.get("project_id")))
+        body = str(item.get("body") or "").strip()
+        previews[str(item["id"])] = {
+            "title": item["title"],
+            "project_name": project["name"] if project else None,
+            "due_at": item.get("due_at"),
+            "is_task": bool(item.get("is_task")),
+            "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
+        }
+    return previews
+
+
+class ReviewedChange(TypedDict):
+    id: int
+    item_id: str
+    review_state: str
+
+
+async def _reviewed(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    row = await agg.cache.get_change(change_id)
+    if row is None:
+        raise NotFoundError(f"change not found: {change_id}")
     return {
-        "title": item["title"],
-        "project_name": project["name"] if project else None,
-        "due_at": item.get("due_at"),
-        "is_task": bool(item.get("is_task")),
-        "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
+        "id": int(row["id"]),
+        "item_id": str(row["item_id"]),
+        "review_state": str(row["review_state"]),
     }
 
 
-async def unreviewed_changes(agg: AggregatorService, limit: int) -> dict[str, Any]:
-    """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names."""
-    rows = await agg.cache.list_unreviewed_changes(limit=max(1, min(limit, MAX_REVIEW_ROWS)))
+async def accept_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    """Keep an agent's change; answers the change as it now stands."""
+    await agg.accept_change(change_id)
+    return await _reviewed(agg, change_id)
+
+
+async def revert_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    """Restore the values the change replaced (refused if the item changed again since)."""
+    await agg.revert_change(change_id)
+    return await _reviewed(agg, change_id)
+
+
+class UnreviewedChanges(PageFields):
+    items: list[dict[str, Any]]
+    names: dict[str, str]
+    total: int
+
+
+class ActivityFeed(PageFields):
+    items: list[dict[str, Any]]
+    names: dict[str, str]
+
+
+async def unreviewed_changes(
+    agg: AggregatorService, limit: int, cursor: str | None = None
+) -> UnreviewedChanges:
+    """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names.
+
+    ``total`` counts every change still waiting; the cursor continues below the last id shown,
+    so accepting changes between pages cannot skip one."""
+    size = clip_limit(limit, MAX_REVIEW_ROWS)
+    query = query_fingerprint("inbox_changes")
+    before = read_after_id(cursor, query)
+    found = await agg.cache.list_unreviewed_changes(limit=size + 1, before_id=before)
+    page = keyset_page(found, size, query, lambda r: int(r["id"]))
+    rows = page.window
     diffs = [json.loads(r["diff"]) for r in rows]
+    previews = await _previews(agg, rows)
     return {
-        "count": await agg.cache.count_unreviewed_changes(),
-        "changes": [
-            {**_change_row(r), "diff": diff, "preview": await _preview(agg, r)}
+        "total": await agg.cache.count_unreviewed_changes(),
+        "next_cursor": page.next_cursor,
+        "limit": page.limit,
+        "items": [
+            {
+                **_change_row(r),
+                "diff": diff,
+                "preview": previews.get(str(r["item_id"])) if r["op"] == "add_item" else None,
+            }
             for r, diff in zip(rows, diffs, strict=True)
         ],
         "names": await _names(agg, diffs),
@@ -110,19 +178,22 @@ def _refused_scope(op: str) -> str | None:
 
 
 async def activity_feed(
-    agg: AggregatorService, *, limit: int, offset: int, days: int
-) -> dict[str, Any]:
+    agg: AggregatorService, *, limit: int, days: int, cursor: str | None = None
+) -> ActivityFeed:
     """Every logged change (who, what, when, diff, review state), newest first."""
-    limit = max(1, min(limit, MAX_FEED_ROWS))
-    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
-    rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
-    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows[:limit]])
-    truncated = len(rows) > limit
+    limit = clip_limit(limit, MAX_FEED_ROWS)
+    window = max(1, min(days, 365))
+    since = agg.local_day.now() - timedelta(days=window)
+    query = query_fingerprint("activity_feed", window)
+    before = read_after_id(cursor, query)
+    found = await agg.cache.list_changes(limit=limit + 1, before_id=before, since=since)
+    rows = keyset_page(found, limit, query, lambda r: int(r["id"]))
+    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows.window])
     return {
-        "truncated": truncated,
-        "next_offset": max(0, offset) + limit if truncated else None,
+        "next_cursor": rows.next_cursor,
+        "limit": rows.limit,
         "names": names,
-        "events": [
+        "items": [
             {
                 **_change_row(r),
                 "item_exists": bool(r["item_exists"]),
@@ -135,7 +206,7 @@ async def activity_feed(
                 and bool(r["by_agent"])
                 and not str(r["item_id"]).startswith("tag:"),
             }
-            for r in rows[:limit]
+            for r in rows.window
         ],
     }
 
@@ -143,4 +214,10 @@ async def activity_feed(
 async def accept_all(agg: AggregatorService) -> int:
     """Accept every unreviewed change; returns how many. Agent keys are refused."""
     ensure_may_bulk_review()
-    return await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)
+    accepted = 0
+    # In batches, so one call clears the whole queue the badge counts without one huge write.
+    while (batch := await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)) > 0:
+        accepted += batch
+        if batch < MAX_REVIEW_ROWS:
+            break
+    return accepted

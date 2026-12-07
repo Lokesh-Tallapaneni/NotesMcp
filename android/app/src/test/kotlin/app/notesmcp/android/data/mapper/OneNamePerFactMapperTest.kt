@@ -30,25 +30,24 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `a task row without project or tags maps to none`() {
-        val row = """{"tasks":[{"id":"a","title":"T","status":"open","project_name":null,"tag_names":[]}]}"""
+        val row = """{"items":[{"id":"a","title":"T","status":"open","project_name":null,"tag_names":[]}]}"""
         val task = decode(row, TaskListDto.serializer()).tasks.single().toTaskSummary()
         assertNull(task.projectName)
         assertTrue(task.tags.isEmpty())
     }
 
     @Test
-    fun `the activity feed pages by truncated and next offset`() {
+    fun `the activity feed pages by its next cursor`() {
         val feed = decode(Fixtures.load("activity_feed"), ActivityDto.serializer())
-        assertTrue(feed.truncated)
-        assertEquals(50, feed.nextOffset)
-        val last = decode("""{"truncated":false,"next_offset":null,"events":[]}""", ActivityDto.serializer())
-        assertFalse(last.truncated)
-        assertNull(last.nextOffset)
+        assertEquals("recorded-50", feed.nextCursor)
+        assertTrue(feed.events.isNotEmpty())
+        val last = decode("""{"next_cursor":null,"limit":50,"items":[]}""", ActivityDto.serializer())
+        assertNull(last.nextCursor)
     }
 
     @Test
     fun `an activity entry names its actor from actor alone`() {
-        val json = """{"truncated":false,"events":[{"id":1,"item_id":"i","op":"add_item","actor":"Claude agent",""" +
+        val json = """{"next_cursor":null,"items":[{"id":1,"item_id":"i","op":"add_item","actor":"Claude agent",""" +
             """"actor_kind":"agent","is_agent":true}]}"""
         val entry = decode(json, ActivityDto.serializer()).events.single().toEntry()
         assertEquals("Claude agent", entry.actor)
@@ -59,13 +58,13 @@ class OneNamePerFactMapperTest {
     fun `an inbox entry takes is_agent from the server`() {
         val inbox = decode(Fixtures.load("inbox_changes"), InboxDto.serializer()).toInbox()
         assertTrue(inbox.changes.all { it.isAgent })
-        val person = """{"count":1,"changes":[{"id":1,"item_id":"i","op":"update","actor":"me","is_agent":false}]}"""
+        val person = """{"total":1,"items":[{"id":1,"item_id":"i","op":"update","actor":"me","is_agent":false}]}"""
         assertFalse(decode(person, InboxDto.serializer()).toInbox().changes.single().isAgent)
     }
 
     @Test
     fun `a history change names its actor from actor`() {
-        val json = """{"changes":[{"op":"set_due","actor":"Claude agent","at":"t","actor_kind":"agent"}]}"""
+        val json = """{"items":[{"op":"set_due","actor":"Claude agent","at":"t","actor_kind":"agent"}]}"""
         val change = decode(json, HistoryDto.serializer()).toChanges().single()
         assertEquals("Claude agent", change.actor)
         assertEquals(ActorKind.AGENT, change.kind)
@@ -104,5 +103,7 @@ class OneNamePerFactMapperTest {
         val summary = decode(Fixtures.load("sources"), SourceListDto.serializer()).sources.single().toSummary()
         assertEquals("green", summary.health)
         assertFalse(summary.unconfigured)
+        assertEquals("Local notes", summary.title)
+        assertEquals("MD", summary.shortCode)
     }
 }

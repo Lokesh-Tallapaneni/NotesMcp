@@ -3,11 +3,13 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.notion import NotionSource
+from notesmcp.providers.contract import SyncResult
+from notesmcp.sources.notion.source import NotionSource
+from tests.providers._context import source_context
 
 # Notion page shape mirrors what /v1/databases/{id}/query returns. Property
 # names follow the legacy Notion adapter: title is dynamic (default "Name"),
@@ -51,9 +53,9 @@ async def cache(tmp_path):
 @pytest.mark.asyncio
 async def test_notion_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-123").mock(
             return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
@@ -87,9 +89,9 @@ async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
         },
     }
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-123").mock(
             return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
@@ -108,9 +110,9 @@ async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
 async def test_notion_sync_emits_database_project_with_title(cache: UnifiedCache) -> None:
     """One project row per Notion database, named after the database title."""
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-123").mock(
             return_value=Response(
@@ -136,9 +138,9 @@ async def test_notion_sync_emits_database_project_with_title(cache: UnifiedCache
 @pytest.mark.asyncio
 async def test_notion_sync_falls_back_to_db_id_when_title_missing(cache: UnifiedCache) -> None:
     settings = Settings()
-    settings.notion_token = "secret_test"
+    settings.notion_token = SecretStr("secret_test")
     settings.notion_database_id = "db-123"
-    src = NotionSource(cache=cache, settings=settings)
+    src = NotionSource(source_context(cache, "notion", settings))
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         mock.get("/v1/databases/db-123").mock(
             return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
@@ -149,3 +151,14 @@ async def test_notion_sync_falls_back_to_db_id_when_title_missing(cache: Unified
         await src.sync(since=None, identity="notion-user-uuid-1")
     projects = await cache.list_project_rows(source="notion")
     assert projects[0]["name"] == "db-123"
+
+
+async def test_a_context_without_notion_settings_is_refused(cache: UnifiedCache) -> None:
+    import dataclasses
+
+    from notesmcp.core.errors import ConfigError
+
+    ctx = source_context(cache, "notion", Settings(notion_token="t", notion_database_id="d"))
+    bare = dataclasses.replace(ctx, settings=dataclasses.replace(ctx.settings, own=None))
+    with pytest.raises(ConfigError, match="notion settings missing"):
+        NotionSource(bare)

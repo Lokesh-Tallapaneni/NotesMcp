@@ -12,8 +12,6 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-import dateparser
-
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 
@@ -177,6 +175,8 @@ def _read_when(value: str, day: LocalDay) -> datetime:
         # dateparser reads a naive base as wall time in TIMEZONE.
         "RELATIVE_BASE": day.now().replace(tzinfo=None),
     }
+    import dateparser  # about 140 ms to import; only free-text dates need it
+
     parsed: datetime | None = dateparser.parse(value, settings=settings)
     if parsed is None:
         raise ValueError(f"unrecognized date: {value!r}")

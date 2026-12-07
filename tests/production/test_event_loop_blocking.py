@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator import link_writes as writes_module
 from notesmcp.web.app import create_app
+from tests.providers._context import source_context
 from tests.web.conftest import _build_aggregator
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
@@ -63,7 +65,7 @@ def test_an_upload_decodes_its_base64_off_the_loop(
     pdf = b"%PDF-1.7\n" + b"\x00" * 600_000
     body = {"file_name": "big.pdf", "content_base64": base64.b64encode(pdf).decode()}
     made = client.post(f"/api/v1/items/{item}/attachments", json=body, headers=HEADERS)
-    assert made.status_code == 200
+    assert made.status_code == 201
     assert big_calls, "the upload was never decoded"
     assert loop_thread not in big_calls, "the base64 decode ran on the event loop"
 
@@ -101,37 +103,10 @@ def test_the_watchdog_turns_on_from_the_setting() -> None:
     assert on.config["EVENT_LOOP_WATCHDOG"] is True
 
 
-async def test_opening_a_source_client_builds_its_http_client_off_the_loop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import httpx
-    import respx
-
-    from notesmcp.adapters.todoist import TodoistAdapter
-
-    loop_thread = threading.get_ident()
-    built_on: list[int] = []
-    real = httpx.AsyncClient
-
-    def spy(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
-        built_on.append(threading.get_ident())
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", spy)
-    probe = {"sync_token": "t", "full_sync": True, "items": [], "projects": [], "labels": []}
-    with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/api/v1/sync").mock(return_value=httpx.Response(200, json=probe))
-        adapter = TodoistAdapter(token="t1", cache_path=tmp_path / "td.db")
-        await adapter.open()
-        await adapter.close()
-    assert built_on, "no HTTP client was built"
-    assert loop_thread not in built_on, "the HTTP client was built on the event loop"
-
-
 async def test_a_blob_store_builds_its_http_client_off_the_loop() -> None:
     import httpx
 
-    from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
+    from notesmcp.adapters.blob.http_store import HttpBlobStoreBase
 
     loop_thread = threading.get_ident()
     built_on: list[int] = []
@@ -162,7 +137,7 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
 
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
-    from notesmcp.sources.github import GitHubSource
+    from notesmcp.sources.github.source import GitHubSource
 
     loop_thread = threading.get_ident()
     built_on: list[int] = []
@@ -178,10 +153,10 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
     await cache.migrate()
     try:
         settings = Settings()
-        settings.github_token = "ghp_test"
-        source = GitHubSource(cache=cache, settings=settings)
-        async with source._http():
-            pass
+        settings.github_token = SecretStr("ghp_test")
+        source = GitHubSource(source_context(cache, "github", settings))
+        await source._client.connect()
+        await source.close()
     finally:
         await cache.close()
     assert built_on and loop_thread not in built_on

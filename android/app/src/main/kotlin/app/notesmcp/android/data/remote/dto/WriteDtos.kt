@@ -2,6 +2,11 @@ package app.notesmcp.android.data.remote.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** The body of POST items. Due date and priority are not accepted here; they are separate follow-up calls. */
 @Serializable
@@ -17,25 +22,35 @@ data class CreateItemRequestDto(
 @Serializable
 data class DueRequestDto(val due: String)
 
-/** One project change for projects/manage: [action] (create, rename, move or archive) says which fields apply. */
+/** POST projects: a new project, at the top level when [parentId] is null. */
 @Serializable
-data class ManageProjectRequestDto(
-    val action: String,
-    @SerialName("project_id") val projectId: String? = null,
-    val name: String? = null,
+data class CreateProjectRequestDto(
+    val name: String,
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("idempotency_key") val idempotencyKey: String? = null
 )
 
-/** Edits to an existing item. A null field is left out of the request, so only what changed is sent. */
+/** The item fields a merge patch can clear; each is sent as JSON null. */
+enum class ClearableField(val wire: String) {
+    DUE("due"),
+    PROJECT("project_id"),
+    SNOOZE("snoozed_until"),
+    PRIORITY("priority"),
+    PLAN("plan"),
+    REPEAT("repeat"),
+    ASSIGNEE("assignee")
+}
+
+/**
+ * Edits to an existing item, sent as a merge patch: a null field is left out, so only what changed is
+ * sent, and each field in [clear] is sent as null, which clears it. Encode with [encode], not the serializer.
+ */
 @Serializable
 data class ItemPatchDto(
     val title: String? = null,
     val body: String? = null,
     val due: String? = null,
-    @SerialName("clear_due") val clearDue: Boolean? = null,
     @SerialName("project_id") val projectId: String? = null,
-    @SerialName("clear_project") val clearProject: Boolean? = null,
     @SerialName("add_tags") val addTags: List<String>? = null,
     @SerialName("remove_tags") val removeTags: List<String>? = null,
     val archived: Boolean? = null,
@@ -48,35 +63,37 @@ data class ItemPatchDto(
     @SerialName("plan_evening") val planEvening: Boolean? = null,
     val repeat: String? = null,
     val assignee: String? = null,
-    @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null
-)
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
+    @Transient val clear: Set<ClearableField> = emptySet()
+) {
+    fun encode(json: Json): String {
+        val set = json.encodeToJsonElement(serializer(), this).jsonObject
+        return JsonObject(set + clear.associate { it.wire to JsonNull }).toString()
+    }
+}
 
 @Serializable
-data class CommentRequestDto(val body: String)
+data class CommentRequestDto(val body: String, @SerialName("idempotency_key") val idempotencyKey: String)
 
+/** POST tags and PATCH tags/{id}: the tag's name. */
 @Serializable
-data class ProjectIdRequestDto(@SerialName("project_id") val projectId: String)
+data class TagNameRequestDto(val name: String)
 
+/** POST tags/{id}/merge: the tag the merged one folds into. */
 @Serializable
-data class ManageTagRequestDto(
-    val action: String,
-    val name: String,
-    @SerialName("new_name") val newName: String? = null
-)
+data class MergeTagRequestDto(@SerialName("into_id") val intoId: String)
 
-/** Adds or removes ([action]) one typed link from [fromItemId] to [toItemId]. */
+/** POST links: one typed link from [fromItemId] to [toItemId]. */
 @Serializable
-data class ManageLinkRequestDto(
-    val action: String,
+data class LinkRequestDto(
     @SerialName("from_item_id") val fromItemId: String,
     @SerialName("to_item_id") val toItemId: String,
     @SerialName("link_type") val linkType: String
 )
 
-/** Adds or removes ([action]) the edge that makes [blockedId] wait on [blockerId]. */
+/** POST dependencies: the edge that makes [blockedId] wait on [blockerId]. */
 @Serializable
-data class ManageDependencyRequestDto(
-    val action: String,
+data class DependencyRequestDto(
     @SerialName("blocker_id") val blockerId: String,
     @SerialName("blocked_id") val blockedId: String
 )
@@ -102,10 +119,11 @@ data class BodyTaskRequestDto(val line: Int, val checked: Boolean)
 @Serializable
 data class AttachmentUploadDto(
     @SerialName("file_name") val fileName: String,
-    @SerialName("content_base64") val contentBase64: String
+    @SerialName("content_base64") val contentBase64: String,
+    @SerialName("idempotency_key") val idempotencyKey: String
 )
 
-/** `projects/unarchive`: the restored project and whether it went to the top level (its parent was archived). */
+/** `projects/{id}/restore`: the restored project and whether it went to the top level (its parent was archived). */
 @Serializable
 data class UnarchivedProjectDto(
     val id: String,
@@ -113,7 +131,6 @@ data class UnarchivedProjectDto(
     @SerialName("moved_to_root") val movedToRoot: Boolean = false
 )
 
-/** `items/{id}/assignee`: a name, or null (left out of the body) to clear. */
 /** `settings/me`: the name local tasks are assigned to for "Assigned to me". */
 @Serializable
 data class MeDto(val name: String = "")

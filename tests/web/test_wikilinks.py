@@ -38,17 +38,17 @@ def test_render_escapes_title_markup() -> None:
 
 def _add(client: TestClient, title: str, body: str = "") -> str:
     r = client.post("/api/v1/items", json={"title": title, "body": body}, headers=HEADERS)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
 
 def test_item_page_links_wikilinks_and_records_backlinks(client: TestClient) -> None:
     target = _add(client, "Target Note")
     source = _add(client, "Source", "Refers to [[target note]] and [[Nope]].")
-    html = client.get(f"/api/v1/items/{source}/view").json()["rendered_body"]
+    html = client.get(f"/api/ui/items/{source}/view").json()["rendered_body"]
     assert f'href="/item/{target}">target note</a>' in html
     assert 'data-create-title="Nope"' in html
-    incoming = client.get(f"/api/v1/items/{target}/view").json()["links"]["incoming"]
+    incoming = client.get(f"/api/ui/items/{target}/view").json()["links"]["incoming"]
     assert [link["item_title"] for link in incoming] == ["Source"]
 
 
@@ -56,13 +56,13 @@ def test_editing_body_refreshes_backlinks(client: TestClient) -> None:
     target = _add(client, "Target Note")
     source = _add(client, "Source", "[[Target Note]]")
     client.patch(f"/api/v1/items/{source}", json={"body": "no links now"}, headers=HEADERS)
-    assert client.get(f"/api/v1/items/{target}/view").json()["links"]["incoming"] == []
+    assert client.get(f"/api/ui/items/{target}/view").json()["links"]["incoming"] == []
     client.patch(f"/api/v1/items/{source}", json={"body": "again [[Target Note]]"}, headers=HEADERS)
-    assert len(client.get(f"/api/v1/items/{target}/view").json()["links"]["incoming"]) == 1
+    assert len(client.get(f"/api/ui/items/{target}/view").json()["links"]["incoming"]) == 1
 
 
 def test_ambiguous_title_is_not_recorded_as_backlink(client: TestClient) -> None:
     _add(client, "Twin")
     twin2 = _add(client, "Twin")
     _add(client, "Source", "[[Twin]]")
-    assert client.get(f"/api/v1/items/{twin2}/view").json()["links"]["incoming"] == []
+    assert client.get(f"/api/ui/items/{twin2}/view").json()["links"]["incoming"] == []

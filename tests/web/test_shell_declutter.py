@@ -55,7 +55,7 @@ def test_two_sources_are_both_named_in_the_shell() -> None:
 
 def test_the_tasks_list_starts_without_the_source_column_for_one_source(client) -> None:  # noqa: F811
     html = client.get("/tasks").text
-    assert re.search(r'class="panel task-list no-proj no-src"', html)
+    assert re.search(r'class="panel task-list no-proj no-src[ "]', html)
 
 
 def test_the_phone_tab_bar_is_today_inbox_tasks_notes_and_menu(client) -> None:  # noqa: F811
@@ -121,7 +121,7 @@ def test_today_sections_that_may_be_empty_start_hidden(client, section: str) -> 
 
 
 def test_the_today_api_still_returns_the_rest_of_the_week(client) -> None:  # noqa: F811
-    assert "rest_of_week" in client.get("/api/v1/today/view").json()
+    assert "rest_of_week" in client.get("/api/ui/today/view").json()
 
 
 def test_nav_badges_have_words_for_screen_readers(client) -> None:  # noqa: F811

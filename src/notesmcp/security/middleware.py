@@ -17,14 +17,14 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlparse
 
-from veloce import JSONResponse, RedirectResponse, Request, Response
+from veloce import RedirectResponse, Request, Response, WebSocket
 
 from notesmcp.security._flags import env_flag
 from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
-from notesmcp.security.errors import Forbidden, SessionExpired
+from notesmcp.security.errors import Forbidden, SessionExpired, error_response
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
-from notesmcp.security.trust import TrustPolicy
+from notesmcp.security.trust import request_policy
 
 if TYPE_CHECKING:
     from notesmcp.security.settings_store import AppSettingsStore
@@ -37,7 +37,7 @@ _DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 # carry no cookies and arrive from provider IP ranges the operator cannot
 # reasonably allowlist). Static assets are needed to render the login page.
 _GATE_EXEMPT_PREFIXES: tuple[str, ...] = ("/webhooks/", "/static/")
-_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health", "/healthz", "/readyz"})
+_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/healthz", "/readyz"})
 
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
@@ -76,15 +76,23 @@ async def has_valid_session(request: Request) -> bool:
     cookie = request.cookies.get(COOKIE_NAME)
     if not cookie:
         return False
+    # The gates and the rate limiter all ask; check each cookie once per request.
+    state = getattr(request, "state", None)
+    checked = getattr(state, "session_checked", None)
+    if checked is not None and checked[0] == cookie:
+        return bool(checked[1])
     master_key = resolve_master_key(request)
     store = _settings_store(request)
     snap = await store.snapshot() if store is not None else None
-    return verify(
+    valid = verify(
         cookie,
         master_key=master_key,
         epoch=snap.session_epoch if snap else 0,
         signed_out=snap.signed_out_sessions if snap else frozenset(),
     )
+    if state is not None:
+        state.session_checked = (cookie, valid)
+    return valid
 
 
 async def revoke_sessions(request: Request) -> None:
@@ -103,14 +111,14 @@ def may_read_items(request: Request) -> bool:
     if getattr(request.state, "signed_in", False):
         return True
     local = is_loopback_peer(getattr(request, "client", None), request.headers)
-    return local and not TrustPolicy.from_env().require_auth
+    return local and not request_policy(request).require_auth
 
 
 def _is_disabled() -> bool:
     return env_flag(_DISABLE_ENV)
 
 
-def _client_ip(request: Request, *, trust_proxy: bool) -> str:
+def client_ip(request: Request | WebSocket, *, trust_proxy: bool) -> str:
     """Return the client IP the allowlist should check.
 
     Declared proxies (``NOTESMCP_TRUSTED_PROXIES``) are always believed; ``trust_proxy=True``
@@ -119,25 +127,25 @@ def _client_ip(request: Request, *, trust_proxy: bool) -> str:
     left-most entry is attacker-controlled, so trusting it would let any remote client satisfy
     an IP allowlist.
     """
-    policy = TrustPolicy.from_env()
+    policy = request_policy(request)
     if trust_proxy:
         policy = replace(policy, trust_proxy_headers=True)
     return policy.client_address(peer_host(request), request.headers)
 
 
-def peer_host(request: Request) -> str:
+def peer_host(request: Request | WebSocket) -> str:
     """The socket peer's address ("" when unknown)."""
     return str(getattr(getattr(request, "client", None), "host", None) or "")
 
 
 def client_address(request: Request) -> str:
     """The caller's address under the process trust policy (declared or same-box proxies)."""
-    return TrustPolicy.from_env().client_address(peer_host(request), request.headers)
+    return request_policy(request).client_address(peer_host(request), request.headers)
 
 
 def is_https_request(request: Request) -> bool:
     """True when the browser used https, directly or through a trusted proxy."""
-    return TrustPolicy.from_env().is_https(request.url.scheme, peer_host(request), request.headers)
+    return request_policy(request).is_https(request.url.scheme, peer_host(request), request.headers)
 
 
 def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:
@@ -158,7 +166,7 @@ def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:
     return False
 
 
-def _request_origin(request: Request) -> str | None:
+def _request_origin(request: Request | WebSocket) -> str | None:
     """Return scheme://host[:port] from the Origin or Referer header, else None."""
     origin: str | None = request.headers.get("origin")
     if origin:
@@ -179,7 +187,7 @@ def _origin_allowed(origin: str | None, allowed: tuple[str, ...]) -> bool:
 
 
 def forbidden_response(exc: Forbidden) -> Response:
-    return JSONResponse({"error": exc.reason}, status_code=403)
+    return error_response("forbidden", exc.reason, 403)
 
 
 def session_expired_response(exc: SessionExpired) -> Response:
@@ -204,14 +212,26 @@ def _session_check_applies(path: str) -> bool:
 _OPEN_TO_REMOTE_WITHOUT_SESSION = ("/setup", "/settings/logout")
 
 
+def network_refusal(conn: Request | WebSocket, cfg: AppSettings) -> str | None:
+    """Why the IP or origin allowlist refuses ``conn`` (a request or a WebSocket), else None.
+
+    None too while gating is switched off (``NOTESMCP_DISABLE_GATING``).
+    """
+    if _is_disabled():
+        return None
+    if not ip_allowed(client_ip(conn, trust_proxy=cfg.trust_proxy_headers), cfg.allowed_ips):
+        return "ip_not_allowed"
+    if not _origin_allowed(_request_origin(conn), cfg.allowed_origins):
+        return "origin_not_allowed"
+    return None
+
+
 def _check(request: Request, cfg: AppSettings) -> None:
     """Raise Forbidden or SessionExpired if `request` fails any active check."""
     path = request.url.path
-    ip = _client_ip(request, trust_proxy=cfg.trust_proxy_headers)
-    if not ip_allowed(ip, cfg.allowed_ips):
-        raise Forbidden(reason="ip_not_allowed")
-    if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
-        raise Forbidden(reason="origin_not_allowed")
+    refusal = network_refusal(request, cfg)
+    if refusal is not None:
+        raise Forbidden(reason=refusal)
     remote = not is_loopback_peer(request.client, request.headers)
     needs_session = cfg.require_master_key_for_dashboard or (
         remote and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)
@@ -273,6 +293,7 @@ def build_gate(store: AppSettingsStore) -> Gate:
 
 __all__ = [
     "build_gate",
+    "client_ip",
     "forbidden_response",
     "resolve_master_key",
     "session_expired_response",

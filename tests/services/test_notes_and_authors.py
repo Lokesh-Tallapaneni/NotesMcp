@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 
 from notesmcp.aggregator import AggregatorService
@@ -14,8 +16,10 @@ AGENT = Actor(prefix="nmk_x", label="Claude Desktop", scope="write")
 
 
 @pytest.fixture
-async def agg() -> AggregatorService:
-    return await _build_aggregator()
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
 
 
 async def test_s01_a_note_naming_the_title_without_a_link_is_a_mention(
@@ -72,7 +76,7 @@ async def test_s04_the_creator_is_reported_for_agents_and_for_you(agg: Aggregato
         "is_agent": True,
     }
     assert (await item_view(agg, str(mine.id)))["created_by"]["is_agent"] is False
-    authors = await agg.cache.creators([str(mine.id), str(theirs.id), "missing"])
+    authors = await agg.cache.get_creators_by_ids([str(mine.id), str(theirs.id), "missing"])
     assert set(authors) == {str(mine.id), str(theirs.id)}
 
 

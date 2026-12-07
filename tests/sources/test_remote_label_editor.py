@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.sources._helpers import RemoteLabelEditor
+from notesmcp.providers.kit import RemoteLabelEditor
 
 
 class _Remote:

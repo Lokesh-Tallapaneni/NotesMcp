@@ -5,13 +5,12 @@ import copy
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import (
-    SyncResult,  # noqa: F401  (import order: breaks a pre-existing cycle)
-)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.azure import AzureSource, _extract_relations
+from notesmcp.sources.azure.source import AzureSource, _extract_relations
+from tests.providers._context import source_context
 
 _API = "https://dev.azure.com/orgX/projectY/_apis/wit/workItems"
 
@@ -46,8 +45,8 @@ async def _sync(cache: UnifiedCache, work_items: list[dict[str, object]]) -> Non
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
-    src = AzureSource(cache=cache, settings=settings)
+    settings.azure_token = SecretStr("pat_test")
+    src = AzureSource(source_context(cache, "azure", settings))
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         mock.get("/orgX/projectY/_apis/wit/fields").mock(
             return_value=Response(200, json={"value": []})
@@ -58,7 +57,10 @@ async def _sync(cache: UnifiedCache, work_items: list[dict[str, object]]) -> Non
         mock.post("/orgX/projectY/_apis/wit/wiql").mock(
             return_value=Response(
                 200,
-                json={"workItems": [{"id": int(w["id"])} for w in work_items]},  # type: ignore[call-overload]
+                json={
+                    "asOf": "2099-01-01T00:00:00Z",
+                    "workItems": [{"id": int(w["id"])} for w in work_items],
+                },  # type: ignore[call-overload]
             )
         )
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(

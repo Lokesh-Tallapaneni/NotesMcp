@@ -92,7 +92,7 @@ async def test_previews_and_counts_ignore_archived_referrers_but_a_delete_is_sti
     found = await record_reads.find_records(
         agg, project, "Company", record_id=company, include=["referenced_by"]
     )
-    (entry,) = found["rows"][0]["referenced_by"]
+    (entry,) = found["items"][0]["referenced_by"]
     assert (entry["count"], entry["preview"]) == (1, ["Keep"])
     await records.archive_record(agg, keep.record["id"], True)
     with pytest.raises(ConflictError):
@@ -127,7 +127,7 @@ async def test_a_list_of_references_expands_and_shows_titles_in_rows(
     found = await record_reads.find_records(
         agg, project, "Shortlist", fields=["label", "companies"], include=["companies"]
     )
-    row = found["rows"][0]
+    row = found["items"][0]
     assert row["companies"] == {"count": 2, "preview": ["A", "B"]}
     assert [c["name"] for c in row["related"]["companies"]] == ["A", "B"]
 
@@ -151,7 +151,8 @@ async def test_every_input_error_uses_the_one_error_shape(agg: AggregatorService
     assert await _rules(find(agg, project, "Job", cursor="garbage")) == ["invalid_cursor"]
     assert await _rules(find(agg, project, "Job", limit=0)) == ["invalid_limit"]
     assert await _rules(find(agg, project, "Job", include=["title"])) == ["invalid_include"]
-    assert await _rules(find(agg, project, "Job", sort="nope")) == ["unknown_field"]
+    assert await _rules(find(agg, project, "Job", order_by="nope")) == ["unknown_field"]
+    assert await _rules(find(agg, project, "Job", order="down")) == ["invalid_order"]
     bad_op = [RecordFilter("status", "like", "x")]
     assert await _rules(find(agg, project, "Job", filters=bad_op)) == ["invalid_operator"]
     bad_value = [RecordFilter("status", "eq", {"a": 1})]
@@ -220,7 +221,7 @@ async def test_a_cursor_only_works_for_the_query_that_made_it(agg: AggregatorSer
     for index in range(3):
         await _write(agg, project, "Job", {"title": f"t{index}", "company": company})
     first = await record_reads.find_records(agg, project, "Job", limit=1)
-    assert first["next_cursor"] is not None and first["truncated"] is True
+    assert first["next_cursor"] is not None and first["limit"] == 1
     other = [RecordFilter("status", "eq", "applied")]
     assert await _rules(
         record_reads.find_records(agg, project, "Job", filters=other, cursor=first["next_cursor"])
@@ -228,7 +229,7 @@ async def test_a_cursor_only_works_for_the_query_that_made_it(agg: AggregatorSer
     again = await record_reads.find_records(
         agg, project, "Job", limit=1, cursor=first["next_cursor"]
     )
-    assert len(again["rows"]) == 1
+    assert len(again["items"]) == 1
 
 
 async def test_a_reference_repeated_in_a_list_is_looked_up_once(
@@ -247,3 +248,28 @@ async def test_a_reference_repeated_in_a_list_is_looked_up_once(
     monkeypatch.setattr(agg.cache, "get_record", counting)
     await _write(agg, project, "Shortlist", {"label": "x", "companies": [company] * 40})
     assert seen.count(company) == 1
+
+
+async def test_a_key_change_reads_the_types_records_once(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = await _jobs(agg)
+    for n in range(3):
+        await _write(agg, project, "Company", {"name": f"Acme {n}", "website": f"https://{n}.io"})
+    company = await record_types.require_type(agg, project, "Company")
+    real = agg.cache.list_records
+    reads: list[str] = []
+
+    async def spy(type_id: str, **kw: Any) -> Any:
+        reads.append(type_id)
+        return await real(type_id, **kw)
+
+    monkeypatch.setattr(agg.cache, "list_records", spy)
+    fields = tuple(
+        replace(f, required=True) if f.name == "website" else f for f in company.definition.fields
+    )
+    rekeyed = replace(company.definition, fields=fields, key_fields=("website",))
+    await record_types.edit_type(
+        agg, company.row["id"], rekeyed, author=AUTHOR, confirm_breaking=True
+    )
+    assert reads == [company.row["id"]]

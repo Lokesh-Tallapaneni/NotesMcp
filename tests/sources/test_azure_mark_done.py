@@ -6,12 +6,14 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
-from notesmcp.adapters._http_base import HttpClientBase
+from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
-from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.azure.source import AzureSource
+from tests.providers._context import source_context
 
 
 class _RealRules(HttpClientBase):
@@ -21,7 +23,7 @@ class _RealRules(HttpClientBase):
 
 
 class _FakeAzureClient:
-    """Capture-only stand-in for `_AzureClient` for write-path assertions."""
+    """Capture-only stand-in for `AzureClient` for write-path assertions."""
 
     def __init__(self) -> None:
         self.patched: list[tuple[str, list[dict[str, Any]]]] = []
@@ -61,8 +63,8 @@ def _make_source(cache: UnifiedCache) -> tuple[AzureSource, _FakeAzureClient]:
     settings = Settings()
     settings.azure_org = "orgX"
     settings.azure_project = "projectY"
-    settings.azure_token = "pat_test"
-    src = AzureSource(cache=cache, settings=settings)
+    settings.azure_token = SecretStr("pat_test")
+    src = AzureSource(source_context(cache, "azure", settings))
     fake = _FakeAzureClient()
     src._client = fake  # type: ignore[assignment]
     src._opened = True

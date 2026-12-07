@@ -16,17 +16,18 @@ from typing import Any, ClassVar
 
 
 class NotesMCPError(Exception):
-    """Base class for all NotesMCP domain errors."""
+    """Base class for all NotesMCP domain errors.
 
+    Each concrete subclass declares its wire ``code`` and HTTP ``status``; ``details()`` is the
+    optional structured payload sent next to the message.
+    """
 
-class ToolError(Exception):
-    """Stable {code, message, details} shape used across MCP and HTTP transports."""
+    code: ClassVar[str]
+    status: ClassVar[int]
 
-    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
-        self.code = code
-        self.message = message
-        self.details = details or {}
-        super().__init__(message)
+    def details(self) -> dict[str, Any]:
+        """Structured context for the ``details`` field of the error body."""
+        return {}
 
 
 class NotFoundError(NotesMCPError):
@@ -42,6 +43,19 @@ class ConflictError(NotesMCPError):
     code: ClassVar[str] = "conflict"
     status: ClassVar[int] = 409
 
+    def __init__(self, *args: object, details: Mapping[str, Any] | None = None) -> None:
+        super().__init__(*args)
+        self._details = dict(details or {})
+
+    def details(self) -> dict[str, Any]:
+        return dict(self._details)
+
+
+class ConfirmRequiredError(ConflictError):
+    """The change is allowed but has consequences; repeat it with ``confirm`` to apply it."""
+
+    code: ClassVar[str] = "confirm_required"
+
 
 class AlreadyReviewedError(ConflictError):
     """The change was accepted or reverted already; clients can treat it as done."""
@@ -50,15 +64,39 @@ class AlreadyReviewedError(ConflictError):
 
 
 class StaleWriteError(ConflictError):
-    """The item changed since the caller read it (``expected_updated_at`` no longer matches)."""
+    """The resource changed since the caller read it (``expected_updated_at`` no longer matches).
 
-    def __init__(self, *, item_id: str, current_updated_at: str | None) -> None:
-        self.item_id = item_id
+    ``kind`` names the resource (item, project, record); ``details`` carries ``<kind>_id``.
+    """
+
+    code: ClassVar[str] = "stale_write"
+
+    def __init__(
+        self, *, resource_id: str, current_updated_at: str | None, kind: str = "item"
+    ) -> None:
+        self.resource_id = resource_id
+        self.kind = kind
         self.current_updated_at = current_updated_at
         super().__init__(
-            f"item {item_id} changed since you read it "
+            f"{kind} {resource_id} changed since you read it "
             f"(updated_at is {current_updated_at or 'unknown'}); re-read and retry"
         )
+
+    def details(self) -> dict[str, Any]:
+        return {f"{self.kind}_id": self.resource_id, "current_updated_at": self.current_updated_at}
+
+    def as_precondition(self) -> "PreconditionFailedError":
+        """The same refusal for a caller that sent ``If-Match`` (a 412, not a 409)."""
+        return PreconditionFailedError(
+            resource_id=self.resource_id, current_updated_at=self.current_updated_at, kind=self.kind
+        )
+
+
+class PreconditionFailedError(StaleWriteError):
+    """The ``If-Match`` ETag the caller sent no longer matches the resource."""
+
+    code: ClassVar[str] = "precondition_failed"
+    status: ClassVar[int] = 412
 
 
 class ValidationError(NotesMCPError):
@@ -72,9 +110,32 @@ class ValidationError(NotesMCPError):
         self.reason = reason
         super().__init__(f"{field}: {reason}")
 
+    def details(self) -> dict[str, Any]:
+        return {"field": self.field, "reason": self.reason}
+
+
+class PageTooLargeError(ValidationError):
+    """A page of results would exceed the response size cap; a smaller page would not."""
+
+    code: ClassVar[str] = "page_too_large"
+
+    def __init__(self, *, total: int, cap: int) -> None:
+        self.total = total
+        self.cap = cap
+        super().__init__(
+            field="limit",
+            reason=f"the page would be over {cap} characters; add a filter, lower the limit, "
+            "or select fewer fields",
+        )
+
+    def details(self) -> dict[str, Any]:
+        return {**super().details(), "total": self.total, "cap": self.cap}
+
 
 class RecordValidationError(ValidationError):
     """A record or record type broke its rules; ``errors`` holds every problem found."""
+
+    code: ClassVar[str] = "record_invalid"
 
     def __init__(self, errors: Sequence[Mapping[str, Any]]) -> None:
         self.errors: tuple[dict[str, Any], ...] = tuple(dict(e) for e in errors)
@@ -83,6 +144,9 @@ class RecordValidationError(ValidationError):
         got = f", got {first['received']}" if first.get("received") is not None else ""
         reason = f"{first.get('rule', 'invalid')}: expected {first.get('expected')}{got}{more}"
         super().__init__(field=str(first.get("path", "record")), reason=reason)
+
+    def details(self) -> dict[str, Any]:
+        return {"errors": list(self.errors)}
 
     @classmethod
     def single(
@@ -121,6 +185,9 @@ class BlockedByDependenciesError(NotesMCPError):
         self.blocker_ids = blocker_ids
         super().__init__(f"blocked by {len(blocker_ids)} unresolved dependencies")
 
+    def details(self) -> dict[str, Any]:
+        return {"blocker_ids": list(self.blocker_ids)}
+
 
 class AdapterError(NotesMCPError):
     """Storage backend failed."""
@@ -132,27 +199,39 @@ class AdapterError(NotesMCPError):
         self.backend = backend
         super().__init__(f"[{backend}] {message}")
 
+    def details(self) -> dict[str, Any]:
+        return {"backend": self.backend}
+
 
 class HeldByRuleError(NotesMCPError):
     """An agent's change was stopped by one of the owner's agent rules."""
 
-    code = "held_by_rule"
-    status = 403
+    code: ClassVar[str] = "held_by_rule"
+    status: ClassVar[int] = 403
 
     def __init__(self, rule: str, message: str) -> None:
         self.rule = rule
         super().__init__(message)
 
+    def details(self) -> dict[str, Any]:
+        return {"rule": self.rule}
+
 
 class ReviewNotAllowedError(NotesMCPError):
     """The caller may not accept or revert this change (for example, its own)."""
 
-    code = "review_not_allowed"
-    status = 403
+    code: ClassVar[str] = "review_not_allowed"
+    status: ClassVar[int] = 403
 
 
 class ConfigError(NotesMCPError):
-    """Required configuration is missing or invalid at startup."""
+    """Required configuration is missing or invalid (at startup, or a source refused it).
+
+    The message reaches API and MCP callers: never put upstream response bodies in it.
+    """
+
+    code: ClassVar[str] = "config_error"
+    status: ClassVar[int] = 503
 
 
 # ---------------------------------------------------------------------------
@@ -163,21 +242,23 @@ class ConfigError(NotesMCPError):
 class ReadOnlyError(NotesMCPError):
     """Raised when a write is attempted on an item that came from a remote source.
 
-    v1 is read-only on every source except ``local``. The MCP exception
+    Which remote writes a provider takes comes from its registry capabilities. The MCP exception
     handler maps this to ``{code: 'read_only', message: ...}`` in tool
-    responses, and the web error handler maps it to 400.
+    responses; over HTTP it is a 409 (the item's state refuses the write).
     """
 
     code: ClassVar[str] = "read_only"
-    status: ClassVar[int] = 400
+    status: ClassVar[int] = 409
 
     def __init__(self, *, source: str, item_id: str, message: str | None = None) -> None:
         self.source = source
         self.item_id = item_id
         super().__init__(
-            message
-            or f"item {item_id} belongs to source={source!r}; remote items are read-only in v1"
+            message or f"item {item_id} belongs to source={source!r} and cannot be changed here"
         )
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "item_id": self.item_id}
 
 
 class RateLimitFloorReached(NotesMCPError):
@@ -188,6 +269,7 @@ class RateLimitFloorReached(NotesMCPError):
     """
 
     code: ClassVar[str] = "ratelimit_floor"
+    status: ClassVar[int] = 503
 
     def __init__(self, *, source: str, remaining: int, floor: int) -> None:
         self.source = source
@@ -196,6 +278,23 @@ class RateLimitFloorReached(NotesMCPError):
         super().__init__(
             f"source {source!r} skipped: rate-limit remaining={remaining} <= floor={floor}"
         )
+
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "remaining": self.remaining, "floor": self.floor}
+
+
+class TooManySubscribersError(NotesMCPError):
+    """The live-event stream is at its subscriber cap; the client should try again later."""
+
+    code: ClassVar[str] = "too_many_subscribers"
+    status: ClassVar[int] = 503
+
+    def __init__(self, *, limit: int) -> None:
+        super().__init__(f"sse subscriber cap reached ({limit}); try again shortly")
+        self.limit = limit
+
+    def details(self) -> dict[str, Any]:
+        return {"max": self.limit}
 
 
 # ---------------------------------------------------------------------------
@@ -207,6 +306,7 @@ class CredentialsLockedError(NotesMCPError):
     """Master key unavailable; credential store cannot be read or written."""
 
     code: ClassVar[str] = "credentials_locked"
+    status: ClassVar[int] = 503
 
 
 class CredentialsUnreadableError(CredentialsLockedError):
@@ -219,39 +319,53 @@ class CredentialValidationError(NotesMCPError):
     """A credential failed schema validation (missing required, wrong shape)."""
 
     code: ClassVar[str] = "credential_validation"
+    status: ClassVar[int] = 422
 
     def __init__(self, message: str, *, source: str, field: str) -> None:
         super().__init__(message)
         self.source = source
         self.field = field
 
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source, "field": self.field}
+
 
 class NotConfiguredError(NotesMCPError):
     """Operation attempted on a source whose required credentials are not set."""
 
     code: ClassVar[str] = "source_not_configured"
-    status: ClassVar[int] = 400
+    status: ClassVar[int] = 409
 
     def __init__(self, source: str) -> None:
         super().__init__(f"source {source!r} has no credentials configured")
         self.source = source
 
+    def details(self) -> dict[str, Any]:
+        return {"source": self.source}
+
 
 __all__ = [
     "AdapterError",
+    "AlreadyReviewedError",
     "BlockedByDependenciesError",
     "ConfigError",
+    "ConfirmRequiredError",
     "ConflictError",
     "CredentialValidationError",
     "CredentialsLockedError",
+    "CredentialsUnreadableError",
     "CycleError",
+    "HeldByRuleError",
     "NotConfiguredError",
     "NotFoundError",
     "NotesMCPError",
+    "PageTooLargeError",
+    "PreconditionFailedError",
     "RateLimitFloorReached",
     "ReadOnlyError",
+    "RecordValidationError",
     "ReviewNotAllowedError",
     "StaleWriteError",
-    "ToolError",
+    "TooManySubscribersError",
     "ValidationError",
 ]

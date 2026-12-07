@@ -5,30 +5,31 @@ from __future__ import annotations
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
-from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.azure import AzureSource
-from notesmcp.sources.github import GitHubSource
-from notesmcp.sources.local import LocalSource
-from notesmcp.sources.notion import NotionSource
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.azure.source import AzureSource
+from notesmcp.sources.github.source import GitHubSource
+from notesmcp.sources.local.source import LocalSource
+from notesmcp.sources.notion.source import NotionSource
+from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 
 def _settings() -> Settings:
     s = Settings()
-    s.github_token = "ghp_test"
+    s.github_token = SecretStr("ghp_test")
     s.github_owners = "acme"
     s.azure_org = "orgX"
     s.azure_project = "projectY"
-    s.azure_token = "pat"
-    s.notion_token = "secret"
+    s.azure_token = SecretStr("pat")
+    s.notion_token = SecretStr("secret")
     s.notion_database_id = "db-123"
-    s.todoist_token = "td-token"
+    s.todoist_token = SecretStr("td-token")
     return s
 
 
@@ -41,11 +42,11 @@ async def svc():
     service = AggregatorService(
         cache=cache,
         sources={
-            "local": LocalSource(cache=cache),
-            "github": GitHubSource(cache=cache, settings=settings),
-            "azure": AzureSource(cache=cache, settings=settings),
-            "notion": NotionSource(cache=cache, settings=settings),
-            "todoist": TodoistSource(cache=cache, settings=settings),
+            "local": LocalSource(source_context(cache, "local")),
+            "github": GitHubSource(source_context(cache, "github", settings)),
+            "azure": AzureSource(source_context(cache, "azure", settings)),
+            "notion": NotionSource(source_context(cache, "notion", settings)),
+            "todoist": TodoistSource(source_context(cache, "todoist", settings)),
         },
         settings=settings,
         credential_store=CredentialStore(cache=cache, master_key=None),
@@ -138,9 +139,7 @@ async def test_notion_comments_and_missing_capability(svc: AggregatorService) ->
 
 async def test_todoist_comments(svc: AggregatorService) -> None:
     item = await _seed(svc, "todoist", "task-9", None)
-    payload = {
-        "results": [{"posted_by_id": "42", "content": "call back", "posted_at": "2026-04-01"}]
-    }
+    payload = {"results": [{"posted_uid": "42", "content": "call back", "posted_at": "2026-04-01"}]}
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json={"items": []}))
         route = mock.get("/api/v1/comments").mock(return_value=Response(200, json=payload))
@@ -160,6 +159,57 @@ async def test_local_items_have_no_comments_and_unknown_items_are_refused(
 
 async def test_a_source_without_comment_support_is_refused(svc: AggregatorService) -> None:
     item = await _seed(svc, "github", "acme/web#1", "https://github.com/acme/web/issues/1")
-    svc._sources["github"] = LocalSource(cache=svc.cache)  # type: ignore[assignment]
+    svc._sources["github"] = LocalSource(source_context(svc.cache, "local"))  # type: ignore[assignment]
     with pytest.raises(ValidationError):
         await svc.comments(item)  # type: ignore[arg-type]
+
+
+async def test_todoist_comments_are_the_newest_with_author_names(svc: AggregatorService) -> None:
+    item = await _seed(svc, "todoist", "task-9", None)
+
+    def page(n: int, cursor: str | None) -> Response:
+        rows = [
+            {"posted_uid": "7", "content": f"c{n}-{i}", "posted_at": "2026-04-01"} for i in range(3)
+        ]
+        return Response(200, json={"results": rows, "next_cursor": cursor})
+
+    people = {
+        "user": {"id": "1", "full_name": "Me"},
+        "collaborators": [{"id": "7", "full_name": "Ana"}],
+    }
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json={"items": [], **people}))
+        route = mock.get("/api/v1/comments").mock(side_effect=[page(1, "k2"), page(2, None)])
+        found = await svc.comments(item, limit=4)  # type: ignore[arg-type]
+    assert [c.body for c in found] == ["c1-2", "c2-0", "c2-1", "c2-2"]
+    assert {c.author for c in found} == {"Ana"}
+    assert route.calls[1].request.url.params["cursor"] == "k2"
+
+
+async def test_azure_comments_are_newest_first_on_the_wire_and_decoded(
+    svc: AggregatorService,
+) -> None:
+    item = await _seed(svc, "azure", "1117", None)
+    newest_first = {
+        "comments": [
+            {
+                "createdBy": {"displayName": "B"},
+                "text": "<p>R&amp;D</p><p>next</p>",
+                "createdDate": "2",
+            },
+            {"createdBy": {"displayName": "A"}, "text": "a<br/>b", "createdDate": "1"},
+        ]
+    }
+    with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
+        mock.get("/orgX/projectY/_apis/wit/fields").mock(
+            return_value=Response(200, json={"value": []})
+        )
+        mock.get("/orgX/projectY/_apis/wit/workitemtypes/Task/states").mock(
+            return_value=Response(200, json={"value": []})
+        )
+        route = mock.get("/orgX/projectY/_apis/wit/workItems/1117/comments").mock(
+            return_value=Response(200, json=newest_first)
+        )
+        found = await svc.comments(item)  # type: ignore[arg-type]
+    assert route.calls.last.request.url.params["order"] == "desc"
+    assert [(c.author, c.body) for c in found] == [("A", "a\nb"), ("B", "R&D\nnext")]

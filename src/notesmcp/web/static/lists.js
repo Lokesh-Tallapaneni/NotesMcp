@@ -64,7 +64,7 @@
 
   var archivedBy = {}, retentionDays = 0;
   function removedIn(i) {
-    if (!retentionDays || i.source !== "local") return '<span class="meta">—</span>';
+    if (!retentionDays || !NM.can(i, "archive")) return '<span class="meta">—</span>';
     var left = Math.ceil((new Date(i.updated_at).getTime() + retentionDays * 864e5 - Date.now()) / 864e5);
     return '<span class="' + (left <= 7 ? "due-over" : "meta") + '">' + Math.max(left, 0) + (left === 1 ? " day" : " days") + "</span>";
   }
@@ -73,7 +73,7 @@
     purge = { ids: ids, emptyAll: emptyAll };
     var d = document.getElementById("purge-dialog");
     // The question names how many go, so nobody empties an archive by accident.
-    var local = state.items.filter(function (i) { return i.archived && i.source === "local"; }).length;
+    var local = state.items.filter(function (i) { return i.archived && NM.can(i, "archive"); }).length;
     var n = emptyAll ? local + (pager.next ? "+" : "") : String(ids.length);
     document.getElementById("pg-h").textContent = (emptyAll ? "Empty the archive: delete " : "Delete ") + n + (n === "1" ? " item" : " items") + " for good?";
     document.getElementById("pg-body").textContent = emptyAll ? "Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone." : "They are deleted with their attachments and cannot be restored. Synced items are skipped; remove those at the source.";
@@ -91,13 +91,13 @@
 
   function fetchList() {
     var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
-    var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
+    var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
     return Promise.all([pager.load(), feed, rules]);
   }
   function paint(r) {
     archivedBy = {};
     retentionDays = r[2].archive_retention_days;
-    r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
+    r[1].items.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
     state.items = r[0].items; render();
   }
   var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint });

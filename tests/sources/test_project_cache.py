@@ -1,4 +1,4 @@
-"""Unit tests for ``_ProjectIdCache``.
+"""Unit tests for ``ProjectIdCache``.
 
 The integrated upsert-once-per-sync path is already covered by
 ``tests/sources/test_azure_source.py``, ``test_github_source.py``, and
@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._project_cache import ProjectIdCache
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ async def test_ensure_is_idempotent_in_memory(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Second call with the same external id hits the in-memory cache."""
-    projects = _ProjectIdCache(cache=cache, source="src")
+    projects = ProjectIdCache(cache.get_source_store("src"))
 
     first = await projects.ensure(external_id="org/repo", display_name="Repo")
     second = await projects.ensure(external_id="org/repo", display_name="Repo")
@@ -60,7 +60,7 @@ async def test_ensure_is_idempotent_in_memory(
 
 async def test_reset_reresolves_via_get_project_by_external(cache: UnifiedCache) -> None:
     """After reset(), ensure() re-resolves the existing row instead of minting a new id."""
-    projects = _ProjectIdCache(cache=cache, source="src")
+    projects = ProjectIdCache(cache.get_source_store("src"))
     first = await projects.ensure(external_id="org/repo", display_name="Repo")
 
     projects.reset()
@@ -73,9 +73,26 @@ async def test_reset_reresolves_via_get_project_by_external(cache: UnifiedCache)
     assert rows[0]["id"] == first
 
 
+@pytest.mark.parametrize(
+    ("name", "archived"), [("Renamed", False), ("Repo", True), ("Renamed", True)]
+)
+async def test_changed_name_or_archived_is_written_again(
+    cache: UnifiedCache, name: str, archived: bool
+) -> None:
+    """A container renamed or archived upstream updates its row, keeping the id."""
+    projects = ProjectIdCache(cache.get_source_store("src"))
+    first = await projects.ensure(external_id="org/repo", display_name="Repo")
+
+    second = await projects.ensure(external_id="org/repo", display_name=name, archived=archived)
+
+    assert second == first
+    rows = await cache.list_project_rows(source="src")
+    assert [(r["id"], r["name"], bool(r["archived"])) for r in rows] == [(first, name, archived)]
+
+
 async def test_ensure_distinguishes_external_ids(cache: UnifiedCache) -> None:
     """Different external ids mint distinct project rows."""
-    projects = _ProjectIdCache(cache=cache, source="src")
+    projects = ProjectIdCache(cache.get_source_store("src"))
     a = await projects.ensure(external_id="org/a", display_name="A")
     b = await projects.ensure(external_id="org/b", display_name="B")
     assert a != b

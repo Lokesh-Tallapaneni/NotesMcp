@@ -218,4 +218,6 @@ async def test_json_body_without_content_type_is_refused_by_veloce(
     server, _ = live
     r = await server.post(_REGISTER_PATH, content=b'{"display_name": "x"}')
     assert r.status_code == 422
-    assert "Expected a JSON body" in r.json()["detail"][0]["msg"]
+    body = r.json()
+    assert body["code"] == "validation"
+    assert "Expected a JSON body" in body["details"]["reason"]

@@ -6,33 +6,39 @@ old per-backend caches.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
 import aiosqlite
 
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._agent_rules import AgentRulesMixin
 from notesmcp.cache._aggregates import (
     AggregatesMixin,
     register_text_functions,
     register_time_functions,
 )
+from notesmcp.cache._api_keys import ApiKeysMixin
+from notesmcp.cache._app_settings import AppSettingsMixin
 from notesmcp.cache._assignees import AssigneesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
-from notesmcp.cache._item_rows import LOCAL_ASSIGNEE, ItemRowsMixin
+from notesmcp.cache._credentials import CredentialsMixin
+from notesmcp.cache._idempotency import IdempotencyMixin
+from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
+from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._record_history import RecordHistoryMixin
 from notesmcp.cache._records import RecordsMixin
@@ -40,6 +46,7 @@ from notesmcp.cache._recurrence import RecurrenceMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
+from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
 
 logger = logging.getLogger(__name__)
@@ -64,7 +71,10 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
+    AgentMessagesMixin,
     AggregatesMixin,
+    ApiKeysMixin,
+    AppSettingsMixin,
     AssigneesMixin,
     AttachmentsMixin,
     AgentRulesMixin,
@@ -79,9 +89,12 @@ class UnifiedCache(
     PurgeMixin,
     SavedViewsMixin,
     CatalogMixin,
+    CredentialsMixin,
     ChangesMixin,
+    IdempotencyMixin,
     RelationshipsMixin,
     SearchMixin,
+    SnapshotMixin,
     SqliteCacheBase,
 ):
     """Async SQLite cache shared across all sources."""
@@ -97,18 +110,17 @@ class UnifiedCache(
         keep_migration_backups: int = 3,
     ) -> None:
         super().__init__(path=Path(path), keep_migration_backups=keep_migration_backups)
-        self._change_writes = 0
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
+        self._source_stores: dict[str, SourceStore] = {}
 
     def set_change_listener(self, listener: Callable[[dict[str, Any]], None] | None) -> None:
         """Call ``listener`` (never awaited, must not raise) after each recorded item change."""
         self._change_listener = listener
 
-    async def open(self) -> None:
-        await super().open()
-        await register_time_functions(self._require_conn())
-        await register_text_functions(self._require_conn())
+    async def _prepare_connection(self, conn: aiosqlite.Connection) -> None:
+        await register_time_functions(conn)
+        await register_text_functions(conn)
 
     async def migrate(self) -> None:
         await self._align_legacy_unified_columns()
@@ -211,6 +223,8 @@ class UnifiedCache(
                     table_name,
                     exc_info=True,
                 )
+                if not conn.in_transaction:
+                    raise
 
     async def _rename_legacy_tables(self) -> None:
         """Rename legacy per-backend tables to _legacy_<name>_v1 after migration."""
@@ -235,96 +249,17 @@ class UnifiedCache(
         search index points at a table that is not there), otherwise ``None``. Nothing is kept: no
         row, no change-log entry, no search entry.
         """
-        conn = self._require_conn()
         probe = "write-probe"
-        await conn.execute("BEGIN IMMEDIATE")
-        try:
-            await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
-            await conn.execute("UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe))
-            await conn.execute("DELETE FROM items WHERE id = ?", (probe,))
-        except sqlite3.Error as exc:
-            return str(exc)
-        finally:
-            await conn.execute("ROLLBACK")
+        async with self.transaction(commit=False) as conn:
+            try:
+                await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
+                await conn.execute(
+                    "UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe)
+                )
+                await conn.execute("DELETE FROM items WHERE id = ?", (probe,))
+            except sqlite3.Error as exc:
+                return str(exc)
         return None
-
-    async def upsert_item(
-        self,
-        *,
-        id: str,
-        source: str,
-        external_id: str | None,
-        title: str,
-        body: str = "",
-        external_url: str | None = None,
-        is_task: bool = False,
-        done: bool = False,
-        done_at: datetime | None = None,
-        due_at: datetime | None = None,
-        snoozed_until: datetime | None = None,
-        project_id: str | None = None,
-        assigned_to_me: bool = False,
-        archived: bool = False,
-        created_at: datetime | None = None,
-        updated_at: datetime | None = None,
-        raw_payload: str | None = None,
-    ) -> None:
-        if not source:
-            raise ValueError("UnifiedCache.upsert_item requires a non-empty source")
-        conn = self._require_conn()
-        now = datetime.now(UTC)
-        # Local-source rows use id as external_id so (source, external_id) is
-        # never NULL and ON CONFLICT fires correctly on re-upsert.
-        effective_external_id = external_id if external_id is not None else id
-        await conn.execute(
-            """
-            INSERT INTO items (
-              id, source, external_id, external_url, title, body,
-              is_task, done, done_at, due_at, snoozed_until,
-              project_id, assigned_to_me, archived,
-              created_at, updated_at, raw_payload
-            ) VALUES (
-              ?, ?, ?, ?, ?, ?,
-              ?, ?, ?, ?, ?,
-              ?, ?, ?,
-              ?, ?, ?
-            )
-            ON CONFLICT(source, external_id) DO UPDATE SET
-              external_url   = excluded.external_url,
-              title          = excluded.title,
-              body           = excluded.body,
-              is_task        = excluded.is_task,
-              done           = excluded.done,
-              done_at        = excluded.done_at,
-              due_at         = excluded.due_at,
-              snoozed_until  = excluded.snoozed_until,
-              project_id     = excluded.project_id,
-              assigned_to_me = excluded.assigned_to_me,
-              archived       = excluded.archived,
-              updated_at     = excluded.updated_at,
-              raw_payload    = excluded.raw_payload,
-              is_placeholder = 0
-            """,
-            (
-                id,
-                source,
-                effective_external_id,
-                external_url,
-                title,
-                body,
-                int(is_task),
-                int(done),
-                done_at.isoformat() if done_at else None,
-                due_at.isoformat() if due_at else None,
-                snoozed_until.isoformat() if snoozed_until else None,
-                project_id,
-                int(assigned_to_me),
-                int(archived),
-                (created_at or now).isoformat(),
-                (updated_at or now).isoformat(),
-                raw_payload,
-            ),
-        )
 
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """Item rows for ``ids`` (any order); unknown ids are skipped."""
@@ -336,16 +271,36 @@ class UnifiedCache(
             chunk = ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with conn.execute(
-                f"SELECT *, {LOCAL_ASSIGNEE} FROM items WHERE id IN ({placeholders})", chunk
+                f"SELECT *, {ASSIGNEES} FROM items WHERE id IN ({placeholders})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
 
+    async def delete_attachment_files(self, names: Iterable[str]) -> None:
+        """Delete the stored files of attachments whose rows were removed."""
+        names = list(names)
+        base = self.attachments_path
+        if base is None:
+            if names:
+                logger.warning("attachment_files_left", extra={"count": len(names)})
+            return
+        for name in names:
+            await asyncio.to_thread((base / name).unlink, missing_ok=True)
+
+    def get_source_store(self, name: str) -> SourceStore:
+        """This cache narrowed to one source's rows: what a provider is given.
+
+        One store a source, so the changes it records outlive a provider rebuilt with new
+        credentials and reach the sync that follows.
+        """
+        store = self._source_stores.get(name)
+        if store is None:
+            store = self._source_stores[name] = SourceStore(self, name)
+        return store
+
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
-        async with conn.execute(
-            f"SELECT *, {LOCAL_ASSIGNEE} FROM items WHERE id = ?", (id,)
-        ) as cur:
+        async with conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (id,)) as cur:
             async for row in cur:
                 return dict(row)
         return None
@@ -365,6 +320,28 @@ class UnifiedCache(
             async for row in cur:
                 return dict(row)
         return None
+
+    async def get_items_by_external_ids(
+        self, *, source: str, external_ids: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Rows of ``source`` keyed by external id, one query per 500 ids; unknown ids skipped."""
+        conn = self._require_conn()
+        found: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(external_ids), 500):
+            chunk = external_ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                f"SELECT * FROM items WHERE source = ? AND external_id IN ({placeholders})",
+                (source, *chunk),
+            ) as cur:
+                async for row in cur:
+                    found[str(row["external_id"])] = dict(row)
+        return found
+
+    async def verify_connection(self) -> None:
+        """Raise when the database does not answer a trivial query (readiness)."""
+        async with self._require_conn().execute("SELECT 1") as cur:
+            await cur.fetchone()
 
     @asynccontextmanager
     async def connect(self) -> AsyncIterator[aiosqlite.Connection]:

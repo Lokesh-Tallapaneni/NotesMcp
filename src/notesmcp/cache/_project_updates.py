@@ -5,18 +5,19 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
+from notesmcp.cache._protocols import writes
 from notesmcp.core.ulid import new_ulid
 
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
 
-class ProjectUpdatesMixin:
+
+class ProjectUpdatesMixin(CacheHost):
     """Per-project target date and update log."""
 
-    if TYPE_CHECKING:
-
-        def _require_conn(self) -> aiosqlite.Connection: ...
-
+    @writes
     async def set_project_target(self, project_id: str, target_at: datetime | None) -> None:
         """Set the project's target date; ``None`` clears it."""
         conn = self._require_conn()
@@ -37,6 +38,7 @@ class ProjectUpdatesMixin:
             row = await cur.fetchone()
         return str(row["target_at"]) if row else None
 
+    @writes
     async def add_project_update(
         self, project_id: str, *, author: str, body: str, health: str | None
     ) -> dict[str, Any]:
@@ -64,13 +66,22 @@ class ProjectUpdatesMixin:
             return [dict(r) async for r in cur]
 
     async def list_project_updates(
-        self, project_id: str, *, limit: int = 50
+        self, project_id: str, *, limit: int = 50, before: tuple[str, str] | None = None
     ) -> list[dict[str, Any]]:
-        """The project's updates, newest first."""
+        """The project's updates, newest first; below ``(created_at, id)`` when given."""
+        conn = self._require_conn()
+        below, params = ("AND (created_at, id) < (?, ?) ", list(before)) if before else ("", [])
+        async with conn.execute(
+            f"SELECT * FROM project_updates WHERE project_id = ? {below}"
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (project_id, *params, limit),
+        ) as cur:
+            return [dict(r) async for r in cur]
+
+    async def list_project_targets(self) -> list[dict[str, Any]]:
+        """Every project's target date (for the export)."""
         conn = self._require_conn()
         async with conn.execute(
-            "SELECT * FROM project_updates WHERE project_id = ? "
-            "ORDER BY created_at DESC, id DESC LIMIT ?",
-            (project_id, limit),
+            "SELECT project_id, target_at FROM project_targets ORDER BY project_id"
         ) as cur:
             return [dict(r) async for r in cur]

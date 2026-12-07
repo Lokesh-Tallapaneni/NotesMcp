@@ -6,7 +6,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = $("list");
   var kind = host.getAttribute("data-kind");
-  var state = { editing: null, confirm: null, offset: 0, events: [] };
+  var state = { editing: null, confirm: null };
 
   var fail = NM.showError;
   function clear() { $("err").textContent = ""; }
@@ -17,13 +17,13 @@
   state.projGroup = "none";
   function fetchProjects() {
     return Promise.all([
-      NM.server.projects.list({ include_archived: true, limit: 500 }),
+      NM.server.projects.all({ include_archived: true }),
       NM.server.queries.stats(),
       NM.server.tasks.byProject(),
     ]);
   }
   function paintProjects(r) {
-    var counts = r[1].by_project, open = r[2], all = r[0].projects;
+    var counts = r[1].by_project, open = r[2], all = r[0].items;
     var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
     $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + open.open_tasks + " open tasks";
     var seg = $("proj-seg");
@@ -57,7 +57,7 @@
         var name = state.editing === p.id
           ? '<form data-rename="' + NM.esc(p.id) + '" class="s-49cd092"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
           : state.moving === p.id ? moveForm(p, active)
-          : '<div class="title u-weight-500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "") + "</div>";
+          : '<div class="title u-weight-500"><a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "") + "</div>";
         // Archiving asks once, naming the project and its open work; archived rows offer Restore.
         var actions = p.archived ? '<button class="btn" data-restore-project="' + NM.esc(p.id) + '">Restore</button>' : state.confirm === "archive:" + p.id
           ? '<span class="meta s-db2f629">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + NM.esc(p.id) + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
@@ -72,7 +72,7 @@
   function moveForm(p, active) {
     var inside = function (q) { for (var at = q; at; at = active.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === p.id) return true; } return false; };
     var targets = active.filter(function (q) { return !inside(q); });
-    return '<form data-move-form="' + NM.esc(p.id) + '" class="s-6157e89"><label class="sr-only" for="mv-' + p.id + '">Move ' + NM.esc(p.name) + ' into</label><select class="field s-3521b3d" id="mv-' + p.id + '" name="parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + '</select><button class="btn primary" type="submit">Move</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>';
+    return '<form data-move-form="' + NM.esc(p.id) + '" class="s-6157e89"><label class="sr-only" for="mv-' + NM.esc(p.id) + '">Move ' + NM.esc(p.name) + ' into</label><select class="field s-3521b3d" id="mv-' + NM.esc(p.id) + '" name="parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + '</select><button class="btn primary" type="submit">Move</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>';
   }
 
   /* ---------------- tags ---------------- */
@@ -86,8 +86,12 @@
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
     return a !== b && n(a) === n(b);
   }
-  var tagPager = NM.pager(function (offset) {
-    return NM.server.tags.list({ offset: offset || 0 }).then(function (d) { return { items: d.tags, next: d.truncated ? d.next_offset : null, total: d.total }; });
+  function tagId(name) {
+    var found = tagPager.items.filter(function (x) { return x.name === name; })[0];
+    return found ? found.id : null;
+  }
+  var tagPager = NM.pager(function (cursor) {
+    return NM.server.tags.list({ cursor: cursor }).then(function (d) { return { items: d.items, next: d.next_cursor, total: d.total }; });
   });
   if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
   function fetchTags(paged) {
@@ -117,8 +121,9 @@
       var name = state.editing === t.name
         ? '<form data-tagrename="' + NM.esc(t.name) + '" class="s-49cd092"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
         : "#" + NM.esc(t.name) + (function () { var twin = all.filter(function (o) { return similar(o.name, t.name) && o.item_count >= t.item_count; })[0]; return twin && twin.name !== t.name ? '<div><span class="pill s-c515acc">Looks like #' + NM.esc(twin.name) + "</span></div>" : ""; })();
-      var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Confirm delete</button>' : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
-      var from = (src[t.name] || []).map(function (x) { return '<span class="src-tag">' + NM.srcCode(x) + "</span>"; }).join(" ");
+      var used = t.item_count + (t.item_count === 1 ? " item" : " items");
+      var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Remove #' + NM.esc(t.name) + " from " + used + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
+      var from = (src[t.name] || []).map(function (x) { return '<span class="src-tag">' + NM.esc(NM.srcCode(x)) + "</span>"; }).join(" ");
       return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + '</td><td class="num">' + c.done + '</td><td class="num">' + (notes[t.name] || 0) + '</td><td><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + from + '</td><td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
     }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match." : "No tags yet. Add #tags to items.") + "</div>";
     var tidy = [];
@@ -181,13 +186,14 @@
     }).join("");
   }
   function fetchActivity(more) {
-    if (!more) state.feed = [];
-    return NM.server.inbox.activity(50, state.feed.length);
+    if (!more) { state.feed = []; state.feedNext = null; }
+    return NM.server.inbox.activity(50, more ? state.feedNext : null);
   }
   function paintActivity(d) {
-    state.feed = state.feed.concat(d.events);
+    state.feed = state.feed.concat(d.items);
+    state.feedNext = d.next_cursor;
     state.names = Object.assign(state.names || {}, d.names || {});
-    $("more-wrap").hidden = !d.truncated;
+    $("more-wrap").hidden = !d.next_cursor;
     renderFeed();
   }
 
@@ -199,15 +205,14 @@
     var d = r[0], rules = r[1], rows = d.sources;
     var need = rows.filter(function (s) { return s.is_remote && s.state !== "ok"; });
     $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
-    var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NM.srcName(s.name)) + (s.state === "not_configured" ? " was added but never set up." : s.state === "failing" ? " stopped syncing." : s.state === "never_synced" ? " has not synced yet." : " data is old."); }).join(" ") + "</div></div>" : "";
+    var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NM.srcName(s.name) + NM.sourceState(s).attention); }).join(" ") + "</div></div>" : "";
     var table = '<table class="grid"><thead><tr><th>Source</th><th>State</th><th>Last good sync</th><th>Last attempt</th><th></th></tr></thead><tbody>' + rows.map(function (s) {
-      var shape = s.state === "not_configured" ? "placeholder" : s.state === "failing" ? "overdue" : s.state === "stale" || s.state === "never_synced" ? "waiting" : s.is_remote ? "done" : "open";
-      var state = s.state === "not_configured" ? "Needs setup" : s.state === "failing" ? "Sync failing" : s.state === "stale" ? "Stale" : s.state === "never_synced" ? "Not synced yet" : s.is_remote ? "Healthy" : "Local";
+      var words = NM.sourceState(s), shape = words.shape, state = NM.esc(words.label);
       var color = shape === "overdue" ? "due-over" : shape === "waiting" || shape === "placeholder" ? "due-wait" : "";
-      var good = s.state === "not_configured" ? "Never" : s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min ago" : s.is_remote ? "Never" : "Live";
+      var good = s.state === "not_configured" ? "Never" : s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs) : s.is_remote ? "Never" : "Live";
       var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";
       var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="/settings/connect">Finish setup</a>' : s.state === "failing" ? '<a class="btn primary" href="/settings/connect">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
-      return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag' style='min-width:36px;padding:8px 6px;font-size:12px;border-style:" + (s.state === "not_configured" ? "dashed" : "solid") + "'>" + NM.srcCode(s.name) + "</span><div><div style='font-weight:500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "") + "</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
+      return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag src-badge" + (s.state === "not_configured" ? " src-badge-off" : "") + "'>" + NM.esc(NM.srcCode(s.name)) + "</span><div><div style='font-weight:500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "") + "</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
     }).join("") + "</tbody></table>";
     var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
     var card = '<section class="panel s-da1bad3" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl class="s-d870e82"><dt class="meta">Sync every</dt><dd class="u-mb-12"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd class="s-1169661"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta u-mt-12">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
@@ -248,7 +253,7 @@
     if ((a = t.closest("[data-merge-go]"))) {
       var from = a.getAttribute("data-from"), into = a.getAttribute("data-into");
       a.disabled = true; md.close();
-      run(NM.server.tags.manage({ action: "merge", name: from, new_name: into }), "Merged #" + from + " into #" + into);
+      run(NM.server.tags.merge(tagId(from), tagId(into)), "Merged #" + from + " into #" + into);
       return;
     }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
@@ -262,25 +267,23 @@
       a.disabled = true;
       clear();
       // Restoring is undoable (archive it again); a taken name comes back as the server's sentence.
-      NM.server.projects.unarchive(rid).then(function (r) {
+      NM.server.projects.restore(rid).then(function (r) {
         NM.toast("Restored: " + rname + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
-          NM.server.projects.manage({ action: "archive", project_id: rid }).then(load).then(NM.refreshNav).catch(fail);
+          NM.server.projects.archive(rid).then(load).then(NM.refreshNav).catch(fail);
         });
         return load();
       }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); });
       return;
     }
-    if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.manage({ action: "archive", project_id: a.getAttribute("data-archive") }), "Archived: " + projectName(a)); return; }
+    if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.archive(a.getAttribute("data-archive")), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
-    if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.manage({ action: "delete", name: a.getAttribute("data-tagdel") }), "Tag deleted"); return; }
+    if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.remove(tagId(a.getAttribute("data-tagdel"))), "Tag deleted"); return; }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
       NM.server.sources.sync(name).then(function (all) {
-        var r = all.results[name];
-        var msg = { ok: "Synced " + r.items_upserted + (r.items_upserted === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || r.outcome;
-        NM.toast(msg);
+        NM.toast(NM.syncSummary(all.results, name));
         return load();
       }).catch(fail).then(function () { a.disabled = false; NM.refreshNav(); });
       return;
@@ -288,10 +291,7 @@
     if (t.id === "sync-all") {
       t.disabled = true;
       NM.server.sources.sync().then(function (r) {
-        var res = r.results, names = Object.keys(res), ok = names.filter(function (n) { return res[n].outcome === "ok"; }).length;
-        if (names.some(function (n) { return res[n].outcome === "running"; })) { NM.toast("Sync running in the background"); return load(); }
-        var setup = names.filter(function (n) { return res[n].outcome === "not_configured"; }).length;
-        NM.toast(names.length ? ok + " synced" + (setup ? ", " + setup + " need setup" : "") : "Nothing to sync");
+        NM.toast(NM.syncSummary(r.results));
         return load();
       }).catch(fail).then(function () { t.disabled = false; NM.refreshNav(); });
       return;
@@ -313,27 +313,29 @@
     e.preventDefault();
     var input = e.target.elements.name, name = input.value.trim();
     if (!name) { fail(new Error("Type a tag name first.")); return; }
-    NM.server.tags.create(name).then(function (r) { input.value = ""; NM.toast(r.changed ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
+    NM.server.tags.create(name).then(function (a) { input.value = ""; NM.toast(a.status === 200 ? "#" + a.data.name + " already exists" : "Created #" + a.data.name); return loadTags(); }).catch(fail);
   });
   document.addEventListener("submit", function (e) {
     var f = e.target;
+    // Other forms (Sign out in the shell) must still submit.
+    if (!(f.id === "create" || f.hasAttribute("data-rename") || f.hasAttribute("data-move-form") || f.hasAttribute("data-tagrename"))) return;
     e.preventDefault();
     if (f.id === "create") {
       var name = f.elements.name.value.trim();
       if (!name) return fail(new Error("Give the project a name."));
       var parent = f.elements.parent && f.elements.parent.value;
-      run(NM.server.projects.manage({ action: "create", name: name, parent_id: parent || null }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
+      run(NM.server.projects.create(name, parent || null).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
     } else if (f.hasAttribute("data-rename")) {
       var renamed = f.elements.name.value.trim();
       if (!renamed) return fail(new Error("Give the project a name."));
-      run(NM.server.projects.manage({ action: "rename", project_id: f.getAttribute("data-rename"), name: renamed }), "Renamed to " + renamed);
+      run(NM.server.projects.update(f.getAttribute("data-rename"), { name: renamed }), "Renamed to " + renamed);
     } else if (f.hasAttribute("data-move-form")) {
       var to = f.elements.parent.options[f.elements.parent.selectedIndex];
-      run(NM.server.projects.manage({ action: "move", project_id: f.getAttribute("data-move-form"), parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
+      run(NM.server.projects.update(f.getAttribute("data-move-form"), { parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
-      run(NM.server.tags.manage({ action: "rename", name: from, new_name: f.elements.new_name.value.trim() }).then(function (r) {
-        NM.toast(r.changed === false ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.new_name);
+      run(NM.server.tags.rename(tagId(from), f.elements.new_name.value.trim()).then(function (r) {
+        NM.toast(r.name === from ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.name);
       }));
     }
   });

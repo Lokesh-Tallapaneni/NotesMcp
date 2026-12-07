@@ -72,7 +72,7 @@ def _priority_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
         expect(page.locator(".toast.show", has_text="Priority cleared")).to_be_visible()
         out["select"] = page.locator("#prio-sel").input_value()
         out["server"] = page.request.get(
-            f"{seeded.base_url}/api/v1/items/{item_id}/view", headers=HDR
+            f"{seeded.base_url}/api/ui/items/{item_id}/view", headers=HDR
         ).json()["priority"]
         browser.close()
     return out
@@ -98,7 +98,7 @@ def _inbox_complete_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
         toast.get_by_role("button", name="Undo").click()
         page.wait_for_timeout(600)
         out["done"] = page.request.get(
-            f"{seeded.base_url}/api/v1/items/{item_id}/view", headers=HDR
+            f"{seeded.base_url}/api/ui/items/{item_id}/view", headers=HDR
         ).json()["item"]["done"]
         browser.close()
     return out

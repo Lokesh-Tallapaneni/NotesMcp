@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.core.errors import RateLimitFloorReached
-from notesmcp.core.models import is_local
+from notesmcp.core.ulid import new_ulid
+from notesmcp.security.scope import with_request_id
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.service import AggregatorService
@@ -31,6 +31,8 @@ class BackgroundSync:
         self._service = service
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
+        self._woken = asyncio.Event()
+        self._requested: set[str] = set()
 
     def start(self) -> None:
         if self._task is not None:
@@ -38,10 +40,16 @@ class BackgroundSync:
         self._stopping.clear()
         self._task = asyncio.create_task(self._run(), name="aggregator-background-sync")
 
+    def sync_soon(self, name: str) -> None:
+        """Sync ``name`` on a tick that starts now, whether or not it is stale."""
+        self._requested.add(name)
+        self._woken.set()
+
     async def stop(self) -> None:
         if self._task is None:
             return
         self._stopping.set()
+        self._woken.set()
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
@@ -52,42 +60,34 @@ class BackgroundSync:
         try:
             while not self._stopping.is_set():
                 try:
-                    await self._tick()
+                    with with_request_id(f"sync-{new_ulid()[-12:].lower()}"):
+                        await self._tick()
                 except Exception:
                     logger.exception("background_sync_tick_failed")
-                try:
-                    await asyncio.wait_for(self._stopping.wait(), timeout=interval)
-                except TimeoutError:
-                    continue
-                else:
-                    return
+                if self._stopping.is_set():
+                    break
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._woken.wait(), timeout=interval)
+                self._woken.clear()
         except asyncio.CancelledError:
             raise
 
     async def _tick(self) -> None:
-        now = datetime.now(UTC)
-        await purge_expired(self._service, now=now)
-        due: list[str] = []
-        for name, source in list(self._service.sources.items()):
-            if is_local(name):
-                continue
-            if not self._service.is_configured(name):
-                continue
-            if self._service.stale_secs_for(name) <= 0:
-                continue
-            try:
-                status = await source.sync_status()
-            except Exception:
-                logger.warning(
-                    "background_sync_status_failed",
-                    extra={"source": name, "reason": "sync_status_failed"},
-                )
-                continue
-            if not self._service.is_stale_at(name, status, now=now):
-                continue
-            due.append(name)
-        # Sources are independent, so their network syncs overlap, as sync_all does.
-        await asyncio.gather(*(self._sync_one(name) for name in due))
+        now = self._service.clock()
+        names = set(self._service.due_sources(now)) | self._requested
+        self._requested.clear()
+        # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
+        # beside them, and a failing job is logged without stopping a sync.
+        await asyncio.gather(
+            self._run_jobs(now),
+            *(self._sync_one(name) for name in sorted(names)),
+        )
+
+    async def _run_jobs(self, now: datetime) -> None:
+        try:
+            await self._service.run_due_jobs(now)
+        except Exception:
+            logger.exception("scheduled_jobs_failed")
 
     async def _sync_one(self, name: str) -> None:
         try:

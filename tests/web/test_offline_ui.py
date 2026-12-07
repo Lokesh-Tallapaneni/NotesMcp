@@ -49,7 +49,7 @@ def test_a_read_while_offline_is_still_attempted() -> None:
     out = run("""
 var sent = 0; navigator = { onLine: false };
 fetch = function () { sent++; return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve('{"a":1}'); } }); };
-var data = await NM.api("/api/v1/today/view");
+var data = await NM.api("/api/ui/today/view");
 return { sent: sent, data: data };
 """)
     assert out == {"sent": 1, "data": {"a": 1}}
@@ -93,12 +93,29 @@ return toasts;
 
 def test_a5_not_connected_source_error_names_the_source_in_plain_words() -> None:
     out = run("""
-var text = NM.errorText(400, { code: "source_not_configured", message: "source 'github' has no credentials configured" });
-var unknown = NM.errorText(400, { code: "source_not_configured", message: "something else" });
+var text = NM.errorText(400, { code: "source_not_configured", message: "reworded", details: { source: "github" } });
+var unknown = NM.errorText(400, { code: "source_not_configured", message: "source 'github' has no credentials configured" });
 return { text: text, unknown: unknown };
 """)
     assert out["text"] == "Connect GitHub to do this. Open Settings, then Connect."
     assert out["unknown"] == "Connect that source to do this. Open Settings, then Connect."
+
+
+def test_ui004_errors_are_read_from_details_not_from_the_message() -> None:
+    out = run("""
+return {
+  scope: NM.errorText(403, { code: "insufficient_scope", message: "x", details: { needed: "write", actual: "read" } }),
+  csrf: NM.errorText(403, { code: "csrf_failed", message: "missing or invalid CSRF token" }),
+  wait: NM.errorText(429, { code: "rate_limited", message: "x", details: { retry_after: 12 } }),
+  field: NM.errorText(422, { code: "validation", message: "limit: Invalid value for limit: expected int", details: { field: "limit" } })
+};
+""")
+    assert out["scope"] == (
+        "This key is not allowed to do that. It needs write access; sign in with a key that has it."
+    )
+    assert out["csrf"] == "This page is out of date. Reload it and try again."
+    assert out["wait"] == "Too many requests. Try again in 12 s."
+    assert out["field"] == "limit: Invalid value for limit: expected int"
 
 
 FETCH_HONORING_SIGNAL = """
@@ -120,7 +137,7 @@ def test_a6_a_request_with_no_answer_is_aborted_with_a_retryable_plain_error() -
         + """
 NM.API_TIMING = { slow: 20, abort: 60 };
 fetch = hang;
-var err = await NM.api("/api/v1/today/view").then(function () { return null; }, function (e) { return e; });
+var err = await NM.api("/api/ui/today/view").then(function () { return null; }, function (e) { return e; });
 return { msg: err.message, code: err.code, retry: NM.isRetryable(err), slowShown: appended.indexOf("nm-slow") >= 0 };
 """
     )
@@ -138,7 +155,7 @@ def test_a6_a_slow_but_successful_request_shows_the_note_and_returns_the_data() 
         + """
 NM.API_TIMING = { slow: 20, abort: 500 };
 fetch = answer(80);
-var data = await NM.api("/api/v1/today/view");
+var data = await NM.api("/api/ui/today/view");
 return { data: data, slowShown: appended.indexOf("nm-slow") >= 0 };
 """
     )
@@ -151,7 +168,7 @@ def test_a6_a_fast_request_never_shows_the_note() -> None:
         + """
 NM.API_TIMING = { slow: 50, abort: 500 };
 fetch = answer(5);
-await NM.api("/api/v1/today/view");
+await NM.api("/api/ui/today/view");
 await new Promise(function (r) { setTimeout(r, 120); });
 return appended.indexOf("nm-slow") >= 0;
 """

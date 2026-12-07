@@ -16,7 +16,14 @@ from tests.mcp_server._helpers import McpToolError, make_server, make_service, m
 from tests.records_shapes import job_types
 
 H = {"X-Requested-With": "NotesMCP"}
-TOOLS = {"record_types", "find_records", "write_record", "link_record"}
+TOOLS = {
+    "list_record_types",
+    "get_record_type",
+    "find_records",
+    "write_record",
+    "link_record",
+    "unlink_record",
+}
 READER = Actor(prefix="nmk_reader", label="reader", scope="read")
 
 
@@ -42,7 +49,7 @@ async def _raw(server: MCPServer, tool: str, **arguments: Any) -> tuple[bool, di
     return bool(result.get("isError")), json.loads(result["content"][0]["text"])
 
 
-async def test_the_four_tools_are_listed_and_no_other_record_tool() -> None:
+async def test_the_record_tools_are_listed_and_no_other_record_tool() -> None:
     server = await make_server(await make_service())
     listing = await server.handle_message(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
@@ -64,10 +71,10 @@ async def test_write_then_find_through_mcp() -> None:
     )
     assert made["created"] is True and made["record"]["name"] == "Google"
     found = await mcp_call(server, "find_records", project_id=project, type_name="Company")
-    assert found["total"] == 1 and found["rows"][0]["name"] == "Google"
-    described = await mcp_call(server, "record_types", project_id=project)
+    assert found["total"] == 1 and found["items"][0]["name"] == "Google"
+    described = await mcp_call(server, "list_record_types", project_id=project)
     assert [t["name"] for t in described["types"]] == ["Company", "Contact", "Job"]
-    detail = await mcp_call(server, "record_types", project_id=project, type_name="Job")
+    detail = await mcp_call(server, "get_record_type", project_id=project, type_name="Job")
     assert detail["name"] == "Job" and detail["key_fields"] == ["company", "title"]
 
 
@@ -79,9 +86,11 @@ async def test_link_record_tool_links_and_unlinks_a_note() -> None:
     note = str((await svc.add_item(title="notes")).id)
     record_id = made["record"]["id"]
     linked = await mcp_call(server, "link_record", record_id=record_id, item_id=note)
-    assert linked == {"ok": True}
+    assert linked == {"record_id": record_id, "item_id": note, "link_type": "related_to"}
     assert len(await svc.cache.list_record_item_links(record_id)) == 1
-    await mcp_call(server, "link_record", record_id=record_id, item_id=note, action="remove")
+    await mcp_call(
+        server, "unlink_record", record_id=record_id, item_id=note, link_type="related_to"
+    )
     assert await svc.cache.list_record_item_links(record_id) == []
 
 
@@ -97,7 +106,7 @@ async def test_write_record_tool_refuses_a_read_only_key() -> None:
     assert found["total"] == 0
 
 
-async def test_find_records_cap_error_has_the_normal_shape_over_mcp() -> None:
+async def test_find_records_cap_is_a_tool_error_over_mcp() -> None:
     svc, server, project = await _setup()
     for index in range(3):
         await mcp_call(
@@ -108,9 +117,9 @@ async def test_find_records_cap_error_has_the_normal_shape_over_mcp() -> None:
             values={"name": f"Company {index}"},
         )
     svc.settings.records_max_response_chars = 50
-    found = await mcp_call(server, "find_records", project_id=project, type_name="Company")
-    assert found["rows"] == [] and found["total"] == 3
-    assert found["error"]["code"] == "too_large"
+    with pytest.raises(McpToolError) as refused:
+        await mcp_call(server, "find_records", project_id=project, type_name="Company")
+    assert refused.value.code == "page_too_large"
 
 
 async def test_ui_route_api_and_mcp_return_identical_errors_for_the_same_invalid_record() -> None:

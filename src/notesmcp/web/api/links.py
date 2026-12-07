@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
-from veloce import APIRouter, Body, Depends
+from veloce import APIRouter, Body
 
-from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.security.scope import require_scope
-from notesmcp.services.pagination import clip_offset
-from notesmcp.web.deps import get_aggregator
+from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
+from notesmcp.web.api._responses import answer_created
+from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     LinkedItemResponse,
-    LinkOkResponse,
+    LinkResponse,
     LinksListResponse,
-    UnlinkResponse,
 )
 
 router = APIRouter(prefix="/links", tags=["links"])
@@ -26,7 +25,7 @@ routers = (router, items_router)
 
 def _parse_link_type(raw: str | None) -> LinkType:
     """Coerce wire-format string into a LinkType; raise ValidationError on miss."""
-    if raw is None or raw == "":
+    if raw is None:
         return DEFAULT_LINK_TYPE
     try:
         return LinkType(raw)
@@ -35,86 +34,77 @@ def _parse_link_type(raw: str | None) -> LinkType:
 
 
 @router.post(
-    "/manage",
+    "",
     expose_as_mcp_tool=True,
+    summary="Create link",
     mcp_description=(
-        "Add or remove a typed link between two items.\n"
-        "- action=add: link them so they show up as related on each other's pages (a Notion "
-        "design, a GitHub PR and a Todoist task about the same work). link_type is one of "
-        "related_to, implements, references, duplicates (default references). Self-links are "
-        "rejected; a repeated link is idempotent. Returns {ok, from_item_id, to_item_id, "
-        "link_type}\n"
-        "- action=remove: needs link_type; returns {ok, removed}, where removed=false means no "
-        "matching link existed\n"
-        "Example: {action: 'add', from_item_id: 'A', to_item_id: 'B', link_type: 'implements'}."
+        "Link two items (for example a design note and the PR that implements it). link_type: "
+        "related_to (the default), implements, references or duplicates. Linking twice is "
+        "idempotent."
     ),
 )
-async def manage_link(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-    action: Annotated[Literal["add", "remove"], Body(embed=True)],
+async def create_link(
+    svc: Agg,
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
     link_type: Annotated[str | None, Body(None, embed=True)] = None,
-) -> LinkOkResponse | UnlinkResponse:
-    """Consolidated link tool: add or remove one typed link."""
+) -> LinkResponse:
+    """Add one typed link; 201 with the link."""
     require_scope("write")  # before validation, so a read key learns nothing about the input
-    if action == "remove" and not link_type:
-        raise ValidationError(field="link_type", reason="required for action=remove")
     kind = _parse_link_type(link_type)
-    if action == "add":
-        await svc.link_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind)
-        return LinkOkResponse(
-            ok=True, from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind.value
-        )
-    removed = await svc.unlink_items(
-        from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind
-    )
-    return UnlinkResponse(ok=True, removed=removed)
+    await svc.link_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind)
+    answer_created()
+    return LinkResponse(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind.value)
 
 
-_LINKS_PAGE_SIZE = 500
+@router.delete(
+    "/{from_item_id}/{to_item_id}/{link_type}",
+    expose_as_mcp_tool=True,
+    summary="Delete link",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description="Remove one typed link between two items (404 when there is no such link).",
+    status_code=204,
+)
+async def delete_link(
+    svc: Agg,
+    from_item_id: str,
+    to_item_id: str,
+    link_type: str,
+) -> None:
+    """Remove one typed link."""
+    require_scope("write")
+    kind = _parse_link_type(link_type)
+    if not await svc.unlink_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind):
+        raise NotFoundError(f"no {kind.value} link from {from_item_id} to {to_item_id}")
 
 
 @items_router.get(
     "/{item_id}/links",
     expose_as_mcp_tool=True,
+    summary="List links",
     mcp_description=(
-        "List all links touching this item. Returns "
-        "{outgoing, incoming, truncated, totals, next_offsets} where each entry "
-        "carries {item_id, link_type, created_at, item_title, item_source}. Both "
-        "direction lists page in windows of 500 — pass offset_outgoing / "
-        "offset_incoming to fetch subsequent pages. `totals` is the pre-slice "
-        "size of each direction; `next_offsets` gives the offset to use on the "
-        "next call per direction (null when that direction has no more pages)."
+        "An item's links, outgoing first, then incoming (each row has `direction`); pass "
+        "next_cursor back as cursor until it is null."
     ),
 )
 async def list_links(
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    svc: Agg,
     item_id: str,
-    offset_outgoing: int = 0,
-    offset_incoming: int = 0,
+    limit: int = 100,
+    cursor: str | None = None,
 ) -> LinksListResponse:
-    """Return outgoing and incoming links touching ``item_id``, paginated per direction."""
+    """Links touching ``item_id``, outgoing then incoming, a page at a time."""
+    size = clip_limit(limit)
     payload = await svc.list_links(item_id)
-    outgoing = payload.get("outgoing", [])
-    incoming = payload.get("incoming", [])
-    off_out = clip_offset(offset_outgoing)
-    off_in = clip_offset(offset_incoming)
-    window_out = outgoing[off_out : off_out + _LINKS_PAGE_SIZE]
-    window_in = incoming[off_in : off_in + _LINKS_PAGE_SIZE]
-    trunc_out = len(outgoing) > off_out + _LINKS_PAGE_SIZE
-    trunc_in = len(incoming) > off_in + _LINKS_PAGE_SIZE
-    next_offsets: dict[str, int] = {}
-    if trunc_out:
-        next_offsets["outgoing"] = off_out + len(window_out)
-    if trunc_in:
-        next_offsets["incoming"] = off_in + len(window_in)
+    rows = [{**row, "direction": "outgoing"} for row in payload.get("outgoing", [])] + [
+        {**row, "direction": "incoming"} for row in payload.get("incoming", [])
+    ]
+    page = paged_window(rows, cursor, size, query_fingerprint("links", item_id))
     return LinksListResponse(
-        outgoing=[LinkedItemResponse(**row) for row in window_out],
-        incoming=[LinkedItemResponse(**row) for row in window_in],
-        truncated={"outgoing": trunc_out, "incoming": trunc_in},
-        totals={"outgoing": len(outgoing), "incoming": len(incoming)},
-        next_offsets=next_offsets or None,
+        items=[LinkedItemResponse(**row) for row in page.window],
+        next_cursor=page.next_cursor,
+        limit=page.limit,
+        total=page.total,
     )
 
 

@@ -2,32 +2,17 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from typing import Any
 
-from veloce import JSONResponse, Request, Response, Veloce
-from veloce.exceptions import TooManyRequests
+from veloce import HTTPException, JSONResponse, Request, Response, Veloce
+from veloce.exceptions import RequestValidationError, TooManyRequests
 
-from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import (
-    AdapterError,
-    AlreadyReviewedError,
-    BlockedByDependenciesError,
-    ConflictError,
-    CycleError,
-    HeldByRuleError,
-    NotConfiguredError,
-    NotFoundError,
-    ReadOnlyError,
-    RecordValidationError,
-    ReviewNotAllowedError,
-    StaleWriteError,
-    ValidationError,
-)
+from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
-from notesmcp.security.scope import ScopeError, is_agent
-from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
+from notesmcp.security.scope import ScopeError
+from notesmcp.services import changes
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -40,7 +25,7 @@ def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> 
 _REFUSED_VERBS = {
     "attachments": "add_attachment",
 }
-_ITEM_PATH = re.compile(r"^/api/v1/items/([^/]+)(?:/([^/]+))?/?$")
+_ITEM_PATH = re.compile("^" + re.escape(API_PREFIX) + r"/items/([^/]+)(?:/([^/]+))?/?$")
 
 
 async def _log_refusal(request: Request, exc: ScopeError) -> None:
@@ -54,67 +39,101 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
     verb = match.group(2)
     op = _REFUSED_VERBS.get(verb or "", "update_item" if verb is None else verb)
     service = app_state.service(request.app)
-    if not isinstance(service, AggregatorService):
-        return
     try:
-        if await service.cache.get_item_row(item_id) is None:
-            return  # a refusal on an id that does not exist would only pad the change log
-        await service.cache.record_item_change(
+        await changes.record_refused_write(
+            service,
             item_id=item_id,
-            op=f"refused:{op}:{exc.needed}",
-            actor_prefix=actor.prefix,
-            actor_label=actor.label,
+            op=op,
+            needed=exc.needed,
+            actor=actor,
             request_id=str(rid) if (rid := request.state.get("request_id")) else None,
-            by_agent=is_agent(actor),
         )
     except Exception:
         logger.exception("refusal_log_failed", extra={"item_id": item_id})
 
 
-def _adapter_details(exc: AdapterError) -> dict[str, Any]:
-    logger.error("adapter error", extra={"backend": exc.backend})
-    return {"backend": exc.backend}
+def _field_name(loc: Any) -> str:
+    """``["body", "definition", "fields", 0]`` -> ``definition.fields[0]`` (location dropped)."""
+    parts = list(loc) if isinstance(loc, (list, tuple)) else [loc]
+    if parts and parts[0] in ("body", "query", "path", "header", "cookie", "form", "file"):
+        parts = parts[1:]
+    name = ""
+    for part in parts:
+        name += f"[{part}]" if isinstance(part, int) else (f".{part}" if name else str(part))
+    return name or "request"
 
 
-# Every domain error served over HTTP: its code and status live on the class, only the optional
-# ``details`` payload differs.
-_DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = (
-    (NotFoundError, lambda exc: {}),
-    (RecordValidationError, lambda exc: {"errors": list(exc.errors)}),
-    (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
-    (ConflictError, lambda exc: {}),
-    (
-        StaleWriteError,
-        lambda exc: {"item_id": exc.item_id, "current_updated_at": exc.current_updated_at},
-    ),
-    (AlreadyReviewedError, lambda exc: {}),
-    (CycleError, lambda exc: {}),
-    (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),
-    (AdapterError, _adapter_details),
-    (ReadOnlyError, lambda exc: {"source": exc.source, "item_id": exc.item_id}),
-    (NotConfiguredError, lambda exc: {"source": exc.source}),
-    (HeldByRuleError, lambda exc: {"rule": exc.rule}),
-    (ReviewNotAllowedError, lambda exc: {}),
-)
+def framework_validation_payload(exc: RequestValidationError) -> dict[str, Any]:
+    """The framework's 422 in the app's ``{code, message, details}`` shape."""
+    errors = [
+        {"field": _field_name(e.get("loc")), "reason": str(e.get("msg") or "is not valid")}
+        for e in (exc.errors or [])
+        if isinstance(e, dict)
+    ] or [{"field": "request", "reason": "is not valid"}]
+    first = errors[0]
+    more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+    return _payload(
+        "validation",
+        f"{first['field']}: {first['reason']}{more}",
+        {"field": first["field"], "reason": first["reason"], "errors": errors},
+    )
+
+
+# The framework's own refusals, by status, under the app's codes.
+_HTTP_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "route_not_found",
+    405: "method_not_allowed",
+    413: "too_large",
+}
+
+
+def framework_error_payload(exc: HTTPException) -> dict[str, Any]:
+    """An unknown route, a wrong method or another framework refusal, in the app's error shape."""
+    detail = exc.detail
+    message = detail if isinstance(detail, str) and detail else f"HTTP {exc.status_code}"
+    details: dict[str, Any] = detail if isinstance(detail, dict) else {}
+    return _payload(_HTTP_CODES.get(exc.status_code, "http_error"), message, details)
 
 
 def register_error_handlers(app: Veloce) -> None:
-    def register(cls: type[Any], details: Callable[[Any], dict[str, Any]] = lambda exc: {}) -> None:
-        async def handler(request: Request, exc: Any) -> JSONResponse:
-            return JSONResponse(_payload(cls.code, str(exc), details(exc)), status_code=cls.status)
+    @app.exception_handler(RequestValidationError)
+    async def _framework_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(framework_validation_payload(exc), status_code=422)
 
-        app.exception_handler(cls)(handler)
+    # Veloce picks the handler of the nearest class in the MRO, so the security handlers below
+    # win over this one for their own classes.
+    @app.exception_handler(NotesMCPError)
+    async def _domain_error(request: Request, exc: NotesMCPError) -> JSONResponse:
+        cls = type(exc)
+        if cls.status >= 500:
+            logger.error("domain_error", extra={"code": cls.code, "details": exc.details()})
+        return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
 
-    for cls, details in _DOMAIN_ERRORS:
-        register(cls, details)
+    @app.exception_handler(HTTPException)
+    async def _framework_error(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse(
+            framework_error_payload(exc),
+            status_code=exc.status_code,
+            headers=dict(exc.headers or {}),
+        )
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+        # The documented error shape even for a bug; the cause is logged, never sent.
+        rid = request.state.get("request_id")
+        logger.exception("unhandled_error", extra={"path": request.url.path, "request_id": rid})
+        return JSONResponse(
+            _payload("internal", "internal error", {"request_id": str(rid) if rid else None}),
+            status_code=500,
+        )
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
         await _log_refusal(request, exc)
-        return JSONResponse(
-            _payload("insufficient_scope", str(exc), {"needed": exc.needed, "actual": exc.actual}),
-            status_code=403,
-        )
+        return JSONResponse(_payload(exc.code, str(exc), exc.details()), status_code=exc.status)
 
     @app.exception_handler(Forbidden)
     async def _fb(request: Request, exc: Forbidden) -> Response:
@@ -123,10 +142,6 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(SessionExpired)
     async def _se(request: Request, exc: SessionExpired) -> Response:
         return session_expired_response(exc)
-
-    @app.exception_handler(NotAggregatorError)
-    async def _na(request: Request, exc: NotAggregatorError) -> JSONResponse:
-        return JSONResponse(_payload("not_aggregator", str(exc)), status_code=400)
 
     @app.exception_handler(TooManyRequests)
     async def _rate_limited(request: Request, exc: TooManyRequests) -> JSONResponse:
@@ -140,7 +155,3 @@ def register_error_handlers(app: Veloce) -> None:
             ),
             status_code=429,
         )
-
-    @app.exception_handler(UnknownSourceError)
-    async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:
-        return JSONResponse(_payload("unknown_source", str(exc)), status_code=404)

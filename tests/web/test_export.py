@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 
 import pytest
 from veloce import TestClient
 
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
@@ -24,7 +26,7 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
     keep = _make(client, "Keep me", tags=["ops"])
     gone = _make(client, "Archive me")
     client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=H)
-    client.post("/api/v1/tags/manage", json={"action": "create", "name": "unused"}, headers=H)
+    client.post("/api/v1/tags", json={"name": "unused"}, headers=H)
     r = client.get("/api/v1/export", headers=H)
     assert r.status_code == 200
     assert r.headers["content-disposition"].startswith('attachment; filename="notesmcp-export-')
@@ -40,8 +42,8 @@ def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa
     b = _make(client, "Blocked", is_task=True)
     client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
     client.post(
-        "/api/v1/dependencies/manage",
-        json={"action": "add", "blocker_id": a, "blocked_id": b},
+        "/api/v1/dependencies",
+        json={"blocker_id": a, "blocked_id": b},
         headers=H,
     )
     body = json.loads(client.get("/api/v1/export", headers=H).body)
@@ -92,18 +94,16 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
     first = client.post("/api/v1/items", json={"title": "First", "is_task": True}, headers=H).json()
     second = client.post("/api/v1/items", json={"title": "Second"}, headers=H).json()
     client.post(
-        "/api/v1/links/manage",
-        json={"action": "add", "from_item_id": first["id"], "to_item_id": second["id"]},
+        "/api/v1/links",
+        json={"from_item_id": first["id"], "to_item_id": second["id"]},
         headers=H,
     )
     client.patch(f"/api/v1/items/{first['id']}", json={"assignee": "Sam"}, headers=H)
-    pid = client.post(
-        "/api/v1/projects/manage", json={"action": "create", "name": "P"}, headers=H
-    ).json()["id"]
+    pid = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     client.post(f"/api/v1/projects/{pid}/updates", json={"body": "On track"}, headers=H)
     client.post("/api/v1/saved-views", json={"name": "Mine", "state": {"tab": "all"}}, headers=H)
     body = json.loads(client.get("/api/v1/export", headers=H).body)
-    assert list(body) == ["exported_at", *export_service.SECTIONS]
+    assert list(body) == ["exported_at", "export_version", *export_service.SECTIONS]
     assert body["assignees"] == [{"item_id": first["id"], "assignee": "Sam"}]
     assert all("local_assignee" not in row for row in body["items"])
     assert [u["body"] for u in body["project_updates"]] == ["On track"]
@@ -140,7 +140,12 @@ def test_settings_says_exactly_what_the_export_holds() -> None:
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "settings.js"
     ).read_text(encoding="utf-8")
     assert "Everything in one JSON file" not in js and "notesmcp --backup FILE" in js
-    words = {"pinned": "pins", "priorities": "priorities", "items": "items"}
+    words = {
+        "pinned": "pins",
+        "attachments": "attachment details",
+        "record_type_versions": "version history",
+        "record_item_links": "links to items",
+    }
     for section in export_service.SECTIONS:
         assert words.get(section, section.replace("_", " ")) in js, section
 
@@ -175,3 +180,115 @@ def test_the_export_is_complete_json_across_several_pages(
 def test_an_empty_workspace_still_exports_valid_json(client: TestClient) -> None:  # noqa: F811
     document = json.loads(client.get("/api/v1/export").body)
     assert document["items"] == [] and "saved_views" in document
+
+
+async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) -> dict[str, str]:
+    await cache.set_plan(item, "2026-12-07", evening=True)
+    await cache.set_recurrence(item, "weeks:2")
+    await cache.set_project_target(project, datetime(2027, 1, 31, tzinfo=UTC))
+    await cache.add_attachment(
+        id="att1",
+        item_id=item,
+        file_name="scan.pdf",
+        mime_type="application/pdf",
+        size_bytes=1234,
+        stored_name="att1.pdf",
+        added_by="me",
+        created_at="2026-12-05T10:00:00+00:00",
+    )
+    await cache.set_agent_rule("delete_items", False)
+    kind = await cache.create_record_type(
+        project_id=project,
+        name="Vendor",
+        purpose="who we buy from",
+        schema_json=json.dumps({"type": "object", "properties": {"name": {"type": "string"}}}),
+        summary_fields=["name"],
+        key_fields=["name"],
+        mode="enforce",
+        author="me",
+    )
+    archived = await cache.insert_record(
+        type_id=kind["id"],
+        project_id=project,
+        data_json=json.dumps({"name": "Old Co"}),
+        key_norm="old co",
+        author="me",
+        validated_version=1,
+    )
+    await cache.set_record_archived(archived["id"], True)
+    record = await cache.insert_record(
+        type_id=kind["id"],
+        project_id=project,
+        data_json=json.dumps({"name": "Acme"}),
+        key_norm="acme",
+        author="me",
+        validated_version=1,
+    )
+    await cache.link_record_item(record["id"], item, "about")
+    return {"type": kind["id"], "record": record["id"], "archived": archived["id"]}
+
+
+def test_local_only_features_are_in_the_export(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Call Acme", is_task=True)
+    project = client.post("/api/v1/projects", json={"name": "Buying"}, headers=H).json()["id"]
+    cache = client.app.state.service.cache
+    ids = asyncio.run(_seed_local_only_data(cache, item, project))
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
+    assert body["export_version"] == 2
+    assert body["plans"] == [{"item_id": item, "day": "2026-12-07", "evening": True}]
+    assert body["repeat_rules"] == [{"item_id": item, "rule": "weeks:2"}]
+    assert [t["project_id"] for t in body["project_targets"]] == [project]
+    assert body["project_targets"][0]["target_at"].startswith("2027-01-31")
+    [attachment] = body["attachments"]
+    assert attachment["item_id"] == item and attachment["file_name"] == "scan.pdf"
+    assert attachment["stored_name"] == "att1.pdf" and attachment["size_bytes"] == 1234
+    assert body["agent_rules"] == {"delete_items": False}
+    [kind] = body["record_types"]
+    assert kind["id"] == ids["type"] and kind["schema"]["type"] == "object"
+    assert [(v["type_id"], v["version"]) for v in body["record_type_versions"]] == [
+        (ids["type"], 1)
+    ]
+    assert "schema" in body["record_type_versions"][0]
+    by_id = {r["id"]: r for r in body["records"]}
+    assert set(by_id) == {ids["record"], ids["archived"]}
+    assert by_id[ids["record"]]["data"] == {"name": "Acme"}
+    assert by_id[ids["archived"]]["archived"] is True
+    assert [(x["record_id"], x["item_id"], x["link_type"]) for x in body["record_item_links"]] == [
+        (ids["record"], item, "about")
+    ]
+
+
+def test_records_are_read_a_page_at_a_time(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.services import export as export_service
+
+    monkeypatch.setattr(export_service, "EXPORT_PAGE", 2)
+    project = client.post("/api/v1/projects", json={"name": "Many"}, headers=H).json()["id"]
+    cache = client.app.state.service.cache
+
+    async def seed() -> None:
+        kind = await cache.create_record_type(
+            project_id=project,
+            name="Row",
+            purpose="",
+            schema_json=json.dumps({"type": "object"}),
+            summary_fields=[],
+            key_fields=[],
+            mode="report",
+            author="me",
+        )
+        for n in range(5):
+            await cache.insert_record(
+                type_id=kind["id"],
+                project_id=project,
+                data_json=json.dumps({"n": n}),
+                key_norm=None,
+                author="me",
+                validated_version=1,
+            )
+
+    asyncio.run(seed())
+    records = json.loads(client.get("/api/v1/export", headers=H).body)["records"]
+    assert sorted(r["data"]["n"] for r in records) == list(range(5))

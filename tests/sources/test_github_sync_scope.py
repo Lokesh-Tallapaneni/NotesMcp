@@ -8,10 +8,12 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 _API = "https://api.github.com"
 _T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -52,12 +54,12 @@ async def cache(tmp_path: Any) -> Any:
 
 def _source(cache: UnifiedCache, owners: str, *, login: str = "me", clock: Any = None) -> Any:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_login = login
     settings.github_owners = owners
     if clock is None:
-        return GitHubSource(cache=cache, settings=settings)
-    return GitHubSource(cache=cache, settings=settings, clock=clock)
+        return GitHubSource(source_context(cache, "github", settings))
+    return GitHubSource(source_context(cache, "github", settings, clock=clock))
 
 
 async def _external_ids(cache: UnifiedCache) -> set[str]:
@@ -114,7 +116,7 @@ async def test_one_failing_repo_does_not_stop_the_others(cache: UnifiedCache) ->
             return_value=Response(200, json=[_issue("acme/fine", 7)])
         )
         result = await src.sync(since=None, identity="me")
-        status = await src.sync_status()
+        status = src.sync_state()
     assert result.outcome == "partial"
     assert await _external_ids(cache) == {"acme/fine#7"}
     assert status.last_error is not None and "acme/broken" in status.last_error
@@ -142,7 +144,7 @@ async def test_a_clean_sync_clears_the_previous_repo_error(cache: UnifiedCache) 
         route.mock(return_value=Response(200, json=[]))
         result = await src.sync(since=None, identity="me")
     assert result.outcome == "ok"
-    assert (await src.sync_status()).last_error is None
+    assert src.sync_state().last_error is None
 
 
 async def test_items_of_a_repo_no_longer_configured_are_purged(cache: UnifiedCache) -> None:
@@ -183,8 +185,8 @@ async def test_a_partial_sync_purges_nothing(cache: UnifiedCache) -> None:
 async def test_sync_resumes_once_the_rate_limit_has_reset(cache: UnifiedCache) -> None:
     clock = _Clock()
     src = _source(cache, "acme/r", clock=clock)
-    src._ratelimit_remaining = 0
-    src._ratelimit_resets_at = _T0 + timedelta(minutes=10)
+    src._client._ratelimit_remaining = 0
+    src._client._ratelimit_reset_wallclock = _T0 + timedelta(minutes=10)
     with respx.mock(base_url=_API, assert_all_called=False) as mock:
         route = mock.get("/repos/acme/r/issues").mock(return_value=Response(200, json=[]))
         clock.now = _T0 + timedelta(minutes=9)
@@ -198,7 +200,7 @@ async def test_sync_resumes_once_the_rate_limit_has_reset(cache: UnifiedCache) -
 
 async def test_unknown_reset_time_keeps_refusing(cache: UnifiedCache) -> None:
     src = _source(cache, "acme/r")
-    src._ratelimit_remaining = 0
+    src._client._ratelimit_remaining = 0
     result = await src.sync(since=None, identity="me")
     assert result.outcome == "failed" and "rate limit" in (result.error or "")
 
@@ -264,3 +266,39 @@ async def test_connect_check_passes_when_every_entry_is_visible(cache: UnifiedCa
         mock.get("/repos/acme/here").mock(return_value=Response(200, json={}))
         health = await src.health_check()
     assert health.healthy is True
+
+
+async def test_an_issue_stored_meanwhile_keeps_its_id_and_gets_the_labels(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sync and import can both mint an id for one issue; the edges follow the stored row."""
+    from notesmcp.sources.github import source as github_module
+
+    src = _source(cache, "acme/r")
+    await src._upsert_issue(_issue("acme/r", 7), "me", repo_full="acme/r")
+    stored = await cache.get_item_by_external(source="github", external_id="acme/r#7")
+    assert stored is not None
+
+    async def mint_a_second_id(store: object, external_id: str) -> str:
+        return "01J0000000000000000000LOST"
+
+    monkeypatch.setattr(github_module, "resolve_or_mint", mint_a_second_id)
+    labelled = _issue("acme/r", 7, labels=[{"name": "urgent"}])
+    await src._upsert_issue(labelled, "me", repo_full="acme/r")
+    names = await cache.get_tag_names_for_items([str(stored["id"])])
+    assert names.get(str(stored["id"])) == ["urgent"]
+
+
+async def test_an_issue_is_stored_whole_or_not_at_all(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.sources.github import source as github
+
+    async def fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("crash while linking relations")
+
+    monkeypatch.setattr(github, "apply_relations", fail)
+    src = _source(cache, "acme/r")
+    with pytest.raises(RuntimeError):
+        await src._upsert_issue(_issue("acme/r", 4), "me", repo_full="acme/r")
+    assert await _external_ids(cache) == set()

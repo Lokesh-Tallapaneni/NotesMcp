@@ -1,4 +1,4 @@
-"""tasks/view pages past the per-page cap with offset, limit, total and next_offset."""
+"""tasks/view pages past the per-page cap with limit, cursor, total and next_cursor."""
 
 from __future__ import annotations
 
@@ -27,31 +27,43 @@ async def _seed(agg: AggregatorService, n: int) -> None:
     await agg.add_item(title="undated", is_task=True)
 
 
+async def _walk(agg: AggregatorService, limit: int) -> list[str]:
+    seen: list[str] = []
+    cursor: str | None = None
+    while True:
+        page = await tasks_service.tasks_view(agg, limit=limit, cursor=cursor)
+        seen += [t["title"] for t in page["items"]]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return seen
+
+
 async def test_pages_cover_every_task_once_in_due_order(agg: AggregatorService) -> None:
     await _seed(agg, 9)
-    seen: list[str] = []
-    offset: int | None = 0
-    while offset is not None:
-        page = await tasks_service.tasks_view(agg, offset=offset, limit=4)
-        assert page["total"] == 10
-        seen += [t["title"] for t in page["tasks"]]
-        offset = page["next_offset"]
-        assert page["truncated"] is (offset is not None)
     # Same order as before paging: no due date first, then earliest due, then id.
-    assert seen == ["undated"] + [f"t{i:02d}" for i in range(9)]
+    assert await _walk(agg, 4) == ["undated"] + [f"t{i:02d}" for i in range(9)]
+
+
+async def test_a_task_added_between_pages_does_not_repeat_a_row(agg: AggregatorService) -> None:
+    await _seed(agg, 5)
+    first = await tasks_service.tasks_view(agg, limit=3)
+    await agg.add_item(title="also undated", is_task=True)
+    rest = await tasks_service.tasks_view(agg, limit=10, cursor=first["next_cursor"])
+    shown = [t["title"] for t in first["items"] + rest["items"]]
+    assert len(shown) == len(set(shown)) and set(shown) >= {"undated", "t04"}
 
 
 async def test_the_default_is_one_page_with_no_next(agg: AggregatorService) -> None:
     await _seed(agg, 3)
     page = await tasks_service.tasks_view(agg)
-    assert len(page["tasks"]) == 4 and page["total"] == 4
-    assert page["next_offset"] is None and page["truncated"] is False
+    assert len(page["items"]) == 4 and page["total"] == 4 and page["next_cursor"] is None
 
 
 async def test_tab_counts_ignore_the_page(agg: AggregatorService) -> None:
     await _seed(agg, 5)
-    page = await tasks_service.tasks_view(agg, offset=4, limit=2)
-    assert [t["title"] for t in page["tasks"]] == ["t03", "t04"]
+    first = await tasks_service.tasks_view(agg, limit=4)
+    page = await tasks_service.tasks_view(agg, limit=2, cursor=first["next_cursor"])
+    assert [t["title"] for t in page["items"]] == ["t03", "t04"]
     assert page["tab_counts"]["all"] == 6 and page["counts"]["all"] == 2
 
 
@@ -59,7 +71,7 @@ async def test_tab_counts_ignore_the_page(agg: AggregatorService) -> None:
 async def test_the_page_size_is_capped(agg: AggregatorService, asked: int, used: int) -> None:
     await _seed(agg, 2)
     page = await tasks_service.tasks_view(agg, limit=asked)
-    assert len(page["tasks"]) == min(used, 3)
+    assert len(page["items"]) == min(used, 3) and page["limit"] == used
 
 
 async def test_a_zero_limit_is_refused(agg: AggregatorService) -> None:
@@ -67,7 +79,8 @@ async def test_a_zero_limit_is_refused(agg: AggregatorService) -> None:
         await tasks_service.tasks_view(agg, limit=0)
 
 
-async def test_an_offset_past_the_end_is_an_empty_last_page(agg: AggregatorService) -> None:
-    await _seed(agg, 2)
-    page = await tasks_service.tasks_view(agg, offset=50)
-    assert page["tasks"] == [] and page["total"] == 3 and page["next_offset"] is None
+async def test_a_cursor_from_another_search_is_refused(agg: AggregatorService) -> None:
+    await _seed(agg, 4)
+    first = await tasks_service.tasks_view(agg, limit=2)
+    with pytest.raises(ValidationError, match="other filters"):
+        await tasks_service.tasks_view(agg, limit=2, cursor=first["next_cursor"], q="t0")

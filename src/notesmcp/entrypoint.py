@@ -16,8 +16,8 @@ between modes are only: transport (stdio pipe vs uvicorn HTTP vs none),
 the web-only routes/middleware, and the asyncio event-loop policy on
 Windows (Proactor for stdio, Selector for uvicorn+psycopg3).
 
-**Companion**: ``notesmcp.bootstrap`` owns the storage-adapter + aggregator
-wiring (``build_adapter``, ``build_aggregator``); this file owns process-
+**Companion**: ``notesmcp.bootstrap`` owns the aggregator wiring
+(``build_service``); this file owns process-
 level concerns (event-loop policy, transport, argparse). Startup work
 splits along that seam — anything mode-agnostic goes in ``bootstrap``,
 anything mode-specific stays here.
@@ -29,10 +29,10 @@ import argparse
 import asyncio
 import logging
 import sys
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import uvicorn
 
@@ -48,7 +48,7 @@ from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
 
-# Hard ceiling for draining connections on SIGTERM/SIGINT. Open SSE streams and agent_recv
+# Hard ceiling for draining connections on SIGTERM/SIGINT. Open SSE streams and receive_messages
 # long-polls are closed by the app first; this bounds anything that still lingers.
 SHUTDOWN_TIMEOUT_SECS = 10
 _KEEP_ALIVE_SECS = 20
@@ -163,14 +163,12 @@ def _run_stdio() -> None:
     asyncio.run(_stdio_async())
 
 
-def maybe_start_stdio_sync(service: Any, settings: Settings) -> None:
+def maybe_start_stdio_sync(service: AggregatorService, settings: Settings) -> None:
     """Start the background sync loop for a stdio session unless a central server owns syncing.
 
     Every stdio session shares one SQLite file; with several sessions (or devices pointing at a
     central ``/mcp``) each loop would duplicate the others' provider calls.
     """
-    if not isinstance(service, AggregatorService):
-        return
     if settings.stdio_background_sync:
         service.start_background_sync()
     else:
@@ -181,33 +179,31 @@ async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     settings.log_timezone()
+    settings.log_config_files()
     service, master_key = await build_service(settings)
-    maybe_start_stdio_sync(service, settings)
-    # Same create_app() the web mode uses — the ONLY difference between the
-    # two modes is the mount_mcp transport arg on the next line. HTTP
-    # middleware and web routes are registered but nothing listens on them
-    # in stdio mode (no uvicorn), so they cost only the boot-time
-    # registration.
-    app = create_app(service=service, settings=settings, master_key=master_key)
     try:
-        if not isinstance(service, AggregatorService):
-            await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
-            return
+        maybe_start_stdio_sync(service, settings)
+        # Same create_app() the web mode uses — the ONLY difference between the
+        # two modes is the mount_mcp transport arg below. HTTP middleware and
+        # web routes are registered but nothing listens on them in stdio mode
+        # (no uvicorn), so they cost only the boot-time registration.
+        app = create_app(service=service, settings=settings, master_key=master_key)
         # Every tool call in this session runs as this actor (calls inherit the context).
         with await stdio_identity(app, service.cache, settings):
             await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
     finally:
-        if isinstance(service, AggregatorService):
-            await service.stop_background_sync()
+        # As in web mode: the cache's non-daemon SQLite worker thread would keep the process alive.
+        await service.stop_background_sync()
+        await service.cache.close()
 
 
 # --- web mode -------------------------------------------------------------
 
 
-def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Server:
+def build_server(app: Any, *, host: str, port: int, service: AggregatorService) -> uvicorn.Server:
     """Uvicorn server with bounded shutdown so a restart never waits on a stuck connection.
 
-    On shutdown the app first ends SSE streams and wakes ``agent_recv`` waiters (those would
+    On shutdown the app first ends SSE streams and wakes ``receive_messages`` waiters (those would
     otherwise hold the connection open until the long-poll expires), then uvicorn drains for at
     most ``SHUTDOWN_TIMEOUT_SECS``.
 
@@ -229,8 +225,7 @@ def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Ser
     )
 
     def close_streams() -> None:
-        if isinstance(service, AggregatorService):
-            service.close_streams()
+        service.close_streams()
         registry = getattr(getattr(app, "state", None), "wake_registry", None)
         if registry is not None:
             registry.wake_all()
@@ -243,18 +238,30 @@ def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Ser
     return _StreamClosingServer(config)
 
 
+T = TypeVar("T")
+
+
+def _run(main: Coroutine[Any, Any, T], *, selector: bool = False) -> T:
+    """Run ``main`` on a fresh loop; ``selector`` picks the Selector loop on Windows (psycopg3).
+
+    A loop factory, not the event-loop policy API, which Python 3.14 deprecates.
+    """
+    if selector and sys.platform == "win32":
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            return runner.run(main)
+    return asyncio.run(main)
+
+
 def _run_web() -> None:
     """Start the full web application.
 
     On Windows flips the event loop to Selector so psycopg3 async works.
     The stdio reader is not used in this mode, so losing Proactor is fine.
     """
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
     settings.log_timezone()
+    settings.log_config_files()
 
     async def _serve() -> None:
         # Build adapter + service inside the running event loop so
@@ -263,12 +270,11 @@ def _run_web() -> None:
         # the same way it drives FastAPI/Starlette.
         service, master_key = await build_service(settings)
         try:
-            if isinstance(service, AggregatorService):
-                try:
-                    await check_bind_safety(settings.web_host, service.cache)
-                except ConfigError as exc:
-                    raise SystemExit(f"error: {exc}") from exc
-                service.start_background_sync()
+            try:
+                await check_bind_safety(settings.web_host, service.cache)
+            except ConfigError as exc:
+                raise SystemExit(f"error: {exc}") from exc
+            service.start_background_sync()
             app = create_app(service=service, settings=settings, master_key=master_key)
             # Same create_app() as stdio; only the transport differs: HTTP here (so remote
             # MCP clients can hit /mcp over the network).
@@ -285,11 +291,10 @@ def _run_web() -> None:
         finally:
             # Any exit path (refused bind, port already in use, shutdown) must close the cache:
             # its non-daemon SQLite worker thread otherwise keeps the process alive.
-            if isinstance(service, AggregatorService):
-                await service.stop_background_sync()
-                await service.cache.close()
+            await service.stop_background_sync()
+            await service.cache.close()
 
-    asyncio.run(_serve())
+    _run(_serve(), selector=True)
 
 
 # --- maintenance commands -----------------------------------------------------
@@ -361,8 +366,8 @@ def _run_mint_key(
             path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
         )
         await cache.open()
-        await cache.migrate()
         try:
+            await cache.migrate()
             expires_at = (
                 datetime.now(UTC) + timedelta(days=expires_days)
                 if expires_days is not None
@@ -386,7 +391,7 @@ def _run_doctor() -> None:
     """Print resolved settings (redacted) + run migrations, then exit."""
     from notesmcp.doctor import run_doctor
 
-    sys.exit(asyncio.run(run_doctor()))
+    sys.exit(_run(run_doctor(), selector=True))
 
 
 __all__ = ["main"]

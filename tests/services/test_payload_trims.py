@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.relationships import open_blockers
 from notesmcp.services import tasks as tasks_service
 from notesmcp.services import today
+from notesmcp.services._shared import task_status
 from tests.web.conftest import _build_aggregator
 
 
@@ -91,3 +96,77 @@ async def test_per_project_figures_count_every_open_task(agg: AggregatorService)
     assert p["next_due"]["id"] == str(first.id) and p["source"] == "local"
     assert (q["open"], q["overdue"]) == (1, 1)
     assert figures["open_tasks"] == 5
+
+
+async def _figures_one_row_at_a_time(agg: AggregatorService) -> dict[str, Any]:
+    """The per-project figures computed over every open task in Python, as the page once did."""
+    now = agg.local_day.now()
+    rows = await agg.cache.find_item_rows(
+        is_task=True,
+        done=False,
+        limit=NO_LIMIT,
+        projection="summary",
+        include_snoozed=True,
+        order_by="due",
+        order="asc",
+    )
+    graph = await agg.relationship_graph()
+    figures: dict[str, dict[str, Any]] = {}
+    sources: dict[str, Counter[str]] = defaultdict(Counter)
+    for row in rows:
+        if not row["project_id"]:
+            continue
+        pid = str(row["project_id"])
+        entry = figures.setdefault(
+            pid, {"open": 0, "overdue": 0, "waiting": 0, "dated": 0, "next_due": None}
+        )
+        status = task_status(row, len(open_blockers(graph, str(row["id"]))), now)
+        entry["open"] += 1
+        if status in ("overdue", "waiting"):
+            entry[status] += 1
+        if row["due_at"]:
+            entry["dated"] += 1
+            if entry["next_due"] is None:
+                entry["next_due"] = {
+                    "id": str(row["id"]),
+                    "title": row["title"],
+                    "due_at": row["due_at"],
+                }
+        sources[pid][str(row["source"])] += 1
+    for pid, entry in figures.items():
+        entry["source"] = sources[pid].most_common(1)[0][0]
+    return {"open_tasks": len(rows), "projects": figures}
+
+
+async def test_grouped_project_figures_match_counting_every_task(agg: AggregatorService) -> None:
+    keep, gone = await agg.create_project("Keep"), await agg.create_project("Gone")
+    now = datetime.now(UTC)
+    west = timezone(timedelta(hours=-9))  # a due time kept with the offset the client sent
+    rows = [
+        # id, source, project, due_at, done, archived, snoozed_until
+        ("a", "local", keep.id, (now - timedelta(days=2)).isoformat(), 0, 0, None),
+        ("b", "gh", keep.id, (now + timedelta(days=1)).astimezone(west).isoformat(), 0, 0, None),
+        ("c", "gh", keep.id, None, 0, 0, (now + timedelta(days=3)).isoformat()),
+        ("d", "local", keep.id, (now + timedelta(days=5)).isoformat(), 0, 0, None),
+        ("e", "local", keep.id, (now - timedelta(days=1)).isoformat(), 1, 0, None),
+        ("f", "local", keep.id, None, 0, 1, None),
+        ("g", "gh", gone.id, None, 0, 0, None),
+        ("h", "local", None, None, 0, 0, None),
+    ]
+    conn = agg.cache._require_conn()
+    stamp = now.isoformat()
+    await conn.executemany(
+        "INSERT INTO items (id, source, external_id, title, is_task, project_id, due_at, done, "
+        "archived, snoozed_until, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (i, src, i, f"t {i}", p and str(p), due, done, arch, snooze, stamp, stamp)
+            for i, src, p, due, done, arch, snooze in rows
+        ],
+    )
+    await conn.execute("UPDATE projects SET archived = 1 WHERE id = ?", (str(gone.id),))
+    await conn.executemany(
+        "INSERT INTO dependencies (blocker_id, blocked_id) VALUES (?, ?)",
+        [("d", "a"), ("d", "c"), ("e", "b")],
+    )
+    assert await tasks_service.tasks_by_project(agg) == await _figures_one_row_at_a_time(agg)

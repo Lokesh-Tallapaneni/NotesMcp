@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from notesmcp.adapters._http_base import HttpClientBase
+from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.core.errors import AdapterError, NotFoundError
 
 

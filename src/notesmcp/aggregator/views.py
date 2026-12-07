@@ -1,12 +1,12 @@
-"""Read views over the unified cache — find_items / today / inbox / agent_context / …"""
+"""Read views over the unified cache — find_items / today / inbox / review / …"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, replace
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import (
@@ -16,7 +16,6 @@ from notesmcp.aggregator._row import (
     row_to_project,
     row_to_tag,
 )
-from notesmcp.aggregator.provider import SourceCard
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import NotFoundError, ValidationError
@@ -29,7 +28,7 @@ from notesmcp.core.relationships import (
     Progress,
     item_relationships,
 )
-from notesmcp.core.search_query import parse_search_query
+from notesmcp.core.search_query import choices_hint, parse_search_query
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -47,47 +46,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# Caps on agent_context() bucket sizes — keeps the briefing payload bounded.
-AGENT_CONTEXT_PRIMARY_CAP = 50
-AGENT_CONTEXT_INBOX_CAP = 25
-AGENT_CONTEXT_STALE_CAP = 25
-AGENT_CONTEXT_RECENTLY_DONE_CAP = 10
-AGENT_CONTEXT_STALE_MIN_AGE_DAYS = 14
-
-
-@dataclass(frozen=True, slots=True)
-class AgentContextCounts:
-    overdue: int
-    due_today: int
-    inbox: int
-    assigned_to_me: int
-    stale: int
-    sources_healthy: int
-    sources_amber: int
-    sources_red: int
-    sources_grey: int
-    sources_unconfigured: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class AgentContext:
-    """One-shot briefing across overdue / due-today / assigned / inbox / stale + source health."""
-
-    generated_at: str
-    overdue: tuple[Item, ...]
-    due_today: tuple[Item, ...]
-    snoozed_waking_today: tuple[Item, ...]
-    recently_done: tuple[Item, ...]
-    inbox: tuple[Item, ...]
-    assigned_to_me: tuple[Item, ...]
-    stale: tuple[Item, ...]
-    sources: tuple[SourceCard, ...]
-    counts: AgentContextCounts
-    partial: bool = False
-
-
 REVIEW_BUCKET_LIMIT = 1000
-_STALE_DAYS = 14
+_REVIEW_ORDER: dict[str, dict[str, Any]] = {
+    "created": {"order_by": "created"},
+    "stale": {"order_by": "updated", "order": "asc"},
+}
+
+
+def _review_filters(since: datetime) -> dict[str, dict[str, Any]]:
+    return {
+        "created": {"created_after": since},
+        "completed": {"done": True, "done_after": since},
+        "still_open": {"is_task": True, "done": False},
+        "stale": {"is_task": True, "done": False, "updated_before": since},
+    }
+
+
+# An open task untouched this many days is stale (search `stale:` and the agent briefing).
+STALE_DAYS = 14
 
 # Live item rows (shared: callers must not mutate them), dependency edges, and their graph.
 RelationshipSnapshot = tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]
@@ -102,14 +78,15 @@ class ViewsCollaborator:
         cache: UnifiedCache,
         local_day: LocalDay,
         sync: SyncCollaborator,
-        list_sources: Callable[[], Awaitable[list[SourceCard]]],
+        source_names: Callable[[], Iterable[str]] = lambda: (),
     ) -> None:
         self._cache = cache
         self._day = local_day
         self._clock = local_day.clock
         self._sync = sync
-        self._list_sources = list_sources
+        self._source_names = source_names
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
+        self._snapshot_build = asyncio.Lock()  # one rebuild at a time; the others reuse it
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None
@@ -138,41 +115,40 @@ class ViewsCollaborator:
         self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
     ) -> list[dict[str, Any]]:
         day = self._day
-        try:
-            return await self._cache.summarize(
-                dimensions,
-                day_start=day.start_of(day.today()),
-                zone=day.zone_name,
-                source=source,
-                is_task=is_task,
-            )
-        except ValueError as exc:
-            raise ValidationError(field="group_by", reason=str(exc)) from exc
+        return await self._cache.count_grouped(
+            dimensions,
+            day_start=day.start_of(day.today()),
+            zone=day.zone_name,
+            source=source,
+            is_task=is_task,
+        )
 
     async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
         """The local item for a provider id (``acme/web#501``, a Notion page id, ...)."""
         row = await self._cache.get_item_by_external(source=source, external_id=external_id)
-        return None if row is None else row_to_item(row)
+        return None if row is None else (await self._items_with_tags([row]))[0]
 
-    async def item_history(self, item_id: ItemId, *, limit: int = 50) -> list[dict[str, Any]]:
-        """Change-log entries for one item, newest first."""
+    async def item_history(
+        self, item_id: ItemId, *, limit: int = 50, before_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Change-log entries for one item, newest first; below ``before_id`` when given."""
         if await self._cache.get_item_row(str(item_id)) is None:
             raise NotFoundError(f"item not found: {item_id}")
-        return await self._cache.list_item_changes(str(item_id), limit=limit)
+        return await self._cache.list_item_changes(str(item_id), limit=limit, before_id=before_id)
 
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         """Counts by source and project plus created/done per day, all computed in SQL."""
         since = self._clock() - timedelta(days=days)
-        by_source = await self._cache.tally_by("source", source=source)
-        by_project = await self._cache.tally_by("project_id", source=source)
+        by_source = await self._cache.count_by("source", source=source)
+        by_project = await self._cache.count_by("project_id", source=source)
         return {
             "total": await self._cache.count_items(source=source, include_archived=False),
             "by_source": {k: asdict(v) for k, v in by_source.items()},
             "by_project": {k: asdict(v) for k, v in by_project.items()},
-            "created_per_day": await self._cache.daily_counts(
+            "created_per_day": await self._cache.count_by_day(
                 "created_at", since=since, zone=self._day.zone_name, source=source
             ),
-            "done_per_day": await self._cache.daily_counts(
+            "done_per_day": await self._cache.count_by_day(
                 "done_at", since=since, zone=self._day.zone_name, source=source
             ),
             "done_unreviewed": await self._cache.count_unreviewed_completions(since),
@@ -193,10 +169,17 @@ class ViewsCollaborator:
         Rebuilt only when the database changed since the last build: reading and indexing every
         live item is most of the cost of the Today, Tasks, item and graph views.
         """
-        stamp = await self._cache.change_stamp()
+        stamp = await self._cache.get_change_stamp()
         if self._snapshot is not None and self._snapshot[0] == stamp:
             return self._snapshot[1]
-        rows, edges = await self._cache.load_relationship_rows()
+        async with self._snapshot_build:
+            stamp = await self._cache.get_change_stamp()
+            if self._snapshot is not None and self._snapshot[0] == stamp:
+                return self._snapshot[1]
+            return await self._build_snapshot(stamp)
+
+    async def _build_snapshot(self, stamp: int) -> RelationshipSnapshot:
+        rows, edges = await self._cache.list_relationship_rows()
         nodes = [
             Node(
                 id=str(r["id"]),
@@ -215,7 +198,7 @@ class ViewsCollaborator:
         return snapshot
 
     async def link_pairs(self) -> list[tuple[str, str]]:
-        return await self._cache.load_link_pairs()
+        return await self._cache.list_link_pairs()
 
     async def item_relationships(
         self, item_id: ItemId, *, graph: Graph | None = None
@@ -259,9 +242,8 @@ class ViewsCollaborator:
             proj = await self._cache.get_project_row(str(item.project_id))
             project_name = proj["name"] if proj else None
         tag_id_list = await self._cache.get_item_tag_ids(str(item_id))
-        all_tags = await self._cache.list_tag_rows()
-        tags_by_id = {t["id"]: t["name"] for t in all_tags}
-        tag_names = tuple(sorted(tags_by_id[tid] for tid in tag_id_list if tid in tags_by_id))
+        names = await self._cache.get_tag_names_for_items([str(item_id)])
+        tag_names = tuple(sorted(names.get(str(item_id), [])))
         blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
         blocked_by = tuple(
             ItemId(b) for b in await self._cache.list_blocked_by(item_id=str(item_id))
@@ -288,6 +270,15 @@ class ViewsCollaborator:
         rows = await self._cache.list_tag_rows()
         return [row_to_tag(r) for r in rows]
 
+    def _check_source(self, name: str) -> None:
+        """``source:x`` must name an enabled source, so a typo is an error and not zero results."""
+        known = frozenset(self._source_names())
+        if name not in known:
+            raise ValidationError(
+                field="query",
+                reason=f"source:{name} is not an enabled source. {choices_hint(name, known)}",
+            )
+
     def _resolve_search(
         self, text: str, source: str | None, filters: ItemQuery | None
     ) -> tuple[str, str | None, ItemQuery | None]:
@@ -297,9 +288,11 @@ class ViewsCollaborator:
         query returns the same items everywhere.
         """
         parsed = parse_search_query(text)
+        if parsed.source is not None:
+            self._check_source(parsed.source)
         if not parsed.has_filters:
             return text, source, filters
-        syntax = parsed.to_filters(self._day, stale_days=_STALE_DAYS)
+        syntax = parsed.to_filters(self._day, stale_days=STALE_DAYS)
         merged = syntax.merge(filters) if filters is not None else syntax
         return parsed.text, source or parsed.source, merged
 
@@ -340,19 +333,10 @@ class ViewsCollaborator:
     async def review(self, since: datetime) -> ReviewBuckets:
         # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python;
         # the totals are counted in SQL so they stay exact past the cap.
-        filters: dict[str, dict[str, Any]] = {
-            "created": {"created_after": since},
-            "completed": {"done": True, "done_after": since},
-            "still_open": {"is_task": True, "done": False},
-            "stale": {"is_task": True, "done": False, "updated_before": since},
-        }
-        order: dict[str, dict[str, Any]] = {
-            "created": {"order_by": "created"},
-            "stale": {"order_by": "updated", "order": "asc"},
-        }
+        filters = _review_filters(since)
         rows = {
             name: await self._cache.find_item_rows(
-                **f, **order.get(name, {}), limit=REVIEW_BUCKET_LIMIT
+                **f, **_REVIEW_ORDER.get(name, {}), limit=REVIEW_BUCKET_LIMIT
             )
             for name, f in filters.items()
         }
@@ -364,6 +348,16 @@ class ViewsCollaborator:
             stale=tuple(row_to_item(r) for r in rows["stale"]),
             totals=totals,
         )
+
+    async def review_bucket(
+        self, since: datetime, bucket: str, *, offset: int, limit: int
+    ) -> tuple[list[Item], int]:
+        """One review bucket from ``offset`` (in the order ``review`` shows it), and its size."""
+        found = _review_filters(since)[bucket]
+        rows = await self._cache.find_item_rows(
+            **found, **_REVIEW_ORDER.get(bucket, {}), limit=limit, offset=offset
+        )
+        return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
 
     def _overdue_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
         start = self._day.start_of(self._day.today())
@@ -383,20 +377,35 @@ class ViewsCollaborator:
             limit=limit,
         )
 
-    async def today(self, *, source: str | None = None, limit: int = NO_LIMIT) -> TodayBuckets:
-        """The day's buckets; ``limit`` caps the overdue and due-today lists (nothing else)."""
+    async def today(
+        self,
+        *,
+        source: str | None = None,
+        limit: int = NO_LIMIT,
+        overdue_limit: int | None = None,
+        snoozed_limit: int = NO_LIMIT,
+        done_limit: int = NO_LIMIT,
+    ) -> TodayBuckets:
+        """The day's buckets; ``limit`` caps the overdue and due-today lists (nothing else).
+
+        ``overdue_limit`` caps only the overdue list, for a page that counts the rest in SQL;
+        ``snoozed_limit`` and ``done_limit`` keep the most recently updated of those buckets.
+        """
         today = self._day.today()
         start = self._day.start_of(today)
         tomorrow = self._day.start_of(today + timedelta(days=1))
         yesterday = self._day.start_of(today - timedelta(days=1))
-        overdue = await self.find_items(self._overdue_query(limit=limit), source=source)
+        overdue = await self.find_items(
+            self._overdue_query(limit=limit if overdue_limit is None else overdue_limit),
+            source=source,
+        )
         due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
         snoozed_waking_today = await self.find_items(
-            ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=NO_LIMIT),
+            ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=snoozed_limit),
             source=source,
         )
         recently_done = await self.find_items(
-            ItemQuery(is_task=True, done=True, done_after=yesterday, limit=NO_LIMIT),
+            ItemQuery(is_task=True, done=True, done_after=yesterday, limit=done_limit),
             source=source,
         )
         planned_today = await self._planned_today(
@@ -474,7 +483,7 @@ class ViewsCollaborator:
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
         events = events[:limit]
-        latest = await self._cache.latest_changes([str(e.item_id) for e in events])
+        latest = await self._cache.get_latest_changes_by_ids([str(e.item_id) for e in events])
         return [
             replace(e, actor=str(latest[str(e.item_id)]["actor_label"]))
             if str(e.item_id) in latest
@@ -482,9 +491,9 @@ class ViewsCollaborator:
             for e in events
         ]
 
-    async def _agent_context_totals(self) -> dict[str, int]:
+    async def briefing_totals(self) -> dict[str, int]:
         """Full size of each briefing bucket before de-duplication and caps."""
-        cutoff = self._clock() - timedelta(days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS)
+        cutoff = self._clock() - timedelta(days=STALE_DAYS)
         return {
             "overdue": await self._cache.count_item_rows(**self._overdue_query().row_filters()),
             "due_today": await self._cache.count_item_rows(**self._due_today_query().row_filters()),
@@ -495,150 +504,8 @@ class ViewsCollaborator:
             ),
         }
 
-    async def agent_context(self, *, limit: int | None = None) -> AgentContext:
-        """Compose a single LLM-friendly briefing across all sources.
-
-        Dedup priority order: overdue > due_today > assigned_to_me > inbox > stale.
-        An item that satisfies multiple buckets appears only in the highest-priority one.
-        Returns partial=True if any sub-query failed; the affected bucket is empty. ``limit``
-        caps every list bucket (default: the per-bucket caps); ``counts`` are always the full
-        bucket sizes before de-duplication and caps.
-        """
-        # On-access freshness trigger — non-blocking. The briefing reflects
-        # whatever is currently cached; freshly-scheduled syncs land on the
-        # next call. Failures here must not crash the briefing.
-        try:
-            await self._sync.kick_stale_syncs()
-        except Exception:
-            logger.warning("agent_context_kick_failed", exc_info=True)
-
-        def cap(default: int) -> int:
-            return default if limit is None else limit
-
-        # Each bucket loads its own cap plus what the buckets before it can claim first, which is
-        # all de-duplication can ever take from it; the full sizes are counted in SQL below.
-        primary = cap(AGENT_CONTEXT_PRIMARY_CAP)
-        inbox_rows = cap(AGENT_CONTEXT_INBOX_CAP) + 3 * primary
-        stale_rows = cap(AGENT_CONTEXT_STALE_CAP) + 3 * primary + cap(AGENT_CONTEXT_INBOX_CAP)
-        sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
-        raw = await asyncio.gather(
-            self.today(limit=primary),
-            self.inbox(limit=inbox_rows),
-            self.find_assigned_to_me(source=None, limit=3 * primary),
-            self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS, limit=stale_rows),
-            self._list_sources(),
-            return_exceptions=True,
-        )
-        partial = False
-        for label, result in zip(sub_labels, raw, strict=True):
-            if isinstance(result, BaseException):
-                partial = True
-                logger.warning(
-                    "agent_context_subcall_failed",
-                    extra={"sub_call": label, "exc_class": type(result).__name__},
-                )
-
-        today_buckets = (
-            raw[0]
-            if not isinstance(raw[0], BaseException)
-            else TodayBuckets(overdue=(), due_today=(), snoozed_waking_today=(), recently_done=())
-        )
-        inbox_items: list[Item] = [] if isinstance(raw[1], BaseException) else raw[1]
-        assigned_items: list[Item] = [] if isinstance(raw[2], BaseException) else raw[2]
-        stale_items: list[Item] = [] if isinstance(raw[3], BaseException) else raw[3]
-        source_cards: list[SourceCard] = [] if isinstance(raw[4], BaseException) else raw[4]
-
-        seen: set[ItemId] = set()
-
-        def take(items: Iterable[Item], cap: int) -> tuple[Item, ...]:
-            picked: list[Item] = []
-            for it in items:
-                if it.id in seen:
-                    continue
-                seen.add(it.id)
-                picked.append(it)
-                if len(picked) >= cap:
-                    break
-            return tuple(picked)
-
-        # Cap by oldest-due-first for time-sensitive buckets so the most-overdue
-        # / earliest-due items survive cap pressure rather than being dropped.
-        far_future = datetime.max.replace(tzinfo=UTC)
-
-        def by_due_asc(items: Iterable[Item]) -> list[Item]:
-            return sorted(items, key=lambda i: i.due_at if i.due_at is not None else far_future)
-
-        def newest_first(items: Iterable[Item]) -> list[Item]:
-            return sorted(items, key=lambda i: i.updated_at, reverse=True)
-
-        overdue = take(by_due_asc(today_buckets.overdue), cap(AGENT_CONTEXT_PRIMARY_CAP))
-        due_today = take(by_due_asc(today_buckets.due_today), cap(AGENT_CONTEXT_PRIMARY_CAP))
-        assigned_to_me = take(newest_first(assigned_items), cap(AGENT_CONTEXT_PRIMARY_CAP))
-        # inbox and stale: preserve the order returned by the underlying call.
-        inbox_dedup = take(inbox_items, cap(AGENT_CONTEXT_INBOX_CAP))
-        stale = take(stale_items, cap(AGENT_CONTEXT_STALE_CAP))
-
-        # Reference lists — overlap with the above by design.
-        recently_done = tuple(
-            newest_first(today_buckets.recently_done)[: cap(AGENT_CONTEXT_RECENTLY_DONE_CAP)]
-        )
-        snoozed_waking_today = tuple(
-            today_buckets.snoozed_waking_today[: cap(len(today_buckets.snoozed_waking_today))]
-        )
-        try:
-            totals = await self._agent_context_totals()
-        except Exception:
-            logger.warning("agent_context_counts_failed", exc_info=True)
-            partial = True
-            totals = {
-                "overdue": len(overdue),
-                "due_today": len(due_today),
-                "inbox": len(inbox_dedup),
-                "assigned_to_me": len(assigned_to_me),
-                "stale": len(stale),
-            }
-
-        sources_healthy = sum(1 for c in source_cards if c.health == "green")
-        sources_unconfigured = sum(1 for c in source_cards if c.unconfigured)
-        sources_amber = sum(1 for c in source_cards if c.health == "amber")
-        sources_red = sum(1 for c in source_cards if c.health == "red")
-        sources_grey = sum(1 for c in source_cards if c.health == "grey")
-
-        counts = AgentContextCounts(
-            overdue=totals["overdue"],
-            due_today=totals["due_today"],
-            inbox=totals["inbox"],
-            assigned_to_me=totals["assigned_to_me"],
-            stale=totals["stale"],
-            sources_healthy=sources_healthy,
-            sources_amber=sources_amber,
-            sources_red=sources_red,
-            sources_grey=sources_grey,
-            sources_unconfigured=sources_unconfigured,
-        )
-
-        return AgentContext(
-            generated_at=datetime.now(UTC).isoformat(),
-            overdue=overdue,
-            due_today=due_today,
-            snoozed_waking_today=snoozed_waking_today,
-            recently_done=recently_done,
-            inbox=inbox_dedup,
-            assigned_to_me=assigned_to_me,
-            stale=stale,
-            sources=tuple(source_cards),
-            counts=counts,
-            partial=partial,
-        )
-
 
 __all__ = [
-    "AGENT_CONTEXT_INBOX_CAP",
-    "AGENT_CONTEXT_PRIMARY_CAP",
-    "AGENT_CONTEXT_RECENTLY_DONE_CAP",
-    "AGENT_CONTEXT_STALE_CAP",
-    "AGENT_CONTEXT_STALE_MIN_AGE_DAYS",
-    "AgentContext",
-    "AgentContextCounts",
+    "STALE_DAYS",
     "ViewsCollaborator",
 ]

@@ -10,11 +10,13 @@ import httpx
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError, NotFoundError
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 
 
 @pytest.fixture
@@ -28,9 +30,10 @@ async def cache(tmp_path):
 
 def _make_source(cache: UnifiedCache) -> TodoistSource:
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    return TodoistSource(cache=cache, settings=settings)
+    settings.timezone = "Europe/Berlin"
+    return TodoistSource(source_context(cache, "todoist", settings))
 
 
 def _ok_probe(mock: respx.MockRouter) -> None:
@@ -124,13 +127,17 @@ def _answer_commands(status: object):  # type: ignore[no-untyped-def]
     return answer
 
 
-async def _set_recurring_due(cache: UnifiedCache, status: object) -> respx.Route:
+async def _set_recurring_due(
+    cache: UnifiedCache,
+    status: object,
+    due: dict[str, object] = _RECURRING_DUE,
+    when: datetime = datetime(2026, 7, 6, 9, 0, tzinfo=UTC),
+) -> respx.Route:
     src = _make_source(cache)
-    when = datetime(2026, 7, 6, 9, 0, tzinfo=UTC)
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         route = mock.post("/api/v1/sync").mock(side_effect=_answer_commands(status))
         mock.get("/api/v1/tasks/task-42").mock(
-            return_value=Response(200, json={"id": "task-42", "due": _RECURRING_DUE})
+            return_value=Response(200, json={"id": "task-42", "due": due})
         )
         rest = mock.post("/api/v1/tasks/task-42").mock(return_value=Response(200, json={}))
         await src.set_due(external_id="task-42", external_url=None, due_at=when)
@@ -146,8 +153,43 @@ async def test_set_due_on_a_recurring_task_keeps_its_recurrence(cache: UnifiedCa
     assert command["type"] == "item_update"
     assert command["args"] == {
         "id": "task-42",
-        "due": {"date": "2026-07-06T09:00:00Z", "string": "every monday", "lang": "en"},
+        "due": {"date": "2026-07-06T11:00:00", "string": "every monday", "lang": "en"},
     }
+
+
+def _sent_date(route: respx.Route) -> str:
+    form = parse_qs(route.calls.last.request.content.decode())
+    (command,) = json.loads(form["commands"][0])
+    return str(command["args"]["due"]["date"])
+
+
+@pytest.mark.parametrize(
+    ("zone", "when", "sent"),
+    [
+        (None, datetime(2026, 7, 5, 22, 0, tzinfo=UTC), "2026-07-06"),
+        ("Europe/Berlin", datetime(2026, 7, 5, 22, 0, tzinfo=UTC), "2026-07-06"),
+        (None, datetime(2026, 7, 6, 7, 0, tzinfo=UTC), "2026-07-06T09:00:00"),
+        ("Asia/Tokyo", datetime(2026, 7, 6, 7, 0, tzinfo=UTC), "2026-07-06T07:00:00Z"),
+    ],
+)
+async def test_a_recurring_due_keeps_its_kind(
+    cache: UnifiedCache, zone: str | None, when: datetime, sent: str
+) -> None:
+    route = await _set_recurring_due(cache, "ok", {**_RECURRING_DUE, "timezone": zone}, when)
+    assert _sent_date(route) == sent
+
+
+async def test_a_day_due_is_sent_as_a_date_not_midnight(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    berlin_midnight = datetime(2026, 7, 5, 22, 0, tzinfo=UTC)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        _ok_probe(mock)
+        mock.get("/api/v1/tasks/task-42").mock(
+            return_value=Response(200, json={"id": "task-42", "due": None})
+        )
+        route = mock.post("/api/v1/tasks/task-42").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id="task-42", external_url=None, due_at=berlin_midnight)
+    assert json.loads(route.calls.last.request.content.decode()) == {"due_date": "2026-07-06"}
 
 
 @pytest.mark.asyncio
@@ -156,6 +198,24 @@ async def test_set_due_on_a_recurring_task_fails_when_the_command_fails(
 ) -> None:
     with pytest.raises(AdapterError, match="item_update failed"):
         await _set_recurring_due(cache, {"error": "Invalid date", "error_code": 20})
+
+
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        (22, NotFoundError),
+        (25, NotFoundError),
+        (8, ValidationError),
+        (15, ValidationError),
+        (28, ValidationError),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_command_error_code_maps_to_the_project_error(
+    cache: UnifiedCache, code: int, error: type[Exception]
+) -> None:
+    with pytest.raises(error, match="Upstream says no"):
+        await _set_recurring_due(cache, {"error": "Upstream says no", "error_code": code})
 
 
 @pytest.mark.asyncio
@@ -217,6 +277,12 @@ async def test_stopping_a_repeat_keeps_the_date_and_drops_the_recurrence(
 ) -> None:
     (command,) = await _repeat(cache, None, _RECURRING_DUE)  # type: ignore[misc]
     assert command["args"] == {"id": "task-42", "due": {"date": "2026-06-29"}}  # type: ignore[index]
+
+
+async def test_stopping_a_timed_repeat_keeps_its_time(cache: UnifiedCache) -> None:
+    timed = {**_RECURRING_DUE, "date": "2026-06-29T09:30:00"}
+    (command,) = await _repeat(cache, None, timed)  # type: ignore[misc]
+    assert command["args"] == {"id": "task-42", "due": {"date": "2026-06-29T09:30:00"}}  # type: ignore[index]
 
 
 @pytest.mark.asyncio

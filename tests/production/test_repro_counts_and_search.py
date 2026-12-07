@@ -14,7 +14,6 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.sources.local import LocalSource
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
@@ -42,8 +41,7 @@ async def _seed(cache: UnifiedCache, count: int, *, assigned: bool = False, sour
 
 async def test_p13_source_item_counts_are_exact_above_100(cache: UnifiedCache) -> None:
     await _seed(cache, 150)
-    status = await LocalSource(cache=cache).sync_status()
-    assert status.items_cached == 150
+    assert await cache.count_items(source="local") == 150
 
 
 async def test_p13_count_items_does_not_load_rows(cache: UnifiedCache) -> None:
@@ -94,7 +92,7 @@ def test_p15_tag_counts_are_exact_beyond_the_old_scan_cap(client: TestClient) ->
 
     svc = client.app.state.service
     asyncio.run(_bulk_insert(svc.cache, 5200, "tag-bulk"))
-    tags = client.get("/api/v1/tags").json()["tags"]
+    tags = client.get("/api/v1/tags").json()["items"]
     assert [t["item_count"] for t in tags if t["name"]][:1] == [5200]
 
 
@@ -132,7 +130,7 @@ def test_p24_search_page_round_trips_special_characters_without_injecting_markup
 
 def test_p24_cmdk_run_link_round_trips_special_characters(client: TestClient) -> None:
     query = "due:today a&b #x"
-    items = client.get("/api/v1/palette", params={"q": query}).json()["items"]
+    items = client.get("/api/ui/palette", params={"q": query}).json()["items"]
     run = next(i for i in items if i["kind"] == "run")
     parsed = parse_qs(urlparse(run["href"]).query)
     assert parsed["q"] == [query]

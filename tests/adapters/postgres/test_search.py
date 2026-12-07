@@ -25,6 +25,7 @@ def _item(**kw: Any) -> Item:
         created_at=_now(),
         updated_at=_now(),
         archived=False,
+        source="local",
     )
     base.update(kw)
     return Item(**base)

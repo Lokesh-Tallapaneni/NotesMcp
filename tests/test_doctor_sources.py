@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-from notesmcp.aggregator.provider import HealthCheck
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.doctor import _check_sources, run_doctor
+from notesmcp.providers.contract import HealthCheck
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -25,6 +26,7 @@ def _make_fake_trial(
         creds: dict[str, str | None],
         *,
         cache: UnifiedCache,
+        settings: object,
     ) -> HealthCheck:
         return outcomes[name]
 
@@ -74,7 +76,7 @@ async def test_check_sources_reports_per_source_and_returns_failure_count(
     )
 
     monkeypatch.setattr(
-        "notesmcp.doctor._resolve_source_names",
+        "notesmcp.doctor.resolve_source_names",
         lambda settings: ["github", "notion"],
     )
     outcomes = {
@@ -108,6 +110,7 @@ async def test_check_sources_skips_when_credentials_locked(
         creds: dict[str, str | None],
         *,
         cache: UnifiedCache,
+        settings: object,
     ) -> HealthCheck:
         raise AssertionError("trial_health_check must not run when store is locked")
 
@@ -132,7 +135,7 @@ async def test_check_sources_marks_unconfigured_without_failing(
     await _prime_credentials(db, "test-key", {"github": {"token": "ghp_x"}})
 
     monkeypatch.setattr(
-        "notesmcp.doctor._resolve_source_names",
+        "notesmcp.doctor.resolve_source_names",
         lambda settings: ["github", "notion"],
     )
     outcomes = {"github": HealthCheck(healthy=True, latency_ms=3, exc_class=None)}
@@ -149,19 +152,92 @@ async def test_check_sources_marks_unconfigured_without_failing(
     assert "notion: not configured" in out
 
 
-async def test_check_sources_skips_for_local_storage_backend(
+class _FakeSource:
+    def __init__(self, check: HealthCheck) -> None:
+        self.check = check
+        self.calls = 0
+
+    async def health_check(self) -> HealthCheck:
+        self.calls += 1
+        return self.check
+
+
+def _clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for key in list(os.environ):
+        if key.startswith("NOTESMCP_"):
+            monkeypatch.delenv(key)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "doctor.db"))
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "test-key")
+
+
+async def test_local_storage_is_probed_through_health_check(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "doctor.db"))
+    _clean_env(monkeypatch, tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    fake = _FakeSource(HealthCheck(healthy=True, latency_ms=2, exc_class=None))
+
+    async def _build(name: str, creds: dict[str, str | None], **_: object) -> _FakeSource:
+        assert (name, creds) == ("local", {})
+        return fake
+
+    monkeypatch.setattr("notesmcp.credentials.trial._build_trial_source", _build)
 
     failures = await _check_sources(Settings())
     out = capsys.readouterr().out
 
     assert failures == 0
-    assert "storage_backend=sqlite, skipping source health" in out
+    assert fake.calls == 1
+    assert "local: ok (2ms)" in out
+    assert "skipping source health" not in out
+
+
+async def test_the_default_setup_probes_every_registered_source(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.registry import lookup
+
+    _clean_env(monkeypatch, tmp_path)
+    await _prime_credentials(tmp_path / "doctor.db", "test-key", {"github": {"token": "t"}})
+    seen: list[str] = []
+
+    async def _trial(
+        name: str, creds: dict[str, str | None], *, cache: UnifiedCache, settings: object
+    ) -> HealthCheck:
+        seen.append(name)
+        return HealthCheck(healthy=name != "github", latency_ms=1, exc_class="HTTPError")
+
+    monkeypatch.setattr("notesmcp.doctor.trial_health_check", _trial)
+
+    failures = await _check_sources(Settings())
+    out = capsys.readouterr().out
+
+    assert seen == ["local", "github"]
+    assert failures == 1
+    for name in lookup.names():
+        assert f"  {name}: " in out
+
+
+async def test_the_postgres_store_skips_source_health(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clean_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
+    monkeypatch.setenv("NOTESMCP_POSTGRES_URL", "postgresql://u@localhost/db")
+
+    failures = await _check_sources(Settings())
+
+    assert failures == 0
+    assert "storage_backend=postgres, skipping source health" in capsys.readouterr().out
+    assert not (tmp_path / "doctor.db").exists()
 
 
 async def test_run_doctor_returns_nonzero_when_any_source_unhealthy(
@@ -175,17 +251,6 @@ async def test_run_doctor_returns_nonzero_when_any_source_unhealthy(
 
     await _prime_credentials(db, "test-key", {"github": {"token": "ghp_x"}})
 
-    class _FakeAdapter:
-        async def schema_versions(self) -> list[int]:
-            return [1]
-
-        async def close(self) -> None:
-            return None
-
-    async def _fake_build_adapter(_settings: Settings) -> _FakeAdapter:
-        return _FakeAdapter()
-
-    monkeypatch.setattr("notesmcp.doctor.build_adapter", _fake_build_adapter)
     outcomes = {"github": HealthCheck(healthy=False, latency_ms=1, exc_class="HTTPError")}
     monkeypatch.setattr(
         "notesmcp.doctor.trial_health_check",
@@ -220,13 +285,13 @@ async def test_master_key_file_counts_as_unlocked(
 
 def test_every_source_secret_is_redacted_and_plain_fields_are_not() -> None:
     from notesmcp.doctor import _redact, secret_fields
+    from notesmcp.services.sources import credential_schema_for
     from notesmcp.sources._registry import all_sources
-    from notesmcp.web.pages.settings.sources import _schema_for
 
     secrets = secret_fields()
     checked = 0
     for entry in all_sources():
-        schema = _schema_for(entry.name, entry.cls)
+        schema = credential_schema_for(entry.name, entry.cls)
         assert schema is not None
         for f in schema.fields:
             key = f.env_var.removeprefix("NOTESMCP_").lower()

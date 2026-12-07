@@ -33,7 +33,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
             try {
                 val zone = container.sessionRepository.account.value?.serverTimezone
                     ?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-                val result = container.itemEditor.perform(itemId, action.toItemAction(Instant.now(), zone))
+                val result = container.editing.items.perform(itemId, action.toItemAction(Instant.now(), zone))
                 if (result.errorOrNull() == null) NotificationManagerCompat.from(context).cancel(notificationId)
             } finally {
                 pending.finish()

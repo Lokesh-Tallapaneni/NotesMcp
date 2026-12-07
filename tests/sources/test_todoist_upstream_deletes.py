@@ -8,10 +8,12 @@ import httpx
 import pytest
 import respx
 from httpx import Response
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.todoist import TodoistSource
+from notesmcp.sources.todoist.source import TodoistSource
+from tests.providers._context import source_context
 from tests.sources.test_todoist_source import _TASK, _sync_response
 
 # The first sync opens the client, which checks the token with a user request.
@@ -40,9 +42,9 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
 
 def _source(cache: UnifiedCache) -> TodoistSource:
     settings = Settings()
-    settings.todoist_token = "secret_test"
+    settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    return TodoistSource(cache=cache, settings=settings)
+    return TodoistSource(source_context(cache, "todoist", settings))
 
 
 def _delta(items: list[dict[str, object]], token: str = "delta-token") -> Response:

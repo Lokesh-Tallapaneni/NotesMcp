@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from notesmcp.registry import lookup
+from notesmcp.services.catalog import source_catalog_json
 from tests.web import shared_client
 
 DS = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "ds.js"
@@ -22,10 +24,16 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 HARNESS = Path(__file__).with_name("ds_harness.js")
 
 
-def run_ds(expression: str, body: dict[str, str] | None = None) -> Any:
+def run_ds(
+    expression: str,
+    body: dict[str, str] | None = None,
+    meta: dict[str, str] | None = None,
+    extra: tuple[str, ...] = (),
+) -> Any:
     """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON.
 
-    ``body`` sets attributes on <body> before ds.js loads (as the server renders them).
+    ``body`` sets attributes on <body> before ds.js loads (as the server renders them); ``meta``
+    is the shell's meta elements by name, by default the source catalog the server renders.
     """
     done = subprocess.run(
         ["node", str(HARNESS)],
@@ -34,6 +42,10 @@ def run_ds(expression: str, body: dict[str, str] | None = None) -> Any:
             "DS_PATH": str(DS),
             "DS_EXPR": expression,
             "DS_BODY_ATTRS": json.dumps(body or {}),
+            "DS_EXTRA": "|".join(str(DS.parent / name) for name in extra),
+            "DS_META": json.dumps(
+                {"source-catalog": source_catalog_json()} if meta is None else meta
+            ),
         },
         capture_output=True,
         text=True,
@@ -178,8 +190,8 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
         " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
         " NM.api = (url) => { urls.push(url);"
         " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
-        " return Promise.resolve({ items: rows.slice(at, at + 2), truncated: at + 2 < rows.length,"
-        " next_cursor: String(at + 2) }); };"
+        " return Promise.resolve({ items: rows.slice(at, at + 2),"
+        " next_cursor: at + 2 < rows.length ? String(at + 2) : null }); };"
         " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"
         " return p.load().then(() => ({ ids: p.items.map((r) => r.id), next: p.next, urls })); })()"
     )
@@ -197,7 +209,7 @@ def test_long_item_lists_page_through_the_shared_pager(name: str) -> None:
 
 def test_the_tags_page_pages_through_every_tag() -> None:
     text = (DS.parent / "admin.js").read_text(encoding="utf-8")
-    assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_offset" in text
+    assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_cursor" in text
     assert "{ body: { offset: 0 } }" not in text
 
 
@@ -321,7 +333,7 @@ def test_an_ended_session_says_so_first_then_sends_the_browser_to_sign_in_and_ba
 def test_an_ended_session_never_navigates_away_from_unsaved_text() -> None:
     out = run_ds(
         f"(() => {{ {_SESSION_ENDED} NM.unsaved = () => true;"
-        " return NM.api('/api/v1/nav/counts').catch(() => {"
+        " return NM.api('/api/ui/nav/counts').catch(() => {"
         " const toast = document.body.children[0].children[0];"
         " const before = window.assigned.slice(); toast.children[1].on_click();"
         " return [before, toast.children[1].textContent, window.assigned]; }); })()"
@@ -389,7 +401,8 @@ def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
 
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
     actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
-    assert "NM.eachLimited(res.ok," in actions and "Promise.all(ids.map" not in actions
+    assert "actions.bulk({ action: back.action }, undoable)" in actions
+    assert "Promise.all(ids.map" not in actions
 
 
 # --- row declutter: source chips, tags, titles, change sentences --------------------------------
@@ -460,6 +473,11 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"snoozed_until": [DUE, None]}, ["Woken from snooze"]),
         ({"title": ["Old", "New [x](http://y)"]}, ["Renamed to “New x”"]),
         ({"archived": [False, True]}, ["Archived"]),
+        ({"pinned": [False, True]}, ["Pinned"]),
+        ({"pinned": [True, False]}, ["Unpinned"]),
+        ({"repeat": [None, "weeks:2"]}, ["Set to repeat"]),
+        ({"repeat": ["weeks:2", None]}, ["No longer repeats"]),
+        ({"plan": [{"day": "2026-01-02", "evening": False}, None]}, ["Plan removed"]),
     ],
 )
 def test_a_change_reads_as_sentences(diff: dict[str, Any], sentences: list[str]) -> None:
@@ -479,6 +497,27 @@ def test_a_date_change_is_a_day_never_a_timestamp() -> None:
 def test_an_unknown_field_is_named_in_words_not_as_a_key() -> None:
     out = run_ds('NM.diff({"story_points": [1, 3]})')
     assert out == ["Story points changed to 3"]
+
+
+def test_a_plan_reads_as_a_day_and_its_evening() -> None:
+    out = run_ds('NM.diff({"plan": [null, {"day": "2026-01-02", "evening": true}]})')
+    assert out[0].startswith("Planned for ") and out[0].endswith(" evening")
+    assert not re.search(r"\d{4}-\d{2}-\d{2}", out[0])
+
+
+@pytest.mark.parametrize(
+    ("op", "verb"),
+    [
+        ("pin_item", "pinned"),
+        ("unpin_item", "unpinned"),
+        ("set_priority", "changed the priority of"),
+        ("set_plan", "planned"),
+        ("set_repeat", "changed the repeat of"),
+        ("set_remote_repeat", "changed the repeat of"),
+    ],
+)
+def test_the_settings_writes_have_verbs(op: str, verb: str) -> None:
+    assert run_ds(f'NM.verb("{op}")') == verb
 
 
 def test_one_verb_list_names_every_operation() -> None:
@@ -657,11 +696,8 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
     # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
     assert '<form id="create" class="hstack wrap">' in page
-    assert (
-        "parent_id: parent || null" in admin
-        and "NM.server.projects.manage(" in admin
-        and 'action: "move"' in admin
-    )
+    assert "NM.server.projects.create(name, parent || null)" in admin
+    assert "NM.server.projects.update(" in admin and "parent_id: to.value || null" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
 
@@ -714,6 +750,7 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
         ({"actor_kind": "person", "actor": "my phone"}, "You", "YO"),
         ({"actor_kind": "agent", "actor": "claude"}, "claude", "AI"),
         ({"actor_kind": "system", "actor": "system"}, "NotesMCP", "NM"),
+        ({"actor_kind": "source", "actor": "Todoist"}, "Todoist", "TO"),
     ],
 )
 def test_a_change_is_labelled_by_the_kind_of_actor(
@@ -798,22 +835,90 @@ def test_no_page_hand_writes_its_own_typing_check() -> None:
     assert offenders == ["ds.js:" + offenders[0].split(":")[1]], offenders
 
 
-@pytest.mark.parametrize(
-    ("source", "label", "code"),
-    [
-        ("gdrive", "Google Drive", "GD"),
-        ("dropbox", "Dropbox", "DB"),
-        ("s3", "Amazon S3", "S3"),
-        ("github", "GitHub", "GH"),
-        ("local", "Local notes", "MD"),
-    ],
-)
-def test_every_source_has_one_name_and_one_short_code(source: str, label: str, code: str) -> None:
-    assert run_ds(f"[NM.srcName('{source}'), NM.SOURCE_NAMES['{source}'] || 'Local notes']") == [
-        label,
-        label,
-    ]
-    assert run_ds(f"NM.srcCode('{source}')") == code
+def test_every_source_takes_its_name_and_short_code_from_the_catalog() -> None:
+    names = [entry.name for entry in lookup.catalog()]
+    shown = run_ds(
+        f"{json.dumps(names)}.map(function (n) {{ return [NM.srcName(n), NM.srcCode(n)]; }})"
+    )
+    assert shown == [[entry.title, entry.short_code] for entry in lookup.catalog()]
+
+
+def test_the_local_source_reads_as_local_notes() -> None:
+    assert run_ds("NM.srcName('local')") == "Local notes"
+
+
+def test_a_ref_is_hidden_exactly_for_the_providers_the_catalog_says() -> None:
+    names = [entry.name for entry in lookup.catalog()]
+    tags = run_ds(
+        f"{json.dumps(names)}.map(function (n) {{ return NM.srcTag(n, 'R-12'); }})",
+        {"data-sources": "local,github"},
+    )
+    assert [("R-12" not in tag) for tag in tags] == [entry.hide_ref for entry in lookup.catalog()]
+
+
+def test_without_the_catalog_a_source_is_its_raw_name_and_nothing_throws() -> None:
+    out = run_ds(
+        "[NM.srcName('github'), NM.srcCode('github'), NM.srcTag('github', '#1'), NM.sourceState({ name: 'github', state: 'ok', is_remote: true }).label]",
+        {"data-sources": "local,github"},
+        meta={},
+    )
+    assert out[0] == "github" and out[1] == "GI"
+    assert 'aria-label="github"' in out[2]
+    assert out[3] == "Healthy"
+
+
+def test_a_broken_catalog_is_the_same_as_none() -> None:
+    assert run_ds("NM.srcName('github')", meta={"source-catalog": "{not json"}) == "github"
+
+
+def test_an_unknown_provider_from_a_registered_plugin_shows_its_catalog_title() -> None:
+    catalog = json.loads(source_catalog_json())
+    catalog["providers"].append(
+        {
+            "name": "fakeone",
+            "title": "Fake One",
+            "short_code": "FK",
+            "hide_ref": False,
+            "capabilities": [],
+            "family": None,
+        }
+    )
+    out = run_ds(
+        "[NM.srcName('fakeone'), NM.srcCode('fakeone')]",
+        meta={"source-catalog": json.dumps(catalog)},
+    )
+    assert out == ["Fake One", "FK"]
+
+
+@pytest.mark.parametrize("state", json.loads(source_catalog_json())["states"])
+def test_every_state_the_server_reports_has_its_own_words(state: str) -> None:
+    words = run_ds(f"NM.sourceState({{ name: 'github', state: '{state}', is_remote: true }})")
+    assert words["known"] is True
+    assert (words["label"] == "Healthy") is (state == "ok")
+
+
+def test_a_state_the_page_does_not_know_is_never_shown_as_healthy() -> None:
+    catalog = json.loads(source_catalog_json())
+    catalog["states"].append("paused")
+    words = run_ds(
+        "NM.sourceState({ name: 'github', state: 'paused', is_remote: true })",
+        meta={"source-catalog": json.dumps(catalog)},
+    )
+    assert words["known"] is False
+    assert words["label"] == "Paused" and words["shape"] == "waiting"
+
+
+def test_the_local_source_in_good_order_reads_as_local() -> None:
+    assert (
+        run_ds("NM.sourceState({ name: 'local', state: 'ok', is_remote: false }).label") == "Local"
+    )
+
+
+def test_state_words_live_in_one_table() -> None:
+    for name in ("item.js", "admin.js", "search.js", "ds.js"):
+        text = (DS.parent / name).read_text(encoding="utf-8")
+        assert '"Healthy"' not in text or name == "ds.js", name
+        assert "SRC_WHY" not in text and "SRC_NOTE" not in text, name
 
 
 def test_item_page_uses_the_shared_source_names() -> None:
@@ -822,7 +927,8 @@ def test_item_page_uses_the_shared_source_names() -> None:
 
 def test_no_script_reads_a_source_name_table_that_no_longer_exists() -> None:
     text = "".join(path.read_text(encoding="utf-8") for path in DS.parent.glob("*.js"))
-    assert "SRC_NAMES" not in text and "SRC_TITLE" not in text
+    assert "SRC_NAMES" not in text and "SRC_TITLE" not in text and "SOURCE_NAMES" not in text
+    assert "var HIDE_REF" not in text and "var SOURCES" not in text
 
 
 SERVER_ZONE = (
@@ -958,9 +1064,11 @@ def test_while_offline_only_the_added_nodes_are_scanned_for_write_controls() -> 
 
 
 def test_an_item_id_is_escaped_where_it_is_put_into_an_attribute() -> None:
+    """A data field (``x.id``, ``x.url``, ``x.href``) never goes into an attribute raw, whatever
+    the attribute or the text before it (``href="/projects/' + p.id``, ``id="mv-' + p.id``)."""
     import re
 
-    pattern = re.compile(r"=\"' \+ ([A-Za-z_]\w*(?:\.\w+)*\.id) \+ '\"")
+    pattern = re.compile(r"""=["'][^"'<>]*['"] \+ ((?:[A-Za-z_$]\w*\.)+(?:id|url|href)) \+ """)
     sites = [
         f"{path.name}:{number}"
         for path in sorted(DS.parent.glob("*.js"))
@@ -1003,7 +1111,7 @@ def test_the_clipboard_is_written_in_one_place() -> None:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:114"], sites
+    assert sites == ["itemactions.js:146"], sites
 
 
 @pytest.mark.parametrize(
@@ -1277,36 +1385,36 @@ def test_no_page_script_asks_for_nav_counts_by_itself() -> None:
 _PAGES_BOOT = (
     "(function () { var pending = 0, peak = 0, urls = [];"
     " NM.api = function (u) { urls.push(u); pending += 1; peak = Math.max(peak, pending);"
-    "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=')[1];"
-    "     r({ tasks: [o, o + 1], next_offset: o + 2 < 8 ? o + 2 : null, total: 8, truncated: false }); }, 5); }); };"
-    " function urlFor(o) { return NM.api('/p?offset=' + o); }"
+    "   return new Promise(function (r) { setTimeout(function () { pending -= 1; var o = +u.split('=c')[1];"
+    "     r({ items: [o, o + 1], next_cursor: o + 2 < 8 ? 'c' + (o + 2) : null, total: 8 }); }, 5); }); };"
+    " function urlFor(c) { return NM.api('/p?cursor=' + c); }"
 )
 
 
-def test_the_other_pages_of_a_refresh_are_read_together() -> None:
+def test_each_page_of_a_refresh_follows_the_cursor_of_the_one_before() -> None:
     out = run_ds(
         _PAGES_BOOT
-        + " return NM.readPages(8, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
-        ".then(function (d) { return { peak: peak, urls: urls, tasks: d.tasks, next: d.next_offset, total: d.total }; }); })()"
+        + " return NM.readPages(8, { items: [0, 1], next_cursor: 'c2', total: 8 }, urlFor)"
+        ".then(function (d) { return { peak: peak, urls: urls, items: d.items, next: d.next_cursor, total: d.total }; }); })()"
     )
-    assert out["peak"] == 3 and sorted(out["urls"]) == ["/p?offset=2", "/p?offset=4", "/p?offset=6"]
-    assert out["tasks"] == [0, 1, 2, 3, 4, 5, 6, 7] and out["next"] is None and out["total"] == 8
+    assert out["peak"] == 1 and out["urls"] == ["/p?cursor=c2", "/p?cursor=c4", "/p?cursor=c6"]
+    assert out["items"] == [0, 1, 2, 3, 4, 5, 6, 7] and out["next"] is None and out["total"] == 8
 
 
 def test_a_refresh_reads_no_more_pages_than_were_loaded() -> None:
     out = run_ds(
         _PAGES_BOOT
-        + " return NM.readPages(4, { tasks: [0, 1], next_offset: 2, total: 8, truncated: false }, urlFor)"
-        ".then(function (d) { return { urls: urls, tasks: d.tasks.length, next: d.next_offset }; }); })()"
+        + " return NM.readPages(4, { items: [0, 1], next_cursor: 'c2', total: 8 }, urlFor)"
+        ".then(function (d) { return { urls: urls, items: d.items.length, next: d.next_cursor }; }); })()"
     )
-    assert out == {"urls": ["/p?offset=2"], "tasks": 4, "next": 4}
+    assert out == {"urls": ["/p?cursor=c2"], "items": 4, "next": "c4"}
 
 
 @pytest.mark.parametrize(
     "first",
     [
-        "{ tasks: [0, 1, 2, 3], next_offset: null, total: 4 }",
-        "{ tasks: [0, 1], next_offset: 2, total: 8 }",
+        "{ items: [0, 1, 2, 3], next_cursor: null, total: 4 }",
+        "{ items: [0, 1], next_cursor: 'c2', total: 8 }",
     ],
 )
 def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:
@@ -1316,3 +1424,192 @@ def test_nothing_more_is_read_when_the_first_page_is_enough(first: str) -> None:
         + f" return NM.readPages({want}, {first}, urlFor).then(function () {{ return urls; }}); }})()"
     )
     assert out == []
+
+
+# --- per-item abilities (`can`) ------------------------------------------------------------------
+
+
+def test_an_items_own_flags_win_over_its_providers() -> None:
+    out = run_ds(
+        "[NM.can({ source: 'github', can: { due: false } }, 'due'), NM.can({ source: 'github' }, 'due'), NM.can({ source: 'github' }, 'body'), NM.can({ source: 'local' }, 'body')]"
+    )
+    assert out == [False, True, False, True]
+
+
+def test_without_the_catalog_a_control_is_offered_and_the_server_decides() -> None:
+    assert run_ds("NM.can({ source: 'github' }, 'due')", meta={}) is True
+
+
+def _palette(can: dict[str, bool], is_task: bool = True) -> list[str]:
+    view = {"item": {"is_task": is_task, "done": False, "pinned": False}, "source": "x", "can": can}
+    return run_ds(
+        f"NM.paletteActions.available({{ ids: ['a'], page: 'item' }}, {json.dumps(view)}).map(function (a) {{ return a[0]; }})",
+        extra=("paletteactions.js",),
+    )
+
+
+def test_the_palette_offers_only_what_the_item_can_do() -> None:
+    nothing = dict.fromkeys(json.loads(source_catalog_json())["providers"][0]["can"], False)
+    assert _palette(nothing) == ["parent", "blocker", "pin", "link"]
+    everything = dict.fromkeys(nothing, True)
+    assert _palette(everything) == [
+        "done",
+        "snooze",
+        "move",
+        "parent",
+        "blocker",
+        "due",
+        "assign",
+        "tag",
+        "pin",
+        "archive",
+        "link",
+    ]
+
+
+def test_the_palette_and_the_item_page_read_the_same_flags() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    palette = (DS.parent / "paletteactions.js").read_text(encoding="utf-8")
+    for text in (item, palette):
+        assert 'source === "local"' not in text and 'source !== "local"' not in text
+    for flag in ("due", "assignee", "tags", "move", "snooze", "archive", "done", "undone"):
+        assert f"can.{flag}" in item or f'"{flag}")' in item, flag
+
+
+def test_no_page_decides_an_ability_by_a_source_name() -> None:
+    pages = ("item.js", "upcoming.js", "notes.js", "lists.js", "pickers.js", "paletteactions.js")
+    for path in (DS.parent / name for name in pages):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"source\s*[!=]==?\s*\"(?!all\")\w+\"", text), path.name
+
+
+_STREAM_WITH_HANDLERS = _STREAM.replace(
+    "this.addEventListener = function () {};",
+    "this.h = {}; this.addEventListener = function (t, f) { this.h[t] = f; };",
+)
+
+
+@pytest.mark.parametrize(("reconnected", "expected"), [(True, 1), (False, 2)])
+def test_events_replayed_after_a_reconnect_are_not_counted_again(
+    reconnected: bool, expected: int
+) -> None:
+    drop = "__es.onerror(), __es.onopen(), " if reconnected else ""
+    script = (
+        _STREAM_WITH_HANDLERS
+        + "NM.live.refreshers.push(function () {}), __es.onopen(), "
+        + drop
+        + "__es.h.connected({data: '{\"seq\": 5}'}), "
+        + '__es.h.item_changed({data: \'{"type": "item_changed", "seq": 4}\'}), '
+        + '__es.h.item_changed({data: \'{"type": "item_changed", "seq": 6}\'}), '
+        + "NM.pendingChanges())"
+    )
+    assert run_ds(script) == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "markup"),
+    [
+        ("/api/v1/attachments/a1/file", "/api/v1/attachments/a1/file"),
+        ("https://example.com/a?b=1&c=2", "https://example.com/a?b=1&amp;c=2"),
+        ("javascript:alert(1)", "#"),
+        ("//evil.example/x", "#"),
+        ('/x"onerror="y', "/x&quot;onerror=&quot;y"),
+        ('/x" onerror="y', "#"),
+        (None, "#"),
+    ],
+)
+def test_href_keeps_local_paths_and_web_links_and_escapes_them(
+    url: str | None, markup: str
+) -> None:
+    assert run_ds(f"NM.href({json.dumps(url)})") == markup
+
+
+def test_a_credential_save_lists_its_warnings_then_its_env_overrides() -> None:
+    saved = {
+        "warnings": ["Accepted, but the Status column is missing."],
+        "env_overrides": [{"field": "token", "env_var": "NOTESMCP_GITHUB_TOKEN"}],
+    }
+    assert run_ds(f"NM.saveNotes({json.dumps(saved)})") == [
+        "Accepted, but the Status column is missing.",
+        "token comes from NOTESMCP_GITHUB_TOKEN, which wins over the value saved here.",
+    ]
+    assert run_ds("NM.saveNotes({ warnings: [], env_overrides: [] })") == []
+
+
+def test_both_credential_forms_show_what_the_save_reported() -> None:
+    for name in ("settings.js", "connect.js"):
+        assert "NM.saveNotes(" in (DS.parent / name).read_text(encoding="utf-8"), name
+
+
+@pytest.mark.parametrize(
+    ("results", "name", "text"),
+    [
+        (
+            {
+                "a": {"outcome": "ok"},
+                "b": {"outcome": "failed"},
+                "c": {"outcome": "not_configured"},
+            },
+            None,
+            "1 synced, 1 failed, 1 need setup",
+        ),
+        ({}, None, "Nothing to sync"),
+        ({"all": {"outcome": "running"}}, None, "Sync running in the background"),
+        ({"a": {"outcome": "ok", "items_upserted": 1}}, "a", "Synced 1 item"),
+        ({"a": {"outcome": "failed", "error": "boom"}}, "a", "Sync failed: boom"),
+    ],
+)
+def test_a_sync_is_summed_up_by_what_happened(results: dict, name: str | None, text: str) -> None:
+    """The palette once said "Synced 3 sources" when one had failed (UI-010)."""
+    expr = f"NM.syncSummary({json.dumps(results)}, {json.dumps(name)})"
+    assert run_ds(expr, extra=("palette.js",)) == text
+
+
+def test_every_sync_toast_goes_through_the_one_summary() -> None:
+    for name in ("palette.js", "admin.js"):
+        text = (DS.parent / name).read_text(encoding="utf-8")
+        assert "NM.toast(NM.syncSummary(" in text, name
+        assert 'Sync running in the background"); return' not in text, name
+
+
+@pytest.mark.parametrize(
+    ("secs", "bare", "text"),
+    [
+        (30, False, "just now"),
+        (600, True, "10 min"),
+        (600, False, "10 min ago"),
+        (7200, False, "2 h ago"),
+        (172800, False, "2 d ago"),
+    ],
+)
+def test_a_sync_age_reads_in_the_largest_unit(secs: int, bare: bool, text: str) -> None:
+    """A two-day-old sync used to read "2880 min ago" on the Sources page (UI-010)."""
+    assert run_ds(f"NM.agoSecs({secs}, {json.dumps(bare)})") == text
+
+
+def test_no_page_counts_minutes_or_overdue_days_by_hand() -> None:
+    for path in sorted(DS.parent.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        assert "last_sync_age_secs / 60" not in text, path.name
+        assert '" day" + (t.days_overdue' not in text, path.name
+
+
+def test_every_popover_shares_one_dismissal() -> None:
+    """Snooze and the date picker each carried their own outside-click and Escape code (UI-010)."""
+    pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
+    assert pickers.count('addEventListener("mousedown", away, true)') == 1
+    assert pickers.count("NM.popover(") == 2
+
+
+def test_a_credential_save_names_the_values_it_removed() -> None:
+    assert run_ds('NM.saveNotes({ warnings: [], env_overrides: [], cleared: ["base_url"] })') == [
+        "Removed: base_url."
+    ]
+
+
+def test_settings_offers_remove_for_a_saved_optional_value_and_sends_clear() -> None:
+    js = (DS.parent / "settings.js").read_text(encoding="utf-8")
+    assert '!f.required && f.state === "saved"' in js and "data-clear=" in js
+    assert "NM.server.settings.connectSource(name, values, clear)" in js
+    api = (DS.parent / "api.js").read_text(encoding="utf-8")
+    assert "{ values: values, clear: clear }" in api

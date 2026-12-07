@@ -48,7 +48,7 @@
     $("notes-sec").hidden = !d.notes.length;
     $("blocking").innerHTML = d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("");
     $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row s-9efc871"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
-    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
+    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
   /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
   function place(projects) {
@@ -65,7 +65,7 @@
   var refresh = NM.page({
     host: function () { return $("error"); },
     load: function () {
-      NM.server.projects.list({ include_archived: true, limit: 500 }).then(function (r) { place(r.projects); }).catch(function () {});
+      NM.server.projects.all({ include_archived: true }).then(function (r) { place(r.items); }).catch(function () {});
       return NM.server.projects.view(pid);
     },
     render: function (d) { $("error").hidden = true; render(d); },
@@ -79,7 +79,7 @@
     if (e.target.id === "set-target") {
       NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
         if (!c) return;
-        NM.server.projects.setTarget(pid, c.clear ? null : c.date).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
+        NM.server.projects.setTarget(pid, c.clear ? null : c.date).then(function () { NM.toast((c.clear ? "Target cleared: " : "Target set: ") + (view ? view.project.name : "")); return load(); }).catch(function (err) { NM.toast(err.message); });
       });
     }
   });

@@ -8,10 +8,12 @@ import json
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.github.source import GitHubSource
+from tests.providers._context import source_context
 
 
 @pytest.fixture
@@ -25,9 +27,9 @@ async def cache(tmp_path: Any) -> Any:
 
 def _make_source(cache: UnifiedCache) -> GitHubSource:
     settings = Settings()
-    settings.github_token = "ghp_test"
+    settings.github_token = SecretStr("ghp_test")
     settings.github_owners = "owner"
-    return GitHubSource(cache=cache, settings=settings)
+    return GitHubSource(source_context(cache, "github", settings))
 
 
 def _sign(secret: str, body: bytes) -> str:
@@ -85,24 +87,18 @@ async def test_handle_webhook_ignored_event(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_webhook_no_secret_logs_but_does_not_block_at_provider(
+async def test_the_provider_refuses_a_delivery_when_no_secret_is_set(
     cache: UnifiedCache,
 ) -> None:
-    """Provider-level behavior is unchanged when no secret is passed;
-    the receiver route is now the gatekeeper that refuses the webhook
-    when the provider declares a webhook_secret but it's unset."""
     src = _make_source(cache)
     body = json.dumps(_ISSUE_PAYLOAD).encode()
-    headers = {"X-GitHub-Event": "issues"}
-    result = await src.handle_webhook(headers=headers, body=body, secret=None)
-    assert result["accepted"] is True
-    assert result["triggered_sync"] is True
-    # external_id now composite (owner/repo#number) — see Bug 1 fix.
-    assert result["changed_item_ids"] == ["owner/repo#42"]
+    result = await src.handle_webhook(headers={"X-GitHub-Event": "issues"}, body=body, secret=None)
+    assert result["accepted"] is False
+    assert result["triggered_sync"] is False
 
 
 @pytest.mark.asyncio
-async def test_handle_webhook_pull_request_event(cache: UnifiedCache) -> None:
+async def test_a_pull_request_event_is_ignored(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     payload = {
         "action": "review_requested",
@@ -111,10 +107,15 @@ async def test_handle_webhook_pull_request_event(cache: UnifiedCache) -> None:
     }
     body = json.dumps(payload).encode()
     headers = {"X-GitHub-Event": "pull_request"}
-    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    result = await src.handle_webhook(
+        headers={**headers, "X-Hub-Signature-256": _sign("s3cret", body)},
+        body=body,
+        secret="s3cret",
+    )
     assert result["accepted"] is True
-    assert result["triggered_sync"] is True
-    assert result["changed_item_ids"] == ["owner/repo#7"]
+    assert result["triggered_sync"] is False, "pull requests are not items"
+    assert result["changed_item_ids"] == []
+    assert result["detail"] == "ignored event: pull_request"
 
 
 @pytest.mark.asyncio
@@ -122,7 +123,11 @@ async def test_handle_webhook_malformed_json(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     body = b"not-json"
     headers = {"X-GitHub-Event": "issues"}
-    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    result = await src.handle_webhook(
+        headers={**headers, "X-Hub-Signature-256": _sign("s3cret", body)},
+        body=body,
+        secret="s3cret",
+    )
     assert result["accepted"] is False
     assert "json" in result["detail"].lower()
 
@@ -164,7 +169,7 @@ async def test_an_unsigned_delete_webhook_removes_nothing(cache: UnifiedCache) -
     result = await _make_source(cache).handle_webhook(
         headers={"X-GitHub-Event": "issues"}, body=_deliver("deleted"), secret=None
     )
-    assert result["triggered_sync"] is True
+    assert result["accepted"] is False
     assert await _github_ids(cache) == {"owner/repo#42"}
 
 

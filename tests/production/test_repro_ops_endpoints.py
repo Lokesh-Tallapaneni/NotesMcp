@@ -18,7 +18,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_p8_healthz_is_a_liveness_probe(client: TestClient) -> None:
     r = client.get("/healthz")
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+    assert set(r.json()) == {"status", "instance_id"}
 
 
 def test_p8_readyz_reports_database_and_source_counts(client: TestClient) -> None:
@@ -44,6 +45,20 @@ def test_p8_metrics_expose_sync_lag_and_item_counts(client: TestClient) -> None:
     assert "notesmcp_source_last_sync_age_seconds" in text
     assert "notesmcp_sse_subscribers" in text
     assert "http_request_duration_seconds" in text or "http_requests_total" in text
+
+
+def test_metrics_count_a_failing_hook_by_name(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = client.app.state.service
+
+    async def broken(item_id: str, body: str) -> None:
+        raise RuntimeError("index unavailable")
+
+    monkeypatch.setattr(service._writes, "refresh_wikilinks", broken)
+    r = client.post("/api/v1/items", json={"title": "Trip", "body": "See [[Budget]]."})
+    assert r.status_code == 201, r.text
+    assert 'notesmcp_hook_failures{hook="wikilinks_on_write"} 1.0' in client.get("/metrics").text
 
 
 def test_p8_metrics_require_a_key_in_production_mode(

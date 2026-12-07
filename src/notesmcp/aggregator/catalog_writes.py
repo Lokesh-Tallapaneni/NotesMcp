@@ -10,12 +10,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._idempotency import _project_request_hash, validate_idempotency_key
-from notesmcp.aggregator._row import iso_to_dt, row_to_project
+from notesmcp.aggregator._row import iso_to_dt, row_to_project, row_to_tag
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.provider import LOCAL_SOURCE
+from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ProjectId, new_project_id
 from notesmcp.core.models import (
+    LOCAL_SOURCE,
     Project,
     Tag,
     normalize_tag_name,
@@ -110,8 +111,10 @@ class CatalogWrites:
                 row = await self._cache.get_project_row(seen)
                 if row is not None:
                     return row_to_project(row)
-            project = await self._create_project(name, parent_id)
-            await self._remember_key("project", key, str(project.id), request_hash)
+            # The name lock before the transaction, the order every project write takes them.
+            async with self._project_names, self._cache.transaction():
+                project = await self._create_project_locked(name, parent_id)
+                await self._remember_key("project", key, str(project.id), request_hash)
             return project
 
     async def _require_free_name(
@@ -148,18 +151,47 @@ class CatalogWrites:
         row = await self._read_back_project(str(pid), "immediately after create")
         return row_to_project(row)
 
-    async def rename_project(self, project_id: ProjectId, name: str) -> Project:
+    async def update_project(
+        self,
+        project_id: ProjectId,
+        *,
+        name: str | None = None,
+        parent_id: ProjectId | None | _Keep = _KEEP,
+        expected_updated_at: datetime | None = None,
+    ) -> Project:
+        """Rename or move a local project; ``parent_id=None`` moves it to the top."""
         async with self._project_names:
-            return await self._rename_project_locked(project_id, name)
+            return await self._update_project_locked(
+                project_id, name, parent_id, expected_updated_at
+            )
 
-    async def _rename_project_locked(self, project_id: ProjectId, name: str) -> Project:
-        name = validate_project_name(name)
+    async def _update_project_locked(
+        self,
+        project_id: ProjectId,
+        name: str | None,
+        parent_id: ProjectId | None | _Keep,
+        expected_updated_at: datetime | None,
+    ) -> Project:
+        if name is not None:
+            name = validate_project_name(name).strip()
         row = await self._require_local_project(str(project_id))
-        await self._require_free_name(
-            name, str(row["parent_id"]) if row["parent_id"] else None, exclude_id=str(row["id"])
+        check_expected(row, expected_updated_at, "project")
+        old_parent = str(row["parent_id"]) if row["parent_id"] else None
+        new_parent = old_parent if isinstance(parent_id, _Keep) else parent_id
+        if new_parent is not None and new_parent != old_parent:
+            await self._require_acyclic_parent(str(project_id), str(new_parent))
+        if name is not None or (new_parent != old_parent and not row["archived"]):
+            await self._require_free_name(
+                name if name is not None else str(row["name"]),
+                str(new_parent) if new_parent is not None else None,
+                exclude_id=str(row["id"]),
+            )
+        await self._save_project(
+            row,
+            now=self._clock(),
+            name=name,
+            parent_id=_KEEP if isinstance(parent_id, _Keep) else new_parent,
         )
-        now = self._clock()
-        await self._save_project(row, now=now, name=name.strip())
         updated = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(updated)
 
@@ -179,31 +211,11 @@ class CatalogWrites:
                 raise NotFoundError(f"project not found: {cursor}")
             cursor = str(row["parent_id"]) if row["parent_id"] else None
 
-    async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
-        async with self._project_names:
-            return await self._move_project_locked(project_id, new_parent_id)
-
-    async def _move_project_locked(
-        self, project_id: ProjectId, new_parent_id: ProjectId | None
+    async def archive_project(
+        self, project_id: ProjectId, *, expected_updated_at: datetime | None = None
     ) -> Project:
         row = await self._require_local_project(str(project_id))
-        if new_parent_id is not None:
-            await self._require_acyclic_parent(str(project_id), str(new_parent_id))
-        if not row["archived"]:
-            await self._require_free_name(
-                str(row["name"]),
-                str(new_parent_id) if new_parent_id is not None else None,
-                exclude_id=str(row["id"]),
-            )
-        now = self._clock()
-        await self._save_project(
-            row, now=now, parent_id=str(new_parent_id) if new_parent_id is not None else None
-        )
-        updated = await self._read_back_project(str(project_id), "between write and read-back")
-        return row_to_project(updated)
-
-    async def archive_project(self, project_id: ProjectId) -> None:
-        row = await self._require_local_project(str(project_id))
+        check_expected(row, expected_updated_at, "project")
         await guard(
             self._cache,
             "archive_project",
@@ -211,8 +223,9 @@ class CatalogWrites:
             synced=False,
             is_note=False,
         )
-        now = self._clock()
-        await self._save_project(row, now=now, archived=True)
+        await self._save_project(row, now=self._clock(), archived=True)
+        archived = await self._read_back_project(str(project_id), "between write and read-back")
+        return row_to_project(archived)
 
     async def unarchive_project(self, project_id: ProjectId) -> tuple[Project, bool]:
         """Restore one archived project (not its archived sub-projects).
@@ -243,49 +256,49 @@ class CatalogWrites:
             raise NotFoundError(f"project not found: {project_id}")
         return row_to_project(row)
 
-    async def manage_tag(
-        self, action: str, name: str, new_name: str | None = None
-    ) -> dict[str, Any]:
-        """Rename, merge or delete a local tag. Tags used by synced items belong to the provider."""
-        row = await self._cache.get_tag_by_name(name)
-        if row is None and name.strip():
-            row = await self._cache.get_tag_by_name(normalize_tag_name(name))
+    async def _require_local_tag(self, tag_id: str) -> dict[str, Any]:
+        """The tag row; a tag used by synced items belongs to the provider and is refused."""
+        row = await self._cache.get_tag_row(tag_id)
         if row is None:
-            raise NotFoundError(f"tag not found: {name!r}")
-        tag_id, old_name = str(row["id"]), str(row["name"])
+            raise NotFoundError(f"tag not found: {tag_id}")
         if await self._cache.count_synced_items_with_tag(tag_id):
             raise ValidationError(
-                field="name",
-                reason=f"tag {name!r} is used by synced items; change it at the source",
+                field="tag_id",
+                reason=f"tag {row['name']!r} is used by synced items; change it at the source",
             )
-        if action == "delete":
-            await guard(
-                self._cache, "delete_tag", item_id=f"tag:{tag_id}", synced=False, is_note=False
-            )
-            await self._cache.delete_tag(tag_id)
-            await self._log_tag_change(action, tag_id, old_name, None)
-            return {"action": action, "name": name}
-        if not new_name or not new_name.strip():
-            raise ValidationError(field="new_name", reason=f"required for action={action}")
-        new_name = normalize_tag_name(new_name)
-        if action == "rename" and new_name == old_name:
-            # Names are stored lowercase, so a case-only rename leaves the tag as it is.
-            return {"action": action, "name": name, "new_name": new_name, "changed": False}
+        return row
+
+    async def rename_tag(self, tag_id: str, name: str) -> Tag:
+        """Rename a local tag to a name no other tag has (a case-only rename changes nothing)."""
+        row = await self._require_local_tag(tag_id)
+        new_name, old_name = normalize_tag_name(name), str(row["name"])
+        if new_name == old_name:
+            return row_to_tag(row)
         existing = await self._cache.get_tag_by_name(new_name)
-        if action == "rename":
-            if existing is not None and str(existing["id"]) != tag_id:
-                raise ConflictError(f"tag {new_name!r} already exists; use action=merge")
-            await self._cache.rename_tag(tag_id, new_name)
-        elif action == "merge":
-            if existing is None:
-                raise NotFoundError(f"tag not found: {new_name!r}")
-            if str(existing["id"]) == tag_id:
-                raise ValidationError(field="new_name", reason="cannot merge a tag into itself")
-            await self._cache.merge_tag(tag_id, str(existing["id"]))
-        else:
-            raise ValidationError(field="action", reason="must be rename, merge or delete")
-        await self._log_tag_change(action, tag_id, old_name, new_name)
-        return {"action": action, "name": name, "new_name": new_name}
+        if existing is not None:
+            raise ConflictError(f"tag {new_name!r} already exists; merge into it instead")
+        await self._cache.rename_tag(tag_id, new_name)
+        await self._log_tag_change("rename", tag_id, old_name, new_name)
+        return row_to_tag({**row, "name": new_name})
+
+    async def merge_tags(self, tag_id: str, into_id: str) -> Tag:
+        """Fold a local tag into another existing tag; answers the tag that remains."""
+        row = await self._require_local_tag(tag_id)
+        if into_id == tag_id:
+            raise ValidationError(field="into_id", reason="cannot merge a tag into itself")
+        into = await self._cache.get_tag_row(into_id)
+        if into is None:
+            raise NotFoundError(f"tag not found: {into_id}")
+        await self._cache.merge_tag(tag_id, into_id)
+        await self._log_tag_change("merge", tag_id, str(row["name"]), str(into["name"]))
+        return row_to_tag(into)
+
+    async def delete_tag(self, tag_id: str) -> None:
+        """Remove a local tag from every item."""
+        row = await self._require_local_tag(tag_id)
+        await guard(self._cache, "delete_tag", item_id=f"tag:{tag_id}", synced=False, is_note=False)
+        await self._cache.delete_tag(tag_id)
+        await self._log_tag_change("delete", tag_id, str(row["name"]), None)
 
     async def _log_tag_change(
         self, action: str, tag_id: str, old_name: str, new_name: str | None

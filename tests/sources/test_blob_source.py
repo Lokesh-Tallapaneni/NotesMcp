@@ -8,14 +8,16 @@ from typing import Any
 
 import pytest
 
-from notesmcp.aggregator.provider import SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.sources.blob import BlobSource
+from notesmcp.core.errors import AdapterError
+from notesmcp.providers.contract import SyncResult
+from notesmcp.sources.blob.source import BlobSource
+from tests.providers._context import source_context
 
 
 class FakeBlobStore:
-    """In-memory _BlobStore that returns a fixed JSON payload."""
+    """In-memory BlobStore that returns a fixed JSON payload."""
 
     name = "fake"
 
@@ -43,6 +45,10 @@ class FakeBlobStore:
         if self._payload is None:
             return None
         return json.dumps(self._payload, sort_keys=True).encode("utf-8")
+
+    async def size(self) -> int | None:
+        data = await self.download()
+        return None if data is None else len(data)
 
     async def upload(self, data: bytes) -> None:
         raise NotImplementedError
@@ -109,12 +115,12 @@ async def test_blob_sync_upserts_items_with_assigned_to_me_zero(
         ]
     )
     store = FakeBlobStore(payload)
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 2
-    rows = await cache.find_item_rows(source="blob", include_archived=True)
+    rows = await cache.find_item_rows(source="dropbox", include_archived=True)
     assert len(rows) == 2
     assert all(r["assigned_to_me"] == 0 for r in rows)
     by_eid = {r["external_id"]: r for r in rows}
@@ -127,11 +133,11 @@ async def test_blob_sync_upserts_items_with_assigned_to_me_zero(
 @pytest.mark.asyncio
 async def test_blob_sync_empty_blob_is_noop(cache: UnifiedCache) -> None:
     store = FakeBlobStore(_payload([]))
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
     assert result.items_upserted == 0
-    rows = await cache.find_item_rows(source="blob", include_archived=True)
+    rows = await cache.find_item_rows(source="dropbox", include_archived=True)
     assert rows == []
 
 
@@ -139,7 +145,7 @@ async def test_blob_sync_empty_blob_is_noop(cache: UnifiedCache) -> None:
 async def test_blob_sync_missing_blob_returns_ok_zero(cache: UnifiedCache) -> None:
     # download() -> None means the blob hasn't been created yet.
     store = FakeBlobStore(None)
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
     assert result.items_upserted == 0
@@ -152,7 +158,7 @@ async def test_blob_sync_corrupt_blob_fails_cleanly(cache: UnifiedCache) -> None
             return b"not-json{"
 
     store = _Corrupt(None)
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "failed"
     assert result.error is not None
@@ -162,7 +168,7 @@ async def test_blob_sync_corrupt_blob_fails_cleanly(cache: UnifiedCache) -> None
 async def test_blob_sync_unsupported_version_fails(cache: UnifiedCache) -> None:
     bad = {"version": 999, "items": [], "projects": [], "tags": []}
     store = FakeBlobStore(bad)
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "failed"
     assert result.error is not None
@@ -171,9 +177,9 @@ async def test_blob_sync_unsupported_version_fails(cache: UnifiedCache) -> None:
 @pytest.mark.asyncio
 async def test_blob_backend_info_marks_remote(cache: UnifiedCache) -> None:
     store = FakeBlobStore(_payload([]))
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     info = await src.backend_info()
-    assert info["backend"] == "blob"
+    assert info["backend"] == "dropbox"
     assert info["is_remote"] is True
     assert isinstance(info["identity"], dict)
 
@@ -181,52 +187,62 @@ async def test_blob_backend_info_marks_remote(cache: UnifiedCache) -> None:
 @pytest.mark.asyncio
 async def test_blob_health_check_green_on_download_ok(cache: UnifiedCache) -> None:
     store = FakeBlobStore(_payload([]))
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     hc = await src.health_check()
     assert hc.healthy is True
     assert hc.exc_class is None
 
 
 @pytest.mark.asyncio
-async def test_blob_health_check_red_on_download_error(cache: UnifiedCache) -> None:
-    store = FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+async def test_blob_health_check_red_on_a_store_error(cache: UnifiedCache) -> None:
+    store = FakeBlobStore(None, raise_on_download=AdapterError(backend="fake", message="down"))
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     hc = await src.health_check()
     assert hc.healthy is False
-    assert hc.exc_class == "RuntimeError"
+    assert hc.exc_class == "AdapterError"
+
+
+@pytest.mark.asyncio
+async def test_blob_health_check_lets_a_programming_error_through(cache: UnifiedCache) -> None:
+    store = FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
+    with pytest.raises(RuntimeError):
+        await src.health_check()
 
 
 @pytest.mark.asyncio
 async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> None:
     payload = _payload([_item_row(id="01EXT0001", title="v1")])
     store = FakeBlobStore(payload)
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     await src.sync(since=None, identity=None)
-    rows1 = await cache.find_item_rows(source="blob", include_archived=True)
+    rows1 = await cache.find_item_rows(source="dropbox", include_archived=True)
     assert len(rows1) == 1
     first_id = rows1[0]["id"]
 
     # Second sync with same external_id but updated title.
     store2 = FakeBlobStore(_payload([_item_row(id="01EXT0001", title="v2")]))
-    src2 = BlobSource(cache=cache, settings=Settings(), store=store2)
+    src2 = BlobSource(source_context(cache, "dropbox", Settings()), store2)
     await src2.sync(since=None, identity=None)
-    rows2 = await cache.find_item_rows(source="blob", include_archived=True)
+    rows2 = await cache.find_item_rows(source="dropbox", include_archived=True)
     assert len(rows2) == 1
     assert rows2[0]["id"] == first_id
     assert rows2[0]["title"] == "v2"
 
 
 async def _blob_ids(cache: UnifiedCache) -> set[str]:
-    rows = await cache.find_item_rows(source="blob", include_archived=True)
+    rows = await cache.find_item_rows(source="dropbox", include_archived=True)
     return {str(r["external_id"]) for r in rows}
 
 
 @pytest.mark.asyncio
 async def test_blob_sync_removes_items_deleted_from_the_file(cache: UnifiedCache) -> None:
     both = FakeBlobStore(_payload([_item_row(id="A"), _item_row(id="B")]))
-    await BlobSource(cache=cache, settings=Settings(), store=both).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox", Settings()), both).sync(
+        since=None, identity=None
+    )
     one = FakeBlobStore(_payload([_item_row(id="B")]))
-    result = await BlobSource(cache=cache, settings=Settings(), store=one).sync(
+    result = await BlobSource(source_context(cache, "dropbox", Settings()), one).sync(
         since=None, identity=None
     )
     assert result.items_deleted == 1
@@ -236,18 +252,24 @@ async def test_blob_sync_removes_items_deleted_from_the_file(cache: UnifiedCache
 @pytest.mark.asyncio
 async def test_blob_sync_of_an_empty_file_removes_everything_it_held(cache: UnifiedCache) -> None:
     full = FakeBlobStore(_payload([_item_row(id="A")]))
-    await BlobSource(cache=cache, settings=Settings(), store=full).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox", Settings()), full).sync(
+        since=None, identity=None
+    )
     empty = FakeBlobStore(_payload([]))
-    await BlobSource(cache=cache, settings=Settings(), store=empty).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox", Settings()), empty).sync(
+        since=None, identity=None
+    )
     assert await _blob_ids(cache) == set()
 
 
 @pytest.mark.asyncio
 async def test_blob_sync_keeps_items_when_the_file_is_missing(cache: UnifiedCache) -> None:
     full = FakeBlobStore(_payload([_item_row(id="A")]))
-    await BlobSource(cache=cache, settings=Settings(), store=full).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox", Settings()), full).sync(
+        since=None, identity=None
+    )
     absent = FakeBlobStore(None)
-    result = await BlobSource(cache=cache, settings=Settings(), store=absent).sync(
+    result = await BlobSource(source_context(cache, "dropbox", Settings()), absent).sync(
         since=None, identity=None
     )
     assert result.items_deleted == 0
@@ -259,9 +281,11 @@ async def test_blob_sync_keeps_items_when_the_download_fails(cache: UnifiedCache
     from notesmcp.core.errors import AdapterError
 
     full = FakeBlobStore(_payload([_item_row(id="A")]))
-    await BlobSource(cache=cache, settings=Settings(), store=full).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox", Settings()), full).sync(
+        since=None, identity=None
+    )
     broken = FakeBlobStore(None, raise_on_download=AdapterError(backend="fake", message="down"))
-    result = await BlobSource(cache=cache, settings=Settings(), store=broken).sync(
+    result = await BlobSource(source_context(cache, "dropbox", Settings()), broken).sync(
         since=None, identity=None
     )
     assert result.outcome == "failed"
@@ -274,7 +298,9 @@ async def test_blob_sync_never_touches_another_sources_items(cache: UnifiedCache
         id="01LOCAL0000000000000000001", source="local", external_id=None, title="mine"
     )
     empty = FakeBlobStore(_payload([]))
-    await BlobSource(cache=cache, settings=Settings(), store=empty).sync(since=None, identity=None)
+    await BlobSource(source_context(cache, "dropbox", Settings()), empty).sync(
+        since=None, identity=None
+    )
     rows = await cache.find_item_rows(source="local", include_archived=True)
     assert len(rows) == 1
 
@@ -293,15 +319,103 @@ async def test_blob_sync_with_a_malformed_item_fails_before_writing_anything(
     cache: UnifiedCache, bad: Any
 ) -> None:
     store = FakeBlobStore(_payload([_item_row(id="01ULIDGOOD"), bad]))
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "failed"
     assert "item" in (src._last_error or "")
-    assert await cache.find_item_rows(source="blob", include_archived=True) == []
+    assert await cache.find_item_rows(source="dropbox", include_archived=True) == []
 
 
 async def test_blob_sync_whose_items_field_is_not_a_list_fails(cache: UnifiedCache) -> None:
     store = FakeBlobStore({"version": 1, "items": {"id": "x"}})
-    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "failed"
+
+
+def _full_document() -> dict[str, Any]:
+    stamp = "2026-06-01T00:00:00+00:00"
+    blocker = {**_item_row(id="I1", title="Blocker"), "project_id": "P2", "tag_ids": ["T1"]}
+    blocked = {**_item_row(id="I2", title="Blocked"), "tag_ids": ["T1", "T2"]}
+    return {
+        "version": 1,
+        "items": [blocker, blocked],
+        "projects": [
+            {
+                "id": "P1",
+                "name": "Work",
+                "parent_id": None,
+                "archived": 0,
+                "created_at": stamp,
+                "updated_at": stamp,
+            },
+            {
+                "id": "P2",
+                "name": "API",
+                "parent_id": "P1",
+                "archived": 0,
+                "created_at": stamp,
+                "updated_at": stamp,
+            },
+        ],
+        "tags": [{"id": "T1", "name": "urgent"}, {"id": "T2", "name": "home"}],
+        "dependencies": [{"blocker_id": "I1", "blocked_id": "I2"}],
+    }
+
+
+async def test_blob_sync_keeps_the_files_projects_tags_and_dependencies(
+    cache: UnifiedCache,
+) -> None:
+    src = BlobSource(source_context(cache, "dropbox", Settings()), FakeBlobStore(_full_document()))
+    assert (await src.sync(since=None, identity=None)).outcome == "ok"
+
+    projects = {p["external_id"]: p for p in await cache.list_project_rows(source="dropbox")}
+    assert projects["P1"]["name"] == "Work"
+    assert projects["P2"]["parent_id"] == projects["P1"]["id"]
+    rows = {r["external_id"]: r for r in await cache.find_item_rows(source="dropbox")}
+    assert rows["I1"]["project_id"] == projects["P2"]["id"]
+    assert rows["I2"]["project_id"] is None
+    names = await cache.get_tag_names_for_items([rows["I1"]["id"], rows["I2"]["id"]])
+    assert names == {rows["I1"]["id"]: ["urgent"], rows["I2"]["id"]: ["home", "urgent"]}
+    assert await cache.list_blockers(item_id=rows["I2"]["id"]) == [rows["I1"]["id"]]
+
+
+async def test_blob_resync_follows_the_file_for_tags_and_dependencies(
+    cache: UnifiedCache,
+) -> None:
+    doc = _full_document()
+    store = FakeBlobStore(doc)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
+    await src.sync(since=None, identity=None)
+    doc["items"][1]["tag_ids"] = []
+    doc["dependencies"] = []
+    await src.sync(since=None, identity=None)
+
+    rows = {r["external_id"]: r for r in await cache.find_item_rows(source="dropbox")}
+    assert await cache.get_tag_names_for_items([rows["I2"]["id"]]) == {}
+    assert await cache.list_blockers(item_id=rows["I2"]["id"]) == []
+    project_ids = {p["id"] for p in await cache.list_project_rows(source="dropbox")}
+    assert rows["I1"]["project_id"] in project_ids
+
+
+@pytest.mark.parametrize(
+    ("where", "change"),
+    [
+        ("item project", lambda d: d["items"][0].update(project_id="P-missing")),
+        ("item tag", lambda d: d["items"][0].update(tag_ids=["T-missing"])),
+        ("project parent", lambda d: d["projects"][1].update(parent_id="P-missing")),
+        ("project cycle", lambda d: d["projects"][0].update(parent_id="P2")),
+        ("dependency", lambda d: d["dependencies"].append({"blocker_id": "X", "blocked_id": "I2"})),
+        ("tag name", lambda d: d["tags"][0].update(name="")),
+    ],
+)
+async def test_blob_sync_with_a_dangling_reference_fails_before_writing_anything(
+    cache: UnifiedCache, where: str, change: Any
+) -> None:
+    doc = _full_document()
+    change(doc)
+    src = BlobSource(source_context(cache, "dropbox", Settings()), FakeBlobStore(doc))
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "failed", where
+    assert await cache.find_item_rows(source="dropbox", include_archived=True) == []
+    assert await cache.list_project_rows(source="dropbox") == []
