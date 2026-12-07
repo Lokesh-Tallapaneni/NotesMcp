@@ -7,6 +7,7 @@ before; the view only reads them, and doctor redaction keeps covering every secr
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -154,23 +155,24 @@ class _ColourSettings(BaseModel):
     shades: int = 1
 
 
-def _with_acme_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def acme_with_settings() -> Iterator[None]:
     from tests.registry.fake_provider.spec import ACME_SPEC
 
-    spec = dataclasses.replace(ACME_SPEC, load_settings=lambda: _ColourSettings)
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), spec)))
+    with lookup.extended(dataclasses.replace(ACME_SPEC, load_settings=lambda: _ColourSettings)):
+        yield
 
 
+@pytest.mark.usefixtures("acme_with_settings")
 def test_a_provider_without_flat_fields_reads_its_own_settings_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _with_acme_settings(monkeypatch)
     monkeypatch.setenv("NOTESMCP_ACME_COLOUR", "blue")
     assert _settings().provider("acme").own == _ColourSettings(colour="blue")
 
 
+@pytest.mark.usefixtures("acme_with_settings")
 def test_an_invalid_own_setting_fails_loud(monkeypatch: pytest.MonkeyPatch) -> None:
-    _with_acme_settings(monkeypatch)
     monkeypatch.setenv("NOTESMCP_ACME_SHADES", "many")
     with pytest.raises(ConfigError, match="acme settings are not valid"):
         _settings().provider("acme")

@@ -55,9 +55,10 @@ _TASKS = [
 
 
 @pytest.fixture(autouse=True)
-def _acme_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+def _acme_registered() -> Iterator[None]:
     # The one registry line, built through the production validation.
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), ACME_SPEC)))
+    with lookup.extended(ACME_SPEC):
+        yield
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from types import MappingProxyType
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -37,6 +37,12 @@ _SPEC = ProviderSpec(
 )
 
 
+@pytest.fixture(autouse=True)
+def _registered() -> Iterator[None]:
+    with lookup.extended(_SPEC):
+        yield
+
+
 class _SignedSource(BaseSource):
     name = "signed"
 
@@ -50,7 +56,6 @@ class _SignedSource(BaseSource):
 async def test_the_source_receives_the_secret_stored_under_its_spec_field(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(lookup, "_SPECS", MappingProxyType({**lookup._SPECS, "signed": _SPEC}))
     svc = await _build_aggregator()
     try:
         stored = {"signing_secret": "hush"}

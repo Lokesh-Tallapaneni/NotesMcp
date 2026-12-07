@@ -18,7 +18,8 @@ from notesmcp.registry.spec import ProviderSpec
 
 PROVIDER_PACKAGE = "notesmcp.sources"
 PLUGIN_GROUP = "notesmcp.providers"
-# Read from the environment, not Settings: the registry is built at import, before Settings.
+# Read from the environment, not Settings: plugins add credential settings, so the registry
+# is built before Settings.
 PLUGINS_ENV = "NOTESMCP_PLUGINS"
 _TRUE = frozenset({"1", "true", "yes", "on"})
 
@@ -78,9 +79,10 @@ def plugin_specs(group: str = PLUGIN_GROUP) -> tuple[ProviderSpec, ...]:
     return tuple(found)
 
 
-def all_specs() -> tuple[ProviderSpec, ...]:
-    """The built-in providers, plus installed plugins when they are switched on."""
-    found = discover() + (plugin_specs() if plugins_enabled() else ())
+def all_specs(*, plugins: bool | None = None) -> tuple[ProviderSpec, ...]:
+    """The built-in providers, plus installed plugins when ``plugins`` (default: the env) is on."""
+    load_plugins = plugins_enabled() if plugins is None else plugins
+    found = discover() + (plugin_specs() if load_plugins else ())
     return tuple(sorted(found, key=lambda spec: (spec.order, spec.name)))
 
 

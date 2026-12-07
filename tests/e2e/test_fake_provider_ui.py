@@ -73,9 +73,9 @@ FAKE_SPEC = ProviderSpec(
 
 
 @pytest.fixture
-def fake_registered(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), FAKE_SPEC)))
-    yield
+def fake_registered() -> Iterator[None]:
+    with lookup.extended(FAKE_SPEC):
+        yield
 
 
 @pytest.fixture
