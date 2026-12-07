@@ -28,7 +28,6 @@ class DtoParsingTest {
     fun `item page keeps paging fields`() {
         val page = parse("find_items_page1_limit5", ItemPageDto.serializer())
         assertEquals(5, page.items.size)
-        assertTrue(page.truncated)
         assertNotNull(page.nextCursor)
         assertEquals("local", page.items.first().source)
     }
@@ -36,7 +35,7 @@ class DtoParsingTest {
     @Test
     fun `item page last page has no cursor`() {
         val page = parse("find_items_notes_compact", ItemPageDto.serializer())
-        assertFalse(page.truncated)
+        assertNull(page.nextCursor)
     }
 
     @Test
@@ -91,7 +90,7 @@ class DtoParsingTest {
 
     @Test
     fun `a change to an item that no longer exists still decodes, with the defaults for its title and source`() {
-        val json = """{"count":1,"changes":[{"id":7,"item_id":"gone","item_title":null,"source":null,
+        val json = """{"total":1,"items":[{"id":7,"item_id":"gone","item_title":null,"source":null,
             "op":"update_item","actor":"bot","at":"2026-11-15T10:00:00+00:00","diff":null}]}"""
         val inbox = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json)
         assertEquals("", inbox.changes.single().itemTitle)
@@ -100,7 +99,7 @@ class DtoParsingTest {
 
     @Test
     fun `an activity feed with one purged item does not lose the other rows`() {
-        val json = """{"truncated":false,"next_offset":null,"events":[
+        val json = """{"next_cursor":null,"items":[
             {"id":1,"item_id":"a","item_title":"Kept","source":"local","op":"add_item"},
             {"id":2,"item_id":"b","item_title":null,"source":null,"op":"refused:archive_item:write","refused":true}]}"""
         val feed = ApiClient.defaultJson.decodeFromString(ActivityDto.serializer(), json)
@@ -109,7 +108,7 @@ class DtoParsingTest {
 
     @Test
     fun `a missing field and a plain value still decode as before`() {
-        val json = """{"count":1,"changes":[{"id":3,"item_id":"x","item_title":"Plan","op":"set_due"}]}"""
+        val json = """{"total":1,"items":[{"id":3,"item_id":"x","item_title":"Plan","op":"set_due"}]}"""
         val change = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json).changes.single()
         assertEquals("Plan", change.itemTitle)
         assertEquals("local", change.source)
@@ -145,10 +144,10 @@ class DtoParsingTest {
         assertEquals(0, oldToday.overdueHidden)
         val tasks = ApiClient.defaultJson.decodeFromString(
             TaskListDto.serializer(),
-            """{"tasks":[],"truncated":true,"tab_counts":{"all":2612,"overdue":340,"today":12,"waiting":40,"nodue":900}}"""
+            """{"items":[],"next_cursor":"c1","tab_counts":{"all":2612,"overdue":340,"today":12,"waiting":40,"nodue":900}}"""
         )
         assertEquals(2612, tasks.tabCounts?.get("all"))
-        assertNull(ApiClient.defaultJson.decodeFromString(TaskListDto.serializer(), """{"tasks":[]}""").tabCounts)
+        assertNull(ApiClient.defaultJson.decodeFromString(TaskListDto.serializer(), """{"items":[]}""").tabCounts)
         val byProject = ApiClient.defaultJson.decodeFromString(
             TasksByProjectDto.serializer(),
             """{"open_tasks":5,"projects":{"p1":{"open":5,"overdue":1,"waiting":0,"dated":3,"next_due":null,"source":"local"}}}"""

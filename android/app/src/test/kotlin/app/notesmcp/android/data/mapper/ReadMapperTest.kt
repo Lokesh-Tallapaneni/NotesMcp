@@ -6,6 +6,7 @@ import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.GraphDto
+import app.notesmcp.android.data.remote.dto.GraphPageDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
@@ -201,7 +202,8 @@ class ReadMapperTest {
             )
         assertTrue(agents.keys.any { it.scope == KeyScope.ADMIN })
         assertTrue(agents.rules.isNotEmpty())
-        val graph = parse("graph", GraphDto.serializer()).toGraph()
+        val page = parse("graph", GraphPageDto.serializer())
+        val graph = GraphDto(nodes = page.items, blocks = page.blocks).toGraph()
         assertTrue(graph.nodes.isNotEmpty())
         val stats =
             insights(parse("queries_stats", StatsDto.serializer()), parse("projects_list", ProjectListDto.serializer()))
@@ -269,10 +271,11 @@ class ReadMapperTest {
     fun `the review list keeps agent changes only and every change says who made it`() {
         val inbox = ApiClient.defaultJson.decodeFromString(
             InboxDto.serializer(),
-            """{"count":1,"changes":[""" +
+            """{"total":1,"items":[""" +
                 """{"id":1,"item_id":"i","op":"update","actor":"Planner","actor_kind":"agent","is_agent":true},""" +
                 """{"id":2,"item_id":"i","op":"update","actor":"phone","actor_kind":"person"},""" +
                 """{"id":3,"item_id":"i","op":"update","actor":"system","actor_kind":"system"},""" +
+                """{"id":5,"item_id":"i","op":"sync","actor":"Todoist","actor_kind":"source"},""" +
                 """{"id":4,"item_id":"i","op":"update","actor":"old"}]}"""
         ).toInbox()
         assertEquals(listOf(1L, 4L), inbox.changes.map { it.id })

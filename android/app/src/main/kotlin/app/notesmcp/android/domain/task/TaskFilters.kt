@@ -62,7 +62,7 @@ data class TaskSearchPage(
     val rows: List<TaskSummary>,
     val total: Int,
     val tabCounts: Map<TaskTab, Int>,
-    val nextOffset: Int?
+    val nextCursor: String?
 )
 
 /** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */

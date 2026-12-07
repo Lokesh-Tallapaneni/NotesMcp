@@ -350,7 +350,7 @@ class OutboxTest {
     fun aReadOnlyRefusalNeedsAttentionAndTheNextActionIsStillSent() = runBlocking {
         repository.createItem(item("a"))
         repository.createItem(item("b"))
-        firstCreateFailsWith(400, """{"code":"read_only","message":"github items are read-only"}""")
+        firstCreateFailsWith(409, """{"code":"read_only","message":"github items are read-only"}""")
         val outcome = processor.processAll()
         assertTrue(outcome.finished)
         assertEquals(2, creates().size)

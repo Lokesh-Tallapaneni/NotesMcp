@@ -1,0 +1,359 @@
+package app.notesmcp.android.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.data.repository.asResource
+import app.notesmcp.android.data.repository.mapValue
+import app.notesmcp.android.data.repository.withQueuedChanges
+import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.attachmentFactory
+import app.notesmcp.android.di.batchActionsFactory
+import app.notesmcp.android.di.catalogActionsFactory
+import app.notesmcp.android.di.inboxActionsFactory
+import app.notesmcp.android.di.itemActionsFactory
+import app.notesmcp.android.di.localSettingsFactory
+import app.notesmcp.android.di.queueFactory
+import app.notesmcp.android.di.recordFormFactory
+import app.notesmcp.android.di.resourceFactory
+import app.notesmcp.android.di.searchFactory
+import app.notesmcp.android.di.searchScreenFactory
+import app.notesmcp.android.di.settingsFactory
+import app.notesmcp.android.di.tasksFactory
+import app.notesmcp.android.di.todayFactory
+import app.notesmcp.android.di.treeFactory
+import app.notesmcp.android.domain.model.Account
+import app.notesmcp.android.domain.model.InboxTab
+import app.notesmcp.android.domain.model.ItemAttachment
+import app.notesmcp.android.domain.model.JumpTarget
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.RecordNotice
+import app.notesmcp.android.domain.task.UpcomingGroups
+import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
+import app.notesmcp.android.ui.feature.inbox.InboxRoute
+import app.notesmcp.android.ui.feature.insights.InsightsRoute
+import app.notesmcp.android.ui.feature.item.ClockContext
+import app.notesmcp.android.ui.feature.item.ItemRoute
+import app.notesmcp.android.ui.feature.lists.ActivityRoute
+import app.notesmcp.android.ui.feature.lists.AgentsRoute
+import app.notesmcp.android.ui.feature.lists.ArchiveRoute
+import app.notesmcp.android.ui.feature.lists.SourcesRoute
+import app.notesmcp.android.ui.feature.lists.TagsRoute
+import app.notesmcp.android.ui.feature.map.MapClusterRoute
+import app.notesmcp.android.ui.feature.map.MapRoute
+import app.notesmcp.android.ui.feature.map.PagedTreeRoute
+import app.notesmcp.android.ui.feature.notes.NotesRoute
+import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
+import app.notesmcp.android.ui.feature.projects.ProjectRoute
+import app.notesmcp.android.ui.feature.projects.ProjectsRoute
+import app.notesmcp.android.ui.feature.queue.PendingItemRoute
+import app.notesmcp.android.ui.feature.queue.QueueRoute
+import app.notesmcp.android.ui.feature.records.RecordFormRoute
+import app.notesmcp.android.ui.feature.records.RecordRoute
+import app.notesmcp.android.ui.feature.records.RecordTypeRoute
+import app.notesmcp.android.ui.feature.records.RecordsRoute
+import app.notesmcp.android.ui.feature.search.SearchRoute
+import app.notesmcp.android.ui.feature.search.SearchViewModel
+import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
+import app.notesmcp.android.ui.feature.settings.MyName
+import app.notesmcp.android.ui.feature.settings.SettingsRoute
+import app.notesmcp.android.ui.feature.settings.SettingsViewModel
+import app.notesmcp.android.ui.feature.tasks.TasksRoute
+import app.notesmcp.android.ui.feature.tasks.TasksViewModel
+import app.notesmcp.android.ui.feature.today.TodayRoute
+import app.notesmcp.android.ui.feature.today.TodayViewModel
+import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
+
+@Composable
+private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
+    val resource = remember(container) { container.readRepository.projects() }
+    val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    // Pickers and breadcrumbs read this list wherever they open, so it is read once per session, like sources.
+    LaunchedEffect(resource) { resource.refresh() }
+    return saved?.value.orEmpty()
+}
+
+@Composable
+internal fun DetailScreen(
+    container: AppContainer,
+    scope: String,
+    route: DetailRoute,
+    onBack: () -> Unit,
+    onOpen: (DetailRoute) -> Unit
+) {
+    val reads = container.readRepository
+    when (route) {
+        DetailRoute.Queue -> QueueRoute(
+            viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+            onBack = onBack
+        )
+        is DetailRoute.Item -> if (isLocalRef(route.id)) {
+            PendingItemRoute(
+                viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+                localRef = route.id,
+                onBack = onBack
+            )
+        } else {
+            ItemRoute(
+                viewModel = resourceModel(
+                    "item:${route.id}",
+                    scope,
+                    container,
+                    reads.item(route.id).withQueuedChanges(container.outbox.queuedChanges)
+                ),
+                actions = viewModel(
+                    key = "item-actions:$scope:${route.id}",
+                    factory = container.itemActionsFactory(route.id)
+                ),
+                history = resourceModel("history:${route.id}", scope, container, reads.itemHistory(route.id)),
+                projects = resourceModel("projects", scope, container, reads.projects()),
+                comments = resourceModel("comments:${route.id}", scope, container, reads.itemComments(route.id)),
+                attachments = resourceModel(
+                    "attachments:${route.id}",
+                    scope,
+                    container,
+                    reads.itemAttachments(route.id)
+                ),
+                search = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
+                clock = { container.serverClock() },
+                onBack = onBack,
+                onOpenItem = { onOpen(DetailRoute.Item(it)) },
+                onOpenProject = { onOpen(DetailRoute.Project(it)) },
+                onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) }
+            )
+        }
+        is DetailRoute.Attachment -> {
+            val file = ItemAttachment(route.id, route.name, route.sizeBytes, route.mimeType)
+            AttachmentRoute(
+                viewModel(key = "attachment:$scope:${route.id}", factory = container.attachmentFactory(file)),
+                container.dispatchers.default,
+                onBack
+            )
+        }
+        is DetailRoute.MapCluster -> MapClusterRoute(
+            resourceModel("map:${route.projectId}", scope, container, container.maps.cluster(route.projectId)),
+            route.title,
+            homeProject = route.projectId,
+            onOpen = { onOpen(DetailRoute.Item(it)) },
+            onBack = onBack
+        )
+        is DetailRoute.RecordType -> RecordTypeRoute(
+            resourceModel(
+                "records:${route.projectId}:${route.typeName}",
+                scope,
+                container,
+                container.records.rows(route.projectId, route.typeName)
+            ),
+            title = route.typeName,
+            onBack = onBack,
+            onOpenRecord = { onOpen(DetailRoute.Record(it)) },
+            onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) }
+        )
+        is DetailRoute.Record -> RecordRoute(
+            resourceModel("record:${route.id}", scope, container, container.records.record(route.id)),
+            onBack = onBack,
+            onOpenRecord = { onOpen(DetailRoute.Record(it)) },
+            onOpenItem = { onOpen(DetailRoute.Item(it)) },
+            onEdit = { onOpen(DetailRoute.RecordForm(it.projectId, it.typeName, it.id)) }
+        )
+        is DetailRoute.RecordForm -> RecordFormRoute(
+            viewModel = viewModel(
+                key = "record-form:$scope:${route.projectId}:${route.typeName}:${route.recordId}",
+                factory = container.recordFormFactory(route.projectId, route.typeName, route.recordId)
+            ),
+            typeName = route.typeName,
+            onBack = onBack,
+            onSaved = { saved, edited ->
+                container.recordsModule.notice.value = RecordNotice(route.typeName, saved.title, edited)
+                onBack()
+            }
+        )
+        is DetailRoute.Project -> ProjectRoute(
+            catalog = catalogModel(container, scope, "catalog"),
+            projects = rememberProjects(container),
+            viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
+            onBack = onBack,
+            onOpenItem = { onOpen(DetailRoute.Item(it)) }
+        )
+    }
+}
+
+@Composable
+internal fun TopLevelScreen(
+    container: AppContainer,
+    account: Account,
+    scope: String,
+    destination: Destination,
+    /** Text handed to the screen being opened: a tag filter for Tasks, a query for Search. */
+    pendingText: String?,
+    onPendingTextApplied: () -> Unit,
+    onOpen: (DetailRoute) -> Unit,
+    onJump: (JumpTarget) -> Unit
+) {
+    val openItem: (String) -> Unit = { onOpen(DetailRoute.Item(it)) }
+    val reads = container.readRepository
+    val serverToday =
+        remember(account.serverTimezone) { ServerDay.today(container.clock.now(), account.serverTimezone) }
+    when (destination) {
+        Destination.TODAY -> {
+            val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
+            TodayRoute(
+                viewModel = vm,
+                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                clock = { container.serverClock() },
+                onOpenItem = openItem,
+                onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
+                onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) },
+                onOpenInsights = { onJump(JumpTarget.Screen("/insights")) }
+            )
+        }
+        Destination.TASKS -> {
+            val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
+            TasksRoute(
+                viewModel = vm,
+                views = resourceModel("saved-views", scope, container, reads.savedViews()),
+                catalog = catalogModel(container, scope, "catalog-views"),
+                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                clock = { container.serverClock() },
+                onOpenItem = openItem,
+                initialFilter = pendingText,
+                onFilterApplied = onPendingTextApplied,
+                work = container.dispatchers.default
+            )
+        }
+        Destination.SETTINGS -> {
+            val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
+            val local: LocalSettingsViewModel = viewModel(
+                key = "local-settings",
+                factory = container.localSettingsFactory(LocalContext.current)
+            )
+            val me by remember(container) { container.people.me() }.observe().collectAsStateWithLifecycle(null)
+            val link by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+            val online = link == ConnectionState.ONLINE
+            val writable = online && account.canWrite
+            val save: suspend (String) -> AppResult<Unit> = { name -> container.people.saveMyName(name) }
+            SettingsRoute(
+                vm,
+                local,
+                onOpenQueue = { onOpen(DetailRoute.Queue) },
+                myName = MyName(
+                    me?.value.orEmpty(),
+                    save.takeIf { writable },
+                    unavailable = when {
+                        writable -> null
+                        !online -> R.string.error_needs_connection
+                        else -> R.string.error_view_only_key
+                    }
+                )
+            )
+        }
+        Destination.SEARCH -> {
+            val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchScreenFactory())
+            LaunchedEffect(pendingText) {
+                pendingText?.let(vm::onTextChanged)
+                onPendingTextApplied()
+            }
+            SearchRoute(vm, onJump)
+        }
+        Destination.NOTES -> NotesRoute(
+            resourceModel("notes", scope, container, reads.notesWithTotal()),
+            serverToday,
+            openItem,
+            onLoadMore = { reads.loadMoreNotes() }
+        )
+        Destination.INBOX -> InboxRoute(
+            resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
+            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
+            openItem
+        )
+        Destination.REVIEW -> InboxRoute(
+            resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
+            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
+            openItem,
+            initialTab = InboxTab.CHANGES
+        )
+        Destination.UPCOMING -> UpcomingRoute(
+            resourceModel(
+                "upcoming",
+                scope,
+                container,
+                container.sync.tasks.asResource().mapValue {
+                    UpcomingGroups.group(it, serverToday, ServerDay.zoneOf(account.serverTimezone))
+                }
+            ),
+            openItem
+        )
+        Destination.PROJECTS -> ProjectsRoute(
+            resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
+            catalog = catalogModel(container, scope, "catalog"),
+            onOpen = { onOpen(DetailRoute.Project(it)) },
+            archived = resourceModel("projects-archived", scope, container, reads.archivedProjects())
+        )
+        Destination.TREE -> PagedTreeRoute(
+            viewModel(key = "tree-paged:$scope", factory = container.treeFactory()),
+            resourceModel("tree", scope, container, reads.graph()),
+            openItem
+        )
+        Destination.MAP -> MapRoute(
+            resourceModel("map", scope, container, container.maps.overview()),
+            openItem,
+            onOpenCluster = { onOpen(DetailRoute.MapCluster(it.projectId, it.path)) }
+        )
+        Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
+        Destination.RECORDS -> RecordsRoute(
+            resourceModel("records-overview", scope, container, container.records.overview()),
+            onOpenType = { projectId, typeName -> onOpen(DetailRoute.RecordType(projectId, typeName)) }
+        )
+        Destination.TAGS -> TagsRoute(
+            viewModel = resourceModel("tags", scope, container, reads.tags()),
+            catalog = catalogModel(container, scope, "catalog"),
+            onOpen = { onJump(JumpTarget.Tag(it)) }
+        )
+        Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
+        Destination.AGENTS -> AgentsRoute(
+            resourceModel("agents", scope, container, reads.agents()),
+            catalog = catalogModel(container, scope, "catalog-admin")
+        )
+        Destination.SOURCES -> SourcesRoute(
+            resourceModel("sources", scope, container, reads.sources()),
+            catalog = catalogModel(container, scope, "catalog-admin")
+        )
+        Destination.ARCHIVE -> ArchiveRoute(
+            resourceModel("archive", scope, container, reads.archive()),
+            catalog = catalogModel(container, scope, "catalog-admin"),
+            batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+            onOpen = openItem
+        )
+    }
+}
+
+@Composable
+private fun <D> resourceModel(
+    name: String,
+    scope: String,
+    container: AppContainer,
+    resource: Resource<D>
+): ResourceViewModel<D> = viewModel(key = "$name:$scope", factory = container.resourceFactory(resource))
+
+/** Now, and the server's zone, for the snooze and due-date choices. */
+private fun AppContainer.serverClock() =
+    ClockContext(clock.now(), ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone))
+
+/**
+ * The catalog actions (projects, tags, views, admin) behind a screen. [name] keeps one instance per kind of screen,
+ * so an error or busy state on Tags is not shown on Projects.
+ */
+@Composable
+private fun catalogModel(container: AppContainer, scope: String, name: String): CatalogActionsViewModel =
+    viewModel(key = "$name:$scope", factory = container.catalogActionsFactory())

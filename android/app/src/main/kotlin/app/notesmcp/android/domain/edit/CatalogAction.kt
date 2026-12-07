@@ -32,7 +32,11 @@ sealed interface CatalogAction {
     data class DeleteTag(val name: String) : CatalogAction
 
     /** Saves the Tasks choices in [query] under [name]; the web shows the same view. */
-    data class SaveView(val name: String, val query: TaskQuery) : CatalogAction
+    data class SaveView(
+        val name: String,
+        val query: TaskQuery,
+        val idempotencyKey: String = java.util.UUID.randomUUID().toString()
+    ) : CatalogAction
 
     data class DeleteView(val id: String) : CatalogAction
 

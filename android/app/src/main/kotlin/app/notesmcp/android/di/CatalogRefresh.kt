@@ -13,30 +13,29 @@ internal class CatalogRefresh(
     private val todayRepository: TodayRepository,
     private val countsRepository: CountsRepository
 ) {
-    suspend fun after(action: CatalogAction) {
+    suspend fun after(action: CatalogAction) = refreshTogether(reads(action))
+
+    private fun reads(action: CatalogAction): List<suspend () -> Unit> = buildList {
         when (action) {
-            is CatalogAction.CreateProject -> readRepository.refreshProjects()
+            is CatalogAction.CreateProject -> add { readRepository.refreshProjects() }
             is CatalogAction.MoveProject -> {
-                readRepository.refreshProjects()
-                readRepository.project(action.projectId).refresh()
+                add { readRepository.refreshProjects() }
+                add { readRepository.project(action.projectId).refresh() }
             }
             is CatalogAction.RenameProject, is CatalogAction.ArchiveProject, is CatalogAction.UnarchiveProject -> {
-                readRepository.refreshProjects()
-                if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()
-                todayRepository.refresh()
+                add { readRepository.refreshProjects() }
+                if (action is CatalogAction.RenameProject) add { readRepository.project(action.projectId).refresh() }
+                add { todayRepository.refresh() }
             }
-            is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
-            is CatalogAction.SetRule -> readRepository.agents().refresh()
+            is CatalogAction.SaveView, is CatalogAction.DeleteView -> add { readRepository.savedViews().refresh() }
+            is CatalogAction.SetRule -> add { readRepository.agents().refresh() }
             is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
-                readRepository.archive().refresh()
-                countsRepository.refresh()
+                add { readRepository.archive().refresh() }
+                add { countsRepository.refresh() }
             }
-            is CatalogAction.SyncSource, CatalogAction.SyncAll -> {
-                readRepository.sources().refresh()
-                taskRepository.refresh()
-            }
-            else -> readRepository.tags().refresh()
+            is CatalogAction.SyncSource, CatalogAction.SyncAll -> add { readRepository.sources().refresh() }
+            else -> add { readRepository.tags().refresh() }
         }
-        taskRepository.refresh()
+        add { taskRepository.refresh() }
     }
 }

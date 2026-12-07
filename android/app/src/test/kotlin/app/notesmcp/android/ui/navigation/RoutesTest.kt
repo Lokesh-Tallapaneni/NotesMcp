@@ -1,0 +1,78 @@
+package app.notesmcp.android.ui.navigation
+
+import app.notesmcp.android.domain.link.DeepLink
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RoutesTest {
+    private val every: List<DetailRoute> = listOf(
+        DetailRoute.Item("i1"),
+        DetailRoute.Project("p1"),
+        DetailRoute.Record("r1"),
+        DetailRoute.RecordType("p1", "Job|Board"),
+        DetailRoute.RecordForm("p1", "Job", null),
+        DetailRoute.RecordForm("p1", "Job", "r2"),
+        DetailRoute.Queue,
+        DetailRoute.MapCluster(null, "No project"),
+        DetailRoute.MapCluster("p1", "Data › API"),
+        DetailRoute.Attachment("a1", "report|final.pdf", "application/pdf", 1234)
+    )
+
+    @Test
+    fun `every page reads back as itself after the process is recreated`() {
+        assertEquals(every, BackStack.decode(BackStack.encode(every)))
+    }
+
+    @Test
+    fun `an empty or unreadable stack is no pages`() {
+        assertEquals(emptyList<DetailRoute>(), BackStack.decode(""))
+        assertEquals(listOf(DetailRoute.Item("i1")), BackStack.decode("nonsense\nitem:i1"))
+    }
+
+    @Test
+    fun `opening a page stacks it on top`() {
+        val stack = listOf(DetailRoute.Project("p1"))
+        assertEquals(stack + DetailRoute.Item("i1"), BackStack.push(stack, DetailRoute.Item("i1"), twoPane = false))
+    }
+
+    @Test
+    fun `beside the list another item replaces the open one`() {
+        val stack = listOf(DetailRoute.Item("i1"))
+        assertEquals(listOf(DetailRoute.Item("i2")), BackStack.push(stack, DetailRoute.Item("i2"), twoPane = true))
+    }
+
+    @Test
+    fun `beside the list a page that is not an item still stacks`() {
+        val stack = listOf(DetailRoute.Item("i1"))
+        val pushed = BackStack.push(stack, DetailRoute.Project("p1"), twoPane = true)
+        assertEquals(stack + DetailRoute.Project("p1"), pushed)
+    }
+
+    @Test
+    fun `back drops only the top page, and nothing when none is open`() {
+        assertEquals(listOf(DetailRoute.Item("i1")), BackStack.pop(listOf(DetailRoute.Item("i1"), DetailRoute.Queue)))
+        assertEquals(emptyList<DetailRoute>(), BackStack.pop(emptyList()))
+    }
+
+    @Test
+    fun `every screen a link may open has a destination`() {
+        DeepLink.SCREENS.forEach { screen ->
+            assertEquals(screen, destinationNamed(screen).name.lowercase())
+        }
+    }
+
+    @Test
+    fun `an unknown screen name opens Today`() {
+        assertEquals(Destination.TODAY, destinationNamed("nowhere"))
+        assertEquals(Destination.UPCOMING, destinationNamed("UpComing"))
+    }
+
+    @Test
+    fun `a jump names a screen by its web path`() {
+        assertEquals(Destination.UPCOMING, destinationAt("/upcoming"))
+        assertEquals(Destination.INSIGHTS, destinationAt("/insights"))
+        assertNull(destinationAt("/nowhere"))
+        assertNull(destinationAt("upcoming"))
+    }
+}

@@ -255,7 +255,7 @@ class ReadRepositoryTest {
         assertTrue(!found.fromSavedData)
         assertTrue(found.items.isNotEmpty())
         assertTrue(found.jump.isNotEmpty())
-        assertTrue(requests.any { it.contains("text=ledger") })
+        assertTrue(requests.any { it.contains("q=ledger") })
     }
 
     @Test

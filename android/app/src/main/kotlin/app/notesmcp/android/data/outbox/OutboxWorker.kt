@@ -23,7 +23,7 @@ class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val container = (applicationContext as NotesApp).container
         container.awaitReady()
-        val outcome = container.outboxProcessor.processAll()
+        val outcome = container.outbox.processor.processAll()
         if (!outcome.finished && outcome.paused == null) {
             WorkManagerOutboxKick(applicationContext).retryAfter(outcome.retryAfterMs ?: BACKOFF_MS)
         }

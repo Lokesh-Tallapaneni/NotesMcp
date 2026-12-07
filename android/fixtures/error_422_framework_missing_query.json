@@ -1,13 +1,14 @@
 {
-  "detail": [
-    {
-      "loc": [
-        "query",
-        "text"
-      ],
-      "msg": "field required",
-      "type": "missing"
-    }
-  ],
-  "status_code": 422
+  "code": "validation",
+  "message": "url: Missing required parameter: url",
+  "details": {
+    "field": "url",
+    "reason": "Missing required parameter: url",
+    "errors": [
+      {
+        "field": "url",
+        "reason": "Missing required parameter: url"
+      }
+    ]
+  }
 }

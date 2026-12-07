@@ -1,13 +1,14 @@
 {
-  "detail": [
-    {
-      "loc": [
-        "body",
-        "is_task"
-      ],
-      "msg": "Invalid value for is_task: expected bool",
-      "type": "type_error"
-    }
-  ],
-  "status_code": 422
+  "code": "validation",
+  "message": "is_task: Invalid value for is_task: expected bool",
+  "details": {
+    "field": "is_task",
+    "reason": "Invalid value for is_task: expected bool",
+    "errors": [
+      {
+        "field": "is_task",
+        "reason": "Invalid value for is_task: expected bool"
+      }
+    ]
+  }
 }

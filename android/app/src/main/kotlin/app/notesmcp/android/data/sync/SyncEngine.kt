@@ -133,21 +133,19 @@ class SyncEngine(
             is AppResult.Success -> result.value
         }
         val rows = first.tasks.toMutableList()
-        var next = first.nextOffset
+        var next = first.nextCursor
         var read = 1
         // Pages, not rows: a server that clips the page size must not make a refresh read everything.
         while (next != null && read < openPages) {
             read++
-            val page = when (val result = api.tasks(includeDone = false, offset = next, limit = MORE_TASKS)) {
+            val page = when (val result = api.tasks(includeDone = false, cursor = next, limit = MORE_TASKS)) {
                 is AppResult.Failure -> return result
                 is AppResult.Success -> result.value
             }
             rows += page.tasks
-            next = page.nextOffset.takeIf { page.tasks.isNotEmpty() }
+            next = page.nextCursor.takeIf { page.tasks.isNotEmpty() }
         }
-        // A server without paging says only "truncated"; a paging one says whether a next page exists.
-        val cut = if (first.total != null) next != null else first.truncated
-        return AppResult.Success(first.copy(tasks = rows.distinctBy { it.id }, nextOffset = next, truncated = cut))
+        return AppResult.Success(first.copy(tasks = rows.distinctBy { it.id }, nextCursor = next))
     }
 
     private fun rows(dtos: List<TaskRowDto>, now: Long): AppResult<List<SyncedItem>> {
@@ -190,11 +188,11 @@ internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskList
     val openRows = open.tasks.filter { !it.done }
     val openIds = openRows.mapTo(mutableSetOf()) { it.id }
     val doneRows = withDone?.tasks.orEmpty().filter { it.done && it.id !in openIds }.distinctBy { it.id }
-    val truncated = open.truncated || doneRows.size < open.doneTotal
+    val truncated = open.nextCursor != null || doneRows.size < open.doneTotal
     val tabCounts = open.tabCounts.orEmpty().mapNotNull { (wire, count) ->
         TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
     }.toMap()
-    val limits = TaskListLimits(open.doneTotal, truncated, tabCounts, open.total, moreOpen = open.nextOffset != null)
+    val limits = TaskListLimits(open.doneTotal, truncated, tabCounts, open.total, moreOpen = open.nextCursor != null)
     return TaskListParts(openRows + doneRows, limits)
 }
 

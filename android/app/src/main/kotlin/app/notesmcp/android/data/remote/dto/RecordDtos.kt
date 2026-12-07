@@ -25,9 +25,8 @@ data class RecordTypeDto(
 @Serializable
 data class RecordRowsDto(
     val total: Int,
-    val truncated: Boolean = false,
     @SerialName("next_cursor") val nextCursor: String? = null,
-    val rows: List<JsonObject> = emptyList()
+    @SerialName("items") val rows: List<JsonObject> = emptyList()
 )
 
 /** One record with its type, resolved references, referrers, linked items and rule breaks. */
@@ -84,8 +83,8 @@ data class RecordViolationDto(val path: String = "", val rule: String = "")
 @Serializable
 data class RecordSearchDto(
     val total: Int = 0,
-    val truncated: Boolean = false,
-    val rows: List<RecordHitDto> = emptyList()
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    @SerialName("items") val rows: List<RecordHitDto> = emptyList()
 )
 
 @Serializable

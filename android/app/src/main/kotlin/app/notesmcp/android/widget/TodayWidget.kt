@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.first
 class TodayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = (context.applicationContext as NotesApp).container
-        val content = runCatching { container.todayRepository.observe().first() }.getOrNull()
+        val content = runCatching { container.sync.today.observe().first() }.getOrNull()
         val state = widgetState(content, container.settings.lockEnabled.value)
         val open = Intent(Intent.ACTION_VIEW, Uri.parse(DeepLink.goUri("today")), context, MainActivity::class.java)
         provideContent { Body(context, state, actionStartActivity(open)) }

@@ -34,6 +34,9 @@ enum class ActorKind {
     AGENT,
     SYSTEM,
 
+    /** A sync brought the change in from a provider; the label is the provider's name. */
+    SOURCE,
+
     /** An older server did not say. */
     UNKNOWN;
 
@@ -42,6 +45,7 @@ enum class ActorKind {
             "person" -> PERSON
             "agent" -> AGENT
             "system" -> SYSTEM
+            "source" -> SOURCE
             else -> UNKNOWN
         }
     }

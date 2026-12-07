@@ -14,15 +14,18 @@ class SavedViewBodyTest {
 
     @Test
     fun `the switches go out as booleans, which is the only form the server accepts`() {
-        val sent = state(savedViewBody("Mine", mapOf("tab" to "today", "mine" to "true", "showDone" to "false")))
+        val choices = mapOf("tab" to "today", "mine" to "true", "showDone" to "false")
+        val sent = state(savedViewBody("Mine", choices, idempotencyKey = "k1"))
         assertTrue(sent.getValue("mine").jsonPrimitive.boolean)
         assertFalse(sent.getValue("showDone").jsonPrimitive.boolean)
     }
 
     @Test
     fun `other choices stay text and the name is kept`() {
-        val body = savedViewBody("Sprint", mapOf("tab" to "overdue", "group" to "status", "q" to "pay"))
+        val choices = mapOf("tab" to "overdue", "group" to "status", "q" to "pay")
+        val body = savedViewBody("Sprint", choices, idempotencyKey = "k2")
         assertEquals("Sprint", Json.parseToJsonElement(body).jsonObject.getValue("name").jsonPrimitive.content)
+        assertEquals("k2", Json.parseToJsonElement(body).jsonObject.getValue("idempotency_key").jsonPrimitive.content)
         assertEquals("overdue", state(body).getValue("tab").jsonPrimitive.content)
         assertEquals("pay", state(body).getValue("q").jsonPrimitive.content)
         assertFalse(state(body).containsKey("mine"))

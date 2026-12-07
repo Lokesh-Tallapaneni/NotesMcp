@@ -253,11 +253,11 @@ fun ActivityEventDto.toEntry() = ChangeEntry(
 
 /**
  * The review list holds agent changes only; the server filters (round 4), and entries an older server marks as a
- * person's or the system's own are dropped here too. Its count stays the server's.
+ * person's, the system's or a provider sync's are dropped here too. Its count stays the server's.
  */
 fun InboxDto.toInbox() = Inbox(
     count,
-    changes.map { it.toEntry() }.filter { it.kind != ActorKind.PERSON && it.kind != ActorKind.SYSTEM }
+    changes.map { it.toEntry() }.filter { it.kind == ActorKind.AGENT || it.kind == ActorKind.UNKNOWN }
 )
 
 fun AgentKeysDto.toKeys(): List<AgentKey> = keys.map {

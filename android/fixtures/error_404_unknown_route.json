@@ -1,4 +1,5 @@
 {
-  "detail": "Not Found",
-  "status_code": 404
+  "code": "route_not_found",
+  "message": "Not Found",
+  "details": {}
 }

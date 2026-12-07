@@ -257,7 +257,7 @@ class TasksViewModelTest {
                 listOf(far),
                 total = 1,
                 tabCounts = mapOf(TaskTab.ALL_OPEN to 1),
-                nextOffset = null
+                nextCursor = null
             )
         )
         val state = observe()

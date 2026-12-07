@@ -1,0 +1,167 @@
+package app.notesmcp.android.ui.feature.lists
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.NoteRow
+import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
+import app.notesmcp.android.ui.feature.projects.CatalogEvent
+import app.notesmcp.android.ui.feature.projects.CatalogToast
+import app.notesmcp.android.ui.feature.projects.CatalogUiState
+import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
+import app.notesmcp.android.ui.feature.tasks.BatchEvent
+import app.notesmcp.android.ui.feature.tasks.BatchNotice
+import app.notesmcp.android.ui.feature.tasks.BatchToast
+
+@Composable
+fun ArchiveRoute(
+    viewModel: ResourceViewModel<List<NoteSummary>>,
+    catalog: CatalogActionsViewModel,
+    batch: BatchActionsViewModel,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by catalog.state.collectAsStateWithLifecycle()
+    val batchState by batch.state.collectAsStateWithLifecycle()
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    val items = (resource as? ResourceState.Content)?.value.orEmpty()
+    var confirming by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // A restore (or its Undo) changes what is archived, so the list is read again.
+    LaunchedEffect(batchState.notice?.id) { if (batchState.notice is BatchNotice.Done) viewModel.refreshNow() }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.archive_title)) { archived ->
+            archiveRows(archived, state, catalog::onEvent, onOpen, askDelete = { confirming = it }) { menuFor = it }
+        }
+        CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+        BatchToast(batchState.notice, batch::onEvent, Modifier.align(Alignment.BottomCenter))
+        ArchiveRowMenu(items.firstOrNull { it.id == menuFor }, { menuFor = null }, onRestore = { note ->
+            menuFor = null
+            batch.onEvent(BatchEvent.RunOn(note.id, ItemAction.Restore, note.title))
+        }, onDelete = { note ->
+            menuFor = null
+            confirming = note.id
+        })
+    }
+    confirming?.let { target -> DeleteDialog(target, items.size, catalog, onClose = { confirming = null }) }
+}
+
+/** Delete for good asks first; emptying the archive says how many items go. Neither can be undone. */
+@Composable
+private fun DeleteDialog(target: String, count: Int, catalog: CatalogActionsViewModel, onClose: () -> Unit) {
+    val all = target == ALL_ARCHIVED
+    ConfirmDialog(
+        title = stringResource(if (all) R.string.archive_empty_title else R.string.archive_delete_title),
+        message = if (all) {
+            pluralStringResource(R.plurals.archive_empty_message, count, count)
+        } else {
+            stringResource(R.string.archive_delete_message)
+        },
+        confirmLabel = stringResource(R.string.archive_delete_confirm),
+        onConfirm = {
+            onClose()
+            val action = if (all) CatalogAction.EmptyArchive else CatalogAction.DeleteForever(listOf(target))
+            catalog.onEvent(CatalogEvent.Run(action))
+        },
+        onDismiss = onClose,
+        cancelLabel = stringResource(R.string.action_cancel),
+        danger = true
+    )
+}
+
+/** The row menu: Restore (with Undo in its toast) and Delete for good (asks first). */
+@Composable
+private fun ArchiveRowMenu(
+    note: NoteSummary?,
+    onClose: () -> Unit,
+    onRestore: (NoteSummary) -> Unit,
+    onDelete: (NoteSummary) -> Unit
+) {
+    BottomSheet(visible = note != null, onDismiss = onClose) {
+        if (note != null) {
+            AppText(note.title, style = AppTheme.type.dialogTitle, maxLines = 2)
+            AppButton(
+                stringResource(R.string.archive_restore),
+                { onRestore(note) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+            AppButton(
+                stringResource(R.string.archive_delete_confirm),
+                { onDelete(note) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.DANGER,
+                fillWidth = true
+            )
+        }
+    }
+}
+
+private const val ALL_ARCHIVED = "*"
+
+internal fun LazyListScope.archiveRows(
+    items: List<NoteSummary>,
+    state: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit,
+    onOpen: (String) -> Unit,
+    askDelete: (String) -> Unit,
+    openMenu: (String) -> Unit = {}
+) {
+    val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
+    if (items.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.archive_empty)) }
+    if (items.isNotEmpty()) {
+        item(key = "empty-all", contentType = "actions") {
+            Guarded(state.adminAvailable, explain) {
+                AppButton(
+                    stringResource(R.string.archive_empty_title),
+                    { askDelete(ALL_ARCHIVED) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    style = ButtonStyle.DANGER,
+                    enabled = state.adminAvailable
+                )
+            }
+        }
+    }
+    items(items.size, key = { "archived:${items[it].id}" }, contentType = { "archived" }) { index ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))
+            HeaderIconButton(
+                R.drawable.ic_more,
+                stringResource(R.string.archive_row_menu, items[index].title),
+                { openMenu(items[index].id) },
+                Modifier.padding(end = Spacing.sm)
+            )
+        }
+    }
+}

@@ -2210,7 +2210,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceStatusResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceStatusResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdapterSyncStatusResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -2252,7 +2259,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceStatusResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceStatusResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdapterSyncStatusResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -2294,7 +2308,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceStatusResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceStatusResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdapterSyncStatusResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -2401,7 +2422,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceStatusResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceStatusResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdapterSyncStatusResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -2443,7 +2471,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceStatusResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceStatusResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdapterSyncStatusResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -7433,7 +7468,7 @@
         "type": "object"
       },
       "BackendSyncResponse": {
-        "description": "Per-backend synchronous sync (backends.py routes) with the run's counts.",
+        "description": "Per-backend synchronous sync (backends.py routes).\n\nAggregator deployments return the full counts; single-backend deployments\n(ItemService) return the minimal ``ok`` / ``duration_ms`` pair. The\noptional fields default to None to accommodate both shapes.",
         "properties": {
           "ok": {
             "title": "Ok",
@@ -7497,6 +7532,33 @@
           "duration_ms"
         ],
         "title": "BackendSyncResponse",
+        "type": "object"
+      },
+      "AdapterSyncStatusResponse": {
+        "additionalProperties": true,
+        "description": "Single-backend (non-aggregator) sync-status shape.\n\nEvery adapter's ``sync_status()`` returns at minimum a ``backend`` tag\nand a base skeleton (``last_sync_at`` + a small count of cached rows).\nAdapter-specific identity and rate-limit fields (github ``owner``/\n``repo``/``ratelimit_remaining``, azure ``org``/``project``, notion\n``database_id``, etc.) ride through via ``extra=\"allow\"`` so per-\nbackend detail reaches the caller without an adapter-specific\nresponse model on every route.",
+        "properties": {
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Last Sync At"
+          }
+        },
+        "required": [
+          "backend"
+        ],
+        "title": "AdapterSyncStatusResponse",
         "type": "object"
       },
       "ErrorResponse": {

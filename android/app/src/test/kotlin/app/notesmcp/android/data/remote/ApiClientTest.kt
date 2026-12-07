@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.result.getOrNull
 import app.notesmcp.android.core.time.ServerTimeClock
+import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
@@ -93,7 +94,7 @@ class ApiClientTest {
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("500", request.requestUrl!!.queryParameter("limit"))
-        assertEquals("0", request.requestUrl!!.queryParameter("offset"))
+        assertEquals(null, request.requestUrl!!.queryParameter("cursor"))
     }
 
     @Test
@@ -209,5 +210,26 @@ class ApiClientTest {
         assertTrue((result as AppResult.Failure).error is AppError.RateLimited)
         assertEquals(0, server.requestCount)
         target.delete()
+    }
+
+    @Test
+    fun `a create answered 201 parses like a 200`() = runTest {
+        enqueue(201, Fixtures.load("item_create"), "Location" to "/api/v1/items/x")
+        val result = api.createItem(CreateItemRequestDto(title = "Pay rent", isTask = true, idempotencyKey = "k1"))
+        assertTrue(result is AppResult.Success)
+    }
+
+    @Test
+    fun `a delete answered 204 with no body is a success`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertEquals(AppResult.Success(Unit), api.deleteSavedView("v1"))
+        assertEquals("DELETE", server.takeRequest().method)
+    }
+
+    @Test
+    fun `a 409 read_only write is a read-only item`() = runTest {
+        enqueue(409, Fixtures.load("error_409_read_only_comment"))
+        val result = api.deleteAttachment("a1")
+        assertEquals(AppError.ReadOnlyItem, (result as AppResult.Failure).error)
     }
 }
