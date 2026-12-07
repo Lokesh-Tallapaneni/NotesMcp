@@ -1,7 +1,8 @@
 """Who is making this call, and what they may do.
 
 The API-key gate sets the acting ``Actor`` for the duration of a request (a contextvar, so it
-follows the call into the service layer whichever transport carried it: REST, MCP over HTTP, SSE).
+follows the call into the service layer whichever transport carried it: REST, MCP over HTTP, SSE),
+and settles it for the whole request so a streamed answer that runs after the gate keeps it.
 Service code asks ``require_scope`` before mutating and records the actor on every change. Calls
 with no actor (background sync, tests, in-process use) are trusted.
 """
@@ -25,12 +26,14 @@ __all__ = [
     "ScopeError",
     "acting_as",
     "bind_request_id",
+    "call_actor_scope",
     "current_actor",
     "current_request_id",
     "guard_methods",
     "is_agent",
     "require_scope",
     "requires_scope",
+    "settle_call_actor",
     "with_request_id",
 ]
 
@@ -69,13 +72,49 @@ class Actor:
     kind: str = "agent"
 
 
+class _CallActor:
+    """The caller one HTTP request settled on, held for the whole request.
+
+    The gate binds its actor only while the route runs; a streamed answer (an MCP call asking for
+    progress, say) runs its tool after that, so it reads the caller from here instead.
+    """
+
+    __slots__ = ("actor",)
+
+    def __init__(self) -> None:
+        self.actor: Actor | None = None
+
+
 _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
+# True inside acting_as: an explicit None (the server itself) is not replaced by the call actor.
+_ACTOR_BOUND: ContextVar[bool] = ContextVar("notesmcp_actor_bound", default=False)
+_CALL_ACTOR: ContextVar[_CallActor | None] = ContextVar("notesmcp_call_actor", default=None)
 # The call a change belongs to: set by each transport's entry point and by the background loop.
 _REQUEST_ID: ContextVar[str | None] = ContextVar("notesmcp_request_id", default=None)
 
 
 def current_actor() -> Actor | None:
-    return _ACTOR.get()
+    if _ACTOR_BOUND.get():
+        return _ACTOR.get()
+    call = _CALL_ACTOR.get()
+    return call.actor if call is not None else None
+
+
+@contextmanager
+def call_actor_scope() -> Iterator[None]:
+    """Hold one request's caller for everything that request runs, its streamed body included."""
+    token = _CALL_ACTOR.set(_CallActor())
+    try:
+        yield
+    finally:
+        _CALL_ACTOR.reset(token)
+
+
+def settle_call_actor(actor: Actor | None) -> None:
+    """Record the caller the gate verified for the rest of this request (no-op outside one)."""
+    call = _CALL_ACTOR.get()
+    if call is not None:
+        call.actor = actor
 
 
 def is_agent(actor: Actor | None) -> bool:
@@ -90,9 +129,11 @@ def is_agent(actor: Actor | None) -> bool:
 def acting_as(actor: Actor | None) -> Iterator[None]:
     """Run a block as ``actor`` (used by the gate; handy in tests)."""
     token = _ACTOR.set(actor)
+    bound = _ACTOR_BOUND.set(True)
     try:
         yield
     finally:
+        _ACTOR_BOUND.reset(bound)
         _ACTOR.reset(token)
 
 
@@ -118,7 +159,7 @@ def with_request_id(request_id: str | None) -> Iterator[None]:
 
 def require_scope(needed: str) -> None:
     """Raise ``ScopeError`` if the current actor's scope is below ``needed``."""
-    actor = _ACTOR.get()
+    actor = current_actor()
     if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
         raise ScopeError(needed=needed, actual=actor.scope, actor=actor)
 

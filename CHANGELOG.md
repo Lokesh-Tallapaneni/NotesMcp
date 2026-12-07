@@ -319,6 +319,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `POST /api/items/{id}/duplicate` clones an item's title, body, tags, project and task flag into a new local item (not done state, due date, snooze, dependencies or links); `POST /api/items/{id}/unsnooze` clears a snooze. Both are also MCP tools.
 
 ### Security
+- **An MCP call that asks for progress keeps its caller.** Over `/mcp` on `notesmcp --web`, a call with `_meta.progressToken` (or any tool Veloce answers as a stream) ran its tool after the API-key gate had let go of the caller, so it ran as the server itself: a read key could write, and an agent key's change skipped review. An ASGI middleware (`CallActorMiddleware`) now holds each request's verified caller for its whole life, streamed body included (`tests/security/test_streamed_mcp_caller.py`).
 - Tokens and secrets set through the environment, `.env` or `config.toml` no longer appear when the settings are printed, logged or dumped (CORE-012).
 - Saved source credentials are encrypted under a random salt per install at 600,000 PBKDF2 iterations, instead of one salt shared by every install at 480,000. Existing credentials keep working; rotating the master key rewrites them in the new format (SEC-005).
 - New sign-in password hashes use scrypt N=2^17 (OWASP's floor); existing hashes still verify, and hashing runs off the event loop so a sign-in does not stall other requests (SEC-005).

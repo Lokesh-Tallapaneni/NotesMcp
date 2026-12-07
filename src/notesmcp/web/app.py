@@ -39,6 +39,7 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.api_key_middleware import (
+    CallActorMiddleware,
     build_api_key_gate,
     is_loopback_peer,
     rate_limit_key,
@@ -302,6 +303,8 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
 
     The AppSettings and API-key gates are backed by the service's unified cache.
     """
+    # ASGI, so it wraps the streamed body too: an MCP answer sent over SSE keeps its caller.
+    app.add_middleware(CallActorMiddleware)
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)

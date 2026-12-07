@@ -36,14 +36,14 @@ import hashlib
 import ipaddress
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from veloce import Request, Response
 
 from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.errors import error_response
-from notesmcp.security.scope import Actor, acting_as
+from notesmcp.security.scope import Actor, acting_as, call_actor_scope, settle_call_actor
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy, request_policy
 
 if TYPE_CHECKING:
@@ -228,6 +228,33 @@ def keyless_mcp_actor(session_id: str | None) -> Actor:
     return Actor(prefix=f"mcp-{tail}", label="MCP session", scope="write", kind="agent")
 
 
+async def _call_as(
+    actor: Actor, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Run the route as ``actor`` and keep it as the caller for the rest of the request."""
+    settle_call_actor(actor)
+    with acting_as(actor):
+        return await call_next(request)
+
+
+class CallActorMiddleware:
+    """ASGI wrapper giving each request a caller slot that outlives the gate's own block.
+
+    Outermost, so a body streamed after the gate returned (an MCP tool call answered over SSE)
+    still runs as the key that made the request, never as the server itself.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        with call_actor_scope():
+            await self.app(scope, receive, send)
+
+
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
     warned_peers: set[str] = set()
@@ -251,8 +278,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             if session_actor is not None:
                 if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
                     return _csrf_blocked()
-                with acting_as(session_actor):
-                    return await call_next(request)
+                return await _call_as(session_actor, request, call_next)
 
         # A keyless loopback call to /api/* is the owner (dashboard, CLI); a keyless /mcp call
         # is an agent, reviewed like a keyless stdio session. A supplied token always wins.
@@ -283,8 +309,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
                 request.state.api_key_prefix = key.prefix
                 actor = _key_actor(key)
-            with acting_as(actor):
-                return await call_next(request)
+            return await _call_as(actor, request, call_next)
 
         any_active = await has_any_active_key(cache)
         if not any_active:
@@ -293,8 +318,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 if peer not in warned_peers and len(warned_peers) < _WARNED_PEERS_MAX:
                     warned_peers.add(peer)
                     logger.warning("unauthenticated_api_caller", extra={"peer": peer})
-                with acting_as(ANONYMOUS_ACTOR):
-                    return await call_next(request)
+                return await _call_as(ANONYMOUS_ACTOR, request, call_next)
             return error_response(
                 "no_api_keys",
                 "No API keys minted. Visit /settings/security/api-keys to create one, or set "
@@ -318,8 +342,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.
         request.state.api_key_prefix = key.prefix
-        with acting_as(_key_actor(key)):
-            return await call_next(request)
+        return await _call_as(_key_actor(key), request, call_next)
 
     return gate
 
