@@ -13,7 +13,6 @@ from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.core.paths import item_url
-from notesmcp.security.scope import require_scope
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
 from notesmcp.services.inbox import actor_kind, review_status
@@ -34,7 +33,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     ItemAuthorsResponse,
     ItemChangeResponse,
@@ -157,6 +156,7 @@ async def list_item_history(
         "Import one `remote_hits` entry from a text search (a provider item never synced) by "
         "its source and external_id; it becomes a normal item."
     ),
+    dependencies=[needs_scope("write")],
 )
 async def import_item(
     svc: Agg,
@@ -164,7 +164,6 @@ async def import_item(
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Store a provider item in the cache and return it."""
-    require_scope("write")  # before the source lookup, so a read key learns nothing about sources
     require_source(svc, source, enabled=True)
     item_id = await svc.import_remote(source, external_id)
     return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
@@ -308,6 +307,7 @@ async def toggle_body_task(
         "An invalid pin, priority, plan or repeat changes nothing. `warnings` lists [[Title]] "
         "links in a new body that matched no item or several."
     ),
+    dependencies=[needs_scope("write")],
 )
 async def update_item(
     svc: Agg,
@@ -342,7 +342,6 @@ async def update_item(
     here. Field changes apply in a fixed order so the returned item reflects every mutation; each
     delegates to the existing service method, so there is no duplicated business logic.
     """
-    require_scope("write")  # an edit that names no field would otherwise reach no guarded call
     clear = fields_to_clear(
         await sent_fields(request),
         {

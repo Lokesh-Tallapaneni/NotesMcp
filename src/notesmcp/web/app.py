@@ -35,11 +35,9 @@ from veloce.observability import instrument_access_log
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
-from notesmcp.core.ulid import new_ulid
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.api_key_middleware import (
-    CallActorMiddleware,
     build_api_key_gate,
     is_loopback_peer,
     rate_limit_key,
@@ -59,16 +57,6 @@ from notesmcp.web.pages import settings as routes_settings
 from notesmcp.whats_new import latest
 
 logger = logging.getLogger(__name__)
-
-
-def request_id(request: Request) -> str:
-    """Correlation id set by Veloce's RequestIDMiddleware; '-' before it runs.
-
-    Single helper so the ``request._state`` framework-internal access lives
-    in exactly one place. A Veloce rename of ``_state`` breaks one helper
-    instead of every call site (F15).
-    """
-    return str(request._state.get("request_id", "-"))
 
 
 # CSP policy — script-src stays strict (XSS-critical): same-origin plus a
@@ -303,8 +291,6 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
 
     The AppSettings and API-key gates are backed by the service's unified cache.
     """
-    # ASGI, so it wraps the streamed body too: an MCP answer sent over SSE keeps its caller.
-    app.add_middleware(CallActorMiddleware)
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)
@@ -352,7 +338,7 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
             logger.exception(
                 "http_error",
                 extra={
-                    "request_id": request_id(request),
+                    "request_id": request.request_id,
                     "path": request.url.path,
                     "method": request.method,
                 },
@@ -494,8 +480,7 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
             content_type=CONTENT_TYPE_LATEST,
         )
 
-    # Named explicitly so Veloce does not attach its own stderr handler: that one wrote a second,
-    # unfiltered copy of every line on the event loop, past redaction and the background writer.
+    # Our logger, so our logging config sets its level (Veloce's default forces INFO on it).
     instrument_access_log(app, json=True, logger=logging.getLogger("veloce.access"))
     instrument_with_prometheus(
         app,
@@ -524,14 +509,9 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
 
 
 async def _bind_call_id(request: Request) -> None:
-    """Give the call its id: the access log's over HTTP, a fresh one per MCP tool call.
-
-    Veloce replays ``before_request`` for every MCP tool call on both transports, without the
-    HTTP logging middleware that names REST requests.
-    """
-    rid = request._state.get("request_id")
-    kind = "mcp" if request._state.get("_mcp") else "req"
-    bind_request_id(str(rid) if rid else f"{kind}-{new_ulid()[-12:].lower()}")
+    """Give the call its id: the HTTP request's, which an MCP tool call it carries inherits; a
+    stdio tool call has no carrying request and gets a fresh one."""
+    bind_request_id(request.request_id)
 
 
 def _mount_routers(app: Veloce, service: AggregatorService) -> None:
@@ -593,6 +573,9 @@ def create_app(
     # additionally cap themselves at WEBHOOK_MAX_BODY_BYTES (1 MiB) inside
     # the handler to keep HMAC verification work bounded.
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+    # Tool schemas say `additionalProperties: false`, so a strict client knows an unknown argument
+    # is refused (install_argument_check refuses it, and REST body keys and query parameters too).
+    app.config["MCP_CLOSED_INPUT_SCHEMAS"] = True
     app.state.service = service
     app.state.settings = settings or Settings()
     if app.state.settings.event_loop_watchdog:

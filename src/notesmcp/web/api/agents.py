@@ -67,6 +67,7 @@ from notesmcp.web.deps import (
     get_cache_and_wake,
     get_event_publisher,
     get_identity,
+    needs_scope,
 )
 from notesmcp.web.schemas import (
     AgentBroadcastResponse,
@@ -215,6 +216,7 @@ async def get_current_agent(request: Request) -> AgentWhoamiResponse:
         "full are skipped and listed in `skipped` with the reason. idempotency_key stops a "
         "retry sending twice."
     ),
+    dependencies=[needs_scope("write")],
 )
 async def broadcast_message(
     request: Request,
@@ -223,7 +225,6 @@ async def broadcast_message(
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentBroadcastResponse:
     """Fan one message out to every peer."""
-    require_scope("write")  # also when there is no peer to send to
     if not require_text(body, "body").strip():
         raise ValidationError(field="body", reason="message body must be non-empty")
     cache, wake = get_cache_and_wake(request)
@@ -394,14 +395,13 @@ async def drain_messages(
     )
 
 
-@router.get("/connected-keys")
+@router.get("/connected-keys", dependencies=[needs_scope("admin")])
 async def api_connected_keys(
     agg: Agg,
     limit: int = 100,
     cursor: str | None = None,
 ) -> ConnectedKeysResponse:
     """Active API keys with their scope, last use and last change (who is connected)."""
-    require_scope("admin")
     return ConnectedKeysResponse.model_validate(await service.connected_keys(agg, limit, cursor))
 
 

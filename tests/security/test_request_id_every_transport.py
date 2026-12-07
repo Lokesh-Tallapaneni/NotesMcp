@@ -67,6 +67,22 @@ async def test_an_mcp_http_change_logs_an_id(live: tuple[LiveServer, AggregatorS
     assert await _logged_request_id(svc, created["id"])
 
 
+async def test_an_mcp_http_change_logs_the_id_of_the_request_that_carried_it(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, svc = live
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "create_item", "arguments": {"title": "Carried"}},
+    }
+    r = await server.post("/mcp", json=call, headers={**_ACCEPT, "X-Request-ID": "mcp-carrier-3"})
+    result = _rpc(r.text)["result"]
+    created = result.get("structuredContent") or json.loads(result["content"][0]["text"])
+    assert await _logged_request_id(svc, created["id"]) == "mcp-carrier-3"
+
+
 async def test_a_stdio_change_logs_an_id_of_its_own_per_call() -> None:
     svc = await make_service()
     try:

@@ -36,14 +36,14 @@ import hashlib
 import ipaddress
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from veloce import Request, Response
 
 from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.errors import error_response
-from notesmcp.security.scope import Actor, acting_as, call_actor_scope, settle_call_actor
+from notesmcp.security.scope import Actor, acting_as
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy, request_policy
 
 if TYPE_CHECKING:
@@ -231,28 +231,9 @@ def keyless_mcp_actor(session_id: str | None) -> Actor:
 async def _call_as(
     actor: Actor, request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Run the route as ``actor`` and keep it as the caller for the rest of the request."""
-    settle_call_actor(actor)
+    """Run the route as ``actor``."""
     with acting_as(actor):
         return await call_next(request)
-
-
-class CallActorMiddleware:
-    """ASGI wrapper giving each request a caller slot that outlives the gate's own block.
-
-    Outermost, so a body streamed after the gate returned (an MCP tool call answered over SSE)
-    still runs as the key that made the request, never as the server itself.
-    """
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope.get("type") not in ("http", "websocket"):
-            await self.app(scope, receive, send)
-            return
-        with call_actor_scope():
-            await self.app(scope, receive, send)
 
 
 def build_api_key_gate(cache: UnifiedCache) -> Gate:

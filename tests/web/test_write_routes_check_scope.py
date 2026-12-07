@@ -2,8 +2,8 @@
 
 Walks the live OpenAPI description, so a route added later is covered without editing this file. A
 route passes when its decorator declares ``needs_scope`` or its handler calls ``require_scope``;
-anything else must be in ``SCOPED_ELSEWHERE`` with the place that does the check. An MCP tool may
-not rely on ``needs_scope`` alone: over MCP a route dependency runs without the calling key.
+anything else must be in ``SCOPED_ELSEWHERE`` with the place that does the check. A check that does
+not depend on the input belongs on the route, MCP tools included: it runs before the body is read.
 """
 
 from __future__ import annotations
@@ -68,6 +68,7 @@ class Handler:
     module: str
     declares_scope: bool
     calls_require_scope: bool
+    checks_first_in_body: bool
     is_mcp_tool: bool
 
 
@@ -119,6 +120,12 @@ def _handlers(root: Path) -> dict[tuple[str, str], Handler]:
                         isinstance(n, ast.Call) and getattr(n.func, "id", "") == "require_scope"
                         for n in ast.walk(fn)
                     ),
+                    checks_first_in_body=any(
+                        isinstance(st, ast.Expr)
+                        and isinstance(st.value, ast.Call)
+                        and getattr(st.value.func, "id", "") == "require_scope"
+                        for st in fn.body
+                    ),
                     is_mcp_tool=isinstance(mcp, ast.Constant) and mcp.value is True,
                 )
     return found
@@ -155,12 +162,9 @@ def test_every_write_route_checks_the_key_scope(write_routes: set[tuple[str, str
     assert _unchecked(write_routes) == []
 
 
-def test_an_mcp_write_tool_checks_the_scope_in_its_handler() -> None:
-    offenders = [
-        " ".join(route)
-        for route, h in _handlers(API_ROOT).items()
-        if h.is_mcp_tool and h.declares_scope and not h.calls_require_scope
-    ]
+def test_a_check_that_needs_no_input_is_declared_on_the_route() -> None:
+    handlers = _handlers(API_ROOT)
+    offenders = [" ".join(route) for route, h in handlers.items() if h.checks_first_in_body]
     assert offenders == []
 
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 90_000
+LISTING_MAX_CHARS = 91_500
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -29,11 +29,13 @@ NEW_TOOL_MAX_CHARS = 3_000
 # again when API v2 split the manage_* and detail= multiplexers into resource tools and gave
 # every tool a title (Veloce lists it twice, as title and annotations.title): 76.5k to 86.6k.
 # get_today and get_review re-measured for the bucket, cursor and per-bucket next_cursor fields.
+# Veloce 0.24's closed input schemas add `"additionalProperties":false` (29 chars) to every tool:
+# +1,508 in all; the cap and the three ceilings it crossed were raised by that much.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
     "broadcast_message": 950,
-    "bulk_update_items": 4_200,
+    "bulk_update_items": 4_250,
     "check_source_health": 900,
     "create_comment": 1_100,
     "create_dependency": 1_100,
@@ -43,7 +45,7 @@ TOOL_MAX_CHARS = {
     "create_tag": 700,
     "delete_dependency": 650,
     "delete_link": 550,
-    "delete_tag": 450,
+    "delete_tag": 500,
     "drain_messages": 1_400,
     "duplicate_item": 2_350,
     "find_items": 7_100,
@@ -69,7 +71,7 @@ TOOL_MAX_CHARS = {
     "list_messages": 1_650,
     "list_projects": 1_600,
     "list_record_types": 1_350,
-    "list_sources": 1_500,
+    "list_sources": 1_550,
     "list_tags": 1_250,
     "merge_tags": 800,
     "receive_messages": 1_700,
@@ -117,3 +119,12 @@ async def test_each_record_tool_entry_is_small() -> None:
     tools = await _listed_tools()
     record_tools = [t for t in tools if t["name"] in RECORD_TOOLS]
     assert all(_size(t) <= RECORD_TOOL_MAX_CHARS for t in record_tools)
+
+
+async def test_every_tool_input_schema_is_closed() -> None:
+    """A strict client learns from the schema that an unknown argument is refused."""
+    tools = await _listed_tools()
+    open_schemas = [
+        t["name"] for t in tools if t["inputSchema"].get("additionalProperties") is not False
+    ]
+    assert open_schemas == []
