@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator, Mapping
-from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -64,11 +63,11 @@ class _FakeAzure:
 
 
 @pytest.fixture
-def agg(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    monkeypatch.setattr(lookup, "_SPECS", MappingProxyType({**lookup._SPECS, "fakefile": _SPEC}))
-    service = asyncio.run(_build_aggregator())
-    yield service
-    asyncio.run(service.cache.close())
+def agg() -> Iterator[Any]:
+    with lookup.extended(_SPEC):
+        service = asyncio.run(_build_aggregator())
+        yield service
+        asyncio.run(service.cache.close())
 
 
 def _client(agg: Any) -> TestClient:

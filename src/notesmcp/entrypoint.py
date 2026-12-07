@@ -42,6 +42,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.logging_setup import configure_logging
 from notesmcp.mcp_surface import mcp_mount_options, stdio_identity
+from notesmcp.registry import lookup
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.web.app import create_app
@@ -126,6 +127,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Make the --mint-key key expire after this many days (at least 1).",
     )
     args = parser.parse_args(argv)
+    try:
+        # First, so a provider plugin that fails to load is reported like any config error.
+        lookup.load()
+        _dispatch(args)
+    except ConfigError as exc:
+        raise SystemExit(f"error: {exc}") from exc
+
+
+def _dispatch(args: argparse.Namespace) -> None:
     if args.mint_key:
         _run_mint_key(args.mint_key, args.scope, args.expires_days, args.kind)
     elif args.backup:

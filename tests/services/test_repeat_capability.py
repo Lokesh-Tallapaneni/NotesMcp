@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -56,8 +55,9 @@ _SPEC = ProviderSpec(
 
 
 @pytest.fixture(autouse=True)
-def _register(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lookup, "_SPECS", MappingProxyType({**lookup._SPECS, "fakerep": _SPEC}))
+def _register() -> Iterator[None]:
+    with lookup.extended(_SPEC):
+        yield
 
 
 async def _remote_task(source: str, payload: dict[str, Any] | None = None) -> tuple[Any, str]:

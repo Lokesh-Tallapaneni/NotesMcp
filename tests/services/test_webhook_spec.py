@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from pathlib import Path
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -40,13 +40,13 @@ _FAKE = ProviderSpec(
 
 @pytest.fixture
 async def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[UnifiedCache]:
-    monkeypatch.setattr(lookup, "_SPECS", MappingProxyType({**lookup._SPECS, "fakehook": _FAKE}))
     monkeypatch.setattr(webhooks, "require_source", lambda agg, source: None)
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
-    await c.open()
-    await c.migrate()
-    yield c
-    await c.close()
+    with lookup.extended(_FAKE):
+        c = UnifiedCache(path=str(tmp_path / "u.db"))
+        await c.open()
+        await c.migrate()
+        yield c
+        await c.close()
 
 
 def _agg(cache: UnifiedCache, secret: str | None) -> Any:

@@ -1,8 +1,14 @@
-"""Read-only lookups over the provider registry; built once at import and never mutated."""
+"""Read-only lookups over the provider registry.
+
+The entry point builds it with ``load()`` before anything else, so a plugin that fails to load
+is a config error ``main()`` reports in one line. Code that runs without the entry point (tests,
+tools) gets the registry on its first lookup.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -49,29 +55,58 @@ def _index(specs: tuple[ProviderSpec, ...]) -> Mapping[str, ProviderSpec]:
     return MappingProxyType({spec.name: spec for spec in specs})
 
 
-_SPECS: Mapping[str, ProviderSpec] = _index(all_specs())
+_SPECS: Mapping[str, ProviderSpec] | None = None
+
+
+def load(*, plugins: bool | None = None) -> None:
+    """Build the registry from the provider folders, plus installed plugins when switched on.
+
+    ``plugins`` defaults to ``NOTESMCP_PLUGINS``; a plugin that fails to load is a ``ConfigError``.
+    """
+    global _SPECS
+    _SPECS = _index(all_specs(plugins=plugins))
+
+
+def _registry() -> Mapping[str, ProviderSpec]:
+    if _SPECS is None:
+        load()
+    assert _SPECS is not None
+    return _SPECS
+
+
+@contextmanager
+def extended(*extra: ProviderSpec) -> Iterator[None]:
+    """The registry with ``extra`` added for the block, checked like any other provider."""
+    global _SPECS
+    saved = _registry()
+    _SPECS = _index((*saved.values(), *extra))
+    try:
+        yield
+    finally:
+        _SPECS = saved
 
 
 def names() -> tuple[str, ...]:
     """Every registered provider name, in registration order."""
-    return tuple(_SPECS)
+    return tuple(_registry())
 
 
 def specs() -> tuple[ProviderSpec, ...]:
     """Every registered spec, in registration order."""
-    return tuple(_SPECS.values())
+    return tuple(_registry().values())
 
 
 def get(name: str) -> ProviderSpec:
     """The spec registered as ``name``; ``ConfigError`` naming the known ones otherwise."""
-    spec = _SPECS.get(name)
+    registry = _registry()
+    spec = registry.get(name)
     if spec is None:
-        raise ConfigError(f"unknown provider {name!r}; known: {', '.join(_SPECS)}")
+        raise ConfigError(f"unknown provider {name!r}; known: {', '.join(registry)}")
     return spec
 
 
 def is_registered(name: str) -> bool:
-    return name in _SPECS
+    return name in _registry()
 
 
 def capabilities(name: str) -> frozenset[Capability]:
@@ -80,7 +115,7 @@ def capabilities(name: str) -> frozenset[Capability]:
 
 def has_capability(name: str, capability: Capability) -> bool:
     """True when ``name`` is registered and its spec declares ``capability``."""
-    spec = _SPECS.get(name)
+    spec = _registry().get(name)
     return spec is not None and capability in spec.capabilities
 
 
@@ -99,7 +134,7 @@ def catalog() -> tuple[CatalogEntry, ...]:
             hide_ref=spec.display.hide_ref,
             capabilities=tuple(sorted(c.value for c in spec.capabilities)),
         )
-        for spec in _SPECS.values()
+        for spec in _registry().values()
     )
 
 
@@ -130,10 +165,12 @@ __all__ = [
     "capabilities",
     "catalog",
     "check_source_class",
+    "extended",
     "family",
     "get",
     "has_capability",
     "is_registered",
+    "load",
     "load_source_class",
     "names",
     "specs",

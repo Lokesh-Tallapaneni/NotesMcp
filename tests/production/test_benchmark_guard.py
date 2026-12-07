@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -41,8 +41,9 @@ _NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
-def _acme_registered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), ACME_SPEC)))
+def _acme_registered() -> Iterator[None]:
+    with lookup.extended(ACME_SPEC):
+        yield
 
 
 async def _seed_local_tasks(cache: UnifiedCache) -> None:

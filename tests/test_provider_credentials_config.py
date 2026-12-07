@@ -8,6 +8,7 @@ the same three places, keyed by the variable its spec declares.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,9 @@ pytestmark = pytest.mark.usefixtures("config_toml")
 
 
 @pytest.fixture
-def acme(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lookup, "_SPECS", lookup._index((*lookup.specs(), ACME_SPEC)))
+def acme() -> Iterator[None]:
+    with lookup.extended(ACME_SPEC):
+        yield
 
 
 @pytest.fixture
