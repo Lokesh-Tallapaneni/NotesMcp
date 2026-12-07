@@ -364,22 +364,22 @@ class Settings(BaseSettings):
     azure_upn: str | None = None
     todoist_user_id: str | None = None
 
-    github_stale_secs: int = 600
-    notion_stale_secs: int = 1800
-    azure_stale_secs: int = 300
-    todoist_stale_secs: int = 600
-    blob_stale_secs: int = 1800
-    local_stale_secs: int = 0
+    # Overrides of a provider's SyncPolicy, which holds the defaults; unset means the policy.
+    github_stale_secs: int | None = None
+    notion_stale_secs: int | None = None
+    azure_stale_secs: int | None = None
+    todoist_stale_secs: int | None = None
+    blob_stale_secs: int | None = None
+    local_stale_secs: int | None = None
 
-    github_ratelimit_floor: int = 50
-    notion_ratelimit_floor: int = 50
-    azure_ratelimit_floor: int = 50
-    todoist_ratelimit_floor: int = 50
+    github_ratelimit_floor: int | None = None
+    notion_ratelimit_floor: int | None = None
+    azure_ratelimit_floor: int | None = None
+    todoist_ratelimit_floor: int | None = None
 
     def stale_secs(self, source: str) -> int:
-        """Staleness budget: the provider's SyncPolicy, or ``<family>_stale_secs`` when set."""
-        policy = lookup.get(source).sync.stale_secs
-        return self._set_or(f"{lookup.family(source)}_stale_secs", policy)
+        """Staleness budget: ``<source>_stale_secs`` or ``<family>_stale_secs``, else the policy."""
+        return self._sync_override(source, "stale_secs", lookup.get(source).sync.stale_secs)
 
     def hook_enabled(self, name: str, *, default: bool) -> bool:
         """Whether the sync hook ``name`` runs: switched off, set in ``hooks``, else ``default``."""
@@ -389,14 +389,17 @@ class Settings(BaseSettings):
         return self.hooks.get(name, default)
 
     def ratelimit_floor(self, source: str) -> int:
-        """Requests to keep in reserve: the provider's SyncPolicy, or ``<name>_ratelimit_floor``."""
-        policy = lookup.get(source).sync.ratelimit_floor
-        return self._set_or(f"{source}_ratelimit_floor", policy)
+        """Requests kept in reserve: ``<source>_`` or ``<family>_ratelimit_floor``, else policy."""
+        return self._sync_override(
+            source, "ratelimit_floor", lookup.get(source).sync.ratelimit_floor
+        )
 
-    def _set_or(self, field_name: str, policy: int) -> int:
-        # Only a value from some settings source overrides; field defaults are not a choice.
-        if field_name in self.model_fields_set:
-            return int(getattr(self, field_name))
+    def _sync_override(self, source: str, setting: str, policy: int) -> int:
+        """The first set flat field of ``<source>_<setting>`` and ``<family>_<setting>``."""
+        for prefix in dict.fromkeys((source, lookup.family(source))):
+            value = getattr(self, f"{prefix}_{setting}", None)
+            if value is not None:
+                return int(value)
         return policy
 
     def provider(self, name: str) -> ProviderSettings:

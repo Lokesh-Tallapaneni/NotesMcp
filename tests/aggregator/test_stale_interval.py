@@ -15,6 +15,7 @@ from notesmcp.core.models import is_local
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.registry import lookup
 from notesmcp.sources._registry import all_sources
 
 _REMOTE = [e.name for e in all_sources() if not is_local(e.name)]
@@ -77,7 +78,7 @@ async def test_every_registered_remote_source_has_a_positive_stale_interval(
 async def test_blob_stores_use_the_blob_stale_setting(tmp_path: Path, name: str) -> None:
     svc, cache = await _service(tmp_path, _StaleSource(name))
     try:
-        assert svc.stale_secs_for(name) == Settings().blob_stale_secs
+        assert svc.stale_secs_for(name) == lookup.get(name).sync.stale_secs
     finally:
         await cache.close()
 
