@@ -63,6 +63,19 @@ class SourceStore:
             await self._cache.get_item_by_external(source=self._name, external_id=external_id)
         )
 
+    async def resolve_remote(self, external_id: str, remote_key: str) -> str | None:
+        """The item keyed ``remote_key``, refiled under ``external_id`` if that moved; or None."""
+        item_id = await self._cache.resolve_remote_item(
+            source=self._name, external_id=external_id, remote_key=remote_key
+        )
+        if item_id is not None:
+            self._own.add(item_id)
+        return item_id
+
+    async def set_remote_key(self, item_id: str, remote_key: str) -> None:
+        await self._check_own(item_id)
+        await self._cache.set_remote_key(source=self._name, item_id=item_id, remote_key=remote_key)
+
     async def upsert_item(self, **fields: Any) -> str:
         fields.setdefault("id", str(new_item_id()))
         stored = await self._cache.upsert_item_tracking(**{**fields, "source": self._name})

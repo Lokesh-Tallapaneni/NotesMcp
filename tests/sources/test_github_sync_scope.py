@@ -279,7 +279,9 @@ async def test_an_issue_stored_meanwhile_keeps_its_id_and_gets_the_labels(
     stored = await cache.get_item_by_external(source="github", external_id="acme/r#7")
     assert stored is not None
 
-    async def mint_a_second_id(store: object, external_id: str) -> str:
+    async def mint_a_second_id(
+        store: object, external_id: str, remote_key: str | None = None
+    ) -> str:
         return "01J0000000000000000000LOST"
 
     monkeypatch.setattr(github_module, "resolve_or_mint", mint_a_second_id)

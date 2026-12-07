@@ -621,7 +621,9 @@ class GitHubSource(BaseSource):
         external_id: str,
         refs: RelationRefs,
     ) -> None:
-        item_id = await resolve_or_mint(self._store, external_id)
+        # node_id outlives owner/repo#number: a renamed or transferred repository keeps the item.
+        node_id = str(issue.get("node_id") or "") or None
+        item_id = await resolve_or_mint(self._store, external_id, node_id)
         assignees = issue.get("assignees") or []
         assigned = is_assigned_to_me(identity, [a.get("login") for a in assignees])
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
@@ -642,6 +644,8 @@ class GitHubSource(BaseSource):
             updated_at=parse_iso(str(issue["updated_at"])),
             raw_payload=json.dumps(meta) if meta else None,
         )
+        if node_id is not None:
+            await self._store.set_remote_key(item_id, node_id)
         await self._sync_issue_labels(item_id, issue.get("labels") or [])
         await apply_relations(self._store, item_id, refs)
 

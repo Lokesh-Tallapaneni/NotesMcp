@@ -44,6 +44,7 @@ from notesmcp.cache._record_history import RecordHistoryMixin
 from notesmcp.cache._records import RecordsMixin
 from notesmcp.cache._recurrence import RecurrenceMixin
 from notesmcp.cache._relationships import RelationshipsMixin
+from notesmcp.cache._remote_keys import RemoteKeysMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
@@ -93,6 +94,7 @@ class UnifiedCache(
     ChangesMixin,
     IdempotencyMixin,
     RelationshipsMixin,
+    RemoteKeysMixin,
     SearchMixin,
     SnapshotMixin,
     SqliteCacheBase,
