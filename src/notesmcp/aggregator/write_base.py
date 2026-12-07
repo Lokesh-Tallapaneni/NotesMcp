@@ -183,16 +183,17 @@ class WriteBase(WriteGate):
             record = await self._replayed_record(kind, key, request_hash)
             if record is not None and record.response is not None:
                 return record.response
-            target_id, response = await create()
-            now = self._clock()
-            await self._cache.record_idempotency_key(
-                kind=kind,
-                key=key,
-                target_id=target_id,
-                request_hash=request_hash,
-                now=now,
-                response=response,
-            )
+            # One transaction: a crash never keeps the created row without its key.
+            async with self._cache.transaction():
+                target_id, response = await create()
+                await self._cache.record_idempotency_key(
+                    kind=kind,
+                    key=key,
+                    target_id=target_id,
+                    request_hash=request_hash,
+                    now=self._clock(),
+                    response=response,
+                )
             return response
 
     async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:

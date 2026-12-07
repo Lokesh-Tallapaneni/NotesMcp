@@ -241,21 +241,22 @@ async def send(
     if not inserted:
         pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
         raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
-    # Wake any current waiters on to_prefix AFTER the commit so their re-read
-    # is guaranteed to see the row.
-    wake.wake(to_prefix)
-    # Emit for out-of-process subscribers (WebSocket push, SSE). Body is
-    # deliberately NOT in the frame — subscribers fetch via drain_messages
-    # so the event bus stays cheap and large bodies aren't double-encoded.
-    if publish_event is not None:
-        await publish_event(
-            {
-                "type": AGENT_MESSAGE_EVENT_TYPE,
-                "recipient_prefix": to_prefix,
-                "from_prefix": from_prefix,
-                "message_id": message_id,
-            }
-        )
+
+    async def announce() -> None:
+        # Waiters re-read on wake, so only once the row is committed (a keyed send commits later).
+        wake.wake(to_prefix)
+        # No body in the frame: subscribers fetch via drain_messages, keeping the bus cheap.
+        if publish_event is not None:
+            await publish_event(
+                {
+                    "type": AGENT_MESSAGE_EVENT_TYPE,
+                    "recipient_prefix": to_prefix,
+                    "from_prefix": from_prefix,
+                    "message_id": message_id,
+                }
+            )
+
+    await cache.defer_until_commit(announce)
     logger.info(
         "agent_message_sent",
         extra={

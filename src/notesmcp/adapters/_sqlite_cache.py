@@ -53,9 +53,9 @@ class TransactionBlock:
         self.owner = owner
         self.conn = conn
         self.ended = False
-        self._on_commit: list[Callable[[], None]] = []
+        self._on_commit: list[Callable[[], object]] = []
 
-    def on_commit(self, callback: Callable[[], None]) -> None:
+    def on_commit(self, callback: Callable[[], object]) -> None:
         """Run ``callback`` once the block has committed; it is dropped if the block rolls back."""
         self._on_commit.append(callback)
 
@@ -65,10 +65,15 @@ class TransactionBlock:
     def drop_callbacks_after(self, mark: int) -> None:
         del self._on_commit[mark:]
 
-    def run_commit_callbacks(self) -> None:
+    def run_commit_callbacks(self) -> list[Awaitable[object]]:
+        """Run each callback; the awaitables the async ones return, for the block to await."""
         callbacks, self._on_commit = self._on_commit, []
+        pending: list[Awaitable[object]] = []
         for callback in callbacks:
-            callback()
+            result = callback()
+            if inspect.isawaitable(result):
+                pending.append(result)
+        return pending
 
 
 _active_transaction: ContextVar[TransactionBlock | None] = ContextVar(
@@ -214,8 +219,10 @@ class SqliteCacheBase(CacheHost):
             finally:
                 block.ended = True
                 _active_transaction.reset(token)
-            if commit:
-                block.run_commit_callbacks()
+            announced = block.run_commit_callbacks() if commit else []
+        # Outside the lock, so a callback may write in its own transaction.
+        for pending in announced:
+            await pending
 
     @asynccontextmanager
     async def _savepoint(
@@ -258,6 +265,19 @@ class SqliteCacheBase(CacheHost):
         # aiosqlite has no public run-on-thread call; its internals are pinned in pyproject and
         # checked by tests/adapters/test_sqlite_batch.py.
         return cast(_T, await conn._execute(lambda: fn(conn._conn)))  # type: ignore[no-untyped-call]
+
+    async def defer_until_commit(self, callback: Callable[[], Awaitable[object] | object]) -> None:
+        """Run ``callback`` now, or after the open ``transaction()`` commits (never on rollback).
+
+        For a signal others act on by reading the rows it announces (a wake-up, a live event).
+        """
+        block = self._current_transaction()
+        if block is not None:
+            block.on_commit(callback)
+            return
+        result = callback()
+        if inspect.isawaitable(result):
+            await result
 
     def _current_transaction(self) -> TransactionBlock | None:
         """The live ``transaction()`` block of this cache in the current task, if any."""

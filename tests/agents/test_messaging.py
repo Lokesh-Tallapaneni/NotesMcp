@@ -603,3 +603,40 @@ async def test_a_read_key_can_ack_and_drain_its_own_inbox(cache, wake) -> None:
         drained = await messaging.drain_inbox(cache, prefix="reader")
     assert acked.acked_at is not None
     assert [m.body for m in drained] == ["2"]
+
+
+async def test_a_receiver_waiting_gets_a_message_sent_in_a_transaction_once_it_commits(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="claude", display_name="Claude")
+    await register(cache, prefix="codex", display_name="Codex")
+    events: list[dict[str, object]] = []
+
+    async def publish(event: dict[str, object]) -> None:
+        events.append(event)
+
+    waiting = asyncio.create_task(recv(cache, wake, recipient_prefix="codex", wait_secs=20))
+    await asyncio.sleep(0.1)
+    async with cache.transaction():
+        await send(
+            cache, wake, from_prefix="claude", to_prefix="codex", body="hi", publish_event=publish
+        )
+        assert events == []
+        await asyncio.sleep(0.3)  # the rest of a keyed create, before COMMIT
+    # Woken before COMMIT, it read nothing and slept until its next poll (about 2 s).
+    inbox = await asyncio.wait_for(waiting, timeout=1)
+    assert [m.body for m in inbox] == ["hi"]
+    assert [e["type"] for e in events] == [AGENT_MESSAGE_EVENT_TYPE]
+
+
+async def test_a_send_rolled_back_never_wakes_the_recipient(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await register(cache, prefix="claude", display_name="Claude")
+    await register(cache, prefix="codex", display_name="Codex")
+    woken: list[str] = []
+    monkeypatch.setattr(wake, "wake", woken.append)
+    async with cache.transaction(commit=False):
+        await send(cache, wake, from_prefix="claude", to_prefix="codex", body="hi")
+    assert woken == []
+    assert await recv(cache, wake, recipient_prefix="codex", wait_secs=0) == []
