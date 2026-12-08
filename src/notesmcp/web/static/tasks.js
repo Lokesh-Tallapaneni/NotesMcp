@@ -423,12 +423,38 @@
     var r = e.target.closest(".task[data-id]");
     if (r) {
       var id = r.getAttribute("data-id");
+      if (Date.now() < pressedUntil) return;
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
-      } else { peek(id); renderList(); }
+      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); }
     }
   });
+
+  /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
+  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10;
+  var press = null, pressedUntil = 0;
+  function toggleSelected(id) {
+    if (state.sel.has(id)) state.sel.delete(id); else state.sel.add(id);
+    renderList(); renderBulk();
+  }
+  function endPress() { if (press) { clearTimeout(press.timer); press = null; } }
+  document.addEventListener("pointerdown", function (e) {
+    var r = e.pointerType === "touch" && e.target.closest(".task[data-id]");
+    if (!r || e.target.closest("a, button, input")) return;
+    endPress();
+    press = { x: e.clientX, y: e.clientY, timer: setTimeout(function () {
+      press = null;
+      // The click and the browser's own long-press menu that follow this press are not a second action.
+      pressedUntil = Date.now() + 800;
+      if (navigator.vibrate) navigator.vibrate(10);
+      if (!state.sel.has(r.getAttribute("data-id"))) toggleSelected(r.getAttribute("data-id"));
+    }, PRESS_MS) };
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > PRESS_SLOP_PX) endPress();
+  });
+  ["pointerup", "pointercancel"].forEach(function (type) { document.addEventListener(type, endPress); });
   document.addEventListener("input", function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; narrow(); return; }
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-done")) { state.showDone = e.target.checked; document.getElementById("show-done").checked = state.showDone; load(); return; }
@@ -495,6 +521,7 @@
     var row = e.target.closest && e.target.closest(".task[data-id]");
     if (!row) return;
     e.preventDefault();
+    if (Date.now() < pressedUntil) return;
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
   });
   document.addEventListener("keydown", function (e) {
