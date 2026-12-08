@@ -33,7 +33,7 @@ class InsightsRowsTest {
 
     @Test
     fun anEmptyWorkspaceShowsTheTotalsAndNoEmptySections() {
-        show(Insights(total = 0, byProject = emptyList(), days = emptyList()))
+        show(Insights(total = 0, open = 0, done = 0, byProject = emptyList(), days = emptyList()))
         rule.onNodeWithText("Total").assertExists()
         rule.onNodeWithText("Open work by project").assertDoesNotExist()
         rule.onNodeWithText("Created vs done", substring = true).assertDoesNotExist()
@@ -42,7 +42,15 @@ class InsightsRowsTest {
     @Test
     fun aWorkspaceWithWorkShowsItsSectionsWithinThePhoneWidth() {
         val project = ProjectStat("API reliability for the third quarter of the year", open = 3, done = 9, total = 12)
-        show(Insights(total = 12, byProject = listOf(project), days = listOf(DayCount("2026-11-30", 2, 1))))
+        show(
+            Insights(
+                total = 12,
+                open = 3,
+                done = 9,
+                byProject = listOf(project),
+                days = listOf(DayCount("2026-11-30", 2, 1))
+            )
+        )
         rule.onNodeWithText("Open work by project").assertExists()
         rule.onNodeWithText("Created vs done", substring = true).assertExists()
         val widthPx = 360 * rule.density.density

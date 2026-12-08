@@ -250,7 +250,14 @@ data class ProjectStat(val projectName: String, val open: Int, val done: Int, va
 
 data class DayCount(val day: String, val created: Int, val done: Int)
 
-data class Insights(val total: Int, val byProject: List<ProjectStat>, val days: List<DayCount>)
+/** [total], [open] and [done] count every item (with or without a project), so open plus done is the total. */
+data class Insights(
+    val total: Int,
+    val open: Int,
+    val done: Int,
+    val byProject: List<ProjectStat>,
+    val days: List<DayCount>
+)
 
 data class PaletteEntry(val kind: String, val id: String?, val label: String, val sub: String, val href: String)
 

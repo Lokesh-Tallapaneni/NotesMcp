@@ -321,8 +321,11 @@ fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
     val days = (stats.createdPerDay.keys + stats.donePerDay.keys).toSortedSet().map {
         DayCount(it, stats.createdPerDay[it] ?: 0, stats.donePerDay[it] ?: 0)
     }
+    val sources = stats.bySource.values
     return Insights(
-        total = stats.total,
+        total = sources.sumOf { it.total },
+        open = sources.sumOf { it.openAll },
+        done = sources.sumOf { it.done },
         byProject = stats.byProject.map { (id, counts) ->
             ProjectStat(names[id] ?: id.takeLast(SHORT_ID), counts.openAll, counts.done, counts.total)
         }.sortedByDescending { it.total },

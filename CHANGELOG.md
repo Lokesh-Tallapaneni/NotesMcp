@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Android: the Insights tiles Total, Open and Done count the same items (every item, with or without a project), so Open plus Done is the Total (E-B6).
 - Android: signing out clears the connect form (the key no longer comes back behind "Show key") and ends every screen's state, so a Tasks filter does not survive signing in again (E-B4).
 - Android: a server that does not answer within the read timeout is reported as "The server isn't responding", not "You're offline"; the connect screen says the server is taking too long (E-B3).
 - **A write no longer answers 503 "vanished immediately after create" (or an old value) when it was saved.** Every read used one shared connection, so while another request's large read was still fetching its rows, the read-back of a just-committed write saw the database as it was before the write: up to 5 of 6 creates failed during a Today or Tasks page load on organisation-size data, and a retry without `idempotency_key` made a duplicate. Updates, archives, project and record-type writes answered stale values the same way. Each read outside a transaction now runs on a reader connection of its own (a pool of four on a file database; `:memory:` keeps its single connection), so a commit is always visible to the next read. (D-B1)

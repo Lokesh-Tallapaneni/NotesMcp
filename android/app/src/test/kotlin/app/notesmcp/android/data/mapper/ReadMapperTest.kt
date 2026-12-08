@@ -17,6 +17,7 @@ import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
+import app.notesmcp.android.data.remote.dto.SourceStatsDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
@@ -209,6 +210,22 @@ class ReadMapperTest {
             insights(parse("queries_stats", StatsDto.serializer()), parse("projects_list", ProjectListDto.serializer()))
         assertTrue(stats.byProject.any { it.projectName == "Payments revamp" })
         assertTrue(stats.byProject.zipWithNext().all { (a, b) -> a.total >= b.total })
+    }
+
+    @Test
+    fun `the insight tiles count every item, with or without a project, so open plus done is the total`() {
+        val stats = StatsDto(
+            total = 9,
+            bySource = mapOf(
+                "local" to SourceStatsDto(total = 7, openAll = 5, openTasks = 3, done = 2),
+                "todoist" to SourceStatsDto(total = 2, openAll = 1, openTasks = 1, done = 1)
+            ),
+            byProject = mapOf("p1" to SourceStatsDto(total = 3, openAll = 2, openTasks = 2, done = 1))
+        )
+        val result = insights(stats, ProjectListDto(emptyList()))
+        assertEquals(9, result.total)
+        assertEquals(6, result.open)
+        assertEquals(3, result.done)
     }
 
     @Test
