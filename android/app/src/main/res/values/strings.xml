@@ -685,7 +685,7 @@
     <string name="project_rename_title">Rename project</string>
     <string name="project_name_label">Name</string>
     <string name="project_archive_title">Archive this project?</string>
-    <string name="project_archive_message">"%1$s" will be archived. Its tasks and notes stay where they are.</string>
+    <string name="project_archive_message">\"%1$s\" will be archived. Its tasks and notes stay where they are.</string>
     <string name="tag_rename_title">Rename tag</string>
     <string name="tag_merge">Merge into another tag</string>
     <string name="tag_merge_title">Merge #%1$s into</string>
@@ -765,7 +765,7 @@
         <item quantity="one">Empty the archive: delete %1$d item for good?</item>
         <item quantity="other">Empty the archive: delete %1$d items for good?</item>
     </plurals>
-    <string name="archive_delete_message">"%1$s" is removed from every device. This cannot be undone.</string>
+    <string name="archive_delete_message">\"%1$s\" is removed from every device. This cannot be undone.</string>
     <string name="archive_delete_confirm">Delete for good</string>
     <string name="archive_restore">Restore</string>
     <string name="archive_row_menu">More for %1$s</string>
@@ -794,7 +794,7 @@
     <string name="attachment_pdf_page">Page %1$d of %2$d</string>
     <string name="attachment_no_app">No app on this phone can open this file.</string>
     <string name="attachment_delete_title">Remove this attachment?</string>
-    <string name="attachment_delete_message">"%1$s" is removed from the item on every device.</string>
+    <string name="attachment_delete_message">\"%1$s\" is removed from the item on every device.</string>
     <string name="attachment_too_big">That file is larger than 5 MB.</string>
     <string name="attachment_unreadable">That file could not be read.</string>
     <string name="a11y_working">Working</string>

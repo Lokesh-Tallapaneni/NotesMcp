@@ -5,9 +5,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +28,13 @@ class ArchiveDeleteTest {
         rule.setContent { AppTheme(dark = false, reduceMotion = true) { DeleteDialog(note.title, 5, {}, {}) } }
         rule.onNodeWithText("Delete 1 item for good?").assertExists()
         rule.onNodeWithText("\"[Ops] Old plan\" is removed from every device. This cannot be undone.").assertExists()
+    }
+
+    @Test
+    fun everyMessageThatQuotesANameKeepsTheQuotes() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        listOf(R.string.archive_delete_message, R.string.project_archive_message, R.string.attachment_delete_message)
+            .forEach { assertTrue(context.getString(it, "Ops").startsWith("\"Ops\" ")) }
     }
 
     @Test

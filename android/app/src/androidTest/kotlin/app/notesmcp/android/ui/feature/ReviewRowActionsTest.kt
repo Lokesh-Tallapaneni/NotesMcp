@@ -49,7 +49,7 @@ class ReviewRowActionsTest {
         show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithText("Keep").performClick()
         rule.onNodeWithText("Undo").performClick()
-        assertEquals(listOf(InboxActionsEvent.Accept(7), InboxActionsEvent.Revert(7)), sent)
+        assertEquals(listOf(InboxActionsEvent.Accept(7, "Pay rent"), InboxActionsEvent.Revert(7, "Pay rent")), sent)
     }
 
     @Test

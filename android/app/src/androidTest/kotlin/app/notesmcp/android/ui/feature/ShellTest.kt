@@ -200,7 +200,7 @@ class ShellTest {
     fun badgesSayWhatTheyCount() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithContentDescription("4 need action").assertExists()
-        rule.onNodeWithContentDescription("1 unread").assertExists()
+        rule.onNodeWithContentDescription("1 to sort").assertExists()
     }
 
     @Test
