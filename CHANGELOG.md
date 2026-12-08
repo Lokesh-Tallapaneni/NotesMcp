@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Records: a type with long summary fields lists its records again on the web and Android. `find_records` takes `fit: true` to return the leading rows that fit the response size cap (with `next_cursor` for the rest) instead of `422 page_too_large`; without it the page is still refused (C-B18).
 - Today's "Back from snooze" (web and Android) and the legacy Inbox count list a snoozed task only once it has woken, not while it is still asleep later today (A-B14).
 - Web: clicking a Markdown checkbox ticks or unticks its line (it sent the box's old state), and the checkboxes in the Notes pane now save too instead of changing only the screen (A-B11).
 - Web: "No parent" takes an item out from under its parent, and Undo of a first "Put under" restores no parent; both sent an empty id the server refuses. A failed Undo now shows its error instead of doing nothing (A-B10).

@@ -52,7 +52,8 @@ TOOL_MAX_CHARS = {
     "drain_messages": 1_400,
     "duplicate_item": 2_650,
     "find_items": 7_100,
-    "find_records": 2_050,
+    # fit: the rows that fit the size cap instead of an error (C-B18).
+    "find_records": 2_250,
     "get_agent_context": 5_200,
     "get_current_agent": 900,
     "get_health": 1_100,
