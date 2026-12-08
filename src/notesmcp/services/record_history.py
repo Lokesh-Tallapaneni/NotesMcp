@@ -12,6 +12,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor
+from notesmcp.services._shared import require_project
 from notesmcp.services.pagination import (
     Page,
     PageFields,
@@ -163,6 +164,7 @@ async def list_failures(
     cursor: str | None = None,
 ) -> RecordFailures:
     """Recent rejected writes, newest first; the same mistake is one entry with a count."""
+    await require_project(agg, project_id)
     size = clip_limit(limit, MAX_PAGE)
     query = query_fingerprint("record_failures", project_id, type_name)
     start = read_offset_cursor(cursor, query)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from veloce import TestClient
 
 from tests.records_shapes import book_types, job_types
@@ -101,3 +102,29 @@ def test_each_word_may_match_anywhere_in_the_record(client: TestClient) -> None:
         found = _search(client, q)
         assert [r["id"] for r in found["items"]] == [world["google"]], q
     assert _search(client, "google%20dune")["total"] == 0
+
+
+NOPE = "01NOPROJECT0000000000000000"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("get", f"/api/v1/record-history/versions?project_id={NOPE}&type_name=Job", None),
+        ("get", f"/api/v1/record-history/violations?project_id={NOPE}&type_name=Job", None),
+        ("get", f"/api/v1/record-history/failures?project_id={NOPE}", None),
+        ("get", f"/api/v1/record-types?project_id={NOPE}", None),
+        ("get", f"/api/v1/projects/{NOPE}/record-types/Job", None),
+        ("post", "/api/v1/records/find", {"project_id": NOPE, "type_name": "Job"}),
+        ("post", "/api/v1/records", {"project_id": NOPE, "type_name": "Job", "values": {}}),
+    ],
+)
+def test_every_record_route_says_an_unknown_project_is_not_found(
+    client: TestClient,  # noqa: F811
+    method: str,
+    path: str,
+    body: dict[str, Any] | None,
+) -> None:
+    answer = client.request(method.upper(), path, json=body, headers=H)
+    assert answer.status_code == 404, answer.text
+    assert f"project not found: {NOPE}" in answer.text

@@ -349,9 +349,13 @@ async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
 
 
 async def require_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeHandle:
-    """The active type with this name (case-insensitive), or ``NotFoundError``."""
+    """The active type with this name (case-insensitive), or ``NotFoundError``.
+
+    An unknown project is named as such, not as a missing type, on every route that takes one.
+    """
     row = await agg.cache.find_record_type(project_id, type_name)
     if row is None:
+        await require_project(agg, project_id)
         raise NotFoundError(f"record type not found: {type_name}")
     return _handle(row)
 
