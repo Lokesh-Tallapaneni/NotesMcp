@@ -196,8 +196,8 @@
         <item quantity="other">%1$d need action</item>
     </plurals>
     <plurals name="nav_count_inbox">
-        <item quantity="one">%1$d unread</item>
-        <item quantity="other">%1$d unread</item>
+        <item quantity="one">%1$d to sort</item>
+        <item quantity="other">%1$d to sort</item>
     </plurals>
     <plurals name="nav_count_review">
         <item quantity="one">%1$d change to review</item>
@@ -400,6 +400,13 @@
     <string name="inbox_tab_sources">Sources</string>
     <string name="inbox_tab_due">Due</string>
     <string name="inbox_empty">Nothing waiting for you.</string>
+    <!-- The Inbox: tasks with no project and no date, worded as on the web. -->
+    <plurals name="inbox_need_place">
+        <item quantity="one">%1$d task needs a place · no project, no date</item>
+        <item quantity="other">%1$d tasks need a place · no project, no date</item>
+    </plurals>
+    <string name="inbox_zero">Inbox zero</string>
+    <string name="inbox_zero_body">Tasks you capture without a project or a date wait here until you place them.</string>
     <string name="agents_title">Agents</string>
     <string name="agents_pending">Applied, to Keep or Undo</string>
     <string name="agents_changes_week">Changes this week</string>

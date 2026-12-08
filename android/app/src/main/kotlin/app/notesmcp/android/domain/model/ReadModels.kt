@@ -298,7 +298,13 @@ data class SearchResults(
     val recordsTotal: Int = records.size
 )
 
-/** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */
+/** The Inbox: open tasks with no project and no date, newest capture first, as on the web. */
+data class InboxTasks(val tasks: List<TaskSummary>, val total: Int, val more: Boolean) {
+    /** Tasks not read yet, for "Load more (N left)"; 0 when none. */
+    val left: Int get() = if (more) (total - tasks.size).coerceAtLeast(0) else 0
+}
+
+/** What Review merges: agent changes to review, sources needing attention, and due or woken tasks. */
 data class InboxContent(
     val changes: List<ChangeEntry>,
     val sources: List<SourceSummary>,

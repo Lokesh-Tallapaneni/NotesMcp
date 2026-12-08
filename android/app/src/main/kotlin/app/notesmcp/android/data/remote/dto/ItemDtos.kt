@@ -125,7 +125,8 @@ data class TagListDto(
 /** The sidebar counters shown as badges. */
 @Serializable
 data class NavCountsDto(
-    val inbox: Int = 0,
+    /** Open tasks with no project and no date: what every Inbox lists. */
+    val unsorted: Int = 0,
     val tasks: Int = 0,
     val notes: Int = 0,
     val today: Int = 0,

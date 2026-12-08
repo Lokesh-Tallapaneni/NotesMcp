@@ -25,13 +25,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.errorOrNull
-import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.domain.model.Account
-import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.JumpTarget
-import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
@@ -127,12 +124,11 @@ private fun Shell(
     val stack = BackStack.decode(stackText)
     var twoPaneShown by remember { mutableStateOf(false) }
     val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
-    val inbox = remember(container) { container.readRepository.inboxContent(container.sync.today.asResource()) }
-    val inboxList by inbox.observe().collectAsStateWithLifecycle(initialValue = null)
-    // The server's count moving means the list is behind: read it again, so the badge (from the list) follows.
-    var seenCounts by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    LaunchedEffect(counts?.inbox, counts?.sourcesAttention) {
-        val now = counts?.let { it.inbox to it.sourcesAttention } ?: return@LaunchedEffect
+    val inbox = remember(container) { container.readRepository.inboxTasks() }
+    // The server's count moving means the Inbox list is behind: read it again, so list and badge agree.
+    var seenCounts by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(counts?.inbox) {
+        val now = counts?.inbox ?: return@LaunchedEffect
         // The first figures at launch are not a change; the screens read their own data when shown.
         if (seenCounts != null && seenCounts != now) inbox.refresh()
         seenCounts = now
@@ -193,7 +189,7 @@ private fun Shell(
         AppShell(
             state = ShellState(
                 destination,
-                inboxBadge(counts, inboxList?.value),
+                counts,
                 connection,
                 keyRejected,
                 account.canAdmin
@@ -294,13 +290,6 @@ private fun Shell(
         }
     }
 }
-
-/**
- * The Inbox badge counts the rows the Inbox list shows, so the two always agree. Until the list has been read
- * once there is nothing to count, and the server's figure stands in.
- */
-internal fun inboxBadge(counts: NavCounts?, list: InboxContent?): NavCounts? =
-    if (counts == null || list == null) counts else counts.copy(inbox = list.total)
 
 /** Text shared into the app opens quick add only when the key may create things. */
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite

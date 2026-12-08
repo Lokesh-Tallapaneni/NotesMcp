@@ -48,6 +48,7 @@ import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.InboxTasks
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -238,6 +239,22 @@ class ReadRepository(
     ) { insights(it.stats, it.projects) }
 
     /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
+    private var inboxPages = 1
+
+    /** The Inbox's tasks (no project, no date), as many pages as this session has asked for. */
+    fun inboxTasks(): Resource<InboxTasks> = resource("inbox-tasks", TaskListDto.serializer(), {
+        collectTaskPages(inboxPages) { api.tasks(cursor = it, limit = NotesApi.INBOX_TASK_PAGE, tab = "inbox") }
+    }) { page ->
+        InboxTasks(page.tasks.map { it.toTaskSummary() }, page.total ?: page.tasks.size, more = page.nextCursor != null)
+    }
+
+    /** Reads one more page of the Inbox and keeps it on later refreshes this session. */
+    suspend fun loadMoreInbox(): AppResult<Unit> {
+        inboxPages++
+        return inboxTasks().refresh()
+    }
+
+    /** Review: agent changes, sources needing attention, and due or woken tasks. */
     fun inboxContent(today: Resource<TodayContent>): Resource<InboxContent> =
         combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
             InboxContent(
@@ -267,6 +284,28 @@ data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
  * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with
  * more to read marks the result truncated.
  */
+/** Up to [maxPages] task pages joined, keeping the first page's total and the last page's cursor. */
+internal suspend fun collectTaskPages(
+    maxPages: Int,
+    fetch: suspend (cursor: String?) -> AppResult<TaskListDto>
+): AppResult<TaskListDto> {
+    var joined = when (val first = fetch(null)) {
+        is AppResult.Failure -> return first
+        is AppResult.Success -> first.value
+    }
+    repeat(maxPages - 1) {
+        val cursor = joined.nextCursor ?: return AppResult.Success(joined)
+        when (val result = fetch(cursor)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> joined = joined.copy(
+                tasks = (joined.tasks + result.value.tasks).distinctBy { it.id },
+                nextCursor = result.value.nextCursor
+            )
+        }
+    }
+    return AppResult.Success(joined)
+}
+
 internal suspend fun collectPages(
     maxPages: Int,
     fetch: suspend (cursor: String?) -> AppResult<ItemPageDto>,

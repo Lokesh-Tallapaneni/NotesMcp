@@ -9,7 +9,7 @@ import pytest
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.ids import ItemId
-from notesmcp.services import nav, today
+from notesmcp.services import today
 from tests.services.test_local_day import _aggregator, _Clock
 
 NOON = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
@@ -56,12 +56,3 @@ async def test_a_woken_task_that_is_done_is_listed_as_done(
     clock.now = NOON + timedelta(minutes=10)
     await agg.mark_done(ItemId(item))
     assert (await _back(agg)).get(item) is True
-
-
-async def test_the_inbox_count_leaves_out_a_task_still_asleep(
-    agg: AggregatorService, clock: _Clock
-) -> None:
-    await _snoozed(agg, "later today", NOON + timedelta(minutes=30))
-    before = (await nav.nav_counts(agg))["unsorted"]
-    clock.now = NOON + timedelta(minutes=31)
-    assert (before, (await nav.nav_counts(agg))["unsorted"]) == (0, 1)

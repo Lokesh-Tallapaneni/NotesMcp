@@ -1,5 +1,6 @@
 {
-  "inbox": 10,
+  "unsorted": 10,
+  "review": 0,
   "tasks": 23,
   "notes": 6,
   "today": 4,

@@ -51,14 +51,15 @@ import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Everything waiting for you, in one list with filter tabs, and Accept / Revert on agent changes (spec 9.2). */
+/** Review: what waits for you, in one list with filter tabs, and Accept / Revert on agent changes (spec 9.2). */
 @Composable
 fun InboxRoute(
     viewModel: ResourceViewModel<InboxContent>,
     actions: InboxActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    initialTab: InboxTab = InboxTab.ALL
+    initialTab: InboxTab = InboxTab.ALL,
+    title: Int = R.string.nav_review
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab.name) }
     val review by actions.state.collectAsStateWithLifecycle()
@@ -66,7 +67,7 @@ fun InboxRoute(
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
     CompositionLocalProvider(LocalTabSlide provides slide.modifier) {
         Box(modifier) {
-            ResourceRoute(viewModel, stringResource(R.string.inbox_title)) { content ->
+            ResourceRoute(viewModel, stringResource(title)) { content ->
                 val selected = InboxTab.valueOf(tab)
                 inboxTabs(content, selected) { tab = it.name }
                 inboxSections(content, selected, onOpen, review, actions::onEvent, zone)

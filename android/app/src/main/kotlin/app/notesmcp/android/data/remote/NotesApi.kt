@@ -397,7 +397,10 @@ class NotesApi(private val client: ApiClient) {
         const val SEARCH_PAGE = 50
         const val ARCHIVE_PAGE = 500
 
-        /** The most changes the server returns in one answer; the Inbox asks for all of them. */
+        /** Inbox tasks read per page, as the web's Inbox pages them. */
+        const val INBOX_TASK_PAGE = 100
+
+        /** The most changes the server returns in one answer; Review asks for all of them. */
         const val INBOX_PAGE = 500
         private const val LIST_PAGE = 500
 

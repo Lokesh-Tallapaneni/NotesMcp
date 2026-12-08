@@ -42,6 +42,7 @@ import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
 import app.notesmcp.android.ui.feature.inbox.InboxRoute
+import app.notesmcp.android.ui.feature.inbox.InboxTasksRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.item.ItemRoute
@@ -280,10 +281,10 @@ internal fun TopLevelScreen(
             openItem,
             onLoadMore = { reads.loadMoreNotes() }
         )
-        Destination.INBOX -> InboxRoute(
-            resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
-            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
-            openItem
+        Destination.INBOX -> InboxTasksRoute(
+            resourceModel("inbox-tasks", scope, container, reads.inboxTasks()),
+            openItem,
+            onLoadMore = { reads.loadMoreInbox() }
         )
         Destination.REVIEW -> InboxRoute(
             resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
