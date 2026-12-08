@@ -2233,6 +2233,13 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
         out["backdrop"] = page.evaluate(
             "getComputedStyle(document.getElementById('palette'), '::backdrop').backgroundColor"
         )
+        # The theme's own scrim, resolved the same way, so a palette can retune it.
+        out["scrim"] = page.evaluate(
+            """() => { const probe = document.createElement('div');
+              probe.style.background = 'var(--scrim)'; document.body.append(probe);
+              const colour = getComputedStyle(probe).backgroundColor;
+              probe.remove(); return colour; }"""
+        )
         out["scope"] = page.locator("#palette-scope").inner_text()
         box = page.locator("#palette").bounding_box()
         assert box is not None
@@ -2245,10 +2252,10 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
 
 async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog_backdrop(seeded))
-    assert (
-        str(out["backdrop"]).startswith(("rgba(12, 11, 9", "rgba(0, 0, 0"))
-        and out["scope"] == "Everything"
-    )
+    red, green, blue, alpha = (float(v) for v in str(out["backdrop"])[5:-1].split(","))
+    assert out["backdrop"] == out["scrim"], out
+    assert max(red, green, blue) < 40 and alpha >= 0.4, out  # dark and dimming, in every palette
+    assert out["scope"] == "Everything"
     assert out["centred"] is True
 
 
