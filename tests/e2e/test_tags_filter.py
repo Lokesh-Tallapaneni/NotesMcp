@@ -48,3 +48,29 @@ async def test_the_filter_finds_a_tag_beyond_the_first_page(seeded: Seeded) -> N
     assert out["first_page_has_it"] == 0
     assert len(out["rows"]) == 1 and out["sub"].startswith("1 tag matches"), out
     assert out["more_bar"] == 0
+
+
+def _tidy(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.post(f"{base}/api/v1/items", data={"title": "Use #alpha"}, headers=HDR)
+        page.goto(f"{base}/tags")
+        expect(page.locator("td", has_text="#alpha")).to_be_visible()
+        out["tidy_when_clean"] = page.locator("h2", has_text="Tidy up").count()
+        out["nothing_line"] = page.locator("text=Nothing to tidy.").count()
+        page.request.post(f"{base}/api/v1/tags", data={"name": "unused-one"}, headers=HDR)
+        page.reload()
+        expect(page.locator("h2", has_text="Tidy up")).to_be_visible()
+        out["suggestion"] = page.locator("aside").inner_text()
+        browser.close()
+    return out
+
+
+async def test_tidy_up_shows_only_when_there_is_something_to_tidy(seeded: Seeded) -> None:
+    # It was a heading over "Nothing to tidy.", which the empty-section rule forbids.
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tidy(seeded))
+    assert out["tidy_when_clean"] == 0 and out["nothing_line"] == 0, out
+    assert "#unused-one is not used by any item." in out["suggestion"], out

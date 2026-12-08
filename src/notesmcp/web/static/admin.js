@@ -132,7 +132,9 @@
     var tidy = [];
     all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
     all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div>' + (state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Delete #' + NM.esc(t.name) + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>') + "</div>"); });
-    host.innerHTML = '<div class="cols s-c25fd40"><div class="panel u-scroll-x">' + table + tagPager.footer() + '</div><aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
+    // Tidy up is drawn only when it has a suggestion; otherwise the table takes the width.
+    var main = '<div class="panel u-scroll-x">' + table + tagPager.footer() + "</div>";
+    host.innerHTML = tidy.length ? '<div class="cols s-c25fd40">' + main + '<aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + tidy.join("") + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>' : main;
   }
 
   /* ---------------- activity ---------------- */
