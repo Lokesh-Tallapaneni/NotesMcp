@@ -1,4 +1,4 @@
-"""A badge count reads the same on the web and the phone: '3 need action', '1 change to review'."""
+"""Shared words read the same on the web and the phone: badge counts and project health."""
 
 from __future__ import annotations
 
@@ -26,3 +26,9 @@ def _android(name: str, quantity: str, n: int) -> str:
 def test_a_badge_count_has_the_same_words_on_both_surfaces(key: str, name: str) -> None:
     web = run_ds(f'[NM.countLabel("{key}", 1), NM.countLabel("{key}", 4)]')
     assert web == [_android(name, "one", 1), _android(name, "other", 4)]
+
+
+@pytest.mark.parametrize("health", ["on_track", "at_risk", "off_track"])
+def test_a_project_health_has_the_same_words_on_both_surfaces(health: str) -> None:
+    android = ET.parse(STRINGS).getroot().find(f"string[@name='project_health_{health}']")
+    assert android is not None and android.text == run_ds(f'NM.HEALTH["{health}"][0]')

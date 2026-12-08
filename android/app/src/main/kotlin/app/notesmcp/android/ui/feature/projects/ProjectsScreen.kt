@@ -409,7 +409,7 @@ private fun LazyListScope.projectHeader(project: ProjectDetail) {
 @Composable
 private fun ProjectFacts(project: ProjectDetail) {
     Column {
-        project.health?.let { FieldRow(stringResource(R.string.project_health), it.replace('_', ' ')) }
+        project.health?.let { FieldRow(stringResource(R.string.project_health), healthText(it)) }
         if (project.overdue > 0) FieldRow(stringResource(R.string.tasks_tab_overdue), project.overdue.toString())
         if (project.waiting > 0) FieldRow(stringResource(R.string.tasks_tab_waiting), project.waiting.toString())
         project.targetAt?.let { target ->
@@ -421,6 +421,17 @@ private fun ProjectFacts(project: ProjectDetail) {
         }
     }
 }
+
+/** The web's words for a health ("Off track"); a value this build does not know is shown as sent. */
+internal fun healthLabel(wire: String): Int? = when (wire) {
+    "on_track" -> R.string.project_health_on_track
+    "at_risk" -> R.string.project_health_at_risk
+    "off_track" -> R.string.project_health_off_track
+    else -> null
+}
+
+@Composable
+private fun healthText(wire: String): String = healthLabel(wire)?.let { stringResource(it) } ?: wire
 
 private fun LazyListScope.projectUpdates(project: ProjectDetail) {
     if (project.updates.isEmpty()) return
@@ -434,7 +445,7 @@ private fun LazyListScope.projectUpdates(project: ProjectDetail) {
             MutedText(
                 listOfNotNull(
                     update.author,
-                    update.health?.replace('_', ' '),
+                    update.health?.let { healthText(it) },
                     dateTime(update.createdAt)
                 ).joinToString(" · ")
             )

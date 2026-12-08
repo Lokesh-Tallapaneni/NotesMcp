@@ -267,6 +267,9 @@
     <string name="projects_empty">No projects yet.</string>
     <string name="project_title">Project</string>
     <string name="project_health">Health</string>
+    <string name="project_health_on_track">On track</string>
+    <string name="project_health_at_risk">At risk</string>
+    <string name="project_health_off_track">Off track</string>
     <string name="project_target">Target</string>
     <string name="project_updates">Updates</string>
     <string name="project_no_tasks">No tasks in this project.</string>
