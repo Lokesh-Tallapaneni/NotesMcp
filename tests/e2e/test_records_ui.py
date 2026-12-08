@@ -461,3 +461,39 @@ async def test_records_tables_on_a_phone_have_no_header_and_label_their_values(
     assert out["table_row"].startswith("Backend Engineer") and "Status applied" in out["table_row"]
     assert out["row_top"] < 844 / 3, out
     assert not out["scrolls_sideways"], out
+
+
+def _rejected_then_saved_once(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        posts: list[str] = []
+
+        def count(route: Any) -> None:
+            posts.append(route.request.method)
+            route.continue_()
+
+        page.route("**/api/v1/record-types", count)
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Deal")
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill("stage")
+        row.locator('[name="kind"]').select_option("enum")
+        page.locator("#schema-save").click()
+        # A rejected save says why, in words, and the editor stays open.
+        expect(page.locator("#schema-msg")).to_have_text("Stage needs at least one option.")
+        out["enabled_after_error"] = page.locator("#schema-save").is_enabled()
+        row.locator('[name="options"]').fill("open, won")
+        posts.clear()
+        page.locator("#schema-save").dblclick()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
+        out["posts"] = len(posts)
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_rejected_type_save_says_why_and_a_double_click_saves_once(world: World) -> None:
+    out = await asyncio.to_thread(_rejected_then_saved_once, world)
+    assert out == {"enabled_after_error": True, "posts": 1}

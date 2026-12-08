@@ -479,14 +479,20 @@
   }
 
   function saveSchema(confirmed) {
+    var save = $("schema-save");
+    // One save at a time: a double click must not define the type twice.
+    if (save.disabled) return;
     $("schema-msg").textContent = "";
     var definition = schemaDefinition();
+    save.disabled = true;
     var request = schema.typeId ? NM.server.records.editType(schema.typeId, definition, confirmed) : NM.server.records.defineType(projectId, definition);
     request.then(function () {
       NM.toast("Saved " + definition.name);
       if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
+      save.disabled = false;
       return NM.server.records.type(projectId, definition.name).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
     }).catch(function (err) {
+      save.disabled = false;
       var errs = errorsOf(err);
       if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }
       if (err.code === "confirm_required") {
