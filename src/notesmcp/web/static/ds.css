@@ -2621,6 +2621,19 @@ body.v3 .status-chip .btn {
   padding: 0 8px;
   font: var(--type-caption-strong);
 }
+/* "N new changes · Show" floats over the top of the page and stays in view while scrolling; it takes no
+   height, so neither the title nor the first row moves when it appears. */
+.live-chip {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  width: fit-content;
+  margin: 0 auto calc(-1 * var(--chip-h));
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
 /* Read-only facts (the tool set agents see) are shown as information, never as a choice. */
 .info-card {
   padding: 12px 0;

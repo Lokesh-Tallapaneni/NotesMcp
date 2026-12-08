@@ -107,7 +107,7 @@
   <main class="main" id="main" tabindex="-1">
     <a class="phone-search" href="/search" aria-label="Search">{{ icon('search') }}</a>
     <div id="whats-new" class="note-banner" role="status" hidden><span><b>Updated.</b> <span data-whats-release></span> <button type="button" class="link" data-whats-toggle aria-expanded="false">What's new</button><ul class="s-623b208" data-whats-list hidden></ul></span><button type="button" class="btn" data-whats-dismiss>Got it</button></div>
-    <div id="live-note" class="note-banner" role="status" hidden><span data-live-text></span><button type="button" class="btn" data-live-show>Show</button></div>
+    <div id="live-note" class="status-chip live-chip" role="status" hidden><span data-live-text></span><button type="button" class="btn quiet" data-live-show>Show</button></div>
     <div id="offline" class="status-chip" role="status" hidden><span><b>You're offline.</b> <span id="offline-since"></span>Editing is paused.</span><button type="button" class="btn quiet" id="offline-retry">Retry</button></div>
     {% include "_auto_key_banner.html" %}
     {% block content %}{% endblock %}
