@@ -45,7 +45,7 @@
       return '<div class="group-head s-5718c38" data-key="run:' + run.changes[0].id + '"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
     });
     var waiting = r.total != null ? r.total : r.changes.length;
-    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
+    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "";
     $("list-foot").innerHTML = reviewPager.footer();
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });

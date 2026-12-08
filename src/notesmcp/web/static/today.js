@@ -56,9 +56,11 @@
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
     var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;
-    $("act-n").textContent = actTotal + " item" + (actTotal === 1 ? "" : "s");
+    // An empty Act now is one sentence, not a heading with "0 items" over it.
+    $("act-n").textContent = actTotal ? actTotal + " item" + (actTotal === 1 ? "" : "s") : "";
+    $("h-act").hidden = !actTotal;
     var actRows = d.act_now.slice(0, actShown);
-    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
+    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks. Type one in the box at the top."));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
       $(g[0] + "-sec").hidden = !g[1].length;
@@ -77,6 +79,8 @@
 
     var rows = d.by_project;
     $("proj-sec").hidden = !rows.length;
+    var week = d.week;
+    $("week-sec").hidden = !(week.done || week.done_last_week || week.open || week.overdue);
     $("proj-n").textContent = d.week.open + " open";
     $("proj").innerHTML = rows.length
       ? '<table class="grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th class="s-b60a1ff">Share of open work</th></tr></thead><tbody>' +
@@ -87,6 +91,7 @@
       : "";
 
     var flow = NM.flowSummary(d.created_per_day, d.done_per_day);
+    $("more-today").hidden = !rows.length && !flow.created && !flow.done;
     $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
     var caption = '<p class="muted">' + flow.text + "</p>";
     NM.fitChart($("chart"), function (width) { return NM.flowChartDays(d.created_per_day, d.done_per_day, width) + caption; });
