@@ -23,7 +23,6 @@
   function recordUrl(id) { return "/record/" + enc(id); }
   function human(name) { var s = String(name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
-  // A value's column name, shown only on a phone, where the table has no header row.
   // The words the Android app uses for records that break their type's rules.
   function breaking(n) { return plural(n, "record") + (n === 1 ? " breaks a rule" : " break a rule"); }
   function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
@@ -43,11 +42,11 @@
       one_of: who + " must be one of: " + (e.options || []).join(", ") + ".",
       minimum: who + " must be at least " + x + ".",
       maximum: who + " must be at most " + x + ".",
-      min_length: who + " needs at least " + x + " characters.",
-      max_length: who + " can have at most " + x + " characters.",
+      min_length: who + " needs at least " + plural(Number(x), "character") + ".",
+      max_length: who + " can have at most " + plural(Number(x), "character") + ".",
       pattern: who + " is not in the expected format.",
-      min_items: who + " needs at least " + x + " items.",
-      max_items: who + " can have at most " + x + " items.",
+      min_items: who + " needs at least " + plural(Number(x), "item") + ".",
+      max_items: who + " can have at most " + plural(Number(x), "item") + ".",
       unknown_field: who + " is not a field of this type.",
       reference_not_found: who + " points at a record that does not exist.",
       reference_wrong_type: who + " must point at a " + x + " record.",
