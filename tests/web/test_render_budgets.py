@@ -87,12 +87,13 @@ def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
     assert ".is-searching {" in css
     # No local text filter left, and the "filters cover the loaded tasks" note is not about q.
     assert "indexOf(q) !== -1" not in js
-    # Only what the browser still filters (source, or a tab over an unnarrowed list) gets the note.
+    # Only what the browser still filters (a tab over an unnarrowed list) gets the note; the
+    # source is asked of the server like the text and "mine" (B-B16 audit).
     assert "nextPage(localFilters())" in js
     assert (
-        'function localFilters() { return state.source !== "all" || '
-        '(state.tab !== "all" && state.data.tab === "all"); }'
+        'function localFilters() { return state.tab !== "all" && state.data.tab === "all"; }'
     ) in js
+    assert 'source: state.source !== "all" ? state.source : null' in js
     # Only the newest answer paints: NM.page owns that guard (tested in test_ds_helpers).
     assert "NM.page({" in js and "loadSeq" not in js
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import Field
+
 from notesmcp.web.schemas._base import WireModel
 
 
@@ -22,8 +24,8 @@ class BulkItemResultResponse(WireModel):
     ok: bool
     error: BulkItemError | None = None
     previous: dict[str, Any] | None = None
-    # Completing a repeating task: when the next copy is due.
-    next_due: str | None = None
+    # Completing a repeating task: when the next copy is due; left out for every other item.
+    next_due: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class BulkResultResponse(WireModel):
