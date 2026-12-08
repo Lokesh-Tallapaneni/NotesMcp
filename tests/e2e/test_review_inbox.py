@@ -184,7 +184,9 @@ async def test_one_change_whose_date_is_not_a_date_does_not_blank_review_or_acti
         odd = await seeded.svc.add_item(title="Odd change", is_task=True)
     conn = seeded.svc.cache._require_conn()
     bad = '{"due_at": [null, "new"]}'
-    await conn.execute("UPDATE item_changes SET diff = ? WHERE item_id = ?", (bad, str(odd.id)))
+    await conn.execute(
+        "UPDATE item_changes SET op = 'set_due', diff = ? WHERE item_id = ?", (bad, str(odd.id))
+    )
     await conn.commit()
     out = await asyncio.to_thread(_in_browser_thread, lambda: _pages_with_a_bad_change(seeded))
     assert out["review"] >= 2 and out["activity"] >= 2 and out["errors"] == []
