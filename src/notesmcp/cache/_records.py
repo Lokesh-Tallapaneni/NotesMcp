@@ -282,6 +282,14 @@ class RecordsMixin(CacheHost):
         )
 
     @writes
+    async def fill_record_data(self, data: Mapping[str, str]) -> None:
+        """Store record values a type edit completed (new defaults); not an edit by anyone."""
+        await self._require_conn().executemany(
+            "UPDATE records SET data_json = ? WHERE id = ?",
+            [(data_json, record_id) for record_id, data_json in data.items()],
+        )
+
+    @writes
     async def set_record_archived(self, record_id: str, archived: bool) -> None:
         await self._require_conn().execute(
             "UPDATE records SET archived = ?, updated_at = ? WHERE id = ?",

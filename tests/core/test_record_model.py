@@ -181,3 +181,34 @@ def test_record_validation_error_is_a_validation_error_with_every_error() -> Non
     assert exc.status == 422 and exc.code == "record_invalid"
     assert [e["path"] for e in exc.errors] == [e.path for e in errors]
     assert exc.field == errors[0].path
+
+
+_DEFAULTED = (
+    FieldDef("n", FieldKind.NUMBER, minimum=0),
+    FieldDef("resolved", FieldKind.BOOLEAN, default=False),
+    FieldDef(
+        "meta",
+        FieldKind.OBJECT,
+        fields=(FieldDef("level", FieldKind.TEXT, default="low"), FieldDef("x", FieldKind.TEXT)),
+    ),
+    FieldDef(
+        "steps",
+        FieldKind.LIST,
+        item=FieldDef(
+            "step", FieldKind.OBJECT, fields=(FieldDef("done", FieldKind.BOOLEAN, default=False),)
+        ),
+    ),
+)
+
+
+@pytest.mark.parametrize("n", [1, -1], ids=["valid", "breaks-a-rule"])
+def test_a_rule_problem_changes_no_value_or_default(n: int) -> None:
+    # The values stored for a record with a violation are the ones a valid save would store.
+    type_def = _type(*_DEFAULTED)
+    sent = {"n": n, "resolved": None, "meta": {"x": "y"}, "steps": [{}]}
+    stored = validate_record(type_def, sent).values
+    assert {k: v for k, v in stored.items() if k != "n"} == {
+        k: v for k, v in validate_record(type_def, {**sent, "n": 1}).values.items() if k != "n"
+    }
+    assert stored["meta"] == {"level": "low", "x": "y"} and stored["steps"] == [{"done": False}]
+    assert "resolved" not in stored  # a sent null clears the field; the default is for left out

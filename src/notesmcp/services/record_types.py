@@ -16,7 +16,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     RecordValidationError,
 )
-from notesmcp.core.record_model import compile_record_model, validate_record
+from notesmcp.core.record_model import compile_record_model, validate_record, with_defaults
 from notesmcp.core.records import (
     MISSING,
     FieldDef,
@@ -273,7 +273,15 @@ async def edit_type(
         changes = _diff(old, type_def)
         breaking = [sentence for is_breaking, sentence in changes if is_breaking]
         summary = "; ".join(sentence for _, sentence in changes) or "No changes"
-        records = await _all_records(agg, type_id)
+        # A field added with a default is given to the records already stored, so reads and
+        # filters see it as they would on a record written now.
+        stored = await _all_records(agg, type_id)
+        records = [{**r, "data": with_defaults(type_def.fields, r["data"])} for r in stored]
+        filled = {
+            r["id"]: json.dumps(r["data"])
+            for r, before in zip(records, stored, strict=True)
+            if r["data"] != before["data"]
+        }
         broken = _validate_all(records, type_def)
         _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
         rekey = None
@@ -288,6 +296,8 @@ async def edit_type(
             summary=summary,
             author=author,
         )
+        if filled:
+            await agg.cache.fill_record_data(filled)
         if rekey is not None:
             await agg.cache.rekey_records(type_id, rekey)
         version = int(updated["version"])
