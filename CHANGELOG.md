@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- In the Android app a date typed without a time ("tomorrow" in quick add or on the Due sheet) is due at local midnight, as on the web and in MCP; it was 17:00 (E-B10).
 - The Android app shows titles as the web does: brackets and a leading "#", "-" or "1." stay ("[Ops] Deploy" read "Ops Deploy"), and `[[a|b]]` links read as their text (E-B9).
 - Setting the assignee of a synced (Azure DevOps, GitHub) item answers with, and keeps showing, the new assignee, as label edits do; it showed the old one until a sync. The item's next sync puts the source's own answer back in charge (A-B12).
 - A picture in a note that names a missing attachment becomes a link once it fails to load, as a remote picture does, and a malformed `attachment:` reference reads "Image: <alt>" instead of drawing a broken picture (A-B9).
