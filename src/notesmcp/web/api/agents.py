@@ -228,7 +228,7 @@ async def broadcast_message(
 ) -> AgentBroadcastResponse:
     """Fan one message out to every peer."""
     if not require_text(body, "body").strip():
-        raise ValidationError(field="body", reason="message body must be non-empty")
+        raise ValidationError(field="body", reason="must not be empty")
     cache, wake = get_cache_and_wake(request)
     me = get_identity(request)
 

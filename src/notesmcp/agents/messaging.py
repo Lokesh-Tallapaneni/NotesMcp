@@ -192,8 +192,8 @@ async def send(
         raise ValidationError(field="to_prefix", reason="recipient prefix must be non-empty")
     if from_prefix == to_prefix:
         raise ValidationError(field="to_prefix", reason="cannot send to self")
-    if not body:
-        raise ValidationError(field="body", reason="empty_body")
+    if not body.strip():
+        raise ValidationError(field="body", reason="must not be empty")
     body_bytes = body.encode("utf-8")
     if len(body_bytes) > MAX_BODY_BYTES:
         raise ValidationError(
