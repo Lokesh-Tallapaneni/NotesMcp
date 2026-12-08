@@ -33,6 +33,7 @@ NEW_TOOL_MAX_CHARS = 3_000
 # +1,508 in all; the cap and the three ceilings it crossed were raised by that much.
 # Item answers gained priority, repeat, plan and plan_evening (A-B3): about +260 on each of
 # the nine tools that return items, +2,350 in all; those ceilings and the cap re-measured.
+# get_record_type answers shown_fields, the fields a compact row carries (C-B2): 1,363.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -58,7 +59,7 @@ TOOL_MAX_CHARS = {
     "get_item": 5_550,
     "get_item_relationships": 2_700,
     "get_project": 1_050,
-    "get_record_type": 1_350,
+    "get_record_type": 1_450,
     "get_review": 3_550,
     "get_source": 1_300,
     "get_stats": 1_350,

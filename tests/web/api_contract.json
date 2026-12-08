@@ -593,6 +593,7 @@
     "name",
     "purpose",
     "records",
+    "shown_fields",
     "summary_fields",
     "version",
     "violations"
