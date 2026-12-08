@@ -26,6 +26,7 @@ class RecurrenceWrites:
     _clock: Callable[[], datetime]
     _zone: tzinfo
     _spawn_locks: KeyedLocks
+    follow_up_failures: int
 
     if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
@@ -54,10 +55,12 @@ class RecurrenceWrites:
 
         The completion is already stored, so a failure here is logged, not raised: the caller
         sees the task done, and completing it again retries the follow-up (it is idempotent).
+        Each failure is counted for ``/metrics``, since the series has stopped until then.
         """
         try:
             await self._spawn_follow_up(done)
         except Exception:
+            self.follow_up_failures += 1
             logger.exception("recurrence_spawn_failed", extra={"item_id": str(done.id)})
 
     async def _spawn_follow_up(self, done: Item) -> None:

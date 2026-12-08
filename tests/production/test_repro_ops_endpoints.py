@@ -61,6 +61,23 @@ def test_metrics_count_a_failing_hook_by_name(
     assert 'notesmcp_hook_failures{hook="wikilinks_on_write"} 1.0' in client.get("/metrics").text
 
 
+def test_metrics_count_a_repeating_task_whose_next_copy_could_not_be_made(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The completion stands, so a lost follow-up would end the series without a trace."""
+    service = client.app.state.service
+    task = client.post("/api/v1/items", json={"title": "Water plants", "is_task": True}).json()
+    assert client.patch(f"/api/v1/items/{task['id']}", json={"repeat": "daily"}).status_code == 200
+
+    async def full_disk(item_id: str, next_id: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(service.cache, "record_spawn", full_disk)
+    done = client.patch(f"/api/v1/items/{task['id']}", json={"done": True})
+    assert done.status_code == 200, done.text
+    assert "notesmcp_repeat_follow_up_failures 1.0" in client.get("/metrics").text
+
+
 def test_p8_metrics_require_a_key_in_production_mode(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -394,6 +394,11 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
                 ["job"],
                 registry=registry,
             ),
+            "follow_ups": Gauge(
+                "notesmcp_repeat_follow_up_failures",
+                "Repeating tasks completed without their next copy since the server started",
+                registry=registry,
+            ),
         }
         setattr(app.state, _GAUGES_ATTR, gauges)
     return gauges
@@ -409,6 +414,7 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
         gauges["hooks"].labels(name).set(count)
     for name, count in failures["jobs"].items():
         gauges["jobs"].labels(name).set(count)
+    gauges["follow_ups"].set(service.follow_up_failures())
     for card in await service.list_sources():
         if card.unconfigured:
             continue
