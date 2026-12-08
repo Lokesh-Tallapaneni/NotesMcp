@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Android: History says "No longer under another item" when an item's parent is removed (it said "Moved under another item"), and "Removed from its project" as the web does (A-B10 audit).
 - Android: a day typed in quick add ("tomorrow") is dated in the server's zone, not the phone's, so it no longer lands on the server's previous day (E-B7 audit).
 - Android: signing out (or switching to another server) now also takes the old server's reminder notifications off the screen (E-B4 audit).
 - Android: with Wi-Fi or mobile data up, a stopped server showed "You're offline"; it now shows "The server isn't responding" and keeps checking (E-B3 audit).

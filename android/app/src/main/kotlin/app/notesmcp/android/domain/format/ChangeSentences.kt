@@ -45,6 +45,8 @@ sealed interface ChangeSentence {
 
     data object MovedUnder : ChangeSentence
 
+    data object NoLongerUnder : ChangeSentence
+
     data object Archived : ChangeSentence
 
     data object Restored : ChangeSentence
@@ -119,7 +121,7 @@ object ChangeSentences {
         "tags" -> tagSentences(line)
         "project_id" ->
             listOf(if (line.to == null) ChangeSentence.RemovedFromProject else ChangeSentence.MovedToProject)
-        "parent_id" -> listOf(ChangeSentence.MovedUnder)
+        "parent_id" -> listOf(if (line.to == null) ChangeSentence.NoLongerUnder else ChangeSentence.MovedUnder)
         "assignee" -> listOf(ChangeSentence.AssigneeChanged)
         "repeat" -> listOf(ChangeSentence.RepeatChanged(repeats = line.to != null))
         "plan" -> listOf(planSentence(line.to))

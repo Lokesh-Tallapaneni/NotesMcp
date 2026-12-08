@@ -87,6 +87,9 @@ class ChangeSentencesTest {
         assertEquals(listOf(ChangeSentence.PriorityRemoved), of("set_priority", DiffLine("priority", "high", null)))
         assertEquals(listOf(ChangeSentence.MovedToProject), of("set_project", DiffLine("project_id", null, "p1")))
         assertEquals(listOf(ChangeSentence.RemovedFromProject), of("set_project", DiffLine("project_id", "p1", null)))
+        assertEquals(listOf(ChangeSentence.MovedUnder), of("set_parent", DiffLine("parent_id", null, "i1")))
+        // Taking an item out from under its parent is not "moved under" (same words as the web, A-B10).
+        assertEquals(listOf(ChangeSentence.NoLongerUnder), of("set_parent", DiffLine("parent_id", "i1", null)))
     }
 
     @Test
