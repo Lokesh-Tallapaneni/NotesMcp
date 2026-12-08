@@ -241,3 +241,55 @@ async def test_a_logged_failure_can_be_fixed_and_resubmitted(agg: AggregatorServ
     assert made.created is True
     found = await record_reads.find_records(agg, project, "Loose")
     assert found["total"] == 1
+
+
+async def test_fixing_a_violation_between_pages_skips_no_other(agg: AggregatorService) -> None:
+    # B-B2 for the violations list: an offset page shifted when a row before it was fixed.
+    project, _ = await _setup(agg)
+    bad = [str((await _write(agg, project, {"n": -1 - i})).record["id"]) for i in range(5)]
+    page = await record_history.list_violations(agg, project, "Loose", limit=2)
+    seen = [r["id"] for r in page["items"]]
+    await _write(agg, project, {"n": 1}, record_id=seen[0])
+    while page["next_cursor"]:
+        page = await record_history.list_violations(
+            agg, project, "Loose", limit=2, cursor=page["next_cursor"]
+        )
+        seen += [r["id"] for r in page["items"]]
+    assert seen == bad
+
+
+async def test_a_new_rejected_write_between_pages_repeats_no_entry(
+    agg: AggregatorService,
+) -> None:
+    project, _ = await _setup(agg, "enforce")
+    mistakes = [
+        [{"path": "n", "rule": "minimum"}],
+        [{"path": "n", "rule": "type"}],
+        [{"path": "tag", "rule": "type"}],
+        [{"path": "n", "rule": "minimum"}, {"path": "tag", "rule": "type"}],
+        [{"path": "n", "rule": "type"}, {"path": "tag", "rule": "type"}],
+    ]
+
+    async def log(errors: list[dict[str, str]]) -> None:
+        await record_history.log_failure(
+            agg,
+            project,
+            "Loose",
+            {"n": 0},
+            record_id=None,
+            upsert=False,
+            errors=errors,
+            author=AUTHOR,
+        )
+
+    for errors in mistakes:
+        await log(errors)
+    page = await record_history.list_failures(agg, project, "Loose", limit=2)
+    seen = [r["id"] for r in page["items"]]
+    await log([{"path": "zzz", "rule": "unknown_field"}])
+    while page["next_cursor"]:
+        page = await record_history.list_failures(
+            agg, project, "Loose", limit=2, cursor=page["next_cursor"]
+        )
+        seen += [r["id"] for r in page["items"]]
+    assert len(seen) == len(set(seen)) == 5

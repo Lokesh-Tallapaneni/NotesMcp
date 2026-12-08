@@ -80,9 +80,10 @@ class RecordHistoryMixin(CacheHost):
         rule: str | None,
         path: str | None,
         limit: int,
-        offset: int,
+        after: tuple[str, str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Violating records of a type, optionally those breaking one rule or one field."""
+        """Violating records of a type in record order, optionally those breaking one rule or one
+        field; ``after`` is the keyset ``(record created_at, record id)`` a page continues from."""
         where, params = "v.type_id = ?", [type_id]
         if rule is not None:
             where += (
@@ -101,12 +102,13 @@ class RecordHistoryMixin(CacheHost):
         join = "FROM record_violations v JOIN records r ON r.id = v.record_id"
         async with conn.execute(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
+        keyset = "" if after is None else " AND (r.created_at, r.id) > (?, ?)"
         sql = (
             "SELECT v.record_id AS record_id, v.version AS version, v.errors_json AS errors_json, "
-            f"v.detected_at AS detected_at {join} WHERE {where} "
-            "ORDER BY r.created_at, r.id LIMIT ? OFFSET ?"
+            f"v.detected_at AS detected_at, r.created_at AS sort_value {join} "
+            f"WHERE {where}{keyset} ORDER BY r.created_at, r.id LIMIT ?"
         )
-        async with conn.execute(sql, [*params, limit, offset]) as cur:
+        async with conn.execute(sql, [*params, *(after or ()), limit]) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)
@@ -194,9 +196,15 @@ class RecordHistoryMixin(CacheHost):
         )
 
     async def list_failures(
-        self, project_id: str, type_name: str | None, *, limit: int, offset: int = 0
+        self,
+        project_id: str,
+        type_name: str | None,
+        *,
+        limit: int,
+        after: tuple[str, str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Logged rejected writes, newest first, and the total."""
+        """Logged rejected writes, newest first, and the total; ``after`` is the keyset
+        ``(last_at, id)`` a page continues from."""
         where, params = "project_id = ?", [project_id]
         if type_name is not None:
             where += " AND lower(type_name) = lower(?)"
@@ -206,11 +214,12 @@ class RecordHistoryMixin(CacheHost):
             f"SELECT COUNT(*) AS n FROM record_failures WHERE {where}", params
         ) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
+        keyset = "" if after is None else " AND (last_at, id) < (?, ?)"
         sql = (
-            f"SELECT * FROM record_failures WHERE {where} "
-            "ORDER BY last_at DESC, id DESC LIMIT ? OFFSET ?"
+            f"SELECT * FROM record_failures WHERE {where}{keyset} "
+            "ORDER BY last_at DESC, id DESC LIMIT ?"
         )
-        async with conn.execute(sql, [*params, limit, offset]) as cur:
+        async with conn.execute(sql, [*params, *(after or ()), limit]) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)

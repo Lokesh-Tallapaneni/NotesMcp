@@ -17,10 +17,10 @@ from notesmcp.services.pagination import (
     Page,
     PageFields,
     clip_limit,
-    offset_cursor,
     paged_window,
     query_fingerprint,
-    read_offset_cursor,
+    read_record_cursor,
+    record_cursor,
 )
 from notesmcp.services.record_reads import compact_record
 from notesmcp.services.record_types import require_type
@@ -69,10 +69,15 @@ async def list_violations(
     size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
     query = query_fingerprint("record_violations", handle.row["id"], rule, path)
-    start = read_offset_cursor(cursor, query)
-    stored, total = await agg.cache.list_violations(
-        handle.row["id"], rule=rule, path=path, limit=size, offset=start
+    # A keyset, not an offset: a record fixed meanwhile leaves the list without shifting a page.
+    fetched, total = await agg.cache.list_violations(
+        handle.row["id"],
+        rule=rule,
+        path=path,
+        limit=size + 1,
+        after=read_record_cursor(cursor, query),
     )
+    stored = fetched[:size]
     rows = []
     for item in stored:
         record = await agg.cache.get_record(item["record_id"])
@@ -87,11 +92,10 @@ async def list_violations(
                 "summary": await compact_record(agg, handle, record),
             }
         )
-    more = start + len(stored) < total
     return {
         "total": total,
         "limit": size,
-        "next_cursor": offset_cursor(start + len(stored), query) if more else None,
+        "next_cursor": _next(fetched, size, query, sort="sort_value", row_id="record_id"),
         "items": rows,
     }
 
@@ -166,17 +170,30 @@ async def list_failures(
     """Recent rejected writes, newest first; the same mistake is one entry with a count."""
     size = clip_limit(limit, MAX_PAGE)
     query = query_fingerprint("record_failures", project_id, type_name)
-    start = read_offset_cursor(cursor, query)
+    after = read_record_cursor(cursor, query)
     await require_project(agg, project_id)  # after the arguments, as every list checks them first
-    rows, total = await agg.cache.list_failures(project_id, type_name, limit=size, offset=start)
+    # A keyset, not an offset: a rejected write logged meanwhile lands on top, repeating nothing.
+    fetched, total = await agg.cache.list_failures(
+        project_id, type_name, limit=size + 1, after=after
+    )
+    rows = fetched[:size]
     entries = [{key: value for key, value in row.items() if key != "signature"} for row in rows]
-    end = start + len(entries)
     return {
         "total": total,
         "limit": size,
-        "next_cursor": offset_cursor(end, query) if total > end else None,
+        "next_cursor": _next(fetched, size, query, sort="last_at", row_id="id"),
         "items": entries,
     }
+
+
+def _next(
+    fetched: Sequence[Mapping[str, Any]], size: int, query: str, *, sort: str, row_id: str
+) -> str | None:
+    """The cursor after a page read ``size + 1`` rows deep: the last row shown, if more follow."""
+    if len(fetched) <= size:
+        return None
+    last = fetched[size - 1]
+    return record_cursor(str(last[sort]), str(last[row_id]), query)
 
 
 async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:
