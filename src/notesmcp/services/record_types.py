@@ -339,8 +339,26 @@ async def set_mode(
 
 
 async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
-    """Hide a type and its records from default reads; answers the archived type."""
-    await _require_row(agg, type_id)
+    """Hide a type and its records from default reads; answers the archived type.
+
+    Refused while another type has a reference field pointing at it: those references would
+    then resolve to nothing, or to a new type that takes the name.
+    """
+    target = await _require_row(agg, type_id)
+    pointing = [
+        {"type": other["name"], "field": path}
+        for other in await agg.cache.list_record_types(target["project_id"])
+        if other["id"] != type_id
+        for path, name in _references(RecordTypeDef.from_json(other["schema"]).fields)
+        if name.lower() == target["name"].lower()
+    ]
+    if pointing:
+        where = ", ".join(f"{p['type']}.{p['field']}" for p in pointing)
+        raise ConflictError(
+            f"{where} point{'s' if len(pointing) == 1 else ''} at {target['name']}; "
+            "change or remove those fields first, then archive it",
+            details={"referrers": pointing},
+        )
     await agg.cache.set_record_type_archived(type_id, True)
     row = await agg.cache.get_record_type(type_id)
     if row is None:

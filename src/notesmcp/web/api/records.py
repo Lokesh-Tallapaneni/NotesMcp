@@ -159,7 +159,7 @@ async def update_record_type(
 
 @types_router.post("/{type_id}/archive", dependencies=[needs_scope("write")])
 async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
-    """Hide a type and its records from default reads."""
+    """Hide a type and its records from default reads; 409 while another type points at it."""
     return RecordTypeRowResponse(**await type_service.archive_type(agg, type_id))
 
 

@@ -89,7 +89,11 @@ async def _reference_errors(
         if target_id not in found:
             target = await agg.cache.get_record(target_id)
             target_type = await agg.cache.get_record_type(target["type_id"]) if target else None
-            found[target_id] = (target, target_type["name"] if target_type else "")
+            # A record of an archived type is not of the live type that now has its name.
+            name = target_type["name"] if target_type else ""
+            if target_type and target_type["archived"]:
+                name = f"{name} (archived type)"
+            found[target_id] = (target, name)
         target, name = found[target_id]
         if target is None or target["project_id"] != project_id:
             errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))

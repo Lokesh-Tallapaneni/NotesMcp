@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Archiving a record type that another type's reference field points at is refused (409, naming each `Type.field`); a record of an archived type can no longer be referenced through a new type that took its name (C-B10).
 - A reference to an archived record says so: the record page's `references` carry `archived`, `find_records` related rows add `archived: true`, compact reference titles end in "(archived)", and the web record page and Android mark it (C-B3).
 - The command palette previews only items and notes; a highlighted project asked for an item preview of its own id and got a 404 and "No preview." (B-B15).
 - "Close the day" shows at most 20 rows per list, with "Show N more" linking to Activity, Today or Upcoming; it drew every row (995 on a busy server, 20,000 px tall) (B-B14).

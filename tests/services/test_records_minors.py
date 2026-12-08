@@ -45,7 +45,8 @@ async def test_archiving_a_type_does_not_block_editing_a_type_that_references_it
     project = await _jobs(agg)
     company = await record_types.require_type(agg, project, "Company")
     contact = await record_types.require_type(agg, project, "Contact")
-    await record_types.archive_type(agg, company.row["id"])
+    # Archived before archiving a type others point at was refused.
+    await agg.cache.set_record_type_archived(company.row["id"], True)
     wider = replace(
         contact.definition, fields=(*contact.definition.fields, FieldDef("phone", FieldKind.TEXT))
     )
@@ -56,7 +57,7 @@ async def test_archiving_a_type_does_not_block_editing_a_type_that_references_it
 async def test_a_new_reference_to_an_archived_type_is_still_refused(agg: AggregatorService) -> None:
     project = await _jobs(agg)
     company = await record_types.require_type(agg, project, "Company")
-    await record_types.archive_type(agg, company.row["id"])
+    await agg.cache.set_record_type_archived(company.row["id"], True)
     pointer = RecordTypeDef(
         name="Pointer",
         purpose="",
@@ -310,3 +311,37 @@ async def test_a_filter_value_of_the_right_kind_still_matches(agg: AggregatorSer
         agg, project, "Job", filters=[RecordFilter("status", "eq", "offer")]
     )
     assert found["total"] == 1
+
+
+async def test_a_type_another_type_points_at_cannot_be_archived(agg: AggregatorService) -> None:
+    project = await _jobs(agg)
+    company = await record_types.require_type(agg, project, "Company")
+    with pytest.raises(ConflictError) as raised:
+        await record_types.archive_type(agg, company.row["id"])
+    assert "Contact.company" in str(raised.value) and "Job.company" in str(raised.value)
+    assert {(r["type"], r["field"]) for r in raised.value.details()["referrers"]} == {
+        ("Contact", "company"),
+        ("Job", "company"),
+    }
+    assert await record_types.require_type(agg, project, "Company")
+
+
+async def test_a_type_nothing_points_at_archives(agg: AggregatorService) -> None:
+    project = await _jobs(agg)
+    job = await record_types.require_type(agg, project, "Job")
+    assert (await record_types.archive_type(agg, job.row["id"]))["archived"]
+
+
+async def test_a_record_of_an_archived_type_cannot_be_referenced_through_its_old_name(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs(agg)
+    old = await record_types.require_type(agg, project, "Company")
+    stale = (await _write(agg, project, "Company", {"name": "Old Co"})).record["id"]
+    await agg.cache.set_record_type_archived(old.row["id"], True)
+    await record_types.define_type(agg, project, job_types()["Company"], author=AUTHOR)
+    with pytest.raises(RecordValidationError) as raised:
+        await _write(agg, project, "Job", {"title": "Role", "company": stale})
+    (error,) = raised.value.errors
+    assert (error["path"], error["rule"]) == ("company", "reference_wrong_type")
+    assert error["received"] == "Company (archived type)"
