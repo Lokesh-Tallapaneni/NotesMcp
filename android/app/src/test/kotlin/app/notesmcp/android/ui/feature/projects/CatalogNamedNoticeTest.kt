@@ -28,6 +28,20 @@ class CatalogNamedNoticeTest {
     }
 
     @Test
+    fun `a typed tag name is shown as the server stores it`() {
+        val created = named(CatalogAction.CreateTag(" #Big Ideas "))
+        assertEquals(R.string.notice_created_tag to listOf("big-ideas"), created)
+        val renamed = named(CatalogAction.RenameTag("ops", "#Infra Team"))
+        assertEquals(R.string.notice_renamed_tag to listOf("ops", "infra-team"), renamed)
+        assertEquals(R.string.notice_merged_tag to listOf("a", "b"), named(CatalogAction.MergeTag("a", "#B")))
+    }
+
+    @Test
+    fun `renaming a tag to the same name in capitals says it stays, as on the web`() {
+        assertEquals(R.string.notice_tag_stays to listOf("ops"), named(CatalogAction.RenameTag("ops", "OPS")))
+    }
+
+    @Test
     fun `an archive without a known name keeps the short label`() {
         assertNull(named(CatalogAction.ArchiveProject("p1")))
     }

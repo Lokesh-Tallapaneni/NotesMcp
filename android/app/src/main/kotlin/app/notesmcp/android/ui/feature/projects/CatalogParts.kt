@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.storedTagName
 import app.notesmcp.android.domain.edit.undo
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -104,14 +105,22 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
  */
 internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.CreateProject -> R.string.notice_created_named to listOf(name)
-    is CatalogAction.CreateTag -> R.string.notice_created_tag to listOf(name)
+    is CatalogAction.CreateTag -> R.string.notice_created_tag to listOf(storedTagName(name))
     is CatalogAction.RenameProject -> R.string.notice_renamed_named to listOf(name)
-    is CatalogAction.RenameTag -> R.string.notice_renamed_tag to listOf(name, newName)
-    is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, into)
+    is CatalogAction.RenameTag -> renamedTag(name, storedTagName(newName))
+    is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, storedTagName(into))
     is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
     is CatalogAction.ArchiveProject -> (R.string.notice_archived_named to listOf(name)).takeIf { name.isNotBlank() }
     else -> null
 }
+
+/** A rename that only changes capitals keeps the tag, and says so, as on the web. */
+private fun renamedTag(name: String, stored: String): Pair<Int, List<String>> =
+    if (stored == name) {
+        R.string.notice_tag_stays to listOf(name)
+    } else {
+        R.string.notice_renamed_tag to listOf(name, stored)
+    }
 
 @Composable
 private fun namedText(res: Int, names: List<String>): String =

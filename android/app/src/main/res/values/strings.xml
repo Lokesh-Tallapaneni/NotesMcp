@@ -675,6 +675,7 @@
     <string name="notice_created_tag">Created #%1$s</string>
     <string name="notice_renamed_named">Renamed: %1$s</string>
     <string name="notice_renamed_tag">Renamed #%1$s to #%2$s</string>
+    <string name="notice_tag_stays">Tag names are stored in lowercase, so #%1$s stays as it is.</string>
     <string name="notice_merged_tag">Merged #%1$s into #%2$s</string>
     <string name="notice_deleted_tag">Deleted tag: #%1$s</string>
     <string name="notice_archived_named">Archived: %1$s</string>

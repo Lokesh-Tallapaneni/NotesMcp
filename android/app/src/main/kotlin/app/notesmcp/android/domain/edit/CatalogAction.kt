@@ -67,3 +67,6 @@ fun CatalogAction.undo(): CatalogAction? = when (this) {
     is CatalogAction.DeleteView -> query?.let { CatalogAction.SaveView(name, it) }
     else -> null
 }
+
+/** A typed tag name as the server stores it: no leading #, trimmed, lowercase, spaces as hyphens. */
+fun storedTagName(typed: String): String = typed.trim().removePrefix("#").trim().lowercase().replace(" ", "-")
