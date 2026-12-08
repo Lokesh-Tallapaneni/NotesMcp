@@ -578,6 +578,7 @@
     <string name="notice_done_comment">Comment added.</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
+    <string name="inbox_accept">Keep</string>
     <string name="inbox_revert">Undo</string>
     <string name="inbox_accept_all">Keep all</string>
     <string name="inbox_notice_accepted">Kept.</string>

@@ -1,6 +1,8 @@
 package app.notesmcp.android.ui.feature.inbox
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -136,8 +138,7 @@ private fun LazyListScope.changeSection(
     // A change you can still undo stays on its own line; the ones you cannot review group when they repeat.
     val reviewable = { change: ChangeEntry -> review.canWrite && change.actor != review.ownLabel }
     changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
-        // Keep is the default, done once with Keep all; a row only offers the exception.
-        { UndoButton(change.id, available, explain, onReview) }
+        { ReviewButtons(change.id, available, explain, onReview) }
     }
 }
 
@@ -145,7 +146,7 @@ private fun LazyListScope.changeLines(
     lines: List<ChangeLine>,
     onOpen: (String) -> Unit,
     reviewable: (ChangeEntry) -> Boolean,
-    undoFor: (ChangeEntry) -> (@Composable () -> Unit)
+    reviewFor: (ChangeEntry) -> (@Composable () -> Unit)
 ) {
     items(
         lines.size,
@@ -161,29 +162,40 @@ private fun LazyListScope.changeLines(
             is ChangeLine.Repeated -> RepeatedChangeRow(line, LocalTabSlide.current)
             is ChangeLine.Single -> {
                 val change = line.first
-                val undo = if (reviewable(change)) undoFor(change) else null
+                val actions = if (reviewable(change)) reviewFor(change) else null
                 ChangeRow(change, onClick = {
                     onOpen(change.itemId)
-                }, modifier = LocalTabSlide.current, trailing = undo)
+                }, modifier = LocalTabSlide.current, trailing = actions)
             }
         }
     }
 }
 
+/** Keep or Undo one change, as each Review row on the web offers. */
 @Composable
-private fun UndoButton(
+private fun ReviewButtons(
     changeId: Long,
     available: Boolean,
     explain: () -> Unit,
     onReview: (InboxActionsEvent) -> Unit
 ) {
-    Guarded(available, explain) {
-        AppButton(
-            stringResource(R.string.inbox_revert),
-            { onReview(InboxActionsEvent.Revert(changeId)) },
-            style = ButtonStyle.QUIET,
-            enabled = available
-        )
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Guarded(available, explain) {
+            AppButton(
+                stringResource(R.string.inbox_accept),
+                { onReview(InboxActionsEvent.Accept(changeId)) },
+                style = ButtonStyle.QUIET,
+                enabled = available
+            )
+        }
+        Guarded(available, explain) {
+            AppButton(
+                stringResource(R.string.inbox_revert),
+                { onReview(InboxActionsEvent.Revert(changeId)) },
+                style = ButtonStyle.QUIET,
+                enabled = available
+            )
+        }
     }
 }
 
