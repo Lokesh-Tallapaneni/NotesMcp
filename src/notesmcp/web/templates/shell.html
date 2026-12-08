@@ -22,7 +22,7 @@
 {% block head %}{% endblock %}
 </head>
 {#- The + button only where adding is the natural action; a page without a nav is a settings result. #}
-{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'agents', 'activity', 'archive', 'notes', 'records') %}
+{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'review', 'agents', 'activity', 'archive', 'notes', 'records') %}
 <body class="v3{% if show_fab %} has-fab{% endif %}" data-sources="{{ (source_names or [])|join(',') }}">
 {% macro icon(name) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
