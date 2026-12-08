@@ -67,7 +67,7 @@ def _tidy(seeded: Seeded) -> dict[str, Any]:
         page.request.post(f"{base}/api/v1/tags", data={"name": "unused-one"}, headers=HDR)
         page.reload()
         expect(page.locator("h2", has_text="Tidy up")).to_be_visible()
-        out["suggestion"] = page.locator("aside").inner_text()
+        out["suggestion"] = page.locator("aside.panel").inner_text()
         browser.close()
     return out
 
