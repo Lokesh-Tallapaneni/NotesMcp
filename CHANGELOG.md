@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Tags "Tidy up" asks "Delete #x?" before deleting an unused tag (one tap deleted it), and the toast names the tag ("Deleted tag: #x") (A-B17).
 - Tasks at phone width can select several rows: a long press selects a row (instead of the browser's menu), taps then add or remove rows, and the bulk bar acts on them, as in the Android app; the row checkboxes were hidden there with no other way in (A-B18).
 - On a server with no projects, Records shows no "New record type" button (it led to `/records//_new/schema`, a raw JSON 404); its empty state links to creating a project first (C-B17).
 - A project page for an unknown id shows one "This project does not exist" state with a link to Projects, instead of the error text over Set target, Post update, the Burn-up card and the add-task form (R4W-B3).
