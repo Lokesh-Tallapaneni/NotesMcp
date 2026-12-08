@@ -105,6 +105,27 @@ class RecordMapperTest {
     }
 
     @Test
+    fun `a reference to an archived record is marked archived`() {
+        val dto = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"Job hunt"},
+              "type":{"name":"Job","purpose":"","version":1,"mode":"enforce","archived":false,
+                "key_fields":["title"],"shown_fields":["title"],
+                "fields":[{"name":"title","kind":"text"},{"name":"company","kind":"reference"},
+                          {"name":"agency","kind":"reference"}]},
+              "title":"Backend Engineer",
+              "record":{"id":"r1","title":"Backend Engineer","company":"c1","agency":"a1",
+                "archived":false,"created_at":"x","updated_at":"y"},
+              "references":{"company":[{"id":"c1","title":"Acme","type":"Company","archived":true}],
+                "agency":[{"id":"a1","title":"Hire Co","type":"Company","archived":false}]},
+              "referenced_by":[],"links":[],"violations":[]}"""
+        )
+        val byField = dto.toDetail().references.associateBy { it.field }
+        assertTrue(byField.getValue("company").archived)
+        assertEquals(false, byField.getValue("agency").archived)
+    }
+
+    @Test
     fun `a missing required field fails loudly instead of defaulting`() {
         val result = runCatching {
             json.decodeFromString(RecordPageDto.serializer(), """{"id":"r1"}""").toDetail()

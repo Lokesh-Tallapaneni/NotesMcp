@@ -59,7 +59,7 @@ data class RecordTypeInfoDto(
 data class RecordWriteDto(val record: JsonObject, val created: Boolean = false)
 
 @Serializable
-data class RecordRefDto(val id: String, val title: String, val type: String = "")
+data class RecordRefDto(val id: String, val title: String, val type: String = "", val archived: Boolean = false)
 
 @Serializable
 data class RecordReferrersDto(

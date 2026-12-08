@@ -134,7 +134,8 @@ private fun LazyListScope.recordLinks(
     if (detail.references.isNotEmpty()) {
         item(key = "refs") { SectionHeader(stringResource(R.string.record_points_to)) }
         items(detail.references, key = { "ref:${it.field}:${it.id}" }) {
-            recordRow(it.title, listOf(it.field, it.typeName)) { onOpenRecord(it.id) }
+            val archived = if (it.archived) listOf(stringResource(R.string.item_archived)) else emptyList()
+            recordRow(it.title, listOf(it.field, it.typeName) + archived) { onOpenRecord(it.id) }
         }
     }
     detail.referencedBy.forEach { group ->

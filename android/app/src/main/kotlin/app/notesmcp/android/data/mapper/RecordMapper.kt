@@ -73,7 +73,7 @@ fun RecordPageDto.toDetail(): RecordDetail {
         typeName = type.name,
         fields = shown.mapNotNull { field -> record[field.name]?.let { cellOf(field.name, it) } },
         references = references.flatMap { (field, targets) ->
-            targets.map { RecordReference(field, it.id, it.title, it.type) }
+            targets.map { RecordReference(field, it.id, it.title, it.type, it.archived) }
         },
         referencedBy = referencedBy.map { group ->
             RecordReferrers(group.type, group.field, group.count, group.items.map { RecordRef(it.id, it.title) })

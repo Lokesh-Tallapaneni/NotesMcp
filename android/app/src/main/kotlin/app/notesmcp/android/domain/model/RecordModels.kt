@@ -49,7 +49,13 @@ data class RecordNotice(val typeName: String, val title: String, val edited: Boo
 data class RecordSaved(val id: String, val title: String, val created: Boolean)
 
 /** A record that one of this record's reference fields points at. */
-data class RecordReference(val field: String, val id: String, val title: String, val typeName: String)
+data class RecordReference(
+    val field: String,
+    val id: String,
+    val title: String,
+    val typeName: String,
+    val archived: Boolean = false
+)
 
 data class RecordReferrers(val typeName: String, val field: String, val count: Int, val items: List<RecordRef>)
 
