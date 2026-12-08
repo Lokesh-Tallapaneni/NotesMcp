@@ -127,6 +127,11 @@ class SavedCredentials:
 
 def _submitted_fields(schema: CredentialSchema, raw: Mapping[str, object]) -> dict[str, str | None]:
     """The schema's fields from a form or body, trimmed; a blank or missing one is None."""
+    unknown = sorted(set(raw) - {f.key for f in schema.fields})
+    if unknown:
+        raise ValidationError(
+            field="values", reason=f"{schema.title} has no field {', '.join(map(repr, unknown))}"
+        )
     submitted: dict[str, str | None] = {}
     for f in schema.fields:
         value = raw.get(f.key)
@@ -158,6 +163,7 @@ async def save_credentials(
         for f in schema.fields
     }
     try:
+        schema.validate_required(merged)
         schema.validate_values(merged)
     except CredentialValidationError as exc:
         raise ValidationError(field=exc.field, reason=str(exc)) from None

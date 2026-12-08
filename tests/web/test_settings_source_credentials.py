@@ -243,3 +243,28 @@ def test_without_warnings_the_lists_are_empty(client: TestClient) -> None:
     assert r.json()["warnings"] == []
     cards = client.get("/api/v1/sources").json()["sources"]
     assert all(c["warnings"] == [] for c in cards)
+
+
+def test_a_missing_required_field_is_named_before_the_provider_is_asked(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    async def record(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
+        asked.append(name)
+        return HealthCheck(healthy=False, latency_ms=1, exc_class="AuthError")
+
+    monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", record)
+    r = client.post(
+        "/api/v1/settings/sources/github", json={"values": {"token": "ghp_x", "owners": "me"}}
+    )
+    assert r.status_code == 422, r.text
+    assert "GitHub username is required" in r.json()["message"]
+    assert asked == [] and _stored(client) == {}
+
+
+def test_an_unknown_field_is_refused_and_nothing_is_stored(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/github", json={"values": {**_GITHUB, "nope": "x"}})
+    assert r.status_code == 422, r.text
+    assert "nope" in r.json()["message"]
+    assert _stored(client) == {}
