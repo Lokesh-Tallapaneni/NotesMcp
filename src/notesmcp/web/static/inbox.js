@@ -97,7 +97,8 @@
   }
   function paintInbox(r) {
     var items = r.items, n = r.total != null ? r.total : items.length;
-    $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
+    // An empty Inbox says so once, in its empty state.
+    $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "";
     $("list-foot").innerHTML = inboxPager.footer();
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }

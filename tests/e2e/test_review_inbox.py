@@ -68,8 +68,9 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
             ).json()["item"]["due_at"]
             is not None
         )
-        # nothing left: Inbox zero
+        # nothing left: Inbox zero, said once by the empty state, not again in the subtitle
         expect(page.locator("#list")).to_contain_text("Inbox zero")
+        expect(page.locator("#sub")).to_have_text("")
         browser.close()
     return out
 
