@@ -248,7 +248,7 @@ def test_every_motion_in_the_block_is_switched_off_for_reduced_motion() -> None:
 
 def test_first_paint_motion_plays_once_and_skips_reduced_motion() -> None:
     """Bars grow, figures count and lists fade in on the first draw only, never on a redraw."""
-    ds = (WEB / "static" / "ds.js").read_text(encoding="utf-8")
+    ds = (WEB / "static" / "charts.js").read_text(encoding="utf-8")
     insights = (WEB / "static" / "insights.js").read_text(encoding="utf-8")
     for helper in ("NM.growIn = function", "NM.countUp = function"):
         body = ds[ds.index(helper) : ds.index("};", ds.index(helper))]
