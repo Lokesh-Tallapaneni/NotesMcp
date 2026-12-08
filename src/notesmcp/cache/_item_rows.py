@@ -16,6 +16,7 @@ from notesmcp.cache._types import (
     instant,
     search_filters_sql,
     utc_iso,
+    visible_items_sql,
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
@@ -286,17 +287,13 @@ class ItemRowsMixin(CacheHost):
             params.append(source)
         if pinned is not None:
             wheres.append(f"id {'' if pinned else 'NOT '}IN (SELECT item_id FROM pinned_items)")
-        if archived_only:
-            wheres.append("archived = 1")
-        elif not include_archived:
-            wheres.append("archived = 0")
-            wheres.append(
-                "(project_id IS NULL OR project_id NOT IN "
-                "(SELECT id FROM projects WHERE archived = 1))"
-            )
-        if not include_snoozed:
-            wheres.append(f"(snoozed_until IS NULL OR {instant('snoozed_until')} <= julianday(?))")
-            params.append(utc_iso(datetime.now(UTC)))
+        hidden, hidden_params = visible_items_sql(
+            include_archived=include_archived,
+            include_snoozed=include_snoozed,
+            archived_only=archived_only,
+        )
+        wheres.extend(hidden)
+        params.extend(hidden_params)
         if project_id is not None:
             wheres.append("project_id = ?")
             params.append(project_id)

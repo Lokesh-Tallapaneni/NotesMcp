@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import aiosqlite
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import FtsStatus, search_filters_sql
+from notesmcp.cache._types import FtsStatus, search_filters_sql, search_visibility_sql
 from notesmcp.core.models import ItemQuery
 
 if TYPE_CHECKING:
@@ -197,9 +197,13 @@ class SearchMixin(CacheHost):
         sql = (
             "SELECT items.*, snippet(items_search, -1, char(2), char(3), ' ', 12) AS _snippet "
             "FROM items_search JOIN items ON items.rowid = items_search.rowid "
-            "WHERE items_search MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
+            "WHERE items_search MATCH ? AND items.is_placeholder = 0"
         )
         params: list[Any] = [sanitized]
+        hidden, hidden_params = search_visibility_sql(filters, "items.")
+        for clause in hidden:
+            sql += f" AND {clause}"
+        params.extend(hidden_params)
         if source is not None:
             sql += " AND items.source = ?"
             params.append(source)
@@ -251,8 +255,10 @@ class SearchMixin(CacheHost):
     ) -> list[dict[str, Any]]:
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         conn = self._require_conn()
-        sql = "SELECT * FROM items WHERE archived = 0 AND is_placeholder = 0"
-        params: list[Any] = []
+        sql = "SELECT * FROM items WHERE is_placeholder = 0"
+        hidden, params = search_visibility_sql(filters)
+        for clause in hidden:
+            sql += f" AND {clause}"
         if text.strip():
             escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             like = f"%{escaped}%"
