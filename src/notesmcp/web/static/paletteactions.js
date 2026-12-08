@@ -124,11 +124,11 @@
       var self = ids[0];
       ui.mode({
         placeholder: "Put under which item? Type to search",
-        choices: function (typed) { return itemChoices(typed, self, typed.trim() ? [] : [{ label: "No parent", sub: "Take it out from under its parent", value: { id: "", title: "" } }]); },
+        choices: function (typed) { return itemChoices(typed, self, typed.trim() ? [] : [{ label: "No parent", sub: "Take it out from under its parent", value: { id: null, title: "" } }]); },
         apply: function (to) {
           ui.close();
           return NM.server.items.get(self).then(function (d) {
-            var before = d.item.parent_id || "", title = NM.plainTitle(d.item.title);
+            var before = d.item.parent_id || null, title = NM.plainTitle(d.item.title);
             return NM.server.items.edit(self, { parent_id: to.id }).then(function () {
               NM.toast(to.id ? "Put under " + to.title + ": " + title : "No longer under another item: " + title, function () {
                 return NM.server.items.edit(self, { parent_id: before }).then(reload);

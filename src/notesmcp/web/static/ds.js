@@ -986,7 +986,7 @@
       var b = document.createElement("button");
       b.className = "btn";
       b.textContent = el.nmLabel;
-      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(function (fn) { fn(); }); });
+      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(function (fn) { Promise.resolve().then(fn).catch(function (err) { NM.reportError(err, null); }); }); });
       el.appendChild(b);
     }
     var x = document.createElement("button");
