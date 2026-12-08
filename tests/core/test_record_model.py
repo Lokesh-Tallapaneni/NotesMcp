@@ -32,6 +32,13 @@ def test_valid_job_returns_values_with_defaults_applied() -> None:
     assert result.values["title"] == "Backend Engineer"
 
 
+def test_an_invalid_record_keeps_its_values_with_defaults_applied() -> None:
+    # Report mode stores a record with violations; it must still get its defaults.
+    result = validate_record(JOB, {"title": "Backend Engineer", "salary": None, "company": 5})
+    assert [e.path for e in result.errors] == ["company"]
+    assert result.values == {"title": "Backend Engineer", "company": 5, "status": "applied"}
+
+
 def test_optional_fields_left_out_or_null_are_not_stored() -> None:
     result = validate_record(JOB, {**VALID_JOB, "applied_on": None})
     assert "applied_on" not in result.values and "salary" not in result.values

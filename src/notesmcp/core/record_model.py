@@ -37,7 +37,11 @@ class _RuleError(ValueError):
 
 @dataclass(slots=True, frozen=True)
 class RecordResult:
-    """The normalized values of a record (defaults applied, nulls dropped) and its errors."""
+    """A record's values and its errors.
+
+    Valid values come back normalized; invalid ones as given. Either way defaults fill the
+    fields left out and nulls are dropped, so a report-mode record keeps its defaults.
+    """
 
     values: dict[str, Any]
     errors: tuple[RecordError, ...]
@@ -238,6 +242,17 @@ def _map_error(type_def: RecordTypeDef, error: Mapping[str, Any]) -> RecordError
     return RecordError(path, "type", expected, received)
 
 
+def _with_defaults(type_def: RecordTypeDef, values: Mapping[str, Any]) -> dict[str, Any]:
+    """``values`` as given, without nulls, plus the default of each field left out."""
+    given = {name: value for name, value in values.items() if value is not None}
+    defaults = {
+        f.name: f.default
+        for f in type_def.fields
+        if f.default is not MISSING and f.default is not None and f.name not in given
+    }
+    return {**given, **defaults}
+
+
 def validate_record(
     type_def: RecordTypeDef,
     values: Mapping[str, Any],
@@ -250,5 +265,5 @@ def validate_record(
         instance = compiled.model_validate(dict(values))
     except PydanticValidationError as exc:
         errors = tuple(_map_error(type_def, e) for e in exc.errors(include_url=False))
-        return RecordResult(values={}, errors=errors)
+        return RecordResult(values=_with_defaults(type_def, values), errors=errors)
     return RecordResult(values=instance.model_dump(exclude_none=True), errors=())

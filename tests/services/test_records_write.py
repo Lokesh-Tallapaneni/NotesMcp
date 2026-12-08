@@ -355,3 +355,35 @@ async def test_link_record_refuses_an_unknown_link_type(agg: AggregatorService) 
     note = str((await agg.add_item(title="n")).id)
     with pytest.raises(ValidationError, match="link_type"):
         await records.link_record(agg, company, note, "friends_with")
+
+
+INCIDENT = RecordTypeDef(
+    name="Incident",
+    purpose="Things that broke",
+    fields=(
+        FieldDef(name="title", kind=FieldKind.TEXT, required=True),
+        FieldDef(name="severity", kind=FieldKind.TEXT, required=True),
+        FieldDef(name="resolved", kind=FieldKind.BOOLEAN, default=False),
+    ),
+    mode="report",
+)
+
+
+async def test_a_report_mode_write_with_a_violation_still_gets_its_defaults(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("Ops")).id)
+    await record_types.define_type(agg, project, INCIDENT, author=AUTHOR)
+    made = await _write(agg, project, "Incident", {"title": "no severity"})
+    assert [v["path"] for v in made.violations] == ["severity"]
+    assert made.record["data"] == {"title": "no severity", "resolved": False}
+
+
+async def test_a_default_is_not_forced_over_a_value_the_write_gave(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("Ops")).id)
+    await record_types.define_type(agg, project, INCIDENT, author=AUTHOR)
+    made = await _write(agg, project, "Incident", {"title": "x", "resolved": "soon"})
+    assert made.record["data"]["resolved"] == "soon"
+    assert {v["path"] for v in made.violations} == {"severity", "resolved"}

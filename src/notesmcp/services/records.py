@@ -199,7 +199,7 @@ async def _write_locked(
     if blocking:
         raise RecordValidationError([e.as_dict() for e in blocking])
     violations = tuple(e.as_dict() for e in reportable)
-    stored = merged if reportable else result.values
+    stored = result.values
     key_norm = normalize_key(definition, stored)
     if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
         return WriteResult(existing, False, violations)
