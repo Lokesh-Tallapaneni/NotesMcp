@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -138,13 +137,16 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     }
     @Suppress("UNUSED_EXPRESSION")
     version
-    // Above the + button when it is there, so the button never covers the message or its Undo.
+    // Above the + button when it is there, so the button never covers the message or its Undo; above the keyboard too.
     val bottom = if (LocalAddButtonShown.current) Sizes.fabClearance else Spacing.lg
     val clearance = LocalToastClearance.current
     val density = LocalDensity.current
     DisposableEffect(clearance) { onDispose { clearance?.height = 0.dp } }
     Box(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(

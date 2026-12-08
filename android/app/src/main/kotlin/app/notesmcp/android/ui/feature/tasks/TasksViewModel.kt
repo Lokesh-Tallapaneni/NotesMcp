@@ -140,6 +140,12 @@ class TasksViewModel(
                 }
                 refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
             }
+            // A row only the server matched is not saved here, so a change to it shows only in a fresh answer.
+            TasksUiEvent.TasksChanged -> viewModelScope.launch {
+                val found = search.value ?: return@launch
+                val again = repository.search(found.asked, query.value.showDone).getOrNull() ?: return@launch
+                if (search.value?.asked == found.asked) search.value = again
+            }
             is TasksUiEvent.SelectTab -> query.update { it.copy(tab = event.tab) }
             is TasksUiEvent.FilterChanged -> typed.value = event.text
             is TasksUiEvent.ShowDoneChanged -> query.update { it.copy(showDone = event.show) }
@@ -197,12 +203,15 @@ class TasksViewModel(
             refreshError = refreshState.error?.inlineNoticeOrNull(),
             // The cut-off notice is about the saved rows; a list the server answered is not cut off.
             truncated = list.limits?.truncated == true && answer == null,
-            moreLeft =
-            answer?.nextCursor?.let { (answer.total - rows.size).coerceAtLeast(0) } ?: moreLeft(tasks, list.limits),
+            moreLeft = answer?.let { moreLeft(it, rows.size) } ?: moreLeft(tasks, list.limits),
             mineAvailable = list.myName.isNotBlank() || tasks.any { it.assignedToMe }
         )
     }
 }
+
+/** Matches of the server's [answer] not yet read; the saved list's remainder is not about them. */
+internal fun moreLeft(answer: TaskSearchPage, listed: Int): Int =
+    if (answer.nextCursor == null) 0 else (answer.total - listed).coerceAtLeast(0)
 
 /** Open tasks the server holds beyond the listed ones, when it pages and more can be read. */
 internal fun moreLeft(tasks: List<TaskSummary>, limits: TaskListLimits?): Int {

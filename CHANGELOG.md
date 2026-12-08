@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- In the Android Tasks list, a task completed by swipe while filtering leaves the list at once instead of staying Open, a filtered answer with nothing more to read no longer offers the whole list's "Load more", and toasts sit above the keyboard (E-B14).
 - In the Android archive, Delete for good asks "Delete 1 item for good?" and names the item (emptying the archive names how many go), and keys that are not admin see the button dimmed with the reason before confirming anything (E-B13).
 - On the Android item page, completing, reopening, snoozing, unsnoozing, archiving, restoring or pinning names the item ("Completed: Pay rent") and offers Undo, as the web does; it said "Marked done." with no Undo (E-B12).
 - The Android app offers the web's snooze choices with their times: Later today 17:00 (only while it is more than half an hour away), Tomorrow 08:30 and Next week Monday 08:30. Its "Later today" could fall after midnight and "This weekend" on a Saturday meant the next one. A reminder's Snooze takes the first offered time (E-B11).

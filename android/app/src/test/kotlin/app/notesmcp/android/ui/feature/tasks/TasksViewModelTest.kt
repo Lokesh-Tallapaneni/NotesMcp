@@ -321,6 +321,44 @@ class TasksViewModelTest {
         assertEquals(1, content(state).tabs.first { it.tab == TaskTab.ALL_OPEN }.count)
     }
 
+    private fun ledgerPage(vararg rows: app.notesmcp.android.domain.model.TaskSummary) = AppResult.Success(
+        TaskSearchPage("ledger", rows.toList(), total = rows.size, tabCounts = emptyMap(), nextCursor = null)
+    )
+
+    private fun TestScope.filterOnACutList(): () -> TasksUiState {
+        scenario.tasks.updated.value = FIXED_NOW
+        scenario.tasks.limits.value = TaskListLimits(doneTotal = 0, truncated = true, openTotal = 7944, moreOpen = true)
+        val state = observe()
+        viewModel.onEvent(TasksUiEvent.FilterChanged("ledger"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + SERVER_SETTLE_MS + 2)
+        runCurrent()
+        return state
+    }
+
+    @Test
+    fun `a task changed from the list is read again, so a row only the server matched does not stay open`() =
+        runTest {
+            val far = scenario.tasks.tasks.value.first().copy(id = "far", title = "Ledger far away")
+            scenario.tasks.searchResult = ledgerPage(far)
+            val state = filterOnACutList()
+            assertEquals(listOf("far"), content(state).rows.map { it.id })
+            // Swiped done: the server no longer lists it among open matches.
+            scenario.tasks.searchResult = ledgerPage()
+            viewModel.onEvent(TasksUiEvent.TasksChanged)
+            runCurrent()
+            assertEquals(listOf("ledger", "ledger"), scenario.tasks.searches)
+            assertEquals(emptyList<String>(), content(state).rows.map { it.id })
+        }
+
+    @Test
+    fun `a server answer with nothing more to read offers no load more and no cut-off notice`() = runTest {
+        val far = scenario.tasks.tasks.value.first().copy(id = "far", title = "Ledger far away")
+        scenario.tasks.searchResult = ledgerPage(far)
+        val state = filterOnACutList()
+        assertEquals(0, content(state).moreLeft)
+        assertFalse(content(state).truncated)
+    }
+
     @Test
     fun `offline the filter falls back to the saved rows`() = runTest {
         scenario.tasks.updated.value = FIXED_NOW

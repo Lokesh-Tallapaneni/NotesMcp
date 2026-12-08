@@ -104,6 +104,9 @@ fun TasksRoute(
         }
     }
     val batchState by batch.state.collectAsStateWithLifecycle()
+    LaunchedEffect(batchState.notice?.id) {
+        if (batchState.notice is BatchNotice.Done) viewModel.onEvent(TasksUiEvent.TasksChanged)
+    }
     ClearSelectionWhenRowsChange((state as? TasksUiState.Content)?.query, batch::onEvent)
     val viewsState by views.state.collectAsStateWithLifecycle()
     val catalogState by catalog.state.collectAsStateWithLifecycle()
