@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Date fields read "end of month", "end of next month", "end of year" and "end of next year" (the last day, at local midnight), so the `update_project` example "end of next month" works in MCP, REST and the web Set target picker; it was refused with a 422. The capture box still leaves these words in the title (C-B4).
 - The MCP server instructions name `list_sources` (they said `sources`, which is no tool), and `find_items` marks `import_item` as "(full toolset only)"; a test now checks that every tool the instructions name is in every toolset and that core descriptions mark full-only tools (D-B4).
 - A keyless agent's WebSocket push (`/api/v1/agents/ws`) can reach its own messages: sent with the MCP session's `Mcp-Session-Id` header, the socket reads that session's inbox (`mcp-…`), the one `drain_messages` reads; before, a keyless socket always listened as `__local__` and never fired. The server instructions say so (D-B3).
 - The export download is named by the date and time in the server's time zone (`NOTESMCP_TIMEZONE`), not UTC, so an evening export no longer carries yesterday's or tomorrow's date (B-B12).
