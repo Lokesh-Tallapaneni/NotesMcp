@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from veloce import TestClient
@@ -108,8 +109,8 @@ def test_a_word_matches_whatever_its_case_in_any_script(client: TestClient) -> N
     # SQLite's lower() folds ASCII only, so "zürich" missed "ZÜRICH"; item search folds all.
     world = _world(client)
     office = _write(client, world["jobs"], "Company", {"name": "ZÜRICH Ölwerke"})
-    for q in ("zürich", "ölwerke", "Zürich%20ÖLWERKE"):
-        assert [r["id"] for r in _search(client, q)["items"]] == [office], q
+    for q in ("zürich", "ölwerke", "Zürich ÖLWERKE"):
+        assert [r["id"] for r in _search(client, quote(q))["items"]] == [office], q
 
 
 NOPE = "01NOPROJECT0000000000000000"
