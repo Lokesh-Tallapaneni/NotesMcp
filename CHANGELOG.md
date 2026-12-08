@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- The Review page no longer shows the + button, matching the phone (C-B7 audit).
 - On a phone, the Sources table, the Insights pivot, the Map's dependency list and Today's projects table drop their header row and name each value, as the Records tables do (C-B6 audit).
 - An empty Inbox says "Inbox zero" once, in its empty state, instead of again in the subtitle (C-B14 audit).
 - The Tags page draws its Tidy up panel only when it has a suggestion, instead of a heading over "Nothing to tidy." (B-B7 audit).
