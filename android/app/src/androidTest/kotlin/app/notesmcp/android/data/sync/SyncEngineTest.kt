@@ -223,4 +223,17 @@ class SyncEngineTest {
         engine.refreshTasks()
         assertEquals(listOf("a", "b", "c", "d"), scopeIds(SyncScope.TASKS_ALL))
     }
+
+    @Test
+    fun loadMoreAsksOnlyForTheNextPage() = runBlocking {
+        exact["/api/ui/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 6, next = "c2")
+        exact["/api/ui/tasks/view?include_done=false&cursor=c2&limit=1000"] = taskPage(listOf("c", "d"), 6, "c3")
+        exact["/api/ui/tasks/view?include_done=false&cursor=c3&limit=1000"] = taskPage(listOf("e", "f"), 6, null)
+        engine.refreshTasks()
+        val afterRefresh = server.requestCount
+        engine.loadMoreTasks()
+        engine.loadMoreTasks()
+        assertEquals(afterRefresh + 2, server.requestCount)
+        assertEquals(listOf("a", "b", "c", "d", "e", "f"), scopeIds(SyncScope.TASKS_ALL))
+    }
 }

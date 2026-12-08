@@ -27,7 +27,8 @@ class TaskListMergeTest {
         )
         val merged = mergeTaskLists(open, withDone)
         assertEquals(listOf("o1", "o2", "d1", "d2"), merged.rows.map { it.id })
-        assertTrue(merged.limits.truncated)
+        // Every open task is here: capped done rows are not a cut-off list (their total is still counted).
+        assertFalse(merged.limits.truncated)
         assertEquals(3, merged.limits.doneTotal)
     }
 

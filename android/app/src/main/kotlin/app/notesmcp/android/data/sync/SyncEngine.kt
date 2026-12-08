@@ -94,10 +94,28 @@ class SyncEngine(
     /** Pages of open tasks a refresh reads: the first, plus one per "Load more" this session. */
     private var openPages = 1
 
+    /** The last answers stored, so "Load more" reads only the next page instead of every page again. */
+    private var lastOpen: TaskListDto? = null
+    private var lastWithDone: TaskListDto? = null
+
     /** Reads one more page of open tasks and keeps it on later refreshes (until the app restarts). */
     suspend fun loadMoreTasks(): AppResult<Unit> {
         openPages++
-        return refreshTasks()
+        val open = lastOpen
+        val cursor = open?.nextCursor ?: return refreshTasks()
+        return recorded(SyncScope.TASKS) {
+            when (val result = api.tasks(includeDone = false, cursor = cursor, limit = MORE_TASKS)) {
+                is AppResult.Failure -> result
+                is AppResult.Success -> {
+                    val page = result.value
+                    val more = open.copy(
+                        tasks = (open.tasks + page.tasks).distinctBy { it.id },
+                        nextCursor = page.nextCursor.takeIf { page.tasks.isNotEmpty() }
+                    )
+                    storeTasks(more, lastWithDone)
+                }
+            }
+        }
     }
 
     /** Open tasks are asked for on their own, so done rows can never push an open task past the server's row cap. */
@@ -114,13 +132,19 @@ class SyncEngine(
         } else {
             null
         }
+        storeTasks(open, withDone)
+    }
+
+    private suspend fun storeTasks(open: TaskListDto, withDone: TaskListDto?): AppResult<Unit> {
         val merged = mergeTaskLists(open, withDone)
         val now = clock.now().toEpochMilli()
-        when (val mapped = rows(merged.rows, now)) {
+        return when (val mapped = rows(merged.rows, now)) {
             is AppResult.Failure -> mapped
             is AppResult.Success -> {
                 items.replaceScopes(mapOf(SyncScope.TASKS_ALL to mapped.value))
                 snapshots.save(SnapshotEntity(SyncScope.TASKS_LIMITS, encodeLimits(merged.limits), now))
+                lastOpen = open
+                lastWithDone = withDone
                 AppResult.Success(Unit)
             }
         }
@@ -182,13 +206,13 @@ internal data class TaskListParts(val rows: List<TaskRowDto>, val limits: TaskLi
 
 /**
  * Every open task from [open], then the done tasks from [withDone] (null when the server has none). The list is cut
- * when the server cut the open answer or holds more done tasks than it sent.
+ * only when open tasks are missing: the server caps the done rows it sends, and their total is counted anyway.
  */
 internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskListParts {
     val openRows = open.tasks.filter { !it.done }
     val openIds = openRows.mapTo(mutableSetOf()) { it.id }
     val doneRows = withDone?.tasks.orEmpty().filter { it.done && it.id !in openIds }.distinctBy { it.id }
-    val truncated = open.nextCursor != null || doneRows.size < open.doneTotal
+    val truncated = open.nextCursor != null
     val tabCounts = open.tabCounts.orEmpty().mapNotNull { (wire, count) ->
         TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
     }.toMap()
