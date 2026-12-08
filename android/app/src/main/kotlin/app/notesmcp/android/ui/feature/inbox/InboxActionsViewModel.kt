@@ -19,9 +19,10 @@ private const val STOP_TIMEOUT_MS = 5_000L
 sealed interface ReviewNotice {
     val id: Long
 
-    data class Accepted(override val id: Long) : ReviewNotice
+    /** [title] names the item in the toast: "Kept: Pay rent". */
+    data class Accepted(override val id: Long, val title: String = "") : ReviewNotice
 
-    data class Reverted(override val id: Long) : ReviewNotice
+    data class Reverted(override val id: Long, val title: String = "") : ReviewNotice
 
     data class AllAccepted(override val id: Long) : ReviewNotice
 
@@ -40,9 +41,9 @@ data class InboxActionsUiState(
 )
 
 sealed interface InboxActionsEvent {
-    data class Accept(val changeId: Long) : InboxActionsEvent
+    data class Accept(val changeId: Long, val title: String = "") : InboxActionsEvent
 
-    data class Revert(val changeId: Long) : InboxActionsEvent
+    data class Revert(val changeId: Long, val title: String = "") : InboxActionsEvent
 
     data object AcceptAll : InboxActionsEvent
 
@@ -72,8 +73,10 @@ class InboxActionsViewModel(
 
     fun onEvent(event: InboxActionsEvent) {
         when (event) {
-            is InboxActionsEvent.Accept -> run(ReviewNotice::Accepted) { reviewer.accept(event.changeId) }
-            is InboxActionsEvent.Revert -> run(ReviewNotice::Reverted) { reviewer.revert(event.changeId) }
+            is InboxActionsEvent.Accept ->
+                run({ ReviewNotice.Accepted(it, event.title) }) { reviewer.accept(event.changeId) }
+            is InboxActionsEvent.Revert ->
+                run({ ReviewNotice.Reverted(it, event.title) }) { reviewer.revert(event.changeId) }
             InboxActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll() }
             InboxActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             is InboxActionsEvent.DismissNotice ->

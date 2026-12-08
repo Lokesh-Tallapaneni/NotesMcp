@@ -50,6 +50,15 @@ class InboxActionsViewModelTest {
     }
 
     @Test
+    fun `keep and undo carry the item's title to the toast`() = runTest {
+        val model = model()
+        model.onEvent(InboxActionsEvent.Accept(1, "Pay rent"))
+        assertEquals("Pay rent", (model.state.value.notice as ReviewNotice.Accepted).title)
+        model.onEvent(InboxActionsEvent.Revert(2, "Buy milk"))
+        assertEquals("Buy milk", (model.state.value.notice as ReviewNotice.Reverted).title)
+    }
+
+    @Test
     fun `accept revert and accept all each reach the server once and report`() = runTest {
         val model = model()
         model.onEvent(InboxActionsEvent.Accept(1))

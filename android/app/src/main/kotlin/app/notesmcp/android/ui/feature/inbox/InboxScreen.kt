@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeGroups
 import app.notesmcp.android.domain.format.ChangeLine
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.InboxTab
@@ -143,7 +144,7 @@ private fun LazyListScope.changeSection(
     // A change you can still undo stays on its own line; the ones you cannot review group when they repeat.
     val reviewable = { change: ChangeEntry -> review.canWrite && change.actor != review.ownLabel }
     changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
-        { ReviewButtons(change.id, available, explain, onReview) }
+        { ReviewButtons(change.id, change.itemTitle, available, explain, onReview) }
     }
 }
 
@@ -180,6 +181,7 @@ private fun LazyListScope.changeLines(
 @Composable
 private fun ReviewButtons(
     changeId: Long,
+    title: String,
     available: Boolean,
     explain: () -> Unit,
     onReview: (InboxActionsEvent) -> Unit
@@ -188,7 +190,7 @@ private fun ReviewButtons(
         Guarded(available, explain) {
             AppButton(
                 stringResource(R.string.inbox_accept),
-                { onReview(InboxActionsEvent.Accept(changeId)) },
+                { onReview(InboxActionsEvent.Accept(changeId, title)) },
                 style = ButtonStyle.QUIET,
                 enabled = available
             )
@@ -196,7 +198,7 @@ private fun ReviewButtons(
         Guarded(available, explain) {
             AppButton(
                 stringResource(R.string.inbox_revert),
-                { onReview(InboxActionsEvent.Revert(changeId)) },
+                { onReview(InboxActionsEvent.Revert(changeId, title)) },
                 style = ButtonStyle.QUIET,
                 enabled = available
             )
@@ -208,8 +210,10 @@ private fun ReviewButtons(
 private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> Unit, modifier: Modifier = Modifier) {
     val text = when (notice) {
         null -> ""
-        is ReviewNotice.Accepted -> stringResource(R.string.inbox_notice_accepted)
-        is ReviewNotice.Reverted -> stringResource(R.string.inbox_notice_reverted)
+        is ReviewNotice.Accepted ->
+            reviewed(R.string.inbox_notice_accepted, R.string.inbox_notice_kept_item, notice.title)
+        is ReviewNotice.Reverted ->
+            reviewed(R.string.inbox_notice_reverted, R.string.inbox_notice_undone_item, notice.title)
         is ReviewNotice.AllAccepted -> stringResource(R.string.inbox_notice_all_accepted)
         is ReviewNotice.Failed -> notice.error.message()
         is ReviewNotice.Unavailable ->
@@ -250,4 +254,11 @@ private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) ->
         val task = due[index]
         ListRow(task.toRowContent(), { onOpen(task.id) }, rowMotion().padding(horizontal = Spacing.md))
     }
+}
+
+/** "Kept: Pay rent" when the change names its item, else the bare word. */
+@Composable
+private fun reviewed(bare: Int, named: Int, title: String): String {
+    val plain = Markdown.plainTitle(title)
+    return if (plain.isBlank()) stringResource(bare) else stringResource(named, plain)
 }
