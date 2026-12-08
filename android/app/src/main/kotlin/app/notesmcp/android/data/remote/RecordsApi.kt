@@ -20,12 +20,16 @@ class RecordsApi(private val client: ApiClient) {
     suspend fun overview(): AppResult<RecordsOverviewDto> =
         client.get(Endpoints.RECORD_TYPES_OVERVIEW, strategy = RecordsOverviewDto.serializer())
 
-    /** The first [ROWS_PAGE] records of one type: the server's largest page, in its default order. */
+    /**
+     * The first [ROWS_PAGE] records of one type (the server's largest page) in its default order, or as many of them
+     * as fit the server's response size cap when their summary fields are long.
+     */
     suspend fun rows(projectId: String, typeName: String): AppResult<RecordRowsDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
             put("type_name", typeName)
             put("limit", ROWS_PAGE)
+            put("fit", true)
         }
         return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
     }
@@ -63,6 +67,7 @@ class RecordsApi(private val client: ApiClient) {
             put("type_name", typeName)
             put("q", text)
             put("limit", PICK_PAGE)
+            put("fit", true)
         }
         return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
     }

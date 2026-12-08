@@ -57,6 +57,8 @@ class RecordsApiTest {
         assertTrue(body, body.contains("\"project_id\":\"p1\""))
         assertTrue(body, body.contains("\"type_name\":\"Job board\""))
         assertTrue(body, body.contains("\"limit\":100"))
+        // Long summary fields must shrink the page, not turn it into a page_too_large error.
+        assertTrue(body, body.contains("\"fit\":true"))
     }
 
     @Test
@@ -126,5 +128,6 @@ class RecordsApiTest {
         assertTrue(body, body.contains("\"type_name\":\"Company\""))
         assertTrue(body, body.contains("\"q\":\"goo\""))
         assertTrue(body, body.contains("\"limit\":8"))
+        assertTrue(body, body.contains("\"fit\":true"))
     }
 }
