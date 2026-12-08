@@ -466,11 +466,13 @@ async def test_records_tables_on_a_phone_have_no_header_and_label_their_values(
 def _rejected_then_saved_once(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
-        posts: list[str] = []
+        posts: list[Any] = []
+        hold = {"on": False}
 
         def count(route: Any) -> None:
-            posts.append(route.request.method)
-            route.continue_()
+            posts.append(route)
+            if not hold["on"]:
+                route.continue_()
 
         page.route("**/api/v1/record-types", count)
         page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
@@ -486,9 +488,17 @@ def _rejected_then_saved_once(world: World) -> dict[str, Any]:
         out["enabled_after_error"] = page.locator("#schema-save").is_enabled()
         row.locator('[name="options"]').fill("open, won")
         posts.clear()
-        page.locator("#schema-save").dblclick()
-        page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
+        hold["on"] = True
+        page.locator("#schema-save").click()
+        page.wait_for_timeout(200)
+        # Pressed again while the first save is still waiting on the server.
+        page.locator("#schema-save").click(force=True)
+        page.wait_for_timeout(200)
         out["posts"] = len(posts)
+        hold["on"] = False
+        for route in posts:
+            route.continue_()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
         return out
 
     return _browse(world, go)
