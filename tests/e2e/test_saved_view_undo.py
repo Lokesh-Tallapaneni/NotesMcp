@@ -36,13 +36,17 @@ def _remove_and_undo(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{base}/tasks")
         tab = page.locator("[data-view]", has_text="Late work")
         expect(tab).to_be_visible()
+        tab.click()  # the view in use is the one removed
+        expect(tab).to_have_attribute("aria-selected", "true")
         page.locator("[data-view-del]").first.click()
         toast = page.locator(".toast.show", has_text="Late work")
         expect(toast).to_be_visible()
         out["toast"] = toast.inner_text()
         out["gone"] = _views(page, base)
         toast.get_by_role("button", name="Undo").click()
-        expect(page.locator("[data-view]", has_text="Late work")).to_be_visible()
+        back = page.locator("[data-view]", has_text="Late work")
+        expect(back).to_be_visible()
+        out["selected"] = back.get_attribute("aria-selected")
         out["back"] = [(v["name"], v["state"]) for v in _views(page, base)]
         browser.close()
     return out
@@ -52,3 +56,5 @@ async def test_a_removed_view_is_named_and_can_be_undone(seeded: Seeded) -> None
     out = await asyncio.to_thread(_in_browser_thread, lambda: _remove_and_undo(seeded))
     assert out["toast"].startswith("Removed view: Late work") and out["gone"] == [], out
     assert out["back"] == [("Late work", {"tab": "overdue", "group": "none"})], out
+    # Undo puts you back on the view you were using.
+    assert out["selected"] == "true", out
