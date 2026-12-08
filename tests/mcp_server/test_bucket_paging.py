@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -58,6 +58,41 @@ async def test_a_bucket_page_answers_only_that_bucket() -> None:
     out = await mcp_call(server, "get_today", bucket="overdue", limit=1)
     assert len(out["overdue"]) == 1 and out["due_today"] == []
     assert set(out["truncated"]) == {"overdue"}
+
+
+async def test_a_task_added_between_pages_does_not_repeat_a_row() -> None:
+    svc = await make_service()
+    for i in range(5):
+        await svc.add_item(title=f"task {i}", is_task=True, due_at=LONG_AGO + timedelta(days=i))
+    server = await make_server(svc)
+    first = await mcp_call(server, "get_today", limit=2)
+    # Due before every other task, so it sorts ahead of the rows already read.
+    await svc.add_item(title="earliest", is_task=True, due_at=LONG_AGO - timedelta(days=1))
+    rest = await mcp_call(
+        server, "get_today", bucket="overdue", cursor=first["next_cursor"]["overdue"], limit=10
+    )
+    titles = [i["title"] for i in (*first["overdue"], *rest["overdue"])]
+    assert titles == [f"task {i}" for i in range(5)]
+    assert rest["totals"]["overdue"] == 6
+
+
+async def test_an_edit_between_pages_neither_repeats_nor_skips_the_other_rows() -> None:
+    svc = await make_service()
+    ids = [str((await svc.add_item(title=f"task {i}", is_task=True)).id) for i in range(5)]
+    server = await make_server(svc)
+    first = await mcp_call(server, "get_review", since="2000-01-01", limit=2)
+    # still_open lists the most recently updated first: editing the oldest moves it to the top.
+    await svc.update_item(ids[0], title="task 0 edited")
+    rest = await mcp_call(
+        server,
+        "get_review",
+        since="2000-01-01",
+        bucket="still_open",
+        cursor=first["next_cursor"]["still_open"],
+        limit=10,
+    )
+    titles = [i["title"] for i in (*first["still_open"], *rest["still_open"])]
+    assert titles == ["task 4", "task 3", "task 2", "task 1"]
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 
 from notesmcp.core.ids import ItemId
-from notesmcp.core.models import Item
+from notesmcp.core.models import Item, Order, OrderBy
 
 ActivityKind = Literal["created", "completed", "archived", "edited"]
 
@@ -54,6 +54,19 @@ class ItemView:
 
 TODAY_BUCKETS = ("overdue", "due_today", "snoozed_waking_today", "recently_done", "planned_today")
 REVIEW_BUCKETS = ("created", "completed", "still_open", "stale")
+
+# How each Today and Review bucket is ordered; its cursor resumes after a row in this order.
+BUCKET_ORDER: Mapping[str, tuple[OrderBy, Order]] = {
+    "overdue": ("due", "asc"),
+    "due_today": ("due", "asc"),
+    "snoozed_waking_today": ("updated", "desc"),
+    "recently_done": ("updated", "desc"),
+    "planned_today": ("updated", "desc"),
+    "created": ("created", "desc"),
+    "completed": ("updated", "desc"),
+    "still_open": ("updated", "desc"),
+    "stale": ("updated", "asc"),
+}
 
 
 @dataclass(slots=True, frozen=True)

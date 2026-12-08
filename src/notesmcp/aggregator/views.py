@@ -30,6 +30,7 @@ from notesmcp.core.relationships import (
 )
 from notesmcp.core.search_query import choices_hint, parse_search_query
 from notesmcp.core.views import (
+    BUCKET_ORDER,
     ActivityEvent,
     ItemView,
     ReviewBuckets,
@@ -47,10 +48,11 @@ logger = logging.getLogger(__name__)
 
 
 REVIEW_BUCKET_LIMIT = 1000
-_REVIEW_ORDER: dict[str, dict[str, Any]] = {
-    "created": {"order_by": "created"},
-    "stale": {"order_by": "updated", "order": "asc"},
-}
+
+
+def _review_order(bucket: str) -> dict[str, Any]:
+    order_by, order = BUCKET_ORDER[bucket]
+    return {"order_by": order_by, "order": order}
 
 
 def _review_filters(since: datetime) -> dict[str, dict[str, Any]]:
@@ -336,7 +338,7 @@ class ViewsCollaborator:
         filters = _review_filters(since)
         rows = {
             name: await self._cache.find_item_rows(
-                **f, **_REVIEW_ORDER.get(name, {}), limit=REVIEW_BUCKET_LIMIT
+                **f, **_review_order(name), limit=REVIEW_BUCKET_LIMIT
             )
             for name, f in filters.items()
         }
@@ -350,12 +352,13 @@ class ViewsCollaborator:
         )
 
     async def review_bucket(
-        self, since: datetime, bucket: str, *, offset: int, limit: int
+        self, since: datetime, bucket: str, *, after: tuple[str, str] | None, limit: int
     ) -> tuple[list[Item], int]:
-        """One review bucket from ``offset`` (in the order ``review`` shows it), and its size."""
+        """One review bucket after the ``(sort_value, item_id)`` keyset ``after`` (in the order
+        ``review`` shows it), and its size."""
         found = _review_filters(since)[bucket]
         rows = await self._cache.find_item_rows(
-            **found, **_REVIEW_ORDER.get(bucket, {}), limit=limit, offset=offset
+            **found, **_review_order(bucket), limit=limit, after=after
         )
         return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
 
