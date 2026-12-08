@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
 
 
 async def _open(path: Path) -> UnifiedCache:
@@ -53,7 +54,7 @@ async def test_p9_backup_refuses_to_overwrite_an_existing_file(tmp_path: Path) -
     target = tmp_path / "taken.db"
     target.write_text("precious")
     try:
-        with pytest.raises(FileExistsError):
+        with pytest.raises(ValidationError, match="already exists"):
             await live.backup_to(target)
         assert target.read_text() == "precious"
     finally:

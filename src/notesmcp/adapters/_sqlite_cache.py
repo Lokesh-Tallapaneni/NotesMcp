@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 import aiosqlite
 
 from notesmcp.adapters._migrations import pending_migrations
-from notesmcp.core.errors import AdapterError, ConflictError
+from notesmcp.core.errors import AdapterError, ConflictError, ValidationError
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -378,7 +378,14 @@ class SqliteCacheBase(CacheHost):
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""
         if dest.exists():
-            raise FileExistsError(f"refusing to overwrite existing file: {dest}")
+            raise ValidationError(
+                field="backup",
+                reason=f"{dest} already exists; name a new file (a backup never overwrites)",
+            )
+        if not dest.parent.is_dir():
+            raise ValidationError(
+                field="backup", reason=f"the folder {dest.parent} does not exist; create it first"
+            )
         conn = self._require_conn()
         target = sqlite3.connect(str(dest))
         try:

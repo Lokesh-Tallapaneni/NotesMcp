@@ -289,3 +289,21 @@ def test_s10_a_backup_says_it_does_not_contain_the_master_key(
     main(["--backup", str(tmp_path / "copy.db")])
     out = capsys.readouterr().out
     assert "backup written to" in out and "master.key" in out and "not in this backup" in out
+
+
+@pytest.mark.parametrize(
+    ("where", "says"),
+    [("taken.db", "already exists"), ("no/such/dir/copy.db", "does not exist")],
+)
+def test_a_backup_mistake_is_one_error_line_not_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str, says: str
+) -> None:
+    from notesmcp.entrypoint import main
+
+    _doctor_env(tmp_path, monkeypatch)
+    (tmp_path / "taken.db").write_text("keep")
+    with pytest.raises(SystemExit) as stopped:
+        main(["--backup", str(tmp_path / where)])
+    message = str(stopped.value.code)
+    assert message.startswith("error: ") and says in message and "\n" not in message
+    assert (tmp_path / "taken.db").read_text() == "keep"

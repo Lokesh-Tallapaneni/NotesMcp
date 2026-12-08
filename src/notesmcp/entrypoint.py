@@ -39,7 +39,7 @@ import uvicorn
 from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import ConfigError, NotesMCPError
 from notesmcp.logging_setup import configure_logging
 from notesmcp.mcp_surface import http_mcp_options, mcp_mount_options, stdio_identity
 from notesmcp.registry import lookup
@@ -131,7 +131,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         # First, so a provider plugin that fails to load is reported like any config error.
         lookup.load()
         _dispatch(args)
-    except ConfigError as exc:
+    except NotesMCPError as exc:
+        # A typed error is an ordinary mistake (a config, a path): one line, no traceback.
         raise SystemExit(f"error: {exc}") from exc
 
 

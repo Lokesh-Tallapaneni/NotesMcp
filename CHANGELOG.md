@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- `notesmcp --backup` to a file that exists or into a folder that does not prints one `error:` line saying what to do, instead of a Python traceback; the CLI prints every NotesMCP error this way (D-B11).
 - Saving source credentials refuses a field the source does not have, and names a missing required field ("GitHub username is required") before the provider is asked; an unknown field was dropped silently and a missing one read as "The provider did not accept these credentials" (D-B10).
 - A field named `id` (or another name records use themselves) is refused as `reserved_name`, not as a pattern mismatch it does not have, and the schema editor says every type-definition error as a sentence instead of a rule code (C-B19).
 - Record errors name records by title, not id: a key clash says which record already has the key (its id and title in `details`), and refusing to delete a referenced record lists the records that use it (in `details.referrers`, linked in the web delete dialog) and suggests archiving instead (C-B11).
