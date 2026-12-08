@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- The warning for a `[[Title]]` shared by several items tells agents to link by id with `create_link`, a tool they have, instead of the internal `link_items` (D-B4 audit).
 - The `get_review` tool description says that still_open holds every open task and stale the open tasks not changed since the date (B-B10 audit).
 - Linking a mention from an item page says "Linked in: <note>" and offers Undo, which restores that note's text unless it was edited since (D-B14 audit).
 - Undoing the removal of the saved view you were on selects it again (B-B17 audit).
