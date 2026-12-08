@@ -7,6 +7,7 @@ The badge (``nav/counts.unsorted``), the web Inbox list (find-items) and the Inb
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from veloce import TestClient
 
@@ -54,6 +55,7 @@ def test_the_badge_the_web_list_and_the_phone_list_agree(client: TestClient) -> 
     _make(client, "has a project", project_id=project)
     _make(client, "asleep", snoozed_until=(now + timedelta(days=1)).isoformat())
     _make(client, "finished", done=True)
+    _make(client, "put away", archived=True)
     web = client.get(WEB_INBOX, headers=H).json()
     phone = _phone_inbox(client)
     assert _ids(phone["items"]) == _ids(web["items"]) == [second, first]
@@ -66,3 +68,11 @@ def test_the_phone_inbox_pages_newest_first_without_gaps(client: TestClient) -> 
     rest = _phone_inbox(client, limit="10", cursor=str(first["next_cursor"]))
     assert _ids(first["items"]) + _ids(rest["items"]) == list(reversed(made))
     assert rest["next_cursor"] is None
+
+
+def test_the_web_inbox_page_asks_for_exactly_this_list() -> None:
+    # The page builds its own query; pinning it here keeps it on the one Inbox definition.
+    js = (Path(__file__).parents[2] / "src/notesmcp/web/static/inbox.js").read_text(
+        encoding="utf-8"
+    )
+    assert f'NM.findItemsPager("{WEB_INBOX.split("?", 1)[1]}", 100)' in js
