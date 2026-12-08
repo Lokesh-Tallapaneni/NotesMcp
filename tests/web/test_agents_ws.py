@@ -233,7 +233,9 @@ def test_a_keyless_ws_with_an_mcp_session_id_receives_that_sessions_messages() -
 
     svc = asyncio.run(_build_aggregator())
     other = asyncio.run(ak.mint(svc.cache, label="other-ws"))
+    sentinel = asyncio.run(ak.mint(svc.cache, label="sentinel-ws"))
     mine = keyless_mcp_actor("session-1").prefix
+    asyncio.run(messaging.register(svc.cache, prefix="__local__", display_name="Local"))
     asyncio.run(messaging.register(svc.cache, prefix=mine, display_name="Keyless"))
     client = TestClient(create_app(service=svc))
     client.post(
@@ -249,6 +251,12 @@ def test_a_keyless_ws_with_an_mcp_session_id_receives_that_sessions_messages() -
             "/api/v1/agents/send",
             json={"to_prefix": mine, "body": "for the keyless session"},
             headers={"Authorization": f"Bearer {other.token}"},
+        )
+        # A socket listening as __local__ gets this one instead, so the test fails, not hangs.
+        client.post(
+            "/api/v1/agents/send",
+            json={"to_prefix": "__local__", "body": "for the local user"},
+            headers={"Authorization": f"Bearer {sentinel.token}"},
         )
         frame = ws.receive_json()
         assert frame["from_prefix"] == other.prefix
