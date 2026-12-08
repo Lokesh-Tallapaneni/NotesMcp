@@ -28,9 +28,9 @@ _LIST_TAGS_PAGE_SIZE = 200
     expose_as_mcp_tool=True,
     summary="List tags",
     mcp_description=(
-        "Tags with item counts, most used first (limit up to 500; pass next_cursor back as "
-        "cursor until it is null); q keeps names containing it. Use an id in "
-        "find_items(tag_ids=...) or a name in tags=..."
+        "Tags with item counts, most used first (limit up to 500; next_cursor as cursor "
+        "until null); q: names containing it. Use an id in find_items(tag_ids=...) or a name "
+        "in tags=..."
     ),
 )
 async def list_tags(

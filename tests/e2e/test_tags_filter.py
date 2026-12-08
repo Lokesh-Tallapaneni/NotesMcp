@@ -34,7 +34,7 @@ def _filter(seeded: Seeded) -> dict[str, Any]:
         out["first_page_has_it"] = page.locator("td", has_text="#zz-last-one").count()
         page.locator("#tag-filter").fill("zz-last")
         expect(page.locator("td", has_text="#zz-last-one")).to_be_visible()
-        out["rows"] = page.locator("table.grid tbody tr").count()
+        out["rows"] = page.locator("#list table.grid tbody tr").all_inner_texts()
         out["sub"] = page.locator("#sub").inner_text()
         page.locator("#tag-filter").fill("no-such-tag-at-all")
         expect(page.locator(".empty", has_text="No tags match")).to_be_visible()
@@ -46,5 +46,5 @@ def _filter(seeded: Seeded) -> dict[str, Any]:
 async def test_the_filter_finds_a_tag_beyond_the_first_page(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _filter(seeded))
     assert out["first_page_has_it"] == 0
-    assert out["rows"] == 1 and out["sub"].startswith("1 tag matches")
+    assert len(out["rows"]) == 1 and out["sub"].startswith("1 tag matches"), out
     assert out["more_bar"] == 0
