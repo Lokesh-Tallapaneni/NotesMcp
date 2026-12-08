@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Android: coming back to Search from an item asks again, so a result you completed or renamed is not shown as it was (E-B14 audit).
 - An image attachment whose stored file is missing shows its kind in the item's file grid, and the viewer says it could not be loaded, instead of a broken picture (A-B9 audit).
 - A refused write on the Activity page is marked by who tried it: a person's own app key shows YO, not AI (D-B12 audit).
 - `get_today` answers 20 rows per bucket with short body previews by default (it was up to 500 with full bodies, about 600 KB for 200 long overdue notes); `limit`, `compact=false` and each bucket's `next_cursor` reach the rest (D-B17 audit).
