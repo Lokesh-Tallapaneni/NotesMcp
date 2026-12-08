@@ -57,7 +57,7 @@ def _item_row_text(seeded: Seeded) -> str:
         page.goto(f"{seeded.base_url}/today")
         page.keyboard.press("Control+k")
         page.locator("#palette-input").fill("Source chip probe")
-        row = page.locator("#palette-list .pal-row", has_text="Source chip probe")
+        row = page.locator("#palette-list .pal-row", has_text="Source chip probe").first
         expect(row).to_be_visible()
         text = row.inner_text()
         browser.close()
