@@ -26,8 +26,18 @@
     view = d;
     var c = d.counts, health = d.health;
     document.title = d.project.name + " · NotesMCP";
+    // An archived project's items are hidden everywhere, so its figures would all read 0; it is one notice with Restore.
+    var archived = !!d.project.archived;
+    ["project-actions", "tiles", "project-body"].forEach(function (id) { $(id).hidden = archived; });
+    $("project-missing").hidden = !archived;
+    if (archived) {
+      $("title").textContent = d.project.name;
+      $("sub").textContent = "Archived";
+      $("project-missing").innerHTML = '<div class="empty"><b class="empty-title">Archived</b><p class="meta">Its tasks and notes are hidden until you restore it.</p><button type="button" class="btn" id="restore-project">Restore</button></div>';
+      return;
+    }
     $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + NM.HEALTH[health][1] + ' s-0e09fe0">' + NM.HEALTH[health][0] + "</span>";
-    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
+    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
     NM.fitChart($("burn"), function (width) { return burnup(d.burnup, width); });
@@ -88,6 +98,18 @@
   document.addEventListener("click", function (e) {
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
     if (e.target.id === "ud-cancel") { dlg.close(); return; }
+    if (e.target.id === "restore-project") {
+      var btn = e.target, name = view ? view.project.name : "";
+      btn.disabled = true;
+      // As on the Projects list: undoable, and a taken name comes back as the server's sentence.
+      NM.server.projects.restore(pid).then(function (r) {
+        NM.toast("Restored: " + name + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
+          NM.server.projects.archive(pid).then(load).then(NM.refreshNav).catch(function (err) { NM.toast(err.message); });
+        });
+        return load();
+      }).then(NM.refreshNav).catch(function (err) { btn.disabled = false; NM.toast(err.message); });
+      return;
+    }
     if (e.target.id === "set-target") {
       NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
         if (!c) return;
