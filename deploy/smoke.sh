@@ -100,8 +100,13 @@ expect_code "write key cannot sync (admin only)" 403 -X POST -H "$AUTH" \
 expect_code "metrics without a key" 401 "$BASE/metrics"
 expect_code "metrics with a key" 200 -H "$AUTH" "$BASE/metrics"
 
+# The HTTP transport keeps MCP sessions: initialize first, then send its Mcp-Session-Id.
+SESSION="$(curl -s -D - -o /dev/null -X POST "$BASE/mcp" -H "$AUTH" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+  | tr -d '\r' | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}')"
 TOOLS="$(curl -s -X POST "$BASE/mcp" -H "$AUTH" -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' \
+  -H 'Accept: application/json, text/event-stream' -H "Mcp-Session-Id: $SESSION" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -o '"name":"[a-z_]*"' | wc -l)"
 if [ "$TOOLS" -ge 15 ] && [ "$TOOLS" -le 25 ]; then pass "core toolset publishes $TOOLS tools"
 else fail "core toolset published $TOOLS tools"; fi

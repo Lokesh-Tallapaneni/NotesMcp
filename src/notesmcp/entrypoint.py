@@ -41,7 +41,7 @@ from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.logging_setup import configure_logging
-from notesmcp.mcp_surface import mcp_mount_options, stdio_identity
+from notesmcp.mcp_surface import http_mcp_options, mcp_mount_options, stdio_identity
 from notesmcp.registry import lookup
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
@@ -288,7 +288,7 @@ def _run_web() -> None:
             app = create_app(service=service, settings=settings, master_key=master_key)
             # Same create_app() as stdio; only the transport differs: HTTP here (so remote
             # MCP clients can hit /mcp over the network).
-            app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
+            app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(settings))
             # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
             # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
             # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).

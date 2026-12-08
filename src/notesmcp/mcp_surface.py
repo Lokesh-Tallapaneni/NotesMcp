@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "CORE_TOOLS",
     "ERROR_CODES",
+    "http_mcp_options",
     "install_argument_check",
     "mcp_mount_options",
     "stdio_identity",
@@ -224,3 +225,12 @@ def mcp_mount_options(settings: Settings) -> dict[str, Any]:
     if settings.mcp_toolset == "search":
         return {"tool_search": True}
     return {}
+
+
+def http_mcp_options(settings: Settings) -> dict[str, Any]:
+    """``mcp_mount_options`` plus the ``Mcp-Session-Id`` lifecycle the HTTP transport needs.
+
+    A keyless caller's identity is derived from its session id (``keyless_mcp_actor``); a
+    stateless transport issues none, so every keyless caller would share one inbox.
+    """
+    return {**mcp_mount_options(settings), "sessions": True}
