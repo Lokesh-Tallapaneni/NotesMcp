@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- A read-only key sending a malformed `update_project` heard "invalid input" instead of "not allowed"; the route now declares its scope, and the write-route scan accepts only a scope declared on the route (D-B5 audit).
 - Repeating a tag add, a tag removal, an assignee or a snooze no longer moves the item's version, so another client's `If-Match` is not refused for nothing (A-B4 audit).
 - `find_records`, the activity feed, record violations and the rejected-write log paged by offset, so archiving, fixing or writing between pages skipped or repeated a row; each now pages by keyset (B-B2 audit).
 - "Mentioned in" on an item page offered notes in archived projects and snoozed notes, which every list hides (B-B1 audit).
