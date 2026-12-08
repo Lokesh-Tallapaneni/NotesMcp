@@ -294,7 +294,8 @@ class AggregatesMixin(CacheHost):
         ``day_start`` is the first instant of today: tasks due before it are overdue. Weeks and
         months are calendar weeks and months in IANA ``zone``. Only what the lists show is
         counted (no archived items, nothing in an archived project, nothing snoozed), and a note
-        has the status ``note``, never a task status.
+        has the status ``note``, never a task status. ``waiting`` leaves overdue tasks to
+        ``overdue``, as the status and the Tasks tabs do.
         """
         if not 1 <= len(dimensions) <= 2:
             raise ValidationError(field="group_by", reason="group by one or two dimensions")
@@ -355,7 +356,9 @@ class AggregatesMixin(CacheHost):
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
             "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
             f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {overdue} THEN i.id END) AS overdue, "
-            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND i.is_task = 1 AND {blocked} THEN i.id END) "
+            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND i.is_task = 1 AND COALESCE({overdue}, 0) = 0 "
+            f"AND {blocked} "
+            "THEN i.id END) "
             "AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
             f"GROUP BY {group} ORDER BY count DESC, {group}"

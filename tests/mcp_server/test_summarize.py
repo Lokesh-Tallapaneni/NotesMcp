@@ -150,3 +150,14 @@ async def test_status_counts_what_the_lists_show_and_puts_notes_apart() -> None:
         "note": 1,
     }
     assert sum(v["overdue"] for v in rows.values()) == 1
+
+
+async def test_an_overdue_task_that_waits_is_counted_once_as_overdue() -> None:
+    # The waiting column also counted it, so the "overdue" group read 1 overdue and 1 waiting.
+    svc, server = await _corpus()
+    (late,) = [i for i in await svc.find_items() if i.title == "a"]
+    blocker = await svc.add_item(title="blocker", is_task=True, project_id=late.project_id)
+    await svc.add_dependency(blocker.id, late.id)
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["status"], is_task=True))
+    assert rows[("overdue",)]["waiting"] == 0
+    assert sum(v["waiting"] for v in rows.values()) == rows[("waiting",)]["count"]
