@@ -2404,7 +2404,8 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
         keep_all.click()
         page.locator(".toast.show", has_text="Kept").wait_for()
         keep_all.wait_for(state="hidden")
-        out["after"] = page.locator("#sub").inner_text()
+        out["after"] = page.locator(".empty", has_text="Nothing to review").count()
+        out["sub"] = page.locator("#sub").inner_text()
         browser.close()
     return out
 
@@ -2420,7 +2421,8 @@ async def test_mark_all_read_keeps_every_pending_agent_change(seeded: Seeded) ->
     assert pending >= 2
     out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_mark_all(seeded))
     assert out["button"] == f"Keep {pending} changes"
-    assert "Nothing to review" in str(out["after"])
+    # One empty state, not a subtitle repeating it (B-B7).
+    assert out["after"] == 1 and out["sub"] == ""
     assert await seeded.svc.cache.count_unreviewed_changes() == 0
 
 
