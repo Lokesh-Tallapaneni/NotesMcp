@@ -19,7 +19,7 @@
 <div id="err" class="due-over u-mb-8" role="alert"></div>
 <dialog id="merge-dialog" class="panel dialog-box" aria-label="Merge tags" style="--dialog-w:460px"></dialog>
 <section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x" aria-live="polite">
-  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton s-fd38678"></div></div></div>
+  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
 </section>
 <div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
 {% endblock %}

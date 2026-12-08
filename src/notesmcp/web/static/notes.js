@@ -9,7 +9,12 @@
     var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
     return age < 7 ? "This week" : "Older";
   }
-  function snippet(b) { return NM.plainPreview(b, 110); }
+  // A body that opens with its own title as a heading would repeat the title in the row.
+  function snippet(i) {
+    var body = String(i.body || ""), first = body.match(/^\s*#{1,6}\s+(.*)\n?/);
+    if (first && first[1].trim().toLowerCase() === String(i.title || "").trim().toLowerCase()) body = body.slice(first[0].length);
+    return NM.plainPreview(body, 110);
+  }
 
   /* A note's lowercased title and body, worked out once: a filter reads every note on every pass. */
   function haystack(i) {
@@ -33,7 +38,7 @@
     NM.reconcile($("note-list"), list.map(function (i) {
       var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + widen + pager.footer());
   }
 
@@ -43,7 +48,7 @@
 
   function bar(v, id) {
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
-    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + [NM.srcTag(v.source, ""), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
       '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (v.can.body ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';

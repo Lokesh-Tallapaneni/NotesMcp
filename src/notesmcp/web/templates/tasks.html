@@ -7,7 +7,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 .grab{width:40px;height:4px;border-radius:999px;background:var(--line-strong);margin:4px auto 12px}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .sheet-sec{padding:12px 0;border-top:1px solid var(--line)}
-.sheet-sec h3{margin:0 0 8px;font-size:12px;font-weight:500;color:var(--ink-2)}
+.sheet-sec h3{margin:0 0 8px;font:var(--type-caption-strong);color:var(--ink-2)}
 .sheet-opts{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:860px){
   .filter-btn{display:inline-flex}
@@ -60,7 +60,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
     <div class="task task-head s-010f5b3" aria-hidden="true">
       <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span class="t-due">Due</span><span class="t-src">Source</span>
     </div>
-    <div id="list" aria-live="polite"><div class="u-pad-16"><div class="skeleton s-69a0fd5"></div></div></div>
+    <div id="list" aria-live="polite"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
   </section>
   <aside class="panel peek" id="peek" aria-label="Peek"><p class="muted">Select a task to peek. <kbd>Space</kbd></p></aside>
 </div>

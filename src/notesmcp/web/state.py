@@ -73,6 +73,16 @@ def wake_registry(app: Any) -> WakeRegistry | None:
     return value
 
 
+def palette(app: Any) -> str:
+    """The palette pages are drawn in (the default, then the saved one from startup)."""
+    value: str = app.state.palette
+    return value
+
+
+def set_palette(app: Any, value: str) -> None:
+    app.state.palette = value
+
+
 def bg_tasks(app: Any) -> set[asyncio.Task[Any]]:
     """Strong references to in-flight background tasks (so they are not garbage collected)."""
     value: set[asyncio.Task[Any]] = app.state.bg_tasks

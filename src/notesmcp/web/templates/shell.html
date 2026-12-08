@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if palette and palette != "graphite" %} data-palette="{{ palette }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -138,7 +138,7 @@
     <input class="field s-cf26da4" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search items, jump to a page, #tag, project:name" autocomplete="off">
     <div class="meta s-ada43a2"><span class="pill" id="palette-scope">Everything</span></div>
     <ul class="s-36cec89" id="palette-list" role="listbox"></ul>
-    <div class="meta s-bbf7d8a"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open · <kbd data-mod="↵">Ctrl ↵</kbd> new tab · <kbd>Esc</kbd> close</div>
+    <div class="meta pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd data-mod="↵">Ctrl ↵</kbd> new tab</span><span><kbd>Esc</kbd> close</span></div>
   </div>
   <aside class="pal-preview" id="palette-preview" aria-label="Preview" hidden></aside>
 </dialog>

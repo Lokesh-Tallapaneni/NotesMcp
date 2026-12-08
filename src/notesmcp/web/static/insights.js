@@ -23,7 +23,7 @@
       COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total;
       return "<tr><td>" + NM.esc(label === "Source" ? NM.srcName(m.name) : m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
-        return '<td class="num">' + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(--ink) ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
+        return '<td class="num">' + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num"><b>' + m.total + "</b></td></tr>";
     }).join("");
     return '<table class="grid grid-tight"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
@@ -31,6 +31,12 @@
   }
   function csvRows(list, label) {
     return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; }));
+  }
+  /* Bars grow and figures count only the first time a panel draws; a range switch or a reload redraws at once. */
+  function firstPaint(host) {
+    if (host.__painted) return;
+    host.__painted = true;
+    NM.growIn(host);
   }
   var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
   function fetchWorkload() {
@@ -42,8 +48,9 @@
     $("load-sec").hidden = !list.length;
     $("open-sec").hidden = !list.length;
     $("load").innerHTML = list.length ? list.map(function (m) {
-      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
+      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready"><span class="bar-fill">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</span></div><b class="num">' + m.total + "</b></div>";
     }).join("") : '<div class="empty">No open tasks yet.</div>';
+    firstPaint($("load"));
   }
   function fetchWho() {
     return NM.server.inbox.activity(200);
@@ -55,8 +62,9 @@
       if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
     });
     var max = Math.max(a, y, 1);
-    var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
+    var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div><b class="num">' + n + "</b></div>"; };
     $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
+    firstPaint($("who"));
   }
 
   function fetchStats(days) {
@@ -64,9 +72,14 @@
   }
   function paintStats(r) {
     var s = r[0];
-    var flow = NM.flowSummary(s.created_per_day, s.done_per_day);
-    $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
+    var flow = NM.flowSummary(s.created_per_day, s.done_per_day), first = !$("flow").__painted;
     NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });
+    if (first) {
+      firstPaint($("flow"));
+      NM.countUp($("lg-c"), flow.created); NM.countUp($("lg-d"), flow.done);
+    } else {
+      $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
+    }
     var unreviewed = s.done_unreviewed ? " (" + s.done_unreviewed + " of the done by an agent, not yet reviewed)" : "";
     $("flow-note").textContent = flow.text + unreviewed;
   }

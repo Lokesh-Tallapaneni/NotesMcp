@@ -102,7 +102,9 @@ def test_the_pill_style_is_shared_and_its_remove_target_is_big_enough() -> None:
 
 
 def test_buttons_and_links_with_the_btn_class_weigh_the_same() -> None:
-    assert re.search(r"body\.v3 button\.btn\s*\{\s*font-weight:\s*500", _text(STATIC / "ds.css"))
+    assert re.search(
+        r"body\.v3 button\.btn\s*\{\s*font-weight:\s*var\(--fw-medium\)", _text(STATIC / "ds.css")
+    )
 
 
 def test_forced_colours_are_handled() -> None:

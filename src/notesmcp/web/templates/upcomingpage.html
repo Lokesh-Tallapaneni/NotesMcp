@@ -3,24 +3,24 @@
 {% block head %}<style>
 .cal-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card,12px);overflow:hidden}
-.cal-head{padding:8px 10px;font-size:12px;font-weight:500;color:var(--ink-2);border-bottom:1px solid var(--line)}
+.cal-head{padding:8px 10px;font:var(--type-caption-strong);color:var(--ink-2);border-bottom:1px solid var(--line)}
 .cal-cell{min-height:104px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px;min-width:0}
 .cal-cell:nth-child(7n){border-right:0}
 .cal-cell.out{color:var(--ink-3)}
-.cal-num{font-size:12px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}
-.cal-num.today{background:var(--ink);color:var(--surface);font-weight:600}
-.cal-chip{display:flex;align-items:flex-start;gap:4px;font-size:12px;line-height:16px;padding:2px 6px;border-radius:4px;background:var(--selected);color:var(--ink);text-decoration:none;overflow:hidden}
+.cal-num{font:var(--type-caption);width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}
+.cal-num.today{background:var(--accent);color:var(--on-accent);font-weight:var(--fw-medium)}
+.cal-chip{display:flex;align-items:flex-start;gap:4px;font:var(--type-caption);padding:2px 6px;border-radius:4px;background:var(--selected);color:var(--ink);text-decoration:none;overflow:hidden}
 .cal-chip>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;min-width:0}
 .cal-chip .st{margin-top:2px}
 .cal-chip .st{width:12px;height:12px;flex:none}
-.cal-chip.wait{background:var(--wait-soft,#f6ecd5)}
+.cal-chip.wait{background:var(--wait-soft)}
 .cal-chip.over{background:color-mix(in srgb,var(--signal) 14%,var(--surface))}
 @media (hover:hover){.cal-chip:hover{background:var(--line-strong)}}
 .cal-chip.locked{opacity:.75}
 .cal-chip[draggable=true]{cursor:grab}
 .cal-cell.over{outline:2px solid var(--ink);outline-offset:-2px;background:var(--selected)}
 @media (max-width:1000px){.cal-layout{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:640px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font-size:12px;padding:0 3px}}
+@media (max-width:640px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font:var(--type-caption);padding:0 3px}}
 </style>{% endblock %}
 {% block content %}
 {% call page_head("Upcoming") %}

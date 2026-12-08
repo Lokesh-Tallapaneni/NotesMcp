@@ -5,7 +5,7 @@
 
   /* --- created versus done: one pair of bars per bucket (a day on Today, a week on Insights) ----------- */
   function flowRect(x, y, w, h, fill, title) {
-    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '"><title>' + title + "</title></rect>";
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + fill + '"><title>' + title + "</title></rect>";
   }
   /* A layout says where each pair sits and how it is labelled; the pairs and the svg are drawn once below. */
   var FLOW_LAYOUTS = {
@@ -30,14 +30,15 @@
       var H = 220, base = H - 34, slot = W / n, w = Math.min(26, slot / 3);
       return {
         H: H, base: base, span: base - 26, aria: "week",
-        axis: '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--ink)"/>',
+        axis: '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>',
         head: function () { return ""; },
         place: function (idx) { var cx = slot * idx + slot / 2; return { x1: cx - w - 1, x2: cx + 1, w: w, mid: cx }; },
         title: function (b, what) { return (what === "created" ? "Created " + b.c : "Done " + b.d); },
         labels: function (b, idx, g, top1, top2) {
-          return '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" font-size="13" font-style="italic" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" +
-            '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" font-size="13" font-style="italic" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" +
-            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" font-size="13" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
+          // An empty week draws no figures: a row of zeros reads louder than the bars that matter.
+          return (b.c ? '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" : "") +
+            (b.d ? '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" : "") +
+            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
         }
       };
     }
@@ -49,7 +50,7 @@
     var bars = buckets.map(function (b, idx) {
       var g = L.place(idx), c = b.c / max * L.span, d = b.d / max * L.span;
       return flowRect(g.x1, L.base - c, g.w, c, "var(--line-strong)", L.title(b, "created")) +
-        flowRect(g.x2, L.base - d, g.w, d, "var(--ink)", L.title(b, "done")) + L.labels(b, idx, g, L.base - c, L.base - d);
+        flowRect(g.x2, L.base - d, g.w, d, "var(--accent)", L.title(b, "done")) + L.labels(b, idx, g, L.base - c, L.base - d);
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + L.H + '" role="img" aria-label="Created versus done per ' + L.aria + '">' + L.axis + L.head(max) + bars + "</svg>";
   };

@@ -232,8 +232,29 @@ def test_motion_keyframes_move_only_transform_and_opacity() -> None:
 
 def test_every_motion_in_the_block_is_switched_off_for_reduced_motion() -> None:
     reduced = MOTION[MOTION.index("@media (prefers-reduced-motion: reduce)") :]
-    for selector in (".tab-ink", ".seg-thumb", ".swap-l", ".menu", "dialog.closing"):
+    for selector in (
+        ".tab-ink",
+        ".seg-thumb",
+        ".swap-l",
+        ".menu",
+        "dialog.closing",
+        ".grow svg.chart rect",
+        ".grow .bar-fill",
+        ".fill-in",
+        ".ticked:checked::after",
+    ):
         assert selector in reduced, selector
+
+
+def test_first_paint_motion_plays_once_and_skips_reduced_motion() -> None:
+    """Bars grow, figures count and lists fade in on the first draw only, never on a redraw."""
+    ds = (WEB / "static" / "ds.js").read_text(encoding="utf-8")
+    insights = (WEB / "static" / "insights.js").read_text(encoding="utf-8")
+    for helper in ("NM.growIn = function", "NM.countUp = function"):
+        body = ds[ds.index(helper) : ds.index("};", ds.index(helper))]
+        assert "calm.matches" in body, helper
+    assert 'host.classList.remove("grow")' in ds
+    assert "if (host.__painted) return;" in insights
 
 
 def test_only_strips_that_opt_in_get_a_sliding_ink() -> None:

@@ -8,16 +8,18 @@ These rules apply to all work in this project. They override default behavior wh
 
 ## Commands
 
-Use `uv` (lockfile committed). CI runs exactly these gates on ubuntu + windows, Python 3.11/3.12:
+Use `uv` (lockfile committed). CI (`.github/workflows/ci.yml`) runs these gates on ubuntu + windows, Python 3.11/3.12, with pytest as `-n auto` (Postgres skipped on Windows only):
 
 ```bash
 uv sync --extra dev
+uv run playwright install chromium           # once per env; the e2e/UI tests need it
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                                  # strict; configured via pyproject (packages = notesmcp)
 uv run pytest                                # asyncio_mode=auto, --strict-markers
 uv run pytest tests/core/test_services.py::test_name   # single test
 NOTESMCP_SKIP_POSTGRES=1 uv run pytest       # skip testcontainers Postgres tests (needs Docker; always set on Windows)
 NOTESMCP_SKIP_POSTGRES=1 uv run pytest -n 6 --ignore=tests/e2e   # whole suite in parallel: about 80 s instead of about 260 s
+WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 bash deploy/smoke.sh       # CI's second job: Docker image, key scopes, Caddy/nginx, agent long-poll (Linux + Docker)
 ```
 
 Run the app (one binary, `notesmcp`, mode chosen by flag — there are no `notesmcp-web` / `notesmcp-doctor` scripts in `pyproject.toml`):
@@ -30,9 +32,15 @@ uv run notesmcp --doctor   # print redacted settings + run migrations, exit
 
 Privacy hooks (run once per clone: `sh .githooks/install.sh`) block commits and pushes that carry personal, remote-access or phone details; your own names and hosts go in a local denylist at `~/.config/notesmcp/personal-denylist.txt` that is never committed (see `.githooks/README.md`). `python .githooks/personal_scan.py tree` audits every tracked file.
 
-A PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back. There are no per-source live-credential smoke scripts any more (the old `scripts/*_smoke.py` drove the removed single-backend adapters); the sources are tested against fake HTTP servers in `tests/sources/`.
+Claude hooks (`.claude/settings.json`): a PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back; a PreToolUse hook (`.claude/hooks/no_push_to_main.py`) blocks any `git push` that updates main/master (push a branch and `gh pr create`). Both use paths relative to the repo root, so keep the shell's working directory there. There are no per-source live-credential smoke scripts any more (the old `scripts/*_smoke.py` drove the removed single-backend adapters); the sources are tested against fake HTTP servers in `tests/sources/`.
 
-The Android app is developed in `D:\dev\notesmcp-android` (branch `api/v2`, no git remote); `android/` in this repo is its pushed copy. After Android work, copy the changed `app/` and `fixtures/` files here with LF line endings and remove the ones deleted there; leave `android/README.md`, `android/docs/` and `android/tools/` alone (they keep redacted wording) and never copy the server-access scripts (`tools/remote*.sh`). `tests/web/test_android_fixtures_match_the_server.py` and `tests/web/test_clients_match_the_server.py` read this copy, so a server change that breaks the app fails here.
+### Android (`android/`)
+
+The offline-first Android client (Kotlin, Jetpack Compose, Room; single Gradle module `:app`, package `app.notesmcp.android`). It is developed in `D:\dev\notesmcp-android` (branch `api/v2`, no git remote); `android/` in this repo is its pushed copy. Its own rules (layering, outbox, Compose, testing, definition of done) are in `android/CLAUDE.md`; read that before changing Kotlin code. Layers under `app/src/main/kotlin/app/notesmcp/android/`: `ui` → `data.repository` → `data.remote | data.local | data.sync | data.outbox`, with `domain` (pure Kotlin) and `core` (depends on nothing), enforced by an architecture test there. `data/remote/Endpoints.kt` lists every server path the app calls.
+
+- **Build/test** (Git Bash, from `android/`, toolchain paths come from `tools/env.sh`): `source tools/env.sh && ./gradlew assembleDebug testDebugUnitTest` (no phone); `tools/phone.sh run <name> | test | logcat`. Android builds normally run on the remote build box, not this laptop.
+- **Server contract.** `android/fixtures/*.json` are recorded server answers that the app's unit tests decode. `tests/web/test_android_fixtures_match_the_server.py` checks that every field in each fixture is still in the live route's answer, and `tests/web/test_clients_match_the_server.py` checks that every path in `Endpoints.kt` (and every `NM.server` call in `static/api.js`) is still a server route. A server rename or removal therefore fails here, not on a phone. API changes land on the server and the app together, with no aliases.
+- **Syncing the copy.** After Android work, copy the changed `app/` and `fixtures/` files here with LF line endings and remove the ones deleted there; leave `android/README.md`, `android/docs/` and `android/tools/` alone (they keep redacted wording) and never copy the server-access scripts (`tools/remote*.sh`). `android/build/` is local output.
 
 ## Architecture
 
@@ -45,7 +53,7 @@ Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, 
 - **Aggregator** (`aggregator/`) — `AggregatorService` fans reads/writes across enabled sources; owns per-source locks, on-access sync, bulk ops, SSE event bus, background sync. Contracts with sources live in the provider SDK `providers/` (`contract.py`: `SourceProvider` and the capability Protocols; `base.py`, `kit.py`, `sync.py`: what a source builds on); the aggregator's own source card is `aggregator/source_card.py`; typed errors are in `core/errors.py`.
 - **Sources** (`sources/`) — one folder per provider (local, github, notion, azure, todoist, and blob for dropbox/s3/gdrive): `spec.py` (its `ProviderSpec` as `SPEC` or `SPECS`, importing nothing heavier than the registry), `client.py` (HTTP) and `source.py` (a `BaseSource` subclass). `registry/discovery.py` finds the folders, so a new provider is a new folder and nothing else (an installed package can add one through the `notesmcp.providers` entry-point group, naming a module that declares `SPEC` or `SPECS`; read only with `NOTESMCP_PLUGINS=1`, it runs in-process with the same scoped context, cannot reuse a built-in name or short code, and a plugin that fails to load stops startup by name); the folder `__init__.py` stays empty and no provider imports another (`tests/providers/test_provider_folders.py`). A frozen build keeps the scanned folders through the hooks in `_pyinstaller/`. Every source writes into the unified cache; there is no single-backend mode (`storage_backend=<name>` only picks which sources are enabled).
 - **Hooks and scheduled jobs** (`hooks/`) — what runs after a sync, and housekeeping on a timer. The source's `SourceStore` records what each write changed (`core/sync_changes.py`: created, updated with a diff, completed, reopened, deleted, newly assigned); `SyncCollaborator` takes those changes after the run and `aggregator/hook_runner.py` runs the matching hooks in the background, each with a timeout, so a hook never fails or delays a sync; every hook or job failure is counted by name in `/metrics` (`notesmcp_hook_failures`, `notesmcp_job_failures`). A hook is one file in `hooks/` declaring a `HookSpec` with `@on_sync`, or `@on_source(connected=...)` for a source being connected or disconnected in Settings, or `@on_body_changed` for a body written through this server (these run inline, before the write returns, each with a timeout; a failure is logged and never fails the stored write) (found by `hooks/discovery.py`; `aggregator/hook_runner.py` runs them); it gets a `HookContext` (reads, live updates, the change log, wikilinks), never the cache (`tests/test_layer_imports.py`). Built-ins: `assigned_delta`, `upstream_history` ("Changed in Todoist" History lines, actor kind `source`, never in Review), `wikilinks`, `ui_refresh`, `sync_on_connect`, `wikilinks_on_write` (the links of an edited body, stored before the edit returns) (a newly connected source syncs on a tick that starts at once). A scheduled job is a file declaring a `JobSpec` with `@every(minutes=..., hours=...)`; `aggregator/scheduled_jobs.py` runs due jobs on the background tick beside the syncs, each with a timeout, and keeps its last run in `app_settings` (`job_last_run:<name>`) so a restart does not rerun it early. A job gets a `JobContext` whose `Maintenance` callables keep the server's retention settings. Built-in jobs: `purge_archived` (10 min), `prune_change_log`, `purge_idempotency_keys`, `prune_record_failures` (hourly); writes no longer prune (the record-failure cap per project stays inline, it bounds a client's bad writes). Switch a hook or job off with `[hooks] name = false` in `config.toml` or `NOTESMCP_HOOKS_DISABLED`.
-- **Adapters** (`adapters/`) — the shared HTTP base (`http_base.py`, `http_errors.py`) and the blob store bases (`adapters/blob/store.py`, `http_store.py`) providers build on, the migration runner (`_migrations.py`) and `SqliteCacheBase` (`_sqlite_cache.py`, under `UnifiedCache`). `adapters/postgres/` is the legacy Postgres store, used only by `notesmcp --doctor`'s schema check until WP9 replaces it.
+- **Adapters** (`adapters/`) — the shared HTTP base (`http_base.py`, `http_errors.py`) and the blob store bases (`adapters/blob/store.py`, `http_store.py`) providers build on, the migration runner (`_migrations.py`) and `SqliteCacheBase` (`_sqlite_cache.py`, under `UnifiedCache`). `adapters/postgres/` is the legacy Postgres store, used only by `notesmcp --doctor`'s schema check until WP9 replaces it. `adapters/sqlite/` and `src/notesmcp/operations/` hold only stale `__pycache__`; do not put new code there.
 - **Core** (`core/`) — models, errors, ids, clock, records. Must not import from adapters / web / mcp.
 - **Unified cache** (`cache/unified.py`, migrations in `cache/migrations/`) — single SQLite DB holding all sources' items plus credentials, api_keys, app_settings, agent messaging, FTS.
 - **Security** (`security/`, `credentials/`) — master key (env → `master.key` file → generated) encrypts credentials (Fernet); API-key middleware gates `/api/v1/*` and `/mcp` (loopback bypasses); `NOTESMCP_DISABLE_GATING=1` is the lockout escape hatch.
@@ -89,7 +97,7 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **Archiving a project asks first and restore offers Undo; two active sibling projects never share a name** (the server answers 409; `tests/web/test_project_names_and_restore.py`).
 - **Every write route rejects a wrong JSON type with a 4xx, never a 500** (`tests/web/test_every_write_route_validates.py` walks the OpenAPI schema; a new route is covered automatically).
 - **The Tree reads `/api/ui/tree` one level at a time, never the whole graph** (`tests/web/test_render_budgets.py`); **Tasks search runs on the server** with `tasks/view?q=` (`tests/services/test_tasks_search.py`).
-- **A search, filter or reload never moves the page.** A list change that replaces a screenful swaps in one pass (no fading rows left beside the new ones, NM.ROW_ANIM_MAX), the old list dims in place while the server answers, notices that depend on the data (such as a cut-off note) sit below the list, never above it, and a phone header keeps its actions on their own row so the length of a count line cannot wrap them (	ests/e2e/test_rows_by_id.py, 	ests/web/test_interaction_rules.py, 	ests/web/test_render_budgets.py).
+- **A search, filter or reload never moves the page.** A list change that replaces a screenful swaps in one pass (no fading rows left beside the new ones, NM.ROW_ANIM_MAX), the old list dims in place while the server answers, notices that depend on the data (such as a cut-off note) sit below the list, never above it, and a phone header keeps its actions on their own row so the length of a count line cannot wrap them (`tests/e2e/test_rows_by_id.py`, `tests/web/test_interaction_rules.py`, `tests/web/test_render_budgets.py`).
 - **Pictures in notes show on both surfaces, and only this server touches other sites.** A web image in a note loads through `/api/v1/media?url=` (public addresses only, redirects re-checked, PNG/JPEG/GIF/WebP by magic bytes, 5 MB; `NOTESMCP_REMOTE_IMAGES=0` turns it off) and `attachment:<id>` embeds or links an attachment; the browser and the phone never contact a third party, and a picture that cannot load becomes a link. Never fetch a user-supplied URL without that guard (`tests/services/test_remote_media.py`, `tests/web/test_media_route.py`, `tests/web/test_markdown.py`; Android `MarkdownImagesTest`).
 - **Tabs pick what you read, a segmented control picks how it is shown.** Switching between parts of one list (Tasks views, Activity and History "Who", Projects Active or Archived, Search scope) is an underline tab strip; grouping, view mode and range are segmented controls (`tests/web/test_interaction_rules.py`).
 - **A count badge means "needs you".** Inbox, Review and Today carry one; Tasks and Notes do not (`tests/web/test_shell_declutter.py`; Android `badgeCount`).
@@ -130,18 +138,7 @@ These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_she
 - When planning or implementing, look for related improvements that materially help the product, workflow, business logic, or maintainability, but recommend only options that are feasible within the current architecture and scope.
 - Think twice before recommending an improvement to the user: prefer the most feasible option, not the most idealized one.
 
-## Code Style
-
-- Keep comments minimal.
-- Prefer one-line comments when a comment is needed.
-- Comments should explain intent, constraints, or why something is done, not restate obvious code behavior.
-- Do not leave task history, bug-fix history, or ticket narration in code comments unless the code depends on that context.
-- Prefer self-explanatory names over explanatory comments.
-- Follow the existing naming convention of the surrounding code before introducing a new pattern.
-- Do not rename existing symbols purely for style unless the task requires it.
-- Avoid overly short names unless they are already standard in the local context.
-- Prefer small, focused functions over large multi-purpose ones.
-- Avoid hidden side effects in utility functions.
+Code style rules live in `.claude/rules/code-style.md`; packaging/release rules in `.claude/rules/python-packaging.md`.
 
 ## Reliability And Testing
 
@@ -215,8 +212,7 @@ These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_she
 
 ### Exceptions
 
-- Define a project-rooted exception hierarchy in `core/errors.py`:
-  - `NotesMCPError` (base) → `NotFoundError`, `ConflictError`, `ValidationError`, `AdapterError`, `ConfigError`.
+- Every error is rooted at `NotesMCPError` in `core/errors.py`. The main branches are `NotFoundError`, `ConflictError`, `ValidationError`, `AdapterError` and `ConfigError`, and there are many specific subclasses (`StaleWriteError`, `PreconditionFailedError`, `RecordValidationError`, `ReadOnlyError`, ...). Read the file and reuse one before adding a new type.
 - Adapters translate their backend's native exceptions into one of these. The core never leaks `sqlite3.IntegrityError`, `httpx.HTTPStatusError`, etc., upward.
 - Never use bare `except:` or `except Exception:` to suppress errors silently. If you catch, you log at the appropriate level and either re-raise, translate, or document explicitly why the error is recoverable.
 - Use `raise ... from e` to preserve cause chains.
@@ -274,5 +270,5 @@ These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_she
 
 - All config flows through one `Settings` object (pydantic-settings), loaded once at startup.
 - Secrets come from environment variables or a local `.env` file (never committed). Never check secrets into git; never log them.
-- Backend selection is a single config field (`storage_backend: Literal["sqlite", "notion", ...]`); credentials for that backend are separate fields validated only when that backend is selected.
-- Fail fast at startup if required config for the selected backend is missing — do not lazy-fail on first use.
+- Sources are chosen by `NOTESMCP_SOURCES` (legacy `storage_backend` is only mapped onto it; see Architecture). Each source's credentials are validated only when that source is enabled.
+- Fail fast at startup if required config for an enabled source is missing — do not lazy-fail on first use.

@@ -91,3 +91,18 @@ def test_a_request_with_neither_cookie_nor_key_is_refused(remote: tuple[TestClie
 def test_reading_the_name_needs_no_csrf_token(remote: tuple[TestClient, str]) -> None:
     client, token = remote
     assert client.get(ME, headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+PALETTE = "/api/v1/settings/appearance"
+
+
+def test_the_palette_follows_the_same_rules_as_the_name(remote: tuple[TestClient, str]) -> None:
+    client, token = remote
+    cookie = _session_cookie(client)
+    jar = {"Cookie": f"{COOKIE_NAME}={cookie}"}
+    assert client.put(PALETTE, json={"palette": "paper"}, headers=jar).status_code == 403
+    with_token = {**jar, "x-csrf-token": csrf_token(cookie, master_key=PASSPHRASE)}
+    assert client.put(PALETTE, json={"palette": "paper"}, headers=with_token).status_code == 200
+    bearer = {"Authorization": f"Bearer {token}"}
+    assert client.put(PALETTE, json={"palette": "console"}, headers=bearer).status_code == 200
+    assert client.put(PALETTE, json={"palette": "paper"}).status_code == 401

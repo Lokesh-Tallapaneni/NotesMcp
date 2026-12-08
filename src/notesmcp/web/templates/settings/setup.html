@@ -2,10 +2,10 @@
 {% block title %}Set up · NotesMCP{% endblock %}
 {% block content %}
 {% if blocked %}
-<h1 class="h2" style="margin:0 0 4px;font-size:var(--fs-heading,20px)">Setup is only on this computer</h1>
+<h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">Setup is only on this computer</h1>
 <p class="meta">Open the address printed in the terminal where NotesMCP started, on that computer. It carries a one-time code. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
 {% else %}
-<h1 class="h2" style="margin:0 0 4px;font-size:var(--fs-heading,20px)">Choose a sign-in password</h1>
+<h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">Choose a sign-in password</h1>
 <p class="meta" style="margin:0 0 16px">You will type this to open Settings. Your master key stays on this computer and keeps encrypting your source credentials.</p>
 <form method="post" action="/setup">
   <input type="hidden" name="token" value="{{ token }}">

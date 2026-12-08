@@ -117,8 +117,8 @@
 
   function dueCell(t) {
     if (!t.due_at) return '<span class="muted">—</span>';
-    var cls = t.status === "overdue" ? "due-over" : "";
-    return '<span class="' + cls + '">' + NM.esc(NM.day(t.due_at)) + "</span>";
+    // The row's first line already says how late it is, so the date itself stays plain.
+    return "<span>" + NM.esc(NM.day(t.due_at)) + "</span>";
   }
   /* Due or overdue text first, then priority and links, then at most two tags. */
   function subline(t) {

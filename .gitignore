@@ -61,3 +61,12 @@ android/scripts/
 
 # Local tools that talk to private servers: kept on the developer machine only
 android/tools/remote*.sh
+
+# Local end-to-end scenario matrices and test reports (working notes)
+claudedocs/e2e/
+.claude/
+
+reports/
+research_notes/
+claudedocs/
+.impeccable/

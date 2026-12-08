@@ -165,6 +165,7 @@
       masterKey: function () { return get("/settings/master-key"); },
       changeMasterKey: function (body) { return post("/settings/master-key", body); },
       me: function () { return get("/settings/me"); },
+      setAppearance: function (palette) { return send("PUT", "/settings/appearance", { palette: palette }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
       connectAi: function (client) { return post("/settings/connect-ai", { client: client }); },
       connectPhone: function () { return post("/settings/connect-phone", {}); }

@@ -872,6 +872,13 @@
     "total"
    ]
   },
+  "GET /api/v1/settings/appearance": {
+   "params": [],
+   "body": [],
+   "response": [
+    "palette"
+   ]
+  },
   "GET /api/v1/settings/connect-ai": {
    "params": [],
    "body": [],
@@ -2030,6 +2037,15 @@
     "summary_fields",
     "updated_at",
     "version"
+   ]
+  },
+  "PUT /api/v1/settings/appearance": {
+   "params": [],
+   "body": [
+    "palette*"
+   ],
+   "response": [
+    "palette"
    ]
   },
   "PUT /api/v1/settings/me": {

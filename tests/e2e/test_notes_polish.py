@@ -272,3 +272,36 @@ async def test_typing_in_the_notes_filter_redraws_once_and_does_not_re_read_ever
     assert out["rows"] >= 40, out
     assert out["redraws"] <= 2, out  # one pass for the typed word, not one per key
     assert out["lowered"] <= 100 + 40, out  # each note's text is lowered once, not once per key
+
+
+def _row_and_reader(seeded: Seeded, note_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note={note_id}")
+        row = page.locator(".note-row", has_text="Raft summary")
+        expect(row).to_be_visible()
+        out["preview"] = row.locator(".clamp").inner_text()
+        expect(page.locator("#note-pane .note-bar")).to_be_visible()
+        out["meta"] = page.locator("#note-pane .note-bar .meta").first.inner_text()
+        browser.close()
+    return out
+
+
+async def test_a_body_that_opens_with_its_title_does_not_repeat_it_in_the_row(
+    seeded: Seeded,
+) -> None:
+    note = await seeded.svc.add_item(
+        title="Raft summary", body="# Raft summary\n\nLeaders win by majority vote.", is_task=False
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _row_and_reader(seeded, str(note.id)))
+    assert out["preview"] == "Leaders win by majority vote.", out
+
+
+async def test_the_reader_meta_with_one_source_does_not_start_with_a_separator(
+    seeded: Seeded,
+) -> None:
+    note = await seeded.svc.add_item(title="Raft summary", body="text", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _row_and_reader(seeded, str(note.id)))
+    assert out["meta"].startswith("Edited "), out

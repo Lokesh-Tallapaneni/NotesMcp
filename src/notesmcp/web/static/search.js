@@ -85,7 +85,7 @@
     $("err").textContent = "";
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
-    host.innerHTML = '<div class="u-pad-16"><div class="skeleton s-a9c5e7e"></div></div>';
+    host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>';
     return Promise.all([
       NM.server.queries.search(q, 50, "auto", true),
       NM.server.records.search(q, 10)

@@ -19,6 +19,7 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.middleware import resolve_master_key
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
+from notesmcp.services import appearance as appearance_service
 from notesmcp.services import connect, connect_phone
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
@@ -34,6 +35,7 @@ from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     ApiKeyRowResponse,
     ApiKeysResponse,
+    AppearanceResponse,
     ConnectAiResponse,
     ConnectClientResponse,
     ConnectClientsResponse,
@@ -340,6 +342,23 @@ async def settings_me_get(svc: Agg) -> MyNameResponse:
 @router.put("/me", dependencies=[needs_scope("write")])
 async def settings_me_put(svc: Agg, name: Annotated[str, Body(embed=True)]) -> MyNameResponse:
     return MyNameResponse(**await item_service.set_my_name(svc, name))
+
+
+# --- appearance: the palette every page is drawn in, for every browser and device ------------
+
+
+@router.get("/appearance")
+async def settings_appearance_get(svc: Agg) -> AppearanceResponse:
+    return AppearanceResponse(**await appearance_service.get_palette(svc))
+
+
+@router.put("/appearance", dependencies=[needs_scope("write")])
+async def settings_appearance_put(
+    request: Request, svc: Agg, palette: Annotated[str, Body(embed=True)]
+) -> AppearanceResponse:
+    out = await appearance_service.set_palette(svc, palette)
+    app_state.set_palette(request.app, out["palette"])
+    return AppearanceResponse(**out)
 
 
 # --- API keys ---------------------------------------------------------------------------------

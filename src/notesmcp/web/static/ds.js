@@ -677,6 +677,54 @@
       fitted.forEach(paintChart);
     }, 120);
   });
+
+  /* --- first-paint motion (claudedocs/motion-audit.md): each plays once, never on a redraw ------------ */
+  var calm = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  /* Bars in ``host`` grow from their baseline, a step apart; the class goes after, so a resize redraws at once. */
+  NM.growIn = function (host) {
+    if (!host || calm.matches) return;
+    host.querySelectorAll("svg.chart rect, .bar-fill").forEach(function (bar, i) { bar.style.setProperty("--i", String(Math.min(i, 24))); });
+    host.classList.add("grow");
+    setTimeout(function () { host.classList.remove("grow"); }, 1000);
+  };
+  /* A figure counts up to ``n``; its box is held at the final width so the line beside it never moves. */
+  NM.countUp = function (el, n) {
+    if (!el) return;
+    el.textContent = String(n);
+    if (calm.matches || !(n > 1)) return;
+    el.style.display = "inline-block";
+    el.style.minWidth = String(n).length + "ch";
+    var start = performance.now(), span = 400;
+    (function step(now) {
+      var t = Math.min(1, (now - start) / span);
+      el.textContent = String(Math.round(n * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) requestAnimationFrame(step);
+    })(start);
+  };
+  /* A list that replaces its loading skeleton fades in over one pass instead of cutting. */
+  if (window.MutationObserver) {
+    new MutationObserver(function (records) {
+      records.forEach(function (r) {
+        var host = r.target;
+        if (!(host instanceof Element) || host.querySelector(".skeleton")) return;
+        var hadSkeleton = Array.prototype.some.call(r.removedNodes, function (n) {
+          return n.nodeType === 1 && (n.classList.contains("skeleton") || n.querySelector(".skeleton"));
+        });
+        if (!hadSkeleton || calm.matches) return;
+        host.classList.remove("fill-in");
+        void host.offsetWidth;
+        host.classList.add("fill-in");
+        setTimeout(function () { host.classList.remove("fill-in"); }, 400);
+      });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+  /* The tick of a checkbox you just checked pops in; ticks drawn with the page do not. */
+  document.addEventListener("change", function (e) {
+    var box = e.target;
+    if (!(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.checked) return;
+    box.classList.add("ticked");
+    setTimeout(function () { box.classList.remove("ticked"); }, 400);
+  });
   /* How long ago, from an age in seconds: "12 min ago", "3 h ago"; ``bare`` drops " ago". */
   NM.agoSecs = function (secs, bare) {
     var s = Math.max(0, secs), tail = bare ? "" : " ago";

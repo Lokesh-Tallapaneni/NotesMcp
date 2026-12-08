@@ -22,7 +22,7 @@
   </form>
 </dialog>{% endif %}
 <section class="panel u-clip" aria-live="polite">
-  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton s-aa550ac"></div></div></div>
+  <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
 </section>
 {% if nav == 'archive' %}<p class="meta s-d6f2af6">Archived items leave every view and search but stay restorable. Archiving a synced item here does not close it in the source.</p>{% endif %}
 {% endblock %}
