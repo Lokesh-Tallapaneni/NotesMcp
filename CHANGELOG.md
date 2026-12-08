@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Record-type editor: pressing Save again while a save was on its way defined the type twice or wrote two versions; Save is disabled while it runs (C-B16 audit).
 - Tasks source filter looked only at the loaded rows, so a paged list could say "Nothing matches" and the picker could not offer a source whose tasks were past the page; `tasks/view` now takes `source` (counts follow it) and the picker lists every enabled source (B-B16 audit).
 - Android Archive stopped after 20 pages without a word, and "Empty archive" named only the loaded rows; it now pages with "Load more (N left)" and names the server's total. Its message now says synced items are kept, as the web does (E-B1 audit).
 - Android Projects > Archived read only the first 500 projects; it now reads every page (E-B1 audit).
