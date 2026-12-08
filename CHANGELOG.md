@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- `find_records`, the activity feed, record violations and the rejected-write log paged by offset, so archiving, fixing or writing between pages skipped or repeated a row; each now pages by keyset (B-B2 audit).
 - "Mentioned in" on an item page offered notes in archived projects and snoozed notes, which every list hides (B-B1 audit).
 - A search that finds nothing because its matches are archived or snoozed now says so: `find-items?q=` answers `hidden_matches` (up to 100) and web and Android say "N matches are hidden: they are archived, in an archived project, or snoozed." (B-B1 audit).
 - Record-type editor: pressing Save again while a save was on its way defined the type twice or wrote two versions; Save is disabled while it runs (C-B16 audit).
