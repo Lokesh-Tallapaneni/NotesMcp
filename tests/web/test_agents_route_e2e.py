@@ -261,3 +261,23 @@ def test_a_message_to_an_unknown_agent_is_not_found(
     assert r.status_code == 404, r.text
     assert r.json()["code"] == "not_found"
     assert "nosuchagent" in r.json()["message"]
+
+
+@pytest.mark.parametrize("asked", [0, -3])
+def test_draining_none_or_fewer_is_refused_and_loses_no_message(
+    two_keys_client: tuple[TestClient, str, str], asked: int
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    client.post(
+        "/api/v1/agents/send",
+        json={"to_prefix": claude_prefix, "body": "keep me"},
+        headers=_auth(codex_token),
+    )
+    r = client.post(
+        "/api/v1/agents/drain", json={"max_messages": asked}, headers=_auth(claude_token)
+    )
+    assert r.status_code == 422, r.text
+    assert "max_messages" in r.json()["message"]
+    r = client.post("/api/v1/agents/drain", json={}, headers=_auth(claude_token))
+    assert [m["body"] for m in r.json()["messages"]] == ["keep me"]

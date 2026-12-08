@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- `drain_messages` with `max_messages` 0 or below is refused with a 422 naming `max_messages`; it was read as 1, so a caller asking for none lost (acked) a message (D-B13).
 - `send_message` to an agent that never registered answers 404 `not_found`, as the tool description says and as a revoked or expired recipient already did; it answered 422 `validation` (R4M-B1).
 - Bulk tag and move refuse a bad argument once, as the single edit does (422 for an empty tag name, 404 for a missing project), instead of answering 200 with every item skipped for the same reason (A-B8).
 - Reopening a note is refused with the same 422 as completing one; `PATCH {"done": false}` on a note answered 200 and changed nothing, while bulk reopen skipped it as not a task (A-B7).

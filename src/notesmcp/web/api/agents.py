@@ -376,7 +376,7 @@ async def list_messages(
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(
-        "Fetch and ack your unacked messages in one atomic call (max_messages up to 500), "
+        "Fetch and ack your unacked messages in one atomic call (max_messages 1 to 500), "
         "for a push handler on the /api/v1/agents/ws WebSocket. No cursor, no wait. "
         "Not idempotent: each message is returned once, by the call that acks it. "
         "truncated=true means more remain: call again."
@@ -389,9 +389,10 @@ async def drain_messages(
     """Fetch + ack unacked messages for the caller (bounded per call)."""
     cache, _ = get_cache_and_wake(request)
     prefix = get_identity(request)
-    cap = max(1, min(max_messages, 500))
+    # Above 500 is read as 500; under 1 is refused, as a drain acks what it returns.
+    cap = min(max_messages, 500)
     # Ack only what is returned; anything left stays unacked for the next call.
-    msgs = await msg_drain_inbox(cache, prefix=prefix, limit=cap)
+    msgs = await msg_drain_inbox(cache, prefix=prefix, max_messages=cap)
     truncated = len(msgs) == cap and await msg_has_unacked(cache, prefix=prefix)
     return AgentDrainResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],

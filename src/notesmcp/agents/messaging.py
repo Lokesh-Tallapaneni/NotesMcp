@@ -380,7 +380,7 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
 
 @requires_scope("read")
 async def drain_inbox(
-    cache: UnifiedCache, *, prefix: str, limit: int | None = None
+    cache: UnifiedCache, *, prefix: str, max_messages: int | None = None
 ) -> list[Message]:
     """Fetch unacked messages addressed to ``prefix`` AND ack them atomically.
 
@@ -392,17 +392,17 @@ async def drain_inbox(
     an empty list. The ack is what frees the sender's per-pair backpressure
     budget, so push handlers should call this instead of ``recv``.
 
-    ``limit`` caps how many rows are acked+returned in one call. When set,
+    ``max_messages`` caps how many rows are acked+returned in one call. When set,
     the oldest unacked messages ship first (id ASC); the remainder stay
     unacked so a follow-up call can drain them without losing delivery.
     """
     if not prefix:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
-    if limit is not None and limit < 1:
-        raise ValidationError(field="limit", reason="limit must be >= 1")
+    if max_messages is not None and max_messages < 1:
+        raise ValidationError(field="max_messages", reason="max_messages must be >= 1")
     now = _now_iso()
     await _touch_last_seen(cache, prefix)
-    rows = await cache.mark_inbox_drained(prefix, at=now, limit=limit)
+    rows = await cache.mark_inbox_drained(prefix, at=now, limit=max_messages)
     return [_message(r, acked_at=now) for r in rows]
 
 
