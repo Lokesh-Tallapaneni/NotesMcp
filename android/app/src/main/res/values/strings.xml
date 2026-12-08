@@ -455,6 +455,7 @@
     <string name="search_results">Results</string>
     <string name="search_none">Nothing found.</string>
     <string name="search_records">Records</string>
+    <string name="search_records_shown">%1$d of %2$d shown</string>
     <string name="search_from_saved">From saved data. Connect to search everything.</string>
 
     <!-- M3: quick add and the queue -->

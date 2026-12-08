@@ -290,7 +290,9 @@ data class SearchResults(
     val items: List<NoteSummary>,
     val jump: List<PaletteEntry>,
     val fromSavedData: Boolean,
-    val records: List<RecordHit> = emptyList()
+    val records: List<RecordHit> = emptyList(),
+    // Every matching record, which can be more than the first page in [records].
+    val recordsTotal: Int = records.size
 )
 
 /** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */

@@ -8,7 +8,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
-import app.notesmcp.android.domain.model.RecordHit
+import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.SearchResults
 import app.notesmcp.android.domain.note.NoteGroups
 import kotlinx.coroutines.flow.first
@@ -17,7 +17,7 @@ private const val LOCAL_LIMIT = 50
 
 /** The records whose text matches; a server that has none to offer answers with a failure. */
 fun interface RecordSearch {
-    suspend fun find(text: String): AppResult<List<RecordHit>>
+    suspend fun find(text: String): AppResult<RecordMatches>
 }
 
 interface SearchRepository {
@@ -31,7 +31,7 @@ class DefaultSearchRepository(
     private val savedTitles: suspend (String, Int) -> List<ItemEntity>,
     private val notes: Resource<List<NoteSummary>>,
     private val connectivity: ConnectivityMonitor,
-    private val records: RecordSearch = RecordSearch { AppResult.Success(emptyList()) }
+    private val records: RecordSearch = RecordSearch { AppResult.Success(RecordMatches(emptyList(), 0)) }
 ) : SearchRepository {
     override suspend fun search(text: String): AppResult<SearchResults> {
         if (!connectivity.isOnline) return AppResult.Success(local(text))
@@ -40,6 +40,7 @@ class DefaultSearchRepository(
             is AppResult.Success -> {
                 val jump = (api.palette(text) as? AppResult.Success)?.value?.items.orEmpty()
                     .map { PaletteEntry(it.kind, it.id, it.label, it.sub, it.href) }
+                val matches = (records.find(text) as? AppResult.Success)?.value
                 AppResult.Success(
                     SearchResults(
                         found.value.items.map {
@@ -47,7 +48,8 @@ class DefaultSearchRepository(
                         },
                         jump,
                         fromSavedData = false,
-                        records = (records.find(text) as? AppResult.Success)?.value.orEmpty()
+                        records = matches?.hits.orEmpty(),
+                        recordsTotal = matches?.total ?: 0
                     )
                 )
             }

@@ -66,3 +66,6 @@ data class RecordHit(
     val projectId: String,
     val projectName: String
 )
+
+/** The first page of records a search found, and how many match in all. */
+data class RecordMatches(val hits: List<RecordHit>, val total: Int)

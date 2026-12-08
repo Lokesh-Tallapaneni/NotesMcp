@@ -14,7 +14,7 @@ import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
 import app.notesmcp.android.domain.model.RecordDetail
-import app.notesmcp.android.domain.model.RecordHit
+import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.RecordRows
 import app.notesmcp.android.domain.model.RecordsOverview
 import kotlinx.coroutines.CoroutineDispatcher
@@ -61,8 +61,8 @@ class RecordsRepository(
     }
 
     /** Matches are not saved: a search is asked fresh each time. */
-    override suspend fun find(text: String): AppResult<List<RecordHit>> = when (val result = api.search(text)) {
-        is AppResult.Success -> AppResult.Success(result.value.toHits())
+    override suspend fun find(text: String): AppResult<RecordMatches> = when (val result = api.search(text)) {
+        is AppResult.Success -> AppResult.Success(RecordMatches(result.value.toHits(), result.value.total))
         is AppResult.Failure -> result
     }
 

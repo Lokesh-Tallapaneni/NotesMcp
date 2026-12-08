@@ -11,6 +11,7 @@ import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.RecordHit
+import app.notesmcp.android.domain.model.RecordMatches
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -75,8 +76,14 @@ class DefaultSearchRepositoryTest {
         DefaultSearchRepository(api, noSavedTitles, noNotes, connectivity(online), records)
 
     @Test
+    fun `online results count every matching record, not only the first page`() = runTest {
+        val result = repository(true) { AppResult.Success(RecordMatches(listOf(hit), 28)) }.search("filler")
+        assertEquals(28, (result as AppResult.Success).value.recordsTotal)
+    }
+
+    @Test
     fun `online results carry the records that match`() = runTest {
-        val result = repository(true) { AppResult.Success(listOf(hit)) }.search("backend")
+        val result = repository(true) { AppResult.Success(RecordMatches(listOf(hit), 1)) }.search("backend")
         assertEquals(listOf(hit), (result as AppResult.Success).value.records)
     }
 
@@ -93,7 +100,7 @@ class DefaultSearchRepositoryTest {
         var asked = false
         val offline = repository(false) {
             asked = true
-            AppResult.Success(listOf(hit))
+            AppResult.Success(RecordMatches(listOf(hit), 1))
         }
         assertTrue(offline.search("x") is AppResult.Success)
         assertFalse(asked)

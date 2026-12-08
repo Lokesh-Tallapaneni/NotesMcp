@@ -143,7 +143,7 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
             JumpRow(entry) { onJump(target) }
         }
     }
-    recordRows(results.records, onJump)
+    recordRows(results.records, results.recordsTotal, onJump)
     // A search that found only records shows no empty Results section.
     if (results.items.isEmpty() && results.records.isNotEmpty()) return
     item(key = "results-title") {
@@ -155,10 +155,10 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
     }
 }
 
-private fun LazyListScope.recordRows(records: List<RecordHit>, onJump: (JumpTarget) -> Unit) {
+private fun LazyListScope.recordRows(records: List<RecordHit>, total: Int, onJump: (JumpTarget) -> Unit) {
     if (records.isEmpty()) return
     item(key = "records-title") {
-        SectionHeader(stringResource(R.string.search_records), count = records.size.toString())
+        SectionHeader(stringResource(R.string.search_records), count = total.toString())
     }
     items(records.size, key = { "record:${records[it].id}" }, contentType = { "record" }) { index ->
         val hit = records[index]
@@ -167,6 +167,14 @@ private fun LazyListScope.recordRows(records: List<RecordHit>, onJump: (JumpTarg
             { onJump(JumpTarget.Record(hit.id)) },
             Modifier.padding(horizontal = Spacing.md)
         )
+    }
+    if (total > records.size) {
+        item(key = "records-shown") {
+            MutedText(
+                stringResource(R.string.search_records_shown, records.size, total),
+                Modifier.padding(horizontal = Spacing.md)
+            )
+        }
     }
 }
 
