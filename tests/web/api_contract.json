@@ -994,7 +994,8 @@
   "GET /api/v1/tags": {
    "params": [
     "query:cursor",
-    "query:limit"
+    "query:limit",
+    "query:q"
    ],
    "body": [],
    "response": [
