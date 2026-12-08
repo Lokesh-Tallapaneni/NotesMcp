@@ -28,7 +28,7 @@ from notesmcp.core.relationships import (
     Progress,
     item_relationships,
 )
-from notesmcp.core.search_query import choices_hint, parse_search_query
+from notesmcp.core.search_query import parse_search_query, unknown_filter_reason
 from notesmcp.core.views import (
     BUCKET_ORDER,
     ActivityEvent,
@@ -281,7 +281,7 @@ class ViewsCollaborator:
         if name not in known:
             raise ValidationError(
                 field="query",
-                reason=f"source:{name} is not an enabled source. {choices_hint(name, known)}",
+                reason=unknown_filter_reason("source", name, "an enabled source", known),
             )
 
     def _resolve_search(
