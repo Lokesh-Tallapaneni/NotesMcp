@@ -308,7 +308,7 @@ async def settings_security_get(request: Request) -> SecuritySettingsResponse:
     return _security_tagged(_security_payload(await _store(request).snapshot()))
 
 
-@router.put("/security")
+@router.put("/security", dependencies=[needs_person("change who may connect")])
 async def settings_security_put(
     request: Request,
     allowed_origins: Annotated[list[str], Body(embed=True)],
@@ -449,7 +449,7 @@ async def settings_password_state(request: Request) -> PasswordStateResponse:
     return PasswordStateResponse(set=store is not None and await store.password_hash() is not None)
 
 
-@router.put("/sign-in-password")
+@router.put("/sign-in-password", dependencies=[needs_person("set the sign-in password")])
 async def settings_password_set(
     request: Request,
     current: Annotated[str, Body("", embed=True)],

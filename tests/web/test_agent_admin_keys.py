@@ -1,9 +1,10 @@
 # ruff: noqa: F811
 """An agent-kind admin key may mint agent keys only; the owner's levers need a person admin key.
 
-An agent's changes wait for the owner's review. A person key it minted itself would make its
-changes count as the owner's, so minting person keys (directly or as a phone key), disconnecting a
-source and signing every browser out are refused to agent keys of any scope.
+An agent's changes wait for the owner's review. A person key it minted itself, or a sign-in password
+it chose, would make its changes count as the owner's, so minting person keys (directly or as a
+phone key), setting the sign-in password, changing who may connect, revoking a person's key,
+disconnecting a source and signing every browser out are refused to agent keys of any scope.
 """
 
 from __future__ import annotations
@@ -25,6 +26,23 @@ OWNER_ONLY = [
     ("POST", f"{P}/connect-phone", None),
     ("DELETE", f"{P}/sessions", None),
     ("DELETE", f"{P}/sources/local", None),
+    # With no password set yet, setting one asks for no secret; the agent could then sign in to
+    # Settings as the owner, a person, and its changes would skip Review.
+    (
+        "PUT",
+        f"{P}/sign-in-password",
+        {"current": "", "new_password": "agent-chosen-pass", "confirm": "agent-chosen-pass"},
+    ),
+    (
+        "PUT",
+        f"{P}/security",
+        {
+            "allowed_origins": [],
+            "allowed_ips": ["203.0.113.9"],
+            "require_master_key_for_dashboard": False,
+            "trust_proxy_headers": False,
+        },
+    ),
 ]
 
 
@@ -64,3 +82,15 @@ def test_a_person_admin_key_keeps_the_owners_levers(
 ) -> None:
     status, answer = _send(client, method, path, body, kind="person")
     assert status < 400 or answer.get("code") != "person_key_required", answer
+
+
+def test_an_agent_admin_key_may_revoke_agent_keys_but_not_a_persons(client: TestClient) -> None:
+    cache = client.app.state.service.cache
+    phone = asyncio.run(ak.mint(cache, label="phone", scope="write", kind="person"))
+    helper = asyncio.run(ak.mint(cache, label="helper", scope="write", kind="agent"))
+    status, answer = _send(client, "DELETE", f"{P}/api-keys/{phone.prefix}", None, kind="agent")
+    assert (status, answer.get("code")) == (403, "person_key_required"), answer
+    status, _ = _send(client, "DELETE", f"{P}/api-keys/{helper.prefix}", None, kind="agent")
+    assert status == 204
+    alive = {k.label for k in asyncio.run(ak.list_keys(cache)) if k.revoked_at is None}
+    assert "phone" in alive and "helper" not in alive
