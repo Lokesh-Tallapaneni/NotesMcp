@@ -21,6 +21,13 @@ class JumpRowContentTest {
     }
 
     @Test
+    fun `an item's source is a source tag, not meta text, so one source shows nothing`() {
+        val row = entry("item").rowContent(emptyList())
+        assertEquals("local", row.source)
+        assertEquals(emptyList<String>(), row.meta)
+    }
+
+    @Test
     fun `a note is a note`() {
         val row = entry("note").rowContent(emptyList())
         assertEquals(ItemStatus.NOTE, row.status)

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Small wording fixes (E-B17): the palette on the web and the phone names an item's source only when two or more sources are on; Android Sources says "1 item"; a record with no summary values is titled by its id instead of a blank row; and the record form on both surfaces points out empty required fields once before sending (a second Save sends it as it is).
 - Android screen-reader labels: Connect steps say Failed, Checking, Passed or Not checked yet instead of task statuses; Search Jump rows give a task's status and show project and tag icons instead of calling everything a note; the Tree says "Show 1 child" (E-B16).
 - In the Android app the offline chip floats beside the + button instead of pushing the page title down when the connection drops (E-B15).
 - In the Android Tasks list, a task completed by swipe while filtering leaves the list at once instead of staying Open, a filtered answer with nothing more to read no longer offers the whole list's "Load more", and toasts sit above the keyboard (E-B14).

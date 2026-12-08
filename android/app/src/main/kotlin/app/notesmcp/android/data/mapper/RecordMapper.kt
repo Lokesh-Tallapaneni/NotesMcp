@@ -49,14 +49,18 @@ fun RecordsOverviewDto.toOverview() = RecordsOverview(
 private fun RecordTypeDto.toSummary() =
     RecordTypeSummary(name, purpose, records, violations, pointsTo, reportsOnly = mode == REPORT_MODE)
 
-/** A row's first value after its id is its title; the others stay in the order the server sent them. */
+/**
+ * A row's first value after its id is its title, or its id when that is empty (as on the web), so a row is never
+ * blank; the others stay in the order the server sent them.
+ */
 fun RecordRowsDto.toRows() = RecordRows(
     total = total,
     rows = rows.map { row ->
         val values = row.filterKeys { it != ID_KEY }.entries.toList()
+        val id = row.getValue(ID_KEY).jsonPrimitive.content
         RecordRow(
-            id = row.getValue(ID_KEY).jsonPrimitive.content,
-            title = values.firstOrNull()?.value?.let(::displayText).orEmpty(),
+            id = id,
+            title = values.firstOrNull()?.value?.let(::displayText).orEmpty().ifBlank { id },
             cells = values.drop(1).mapNotNull { (name, value) -> cellOf(name, value) }
         )
     },

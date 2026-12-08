@@ -34,7 +34,9 @@ data class RecordFormState(
     val saving: Boolean = false,
     val saved: RecordSaved? = null,
     /** The records a reference field's search found, by field name. */
-    val matches: Map<String, List<RecordRef>> = emptyMap()
+    val matches: Map<String, List<RecordRef>> = emptyMap(),
+    /** Empty required fields were pointed out once; the next Save sends the record as it is. */
+    val warnedMissing: Boolean = false
 ) {
     val loading: Boolean get() = definition == null && loadError == null
 }
@@ -97,6 +99,17 @@ class RecordFormViewModel(
         val current = mutableState.value
         val definition = current.definition ?: return
         if (current.saving) return
+        val missing = RecordForm.missingRequired(definition.fields, current.inputs, current.editing?.values)
+        if (missing.isNotEmpty() && !current.warnedMissing) {
+            mutableState.update {
+                it.copy(
+                    warnedMissing = true,
+                    fieldErrors = missing.associateWith(RecordSentences::required),
+                    formMessage = RecordSentences.MISSING_REQUIRED
+                )
+            }
+            return
+        }
         mutableState.update { it.copy(saving = true, error = null, formMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
             when (val result = editor.save(projectId, definition, current.inputs, current.editing)) {

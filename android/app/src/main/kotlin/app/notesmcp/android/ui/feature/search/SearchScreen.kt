@@ -194,14 +194,15 @@ private fun JumpRow(content: RowContent, onClick: () -> Unit) {
  * it), a note as a note, and anything else (project, tag, person) with its own icon instead of an item status.
  */
 internal fun PaletteEntry.rowContent(results: List<NoteSummary>): RowContent {
-    val meta = listOfNotNull(sub.takeIf { it.isNotBlank() })
+    // An item's sub is its source: a tag the row shows only with two or more sources, like every other row.
+    val source = sub.takeIf { it.isNotBlank() }
     return when (kind) {
         "item" -> {
             val done = results.firstOrNull { it.id == id }?.done == true
-            RowContent(label, if (done) ItemStatus.DONE else ItemStatus.OPEN, meta, done = done)
+            RowContent(label, if (done) ItemStatus.DONE else ItemStatus.OPEN, source = source, done = done)
         }
-        "note" -> RowContent(label, ItemStatus.NOTE, meta)
-        else -> RowContent(label, ItemStatus.NOTE, meta, iconRes = kindIcon(kind))
+        "note" -> RowContent(label, ItemStatus.NOTE, source = source)
+        else -> RowContent(label, ItemStatus.NOTE, listOfNotNull(source), iconRes = kindIcon(kind))
     }
 }
 

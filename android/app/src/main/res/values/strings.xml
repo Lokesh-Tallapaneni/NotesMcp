@@ -304,7 +304,10 @@
         <item quantity="other">%1$d break a rule</item>
     </plurals>
     <string name="sources_title">Sources</string>
-    <string name="sources_items">%1$d items</string>
+    <plurals name="sources_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="sources_synced">Synced</string>
     <string name="sources_synced_now">Synced just now</string>
     <string name="sources_synced_minutes">Synced %1$d min ago</string>

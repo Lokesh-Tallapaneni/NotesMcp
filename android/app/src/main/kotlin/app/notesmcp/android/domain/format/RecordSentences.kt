@@ -8,6 +8,12 @@ object RecordSentences {
     private const val RECORD = "record"
     private const val VOWELS = "aeiou"
 
+    /** Said once before a record with empty required fields is sent; a second Save sends it as it is. */
+    const val MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is."
+
+    /** A required field left empty, in the same words the server's rejection gets. */
+    fun required(field: String): String = say(RecordRuleError(field, "required", null, null, emptyList()))
+
     /** What each rule says, with the field's name and the rule's expected value filled in. */
     private val templates: Map<String, (who: String, error: RecordRuleError) -> String> = mapOf(
         "required" to { who, _ -> "$who is required." },

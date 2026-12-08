@@ -60,6 +60,15 @@ class RecordMapperTest {
     }
 
     @Test
+    fun `a row with no summary values is titled by its id, never blank`() {
+        val page = json.decodeFromString(
+            RecordRowsDto.serializer(),
+            """{"total":2,"next_cursor":null,"items":[{"id":"r1"},{"id":"r2","name":null}]}"""
+        ).toRows()
+        assertEquals(listOf("r1", "r2"), page.rows.map { it.title })
+    }
+
+    @Test
     fun `a last page has no more`() {
         val page = json.decodeFromString(
             RecordRowsDto.serializer(),

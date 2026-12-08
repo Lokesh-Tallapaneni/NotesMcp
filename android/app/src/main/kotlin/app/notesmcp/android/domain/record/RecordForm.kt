@@ -37,6 +37,16 @@ object RecordForm {
         }
     }
 
+    /** The required fields [inputs] leaves empty, in the type's order. */
+    fun missingRequired(
+        fields: List<RecordFieldDef>,
+        inputs: Map<String, FieldInput>,
+        original: Map<String, Any?>?
+    ): List<String> {
+        val values = collect(fields, inputs, original)
+        return fields.filter { it.required && values[it.name] == null }.map { it.name }
+    }
+
     /** The inputs for an edit form: stored values as text, and the records already picked. */
     fun initial(
         fields: List<RecordFieldDef>,

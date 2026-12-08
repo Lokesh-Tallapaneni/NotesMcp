@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -77,7 +78,7 @@ private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCat
                 status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
                 meta = listOfNotNull(
                     state.count?.let { stringResource(state.label, it) } ?: stringResource(state.label),
-                    stringResource(R.string.sources_items, source.itemsTotal),
+                    pluralStringResource(R.plurals.sources_items, source.itemsTotal, source.itemsTotal),
                     source.error
                 )
             ),
