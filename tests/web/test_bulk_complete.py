@@ -88,8 +88,9 @@ def test_completing_a_repeating_task_says_when_its_next_copy_is_due(
     ).json()
     by_id = {r["id"]: r for r in body["results"]}
     assert "next_due" not in by_id[plain] or by_id[plain]["next_due"] is None
-    next_copy = client.get(
-        "/api/v1/queries/find-items", params={"q": "Water plants", "done": "false"}, headers=H
+    open_tasks = client.get(
+        "/api/v1/queries/find-items", params={"is_task": "true", "done": "false"}, headers=H
     ).json()["items"]
+    next_copy = [t for t in open_tasks if t["title"] == "Water plants"]
     assert len(next_copy) == 1 and next_copy[0]["due_at"]
     assert by_id[repeating]["next_due"] == next_copy[0]["due_at"]
