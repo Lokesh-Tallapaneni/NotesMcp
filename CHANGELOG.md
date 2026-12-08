@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Allowed origins in Settings > Access must be website addresses (`https://host[:port]`): anything else is refused naming the entry, entries are stored as a browser sends them (lower case, no trailing slash, which never matched before), and a list that leaves out the page saving it is refused as a lock-out, like the IP list (D-B16).
 - `notesmcp --backup` to a file that exists or into a folder that does not prints one `error:` line saying what to do, instead of a Python traceback; the CLI prints every NotesMCP error this way (D-B11).
 - Saving source credentials refuses a field the source does not have, and names a missing required field ("GitHub username is required") before the provider is asked; an unknown field was dropped silently and a missing one read as "The provider did not accept these credentials" (D-B10).
 - A field named `id` (or another name records use themselves) is refused as `reserved_name`, not as a pattern mismatch it does not have, and the schema editor says every type-definition error as a sentence instead of a rule code (C-B19).

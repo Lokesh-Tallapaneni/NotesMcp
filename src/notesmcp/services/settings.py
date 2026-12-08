@@ -7,6 +7,7 @@ import hmac
 import ipaddress
 import logging
 import weakref
+from urllib.parse import urlsplit
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
@@ -133,6 +134,22 @@ async def rotate_master_key(
     return MasterKey(value=cleaned, source="file", path=path)
 
 
+def _origin(entry: str) -> str:
+    """``entry`` as a browser sends it in ``Origin`` (``scheme://host[:port]``), or refused."""
+    parsed = urlsplit(entry)
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    plain = parsed.hostname and not (parsed.username or parsed.password or parsed.query)
+    if parsed.scheme.lower() not in ("http", "https") or not plain or parsed.path not in ("", "/"):
+        raise ValidationError(
+            field="allowed_origins",
+            reason=f"not a website address like https://example.com: {entry}",
+        )
+    return f"{parsed.scheme.lower()}://{parsed.hostname}" + (f":{port}" if port else "")
+
+
 def build_security_settings(
     *,
     allowed_origins: list[str],
@@ -140,8 +157,9 @@ def build_security_settings(
     require_master_key_for_dashboard: bool,
     trust_proxy_headers: bool,
     client_ip: str,
+    client_origin: str | None,
 ) -> AppSettings:
-    """Validate the access-control form; refuse an IP list that would lock the caller out."""
+    """Validate the access-control form; refuse a list that would lock the caller out."""
     ips = tuple(i.strip() for i in allowed_ips if i.strip())
     for entry in ips:
         try:
@@ -158,8 +176,17 @@ def build_security_settings(
                 f"({client_ip or 'unknown'}) is not in it. Add it first."
             ),
         )
+    origins = tuple(dict.fromkeys(_origin(o.strip()) for o in allowed_origins if o.strip()))
+    if origins and client_origin is not None and client_origin not in origins:
+        raise ValidationError(
+            field="allowed_origins",
+            reason=(
+                f"This list would lock you out: this page's address ({client_origin}) "
+                "is not in it. Add it first."
+            ),
+        )
     return AppSettings(
-        allowed_origins=tuple(o.strip() for o in allowed_origins if o.strip()),
+        allowed_origins=origins,
         allowed_ips=ips,
         require_master_key_for_dashboard=require_master_key_for_dashboard,
         trust_proxy_headers=trust_proxy_headers,

@@ -316,7 +316,7 @@ async def settings_security_put(
     require_master_key_for_dashboard: Annotated[Flag, Body(embed=True)],
     trust_proxy_headers: Annotated[Flag, Body(embed=True)],
 ) -> SecuritySettingsResponse:
-    from notesmcp.security.middleware import client_ip
+    from notesmcp.security.middleware import client_ip, request_origin
 
     expected = if_match(request)
     if expected is not None:
@@ -334,6 +334,7 @@ async def settings_security_put(
         ),
         trust_proxy_headers=trust_proxy,
         client_ip=client_ip(request, trust_proxy=trust_proxy),
+        client_origin=request_origin(request),
     )
     await _store(request).save(cfg)
     return _security_tagged(_security_payload(cfg))

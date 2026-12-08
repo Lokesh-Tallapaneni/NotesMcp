@@ -219,6 +219,7 @@ def _security(**overrides: object):
         "require_master_key_for_dashboard": True,
         "trust_proxy_headers": False,
         "client_ip": "10.1.2.3",
+        "client_origin": None,
     }
     args.update(overrides)
     return settings.build_security_settings(**args)  # type: ignore[arg-type]
@@ -241,6 +242,39 @@ def test_an_ip_list_that_locks_the_caller_out_is_rejected() -> None:
 
 def test_an_empty_ip_list_never_locks_anyone_out() -> None:
     assert _security(allowed_ips=[], client_ip="192.168.0.9").allowed_ips == ()
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "javascript:alert(1)",
+        "a.test",
+        "https://",
+        "https://a.test/path",
+        "ftp://a.test",
+        "https://user@a.test",  # personal-scan: allow
+        "https://a.test?x=1",
+    ],
+)
+def test_an_origin_that_is_not_scheme_and_host_is_rejected_by_name(origin: str) -> None:
+    with pytest.raises(ValidationError, match="not a website address") as raised:
+        _security(allowed_origins=[origin])
+    assert origin in str(raised.value)
+
+
+def test_an_origin_is_stored_as_a_browser_sends_it() -> None:
+    cfg = _security(allowed_origins=["HTTPS://A.Test:8443/", "http://localhost:8765"])
+    assert cfg.allowed_origins == ("https://a.test:8443", "http://localhost:8765")
+
+
+def test_an_origin_list_without_this_page_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="lock you out"):
+        _security(client_origin="http://127.0.0.1:8765")
+    kept = _security(
+        allowed_origins=["https://a.test", "http://127.0.0.1:8765"],
+        client_origin="http://127.0.0.1:8765",
+    )
+    assert len(kept.allowed_origins) == 2
 
 
 # ---------------------------------------------------------------- shared helpers
