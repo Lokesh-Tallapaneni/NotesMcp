@@ -298,7 +298,9 @@ data class SearchResults(
     val fromSavedData: Boolean,
     val records: List<RecordHit> = emptyList(),
     // Every matching record, which can be more than the first page in [records].
-    val recordsTotal: Int = records.size
+    val recordsTotal: Int = records.size,
+    // Items that match but every list hides (archived, in an archived project, snoozed); 0 when none.
+    val hiddenMatches: Int = 0
 )
 
 /** The Inbox: open tasks with no project and no date, newest capture first, as on the web. */

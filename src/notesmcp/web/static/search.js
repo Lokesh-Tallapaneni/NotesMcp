@@ -80,7 +80,13 @@
     }
     var none = "No matches for “" + NM.esc(found.query) + "”.";
     if (found.did_you_mean) none += ' <p class="u-mt-8">Did you mean <a class="link" href="/search?q=' + encodeURIComponent(found.did_you_mean) + '" data-suggest="' + NM.esc(found.did_you_mean) + '">' + NM.esc(found.did_you_mean) + "</a>? " + found.did_you_mean_count + " result" + (found.did_you_mean_count === 1 ? "" : "s") + ".</p>";
+    if (found.hidden_matches) none += ' <p class="meta u-mt-8">' + hiddenLine(found.hidden_matches) + "</p>";
     host.innerHTML = head + (body || '<div class="panel"><div class="empty s-6be0d8b">' + none + "</div></div>");
+  }
+  /* Search hides what every list hides; an empty answer still says such matches exist (the server stops at 100). */
+  function hiddenLine(n) {
+    return n === 1 ? "1 match is hidden: it is archived, in an archived project, or snoozed."
+      : n + (n >= 100 ? "+" : "") + " matches are hidden: they are archived, in an archived project, or snoozed.";
   }
   /* Only the newest query may draw: an older, slower answer must not replace the results of the one you typed last. */
   var newest = 0;

@@ -31,7 +31,12 @@ from notesmcp.services.pagination import (
     read_item_cursor,
     read_offset_cursor,
 )
-from notesmcp.services.search import SearchedSource, did_you_mean, searched_sources
+from notesmcp.services.search import (
+    SearchedSource,
+    did_you_mean,
+    hidden_matches,
+    searched_sources,
+)
 from notesmcp.services.tasks import statuses_for
 
 
@@ -366,6 +371,7 @@ class ItemRows:
     remote_status: dict[str, str] | None = None
     did_you_mean: str | None = None
     did_you_mean_count: int | None = None
+    hidden_matches: int | None = None
 
 
 async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows:
@@ -464,4 +470,7 @@ async def _search(
         remote_status=remote_status,
         did_you_mean=suggestion,
         did_you_mean_count=suggestion_count,
+        hidden_matches=(
+            await hidden_matches(svc, text, source) if not window and offset == 0 else None
+        ),
     )

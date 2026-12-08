@@ -49,7 +49,8 @@ class DefaultSearchRepository(
                         jump,
                         fromSavedData = false,
                         records = matches?.hits.orEmpty(),
-                        recordsTotal = matches?.total ?: 0
+                        recordsTotal = matches?.total ?: 0,
+                        hiddenMatches = found.value.hiddenMatches ?: 0
                     )
                 )
             }

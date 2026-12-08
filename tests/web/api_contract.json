@@ -677,6 +677,7 @@
    "response": [
     "did_you_mean",
     "did_you_mean_count",
+    "hidden_matches",
     "items",
     "limit",
     "next_cursor",

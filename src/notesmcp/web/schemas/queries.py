@@ -129,6 +129,8 @@ class ItemsListResponse(PageFields):
     # When nothing matched: a close spelling that does match, and how many results it has.
     did_you_mean: str | None = Field(default=None, exclude_if=lambda value: value is None)
     did_you_mean_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    # When nothing matched: how many items match but are archived or snoozed (at most 100).
+    hidden_matches: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ItemQueryRequest(BaseModel):

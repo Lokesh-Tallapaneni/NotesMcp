@@ -167,6 +167,7 @@ async def serialize_item_rows(
         remote_status=rows.remote_status,
         did_you_mean=rows.did_you_mean,
         did_you_mean_count=rows.did_you_mean_count,
+        hidden_matches=rows.hidden_matches,
     )
 
 

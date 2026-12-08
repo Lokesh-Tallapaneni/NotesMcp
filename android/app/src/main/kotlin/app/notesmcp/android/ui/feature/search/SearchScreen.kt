@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -151,6 +152,9 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
         SectionHeader(stringResource(R.string.search_results), count = results.items.size.toString())
     }
     if (results.items.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
+    if (results.items.isEmpty() && results.hiddenMatches > 0) {
+        item(key = "hidden") { MutedText(hiddenMatchesLine(results.hiddenMatches)) }
+    }
     items(results.items.size, key = { "result:${results.items[it].id}" }, contentType = { "result" }) { index ->
         NoteRow(results.items[index], onClick = { onJump(JumpTarget.Item(results.items[index].id)) })
     }
@@ -211,3 +215,14 @@ private fun kindIcon(kind: String): Int = when (kind) {
     "tag" -> R.drawable.ic_tags
     else -> R.drawable.ic_search
 }
+
+/** The server counts hidden matches up to [HIDDEN_MATCHES_CAP]; at the cap the count reads "100+". */
+@Composable
+private fun hiddenMatchesLine(count: Int): String =
+    pluralStringResource(
+        R.plurals.search_hidden_matches,
+        count,
+        if (count >= HIDDEN_MATCHES_CAP) "$count+" else count.toString()
+    )
+
+private const val HIDDEN_MATCHES_CAP = 100

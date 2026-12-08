@@ -487,6 +487,10 @@
     <string name="search_jump">Jump to</string>
     <string name="search_results">Results</string>
     <string name="search_none">Nothing found.</string>
+    <plurals name="search_hidden_matches">
+        <item quantity="one">%1$s match is hidden: it is archived, in an archived project, or snoozed.</item>
+        <item quantity="other">%1$s matches are hidden: they are archived, in an archived project, or snoozed.</item>
+    </plurals>
     <string name="search_records">Records</string>
     <string name="search_records_shown">%1$d of %2$d shown</string>
     <string name="search_from_saved">From saved data. Connect to search everything.</string>

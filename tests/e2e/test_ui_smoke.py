@@ -933,6 +933,38 @@ async def test_search_suggests_a_spelling_and_explains_a_bad_query(seeded: Seede
     assert out["cleared"] is None
 
 
+def _hidden_search(seeded: Seeded) -> str:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = [
+            page.request.post(
+                f"{base}/api/v1/items", data={"title": f"Osprey {n}"}, headers=hdr
+            ).json()["id"]
+            for n in range(3)
+        ]
+        page.request.post(
+            f"{base}/api/v1/bulk/apply", data={"action": "archive", "ids": made[:1]}, headers=hdr
+        )
+        page.request.post(
+            f"{base}/api/v1/bulk/apply",
+            data={"action": "snooze", "ids": made[1:], "until": "tomorrow 9am"},
+            headers=hdr,
+        )
+        page.goto(f"{base}/search?q=osprey")
+        page.get_by_text("matches are hidden").wait_for()
+        text = page.locator("#list .empty").inner_text()
+        browser.close()
+    return text
+
+
+async def test_an_empty_search_says_matches_are_hidden_and_why(seeded: Seeded) -> None:
+    text = await asyncio.to_thread(_in_browser_thread, lambda: _hidden_search(seeded))
+    assert "3 matches are hidden: they are archived, in an archived project, or snoozed." in text
+
+
 def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
     out: dict[str, object] = {}
     hdr = {"X-Requested-With": "NotesMCP"}

@@ -37,7 +37,9 @@ data class ItemDto(
 data class ItemPageDto(
     val items: List<ItemDto>,
     val total: Int? = null,
-    @SerialName("next_cursor") val nextCursor: String? = null
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    /** A search that found nothing: how many items match but are archived or snoozed (the server stops at 100). */
+    @SerialName("hidden_matches") val hiddenMatches: Int? = null
 )
 
 /** A task row from the task list and Today views; carries display names the plain item does not. */
