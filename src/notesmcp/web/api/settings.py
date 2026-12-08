@@ -17,6 +17,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.middleware import resolve_master_key
+from notesmcp.security.scope import require_person
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import appearance as appearance_service
@@ -31,7 +32,7 @@ from notesmcp.services.settings import (
 )
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created, if_match, send_etag
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, needs_person, needs_scope
 from notesmcp.web.schemas import (
     ApiKeyRowResponse,
     ApiKeysResponse,
@@ -117,7 +118,10 @@ async def settings_save_source(
     )
 
 
-@router.delete("/sources/{name}", dependencies=[needs_scope("admin")])
+@router.delete(
+    "/sources/{name}",
+    dependencies=[needs_scope("admin"), needs_person("disconnect a source")],
+)
 async def settings_disconnect_source(
     svc: Agg,
     name: str,
@@ -223,7 +227,7 @@ async def settings_connect_ai(
     )
 
 
-@router.post("/connect-phone")
+@router.post("/connect-phone", dependencies=[needs_person("make a phone key")])
 async def settings_connect_phone(request: Request, svc: Agg) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
 
@@ -401,6 +405,8 @@ async def settings_keys_mint(
     kind: Annotated[str, Body(embed=True)] = "agent",
 ) -> MintedKeyResponse:
     """Mint a key; the token is returned once and never stored in clear."""
+    if kind == "person":
+        require_person("mint a person key")
     expires_at = key_service.expiry_after(expires_days)
     minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at, kind=kind)
     answer_created()
@@ -420,7 +426,7 @@ async def settings_keys_revoke(svc: Agg, prefix: str) -> None:
 # --- sessions ---------------------------------------------------------------------------------
 
 
-@router.delete("/sessions", status_code=204)
+@router.delete("/sessions", status_code=204, dependencies=[needs_person("sign out the browsers")])
 async def settings_sessions_revoke(request: Request) -> None:
     """Sign out every browser signed in to Settings, this one included."""
     from notesmcp.security.middleware import revoke_sessions

@@ -23,15 +23,19 @@ __all__ = [
     "KINDS",
     "SCOPES",
     "Actor",
+    "PersonKeyRequiredError",
     "ScopeError",
     "acting_as",
     "bind_request_id",
     "current_actor",
     "current_request_id",
+    "declared_scope",
     "guard_methods",
     "is_agent",
+    "require_person",
     "require_scope",
     "requires_scope",
+    "scope_check",
     "with_request_id",
 ]
 
@@ -57,6 +61,20 @@ class ScopeError(NotesMCPError):
 
     def details(self) -> dict[str, Any]:
         return {"needed": self.needed, "actual": self.actual}
+
+
+class PersonKeyRequiredError(NotesMCPError):
+    """An agent key, of any scope, asked for one of the owner's levers."""
+
+    code: ClassVar[str] = "person_key_required"
+    status: ClassVar[int] = 403
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(f"an agent key cannot {action}; use a person admin key")
+
+    def details(self) -> dict[str, Any]:
+        return {"action": self.action}
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +140,15 @@ def require_scope(needed: str) -> None:
     actor = current_actor()
     if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
         raise ScopeError(needed=needed, actual=actor.scope, actor=actor)
+
+
+def require_person(action: str) -> None:
+    """Refuse an agent caller: its changes wait for review, so it cannot hold the owner's levers.
+
+    ``action`` completes "an agent key cannot ..." in the refusal.
+    """
+    if is_agent(current_actor()):
+        raise PersonKeyRequiredError(action)
 
 
 _NEEDED_ATTR = "__nm_needed_scope__"

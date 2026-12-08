@@ -23,7 +23,7 @@ from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
-from notesmcp.security.scope import current_actor, scope_check
+from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.web import state as app_state
 
 if TYPE_CHECKING:
@@ -41,6 +41,15 @@ def needs_scope(scope: str) -> Any:
     """
 
     return Depends(scope_check(scope))
+
+
+def needs_person(action: str) -> Any:
+    """Route dependency: refuse agent keys (``require_person``) before the body is read."""
+
+    def check() -> None:
+        require_person(action)
+
+    return Depends(check)
 
 
 def get_aggregator(request: Request) -> AggregatorService:
