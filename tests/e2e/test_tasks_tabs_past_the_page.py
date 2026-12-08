@@ -141,7 +141,7 @@ def _source_flow(seeded: Seeded) -> dict[str, Any]:
         out["rows"] = page.locator(".task[data-id]").count()
         out["nothing"] = page.locator("#list", has_text="Nothing matches").count()
         out["note"] = page.locator("#list", has_text="Filters cover").count()
-        page.locator("#open-display").click()
+        # The popover stays open after a pick.
         with page.expect_request(lambda r: "tasks/view" in r.url and "source=" not in r.url):
             page.locator('#display-pop [data-sheet-s="all"]').click()
         expect(page.locator(".task[data-id]")).to_have_count(3)
