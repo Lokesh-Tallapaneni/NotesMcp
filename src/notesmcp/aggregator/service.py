@@ -345,6 +345,7 @@ class AggregatorService:
     today = Delegate("_views", ViewsCollaborator.today)
 
     inbox = Delegate("_views", ViewsCollaborator.inbox)
+    inbox_query = Delegate("_views", ViewsCollaborator.inbox_query)
 
     stale_open_tasks = Delegate("_views", ViewsCollaborator.stale_open_tasks)
 

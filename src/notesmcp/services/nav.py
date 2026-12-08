@@ -53,9 +53,7 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
     return {
         "inbox": await _inbox_count(agg, start, tomorrow, attention),
         "review": await agg.cache.count_unreviewed_changes(),
-        "unsorted": await agg.cache.count_item_rows(
-            is_task=True, done=False, no_project=True, has_due=False
-        ),
+        "unsorted": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,

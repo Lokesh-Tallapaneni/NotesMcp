@@ -444,8 +444,20 @@ class ViewsCollaborator:
             and not ((until := iso_to_dt(r["snoozed_until"])) and until > now)
         ]
 
+    def inbox_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
+        """The owner's Inbox: open tasks with no project and no date, newest capture first."""
+        return ItemQuery(
+            is_task=True,
+            done=False,
+            no_project=True,
+            has_due=False,
+            order_by="created",
+            order="desc",
+            limit=limit,
+        )
+
     async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
-        return await self.find_items(ItemQuery(no_project=True, limit=limit), source=source)
+        return await self.find_items(self.inbox_query(limit=limit), source=source)
 
     async def stale_open_tasks(
         self, min_age_days: int, limit: int = 50, *, source: str | None = None
@@ -500,7 +512,7 @@ class ViewsCollaborator:
         return {
             "overdue": await self._cache.count_item_rows(**self._overdue_query().row_filters()),
             "due_today": await self._cache.count_item_rows(**self._due_today_query().row_filters()),
-            "inbox": await self._cache.count_item_rows(**ItemQuery(no_project=True).row_filters()),
+            "inbox": await self._cache.count_item_rows(**self.inbox_query().row_filters()),
             "assigned_to_me": await self._cache.count_item_rows(assigned_to_me=True),
             "stale": await self._cache.count_item_rows(
                 **ItemQuery(is_task=True, done=False, updated_before=cutoff).row_filters()

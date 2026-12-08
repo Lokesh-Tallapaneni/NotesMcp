@@ -191,16 +191,15 @@ async def test_counts_are_full_bucket_sizes(svc) -> None:
         external_id=None,
         title="inbox-loose",
         body="",
-        is_task=False,
+        is_task=True,
         done=False,
         assigned_to_me=False,
     )
     ctx = await agent_context(svc)
     assert ctx.counts.overdue == len(ctx.overdue) == 1
     assert ctx.counts.due_today == len(ctx.due_today) == 1
-    # Counts are full bucket sizes: the overdue and due-today tasks are in the inbox too,
-    # though the de-duplicated inbox list shows only the loose note.
-    assert ctx.counts.inbox == 3 and [i.title for i in ctx.inbox] == ["inbox-loose"]
+    # The inbox is the owner's Inbox: open tasks with no project and no date.
+    assert ctx.counts.inbox == 1 and [i.title for i in ctx.inbox] == ["inbox-loose"]
     assert ctx.counts.assigned_to_me == len(ctx.assigned_to_me)
     assert ctx.counts.stale == len(ctx.stale)
 
@@ -301,3 +300,20 @@ async def test_inbox_takes_priority_over_stale(svc) -> None:
     stale_ids = {i.id for i in ctx.stale}
     assert "IS1" in inbox_ids
     assert "IS1" not in stale_ids
+
+
+@pytest.mark.asyncio
+async def test_the_briefing_inbox_is_the_owners_inbox(svc) -> None:
+    # It once listed every item without a project: done tasks, dated tasks and notes too.
+    from notesmcp.services import nav
+
+    project = await svc.create_project("Home")
+    await svc.add_item(title="sort me", is_task=True)
+    done = await svc.add_item(title="already done", is_task=True)
+    await svc.mark_done(done.id)
+    await svc.add_item(title="dated", is_task=True, due_at=datetime.now(UTC) + timedelta(days=3))
+    await svc.add_item(title="a note", is_task=False)
+    await svc.add_item(title="filed", is_task=True, project_id=project.id)
+    ctx = await agent_context(svc)
+    assert [i.title for i in ctx.inbox] == ["sort me"]
+    assert ctx.counts.inbox == 1 == (await nav.nav_counts(svc))["unsorted"]

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The agent briefing's inbox (`get_agent_context`) is the owner's Inbox: open tasks with no project and no date, the same set and number as the web Inbox and `nav/counts` `unsorted`; it no longer lists done tasks, dated tasks and notes (D-B8).
 - `summarize_items` counts what the lists show (no snoozed items, nothing in an archived project), so its overdue figure matches Today and Tasks, and notes get their own `note` status instead of being counted as open tasks (B-B4).
 - Tasks: the "N done" figure (`tasks/view` `done_total`) counts what "Show done" lists: it follows the search and assignee and leaves out done tasks in archived projects (B-B3).
 - `scripts/seed_realistic.py` runs again: it uses `POST /projects` and `POST /dependencies` instead of the retired `/manage` routes (405), sizes its huge note at the body limit, and picks only tasks as blockers. `scripts/seed_scale.py` no longer stamps changes later than the moment it runs (COORD-T1).
