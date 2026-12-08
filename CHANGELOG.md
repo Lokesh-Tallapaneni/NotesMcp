@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Reopening a note is refused with the same 422 as completing one; `PATCH {"done": false}` on a note answered 200 and changed nothing, while bulk reopen skipped it as not a task (A-B7).
 - REST refuses a word for a true/false body field with a 422, as MCP does: `PATCH /items/{id}` with `{"done":"yes"}` completed the task and `"off"` re-opened it. Query strings (`?done=true`) still read words (A-B5).
 - `find_records` refuses a filter value the field can never hold with `invalid_value` and what it expects (a number, true or false, text, a date, a record id, or the enum's options); `"5"` on a number field quietly matched nothing (C-B13).
 - An unknown source name answers 404 `unknown_source` on every route, as the webhook already did; `GET /sources/{name}` said `not_found` and saving or disconnecting one in Settings said 422 (D-B9).

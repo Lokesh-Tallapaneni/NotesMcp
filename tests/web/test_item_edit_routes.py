@@ -124,3 +124,18 @@ def test_a_word_for_done_is_refused_and_the_task_is_untouched(
 def test_null_for_a_flag_with_a_default_reads_as_the_default(client: TestClient) -> None:
     made = client.post("/api/v1/items", json={"title": "Note", "is_task": None}, headers=H)
     assert made.status_code in (200, 201) and made.json()["is_task"] is False
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_a_note_can_be_neither_completed_nor_reopened(client: TestClient, done: bool) -> None:
+    # One rule with bulk, which skips a note as not_a_task for both actions.
+    note = client.post("/api/v1/items", json={"title": "Plain note"}, headers=H).json()["id"]
+    r = client.patch(f"/api/v1/items/{note}", json={"done": done}, headers=H)
+    assert r.status_code == 422, r.text
+    assert "note" in r.json()["message"]
+    bulk = client.post(
+        "/api/v1/bulk/apply",
+        json={"action": "complete" if done else "reopen", "ids": [note]},
+        headers=H,
+    ).json()
+    assert bulk["applied"] == 0

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import (
     row_to_item,
@@ -27,6 +27,15 @@ if TYPE_CHECKING:
 from notesmcp.aggregator.write_base import WriteBase
 
 logger = logging.getLogger(__name__)
+
+
+def _require_task(row: Any, verb: str) -> None:
+    """Completing and reopening are for tasks only, on every route (bulk skips notes alike)."""
+    if not bool(row["is_task"]):
+        raise ValidationError(
+            field="is_task",
+            reason=f"Only tasks can be {verb}. This item is a note; turn it into a task first.",
+        )
 
 
 class StateWrites(WriteBase):
@@ -65,13 +74,7 @@ class StateWrites(WriteBase):
     ) -> Item:
         row = await self._require_item(str(item_id))
         self._check_expected(row, expected_updated_at)
-        if not bool(row["is_task"]):
-            raise ValidationError(
-                field="is_task",
-                reason=(
-                    "Only tasks can be marked done. This item is a note; turn it into a task first."
-                ),
-            )
+        _require_task(row, "marked done")
         if bool(row["done"]):
             # Already done: keep its done time; a follow-up an earlier try could not create is
             # created now.
@@ -114,6 +117,7 @@ class StateWrites(WriteBase):
     async def mark_undone(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> Item:
+        _require_task(await self._require_item(str(item_id)), "reopened")
         follow_up = await self._open_follow_up(item_id)
         if follow_up is not None:
             # Taking the follow-up back archives it: a held archive must stop the reopen too.
