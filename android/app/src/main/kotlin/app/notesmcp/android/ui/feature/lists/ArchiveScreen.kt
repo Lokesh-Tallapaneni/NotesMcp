@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
@@ -65,33 +66,56 @@ fun ArchiveRoute(
         }
         CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
         BatchToast(batchState.notice, batch::onEvent, Modifier.align(Alignment.BottomCenter))
-        ArchiveRowMenu(items.firstOrNull { it.id == menuFor }, { menuFor = null }, onRestore = { note ->
-            menuFor = null
-            batch.onEvent(BatchEvent.RunOn(note.id, ItemAction.Restore, note.title))
-        }, onDelete = { note ->
-            menuFor = null
-            confirming = note.id
-        })
+        ArchiveRowMenu(
+            items.firstOrNull { it.id == menuFor },
+            state.adminAvailable,
+            onClose = { menuFor = null },
+            onRestore = { note ->
+                menuFor = null
+                batch.onEvent(BatchEvent.RunOn(note.id, ItemAction.Restore, note.title))
+            },
+            onDelete = { note ->
+                menuFor = null
+                confirming = note.id
+            },
+            onTapAdminOnly = { catalog.onEvent(CatalogEvent.TappedAdminOnly) }
+        )
     }
-    confirming?.let { target -> DeleteDialog(target, items.size, catalog, onClose = { confirming = null }) }
+    confirming?.let { target ->
+        val title = items.firstOrNull { it.id == target }?.title
+        DeleteDialog(title, items.size, onClose = { confirming = null }) {
+            val action = when (target) {
+                ALL_ARCHIVED -> CatalogAction.EmptyArchive
+                else -> CatalogAction.DeleteForever(listOf(target))
+            }
+            catalog.onEvent(CatalogEvent.Run(action))
+        }
+    }
 }
 
-/** Delete for good asks first; emptying the archive says how many items go. Neither can be undone. */
+/**
+ * Delete for good asks first and names how many go, as on the web ("Delete 1 item for good?"): one item by its
+ * [title], or the whole archive of [count] items when [title] is null. Neither can be undone.
+ */
 @Composable
-private fun DeleteDialog(target: String, count: Int, catalog: CatalogActionsViewModel, onClose: () -> Unit) {
-    val all = target == ALL_ARCHIVED
+internal fun DeleteDialog(title: String?, count: Int, onClose: () -> Unit, onConfirm: () -> Unit) {
+    val all = title == null
+    val shown = if (all) count else 1
     ConfirmDialog(
-        title = stringResource(if (all) R.string.archive_empty_title else R.string.archive_delete_title),
+        title = pluralStringResource(
+            if (all) R.plurals.archive_empty_question else R.plurals.archive_delete_question,
+            shown,
+            shown
+        ),
         message = if (all) {
             pluralStringResource(R.plurals.archive_empty_message, count, count)
         } else {
-            stringResource(R.string.archive_delete_message)
+            stringResource(R.string.archive_delete_message, Markdown.plainTitle(title.orEmpty()))
         },
         confirmLabel = stringResource(R.string.archive_delete_confirm),
         onConfirm = {
             onClose()
-            val action = if (all) CatalogAction.EmptyArchive else CatalogAction.DeleteForever(listOf(target))
-            catalog.onEvent(CatalogEvent.Run(action))
+            onConfirm()
         },
         onDismiss = onClose,
         cancelLabel = stringResource(R.string.action_cancel),
@@ -99,13 +123,15 @@ private fun DeleteDialog(target: String, count: Int, catalog: CatalogActionsView
     )
 }
 
-/** The row menu: Restore (with Undo in its toast) and Delete for good (asks first). */
+/** The row menu: Restore (with Undo in its toast) and Delete for good (asks first; admin keys only, said up front). */
 @Composable
-private fun ArchiveRowMenu(
+internal fun ArchiveRowMenu(
     note: NoteSummary?,
+    adminAvailable: Boolean,
     onClose: () -> Unit,
     onRestore: (NoteSummary) -> Unit,
-    onDelete: (NoteSummary) -> Unit
+    onDelete: (NoteSummary) -> Unit,
+    onTapAdminOnly: () -> Unit
 ) {
     BottomSheet(visible = note != null, onDismiss = onClose) {
         if (note != null) {
@@ -117,13 +143,16 @@ private fun ArchiveRowMenu(
                 style = ButtonStyle.QUIET,
                 fillWidth = true
             )
-            AppButton(
-                stringResource(R.string.archive_delete_confirm),
-                { onDelete(note) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.DANGER,
-                fillWidth = true
-            )
+            Guarded(adminAvailable, onTapAdminOnly) {
+                AppButton(
+                    stringResource(R.string.archive_delete_confirm),
+                    { onDelete(note) },
+                    Modifier.fillMaxWidth(),
+                    style = ButtonStyle.DANGER,
+                    fillWidth = true,
+                    enabled = adminAvailable
+                )
+            }
         }
     }
 }

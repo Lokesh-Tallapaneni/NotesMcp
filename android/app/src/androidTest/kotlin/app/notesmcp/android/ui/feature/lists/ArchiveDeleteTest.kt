@@ -1,0 +1,49 @@
+package app.notesmcp.android.ui.feature.lists
+
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Delete for good names what goes, and a key that cannot use it is told before it confirms anything. */
+@RunWith(AndroidJUnit4::class)
+class ArchiveDeleteTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val note = NoteSummary("n1", "[Ops] Old plan", "", "2026-11-20T09:00:00Z", "local", false, false, true)
+
+    @Test
+    fun deletingOneItemNamesTheCountAndTheItem() {
+        rule.setContent { AppTheme(dark = false, reduceMotion = true) { DeleteDialog(note.title, 5, {}, {}) } }
+        rule.onNodeWithText("Delete 1 item for good?").assertExists()
+        rule.onNodeWithText("\"[Ops] Old plan\" is removed from every device. This cannot be undone.").assertExists()
+    }
+
+    @Test
+    fun emptyingTheArchiveNamesHowManyGo() {
+        rule.setContent { AppTheme(dark = false, reduceMotion = true) { DeleteDialog(null, 5, {}, {}) } }
+        rule.onNodeWithText("Empty the archive: delete 5 items for good?").assertExists()
+    }
+
+    @Test
+    fun aKeyWithoutAdminIsToldBeforeConfirming() {
+        var deletes = 0
+        var explained = 0
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                ArchiveRowMenu(note, adminAvailable = false, {}, {}, { deletes++ }, { explained++ })
+            }
+        }
+        rule.onNodeWithText("Delete for good").assertIsNotEnabled().performClick()
+        assertEquals(0, deletes)
+        assertEquals(1, explained)
+    }
+}

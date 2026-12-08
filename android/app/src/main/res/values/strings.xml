@@ -719,8 +719,15 @@
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>
     <string name="archive_empty_title">Empty the archive</string>
-    <string name="archive_delete_title">Delete for good?</string>
-    <string name="archive_delete_message">This cannot be undone. It is removed from every device.</string>
+    <plurals name="archive_delete_question">
+        <item quantity="one">Delete %1$d item for good?</item>
+        <item quantity="other">Delete %1$d items for good?</item>
+    </plurals>
+    <plurals name="archive_empty_question">
+        <item quantity="one">Empty the archive: delete %1$d item for good?</item>
+        <item quantity="other">Empty the archive: delete %1$d items for good?</item>
+    </plurals>
+    <string name="archive_delete_message">"%1$s" is removed from every device. This cannot be undone.</string>
     <string name="archive_delete_confirm">Delete for good</string>
     <string name="archive_restore">Restore</string>
     <string name="archive_row_menu">More for %1$s</string>
