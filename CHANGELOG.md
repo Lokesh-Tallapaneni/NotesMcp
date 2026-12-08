@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- An agent admin key could set the first sign-in password (no secret asked), sign in to Settings as the owner and skip Review; setting the password, changing who may connect and revoking a person's key now need a person key (D-B6 audit).
 - In open dev mode (`NOTESMCP_ALLOW_UNAUTHENTICATED_API=1`, no keys) every remote MCP session was the same agent and read the owner's inbox; each session now has its own identity (D-B2 audit).
 - A read-only key sending a malformed `update_project` heard "invalid input" instead of "not allowed"; the route now declares its scope, and the write-route scan accepts only a scope declared on the route (D-B5 audit).
 - Repeating a tag add, a tag removal, an assignee or a snooze no longer moves the item's version, so another client's `If-Match` is not refused for nothing (A-B4 audit).
