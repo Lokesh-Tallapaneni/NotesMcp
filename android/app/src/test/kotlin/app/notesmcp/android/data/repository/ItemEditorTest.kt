@@ -130,6 +130,14 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `an edit to an item deleted elsewhere reads it again so the page shows it is gone`() = runTest {
+        reply(404, Fixtures.load("error_404_item"))
+        val action = ItemAction.Rename("New title", "v1")
+        assertEquals(AppError.NotFound, editor.perform("item1", action).errorOrNull())
+        assertEquals(listOf("item1" to action), refreshed)
+    }
+
+    @Test
     fun `a title and body edited together go out as one request carrying both`() = runTest {
         reply(200, Fixtures.load("item_done"))
         val result = editor.perform("item1", ItemAction.EditTitleAndBody(" New title ", "New body", "v1"))

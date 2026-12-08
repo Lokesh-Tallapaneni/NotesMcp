@@ -73,3 +73,9 @@ sealed interface AppError {
     /** An unexpected failure; [cause] is kept for logs only and never shown. */
     data class Unknown(val cause: Throwable) : AppError
 }
+
+/**
+ * The server refused because the copy here is out of date: changed there (409) or gone (404). Nothing was written,
+ * but what this phone shows should be read again.
+ */
+val AppError.meansStaleCopy: Boolean get() = this is AppError.Conflict || this == AppError.NotFound

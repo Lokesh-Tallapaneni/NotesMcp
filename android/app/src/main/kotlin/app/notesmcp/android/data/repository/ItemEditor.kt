@@ -3,6 +3,7 @@ package app.notesmcp.android.data.repository
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.PeopleApi
@@ -41,10 +42,10 @@ class DefaultItemEditor(
         if (refusal != null) return AppResult.Failure(refusal)
         if (!isOnline()) return queue(itemId, action)
         val result = send(itemId, action)
-        // A failed call changed nothing on the server; a conflict means the saved copy is out of date, so it is re-read
-        // and the page shows the latest version, as the message says.
+        // A failed call changed nothing on the server; a stale refusal (changed or deleted there) means the saved copy
+        // is out of date, so it is re-read and the page shows the latest version, or that the item is gone.
         val error = result.errorOrNull()
-        if (refreshAfter && (error == null || error is AppError.Conflict)) afterWrite(itemId, action)
+        if (refreshAfter && (error == null || error.meansStaleCopy)) afterWrite(itemId, action)
         return result
     }
 

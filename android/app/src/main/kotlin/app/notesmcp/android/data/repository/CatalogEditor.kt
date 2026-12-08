@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
+import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.SyncResultDto
@@ -31,7 +32,9 @@ class DefaultCatalogEditor(
         val refusal = refusal(action) ?: invalid(action)
         if (refusal != null) return AppResult.Failure(refusal)
         val result = send(action)
-        if (result.errorOrNull() == null) afterWrite(action)
+        // A refusal changed nothing, but a stale one means the list here is out of date, so it is read again too.
+        val error = result.errorOrNull()
+        if (error == null || error.meansStaleCopy) afterWrite(action)
         return result
     }
 
