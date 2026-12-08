@@ -1,5 +1,5 @@
-/* Charts: the created-versus-done chart shared by Today and Insights, sizing to the page, and the
-   first-paint motion. Loaded after ds.js. */
+/* Charts: the created-versus-done chart shared by Today and Insights, sizing to the page, the
+   first-paint motion, and the column names a stacked table shows on a phone. Loaded after ds.js. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
@@ -98,6 +98,9 @@
   /* --- first-paint motion (claudedocs/motion-audit.md): each plays once, never on a redraw ------------ */
   var calm = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   /* Bars in ``host`` grow from their baseline, a step apart; the class goes after, so a resize redraws at once. */
+  /* A value's column name inside its cell, shown only where a stack-grid table drops its header. */
+  NM.cellLabel = function (name) { return '<span class="cell-label">' + NM.esc(name) + "</span> "; };
+
   NM.growIn = function (host) {
     if (!host || calm.matches) return;
     host.querySelectorAll("svg.chart rect, .bar-fill").forEach(function (bar, i) { bar.style.setProperty("--i", String(Math.min(i, 24))); });

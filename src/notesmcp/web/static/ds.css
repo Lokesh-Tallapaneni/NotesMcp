@@ -3503,34 +3503,36 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .proj-figures {
   display: none;
 }
-/* Records tables on a phone: no header row; the first column is the row's line, the rest follow it named. */
+/* A table on a phone (stack-grid): no header row; the first column is the row's line, the rest follow it
+   named by NM.cellLabel. */
 .cell-label {
   display: none;
 }
 @media (max-width: 600px) {
-  table.rec-grid thead {
+  table.stack-grid thead {
     display: none;
   }
-  table.rec-grid tbody tr {
+  table.stack-grid tbody tr,
+  table.stack-grid tfoot tr {
     display: flex;
     flex-wrap: wrap;
     gap: 2px 12px;
     padding: 8px 16px;
     border-bottom: 1px solid var(--line);
   }
-  table.rec-grid td {
+  table.stack-grid td {
     padding: 0;
     border-bottom: 0;
     text-align: left;
     font: var(--type-caption);
     color: var(--ink-2);
   }
-  table.rec-grid td:first-child {
+  table.stack-grid td:first-child {
     flex: 1 1 100%;
     font: var(--type-body);
     color: var(--ink);
   }
-  table.rec-grid td:empty {
+  table.stack-grid td:empty {
     display: none;
   }
   .cell-label {

@@ -23,11 +23,11 @@
       COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total;
       return "<tr><td>" + NM.esc(label === "Source" ? NM.srcName(m.name) : m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
-        return '<td class="num">' + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
-      }).join("") + '<td class="num"><b>' + m.total + "</b></td></tr>";
+        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
+      }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + m.total + "</b></td></tr>";
     }).join("");
-    return '<table class="grid grid-tight"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
-      '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num"><b>' + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num"><b>' + tot.total + "</b></td></tr></tfoot></table>";
+    return '<table class="grid grid-tight stack-grid"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
+      '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num">' + NM.cellLabel(c[1]) + "<b>" + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + tot.total + "</b></td></tr></tfoot></table>";
   }
   function csvRows(list, label) {
     return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; }));

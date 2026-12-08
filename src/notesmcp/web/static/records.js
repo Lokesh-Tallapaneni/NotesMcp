@@ -24,7 +24,6 @@
   function human(name) { var s = String(name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
   // A value's column name, shown only on a phone, where the table has no header row.
-  function label(name) { return '<span class="cell-label">' + esc(name) + "</span> "; }
   // The words the Android app uses for records that break their type's rules.
   function breaking(n) { return plural(n, "record") + (n === 1 ? " breaks a rule" : " break a rule"); }
   function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
@@ -120,7 +119,7 @@
       $("new-type-project").addEventListener("change", link);
       if (!projects.length) { empty("No record types yet. A record type describes the things you keep, such as companies or jobs, so an agent and you can both read and write them the same way."); return; }
       body.innerHTML = projects.map(function (p) {
-        return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid rec-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
+        return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid stack-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
           p.types.map(function (t) {
             return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(t.name) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + label("Records") + t.records + "</td><td>" + label("Mode") + esc(t.mode) + "</td><td>" +
               (t.violations ? '<a href="' + tableUrl(p.id, t.name) + '">' + breaking(t.violations) + "</a>" : "") + "</td></tr>";
@@ -169,11 +168,11 @@
       body.innerHTML = note + '<div class="empty">' + (tab.q ? "Nothing matches “" + esc(tab.q) + "”." : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
       return;
     }
-    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid rec-grid"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(human(c)) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(human(c)) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
         return '<tr data-id="' + esc(row.id) + '">' + cols.map(function (c, i) {
           var text = cell(row[c]);
-          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" : text ? label(human(c)) + text : "") + "</td>";
+          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
   }

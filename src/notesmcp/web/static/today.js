@@ -83,10 +83,10 @@
     $("week-sec").hidden = !(week.done || week.done_last_week || week.open || week.overdue);
     $("proj-n").textContent = d.week.open + " open";
     $("proj").innerHTML = rows.length
-      ? '<table class="grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th class="s-b60a1ff">Share of open work</th></tr></thead><tbody>' +
+      ? '<table class="grid stack-grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th class="s-b60a1ff">Share of open work</th></tr></thead><tbody>' +
         rows.map(function (r) {
           var total = r.open + r.done, pct = total ? Math.round(r.done / total * 100) : 0, share = d.week.open ? r.open / d.week.open : 0;
-          return "<tr><td>" + NM.esc(r.project) + '</td><td class="num">' + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + r.waiting + '</td><td class="num">' + r.done + '</td><td class="num"><b>' + pct + '%</b></td><td><div class="bar" role="img" aria-label="' + Math.round(share * 100) + '% of open work"><i style="width:' + Math.round(share * 100) + '%"></i></div></td></tr>';
+          return "<tr><td>" + NM.esc(r.project) + '</td><td class="num">' + NM.cellLabel("Open") + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + NM.cellLabel("Waiting") + r.waiting + '</td><td class="num">' + NM.cellLabel("Done") + r.done + '</td><td class="num"><b>' + pct + '%</b></td><td><div class="bar" role="img" aria-label="' + Math.round(share * 100) + '% of open work"><i style="width:' + Math.round(share * 100) + '%"></i></div></td></tr>';
         }).join("") + "</tbody></table>"
       : "";
 
