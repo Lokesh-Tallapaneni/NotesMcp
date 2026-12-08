@@ -135,6 +135,7 @@ def _create_and_error(world: World) -> dict[str, Any]:
         page.locator("#record-save").click()
         expect(page.locator('[data-error-for="title"]')).to_contain_text("required")
         out["company_error"] = page.locator('[data-error-for="company"]').inner_text()
+        out["missing_note"] = page.locator("#record-form-error").inner_text()
         page.locator('#record-form [name="title"]').fill("Platform Engineer")
         page.locator('[data-ref="company"]').fill("Stri")
         page.locator("[data-ref-option]").first.click()
@@ -164,6 +165,8 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
 ) -> None:
     out = await asyncio.to_thread(_create_and_error, world)
     assert "Company" in out["company_error"] or "required" in out["company_error"]
+    # E-B17: empty required fields are pointed out before anything is sent, in the phone's words.
+    assert out["missing_note"].startswith("Some required fields are empty."), out
     assert "Stripe" in out["picked"]
     assert out["toast"].startswith("Added Job: Platform Engineer")
     assert "already exists ('Platform Engineer')" in out["clash"] and out["clash_link"] == 1

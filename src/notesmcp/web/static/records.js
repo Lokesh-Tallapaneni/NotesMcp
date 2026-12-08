@@ -272,9 +272,18 @@
     $("record-form-error").innerHTML = "";
   }
 
+  var MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is.";
   function saveForm() {
     clearErrors();
     var def = form.def, req = { project_id: form.ctx.project, type_name: def.name, values: collect() };
+    // Empty required fields are pointed out once; a second Save sends the record as it is (report mode keeps it).
+    var missing = def.fields.filter(function (f) { return f.required && (req.values[f.name] === undefined || req.values[f.name] === null); });
+    if (missing.length && !form.warnedMissing) {
+      form.warnedMissing = true;
+      missing.forEach(function (f) { var slot = dlg.querySelector('[data-error-for="' + f.name + '"]'); if (slot) slot.textContent = say({ path: f.name, rule: "required" }); });
+      $("record-form-error").textContent = MISSING_REQUIRED;
+      return;
+    }
     if (form.record) req.record_id = form.record.id;
     $("record-save").disabled = true;
     NM.server.records.create(req).then(function (r) {

@@ -48,3 +48,24 @@ async def test_a_project_entry_shows_no_item_preview(seeded: Seeded) -> None:
     selected = [text for text, sel in out["rows"] if sel == "true"]
     assert selected and selected[0].startswith("Previewless"), out
     assert out["project_views"] == [] and out["preview_hidden"], out
+
+
+def _item_row_text(seeded: Seeded) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("Source chip probe")
+        row = page.locator("#palette-list .pal-row", has_text="Source chip probe")
+        expect(row).to_be_visible()
+        text = row.inner_text()
+        browser.close()
+    return text
+
+
+async def test_with_one_source_a_palette_row_names_no_source(seeded: Seeded) -> None:
+    """E-B17: rows show only what differs from the default; one source is the default."""
+    await seeded.svc.add_item(title="Source chip probe", is_task=True)
+    text = await asyncio.to_thread(_in_browser_thread, lambda: _item_row_text(seeded))
+    assert "Local" not in text and "local" not in text, text
