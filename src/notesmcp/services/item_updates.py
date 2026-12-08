@@ -282,6 +282,10 @@ async def update_item_fields(
     # Only call svc.update_item when a core field actually changed. Otherwise
     # a tag-only edit against a remote item raises ReadOnlyError.
     # Parse before changing anything so a bad date cannot leave an edit half applied.
+    if is_task is False and done:
+        raise ValidationError(
+            field="done", reason="Only tasks can be marked done; a note cannot be done."
+        )
     parsed_due = None if clear_due else _parse_due(due, svc.local_day)
     parsed_snooze = _parse_snooze(snoozed_until, svc)
     expected = parse_expected(expected_updated_at)
@@ -308,12 +312,18 @@ async def update_item_fields(
     if archived is not None:
         await steps.run("archived", partial(_set_archived, svc, iid, archived, expected_updated_at))
         expected, expected_updated_at = None, None  # that write carried the check
-    if done is not None:
-        target, checked = with_expected(svc, expected_updated_at)
+
+    async def apply_done(check: str | None) -> None:
+        target, checked = with_expected(svc, check)
         if done:
             await steps.run("done", partial(target.mark_done, iid, force=force, **checked))
         else:
             await steps.run("done", partial(target.mark_undone, iid, **checked))
+
+    # A note turned into a task in this edit is a task before it is marked done or reopened.
+    done_first = done is not None and is_task is not True
+    if done_first:
+        await apply_done(expected_updated_at)
         expected = None  # that write carried the check, and the row has moved on since
     core_fields = title is not None or body is not None or is_task is not None
     core_names = ", ".join(
@@ -339,6 +349,8 @@ async def update_item_fields(
         await steps.run(
             core_names, partial(svc.update_item, iid, title=title, body=body, is_task=is_task)
         )
+    if done is not None and not done_first:
+        await apply_done(None)  # the core write just above carried the check
     if due is not None or clear_due:
         await steps.run("due", partial(svc.set_due, iid, parsed_due))
     if project_id is not None or clear_project:

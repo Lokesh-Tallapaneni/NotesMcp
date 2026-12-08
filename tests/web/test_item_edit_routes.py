@@ -141,6 +141,25 @@ def test_a_note_can_be_neither_completed_nor_reopened(client: TestClient, done: 
     assert bulk["applied"] == 0
 
 
+def test_a_note_turned_into_a_task_can_be_completed_in_the_same_edit(client: TestClient) -> None:
+    # done was applied before is_task, so this was refused as "turn it into a task first".
+    note = client.post("/api/v1/items", json={"title": "Plain note"}, headers=H).json()["id"]
+    r = client.patch(f"/api/v1/items/{note}", json={"is_task": True, "done": True}, headers=H)
+    assert r.status_code == 200, r.text
+    item = client.get(f"/api/v1/items/{note}", headers=H).json()["item"]
+    assert item["is_task"] is True and item["done"] is True
+
+
+def test_a_task_cannot_become_a_done_note(client: TestClient) -> None:
+    # It became a note marked done, a state no other write can make.
+    task = client.post("/api/v1/items", json={"title": "Task", "is_task": True}, headers=H)
+    tid = task.json()["id"]
+    r = client.patch(f"/api/v1/items/{tid}", json={"is_task": False, "done": True}, headers=H)
+    assert r.status_code == 422 and "note" in r.json()["message"], r.text
+    item = client.get(f"/api/v1/items/{tid}", headers=H).json()["item"]
+    assert item["is_task"] is True and item["done"] is False
+
+
 @pytest.mark.parametrize(
     ("args", "status", "words"),
     [
