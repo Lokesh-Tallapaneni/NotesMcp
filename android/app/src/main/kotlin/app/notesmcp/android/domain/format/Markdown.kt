@@ -61,11 +61,9 @@ private val INLINE = Regex(
 private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+private val TITLE_WIKILINK = Regex("!?\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?]]")
 private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
-private val TITLE_CHECKBOX = Regex("\\[[ xX]]\\s*")
-private val TITLE_LINE_MARKER = Regex("^\\s*(?:#{1,6}\\s*|[-*+]\\s+|\\d+\\.\\s+|>\\s*)", RegexOption.MULTILINE)
 private val TITLE_EMPHASIS = Regex("\\*\\*|__|~~|`")
-private val TITLE_BRACKET = Regex("[\\[\\]]")
 private val TITLE_SPACE = Regex("\\s+")
 private const val INDENT_WIDTH = 2
 private const val FENCE = "```"
@@ -118,15 +116,14 @@ object Markdown {
     }
 
     /**
-     * A title as plain text for rows and screen readers: `[text](url)` keeps the text, and checkbox, heading, list,
-     * bold, strike and code markers go. Same rules as the web's `NM.plainText`, so both surfaces read alike.
+     * A title as plain text for rows and screen readers: `[[a|b]]` and `[text](url)` keep their text, and bold,
+     * strike and code marks go. Brackets and a leading "#", "-" or "1." are part of a title ("[Ops] Deploy") and
+     * stay. Same rules as the web's `NM.plainTitle`, so both surfaces read alike.
      */
     fun plainTitle(title: String): String = title
+        .replace(TITLE_WIKILINK) { it.groupValues[2].ifEmpty { it.groupValues[1] } }
         .replace(TITLE_LINK, "$1")
-        .replace(TITLE_CHECKBOX, "")
-        .replace(TITLE_LINE_MARKER, "")
         .replace(TITLE_EMPHASIS, "")
-        .replace(TITLE_BRACKET, "")
         .replace(TITLE_SPACE, " ")
         .trim()
 

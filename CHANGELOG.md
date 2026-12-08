@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The Android app shows titles as the web does: brackets and a leading "#", "-" or "1." stay ("[Ops] Deploy" read "Ops Deploy"), and `[[a|b]]` links read as their text (E-B9).
 - Setting the assignee of a synced (Azure DevOps, GitHub) item answers with, and keeps showing, the new assignee, as label edits do; it showed the old one until a sync. The item's next sync puts the source's own answer back in charge (A-B12).
 - A picture in a note that names a missing attachment becomes a link once it fails to load, as a remote picture does, and a malformed `attachment:` reference reads "Image: <alt>" instead of drawing a broken picture (A-B9).
 - The Agents page's key table marks only agent keys "AI"; a person's own app key ("An app I use myself") shows the same "YO" badge as in Activity. Every key was marked AI (D-B12).
