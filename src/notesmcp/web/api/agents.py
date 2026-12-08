@@ -251,6 +251,7 @@ async def broadcast_message(
 
 @router.post(
     "/recv",
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Receive messages",
     mcp_description=(

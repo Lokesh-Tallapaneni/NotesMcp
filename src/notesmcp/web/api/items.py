@@ -411,7 +411,7 @@ async def api_item_view(item_id: str, svc: Agg) -> ItemViewResponse:
     )
 
 
-@router.post("/authors")
+@router.post("/authors", dependencies=[needs_scope("read")])
 async def api_item_authors(
     svc: Agg,
     ids: Annotated[list[str], Body(embed=True)],

@@ -100,3 +100,12 @@ def test_a_write_key_still_hears_what_is_wrong_with_its_arguments(
 ) -> None:
     status, code = _send(client, method, path, "write", body)
     assert 400 <= status < 500 and status != 403 and code != "insufficient_scope"
+
+
+def test_a_read_key_editing_a_project_is_refused_before_its_arguments(
+    client: TestClient,
+) -> None:
+    assert _send(client, "PATCH", f"{P}/projects/none", "read", {"name": 5}) == (
+        403,
+        "insufficient_scope",
+    )

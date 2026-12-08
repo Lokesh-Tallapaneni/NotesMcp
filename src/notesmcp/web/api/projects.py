@@ -8,7 +8,6 @@ from veloce import APIRouter, Body, Request
 
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.paths import API_PREFIX
-from notesmcp.security.scope import require_scope
 from notesmcp.services import projects as projects_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
@@ -109,6 +108,7 @@ async def create_project(
 
 @router.patch(
     "/{project_id}",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Update project",
     mcp_description=(
@@ -131,8 +131,6 @@ async def update_project(
 ) -> ProjectResponse:
     """Rename, move or set the target of a project, as a merge patch."""
     sent = await sent_fields(request)
-    if "target" in sent:
-        require_scope("write")  # the target is written to the cache directly, not by a guarded call
     expected_text, from_header = expected_version(request, expected_updated_at)
     async with version_checked(from_header):
         edited = await projects_service.update_project(

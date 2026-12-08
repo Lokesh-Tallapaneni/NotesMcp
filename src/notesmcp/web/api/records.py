@@ -165,6 +165,7 @@ async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
 
 @router.post(
     "/find",
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Find records",
     mcp_annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
