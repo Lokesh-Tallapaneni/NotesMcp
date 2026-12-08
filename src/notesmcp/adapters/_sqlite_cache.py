@@ -10,6 +10,10 @@ Subclasses that need per-version SQL massaging override `_run_migration_sql`
 Every public coroutine method of a subclass reports a `sqlite3.OperationalError` (a locked
 database, a missing table) as `AdapterError`, except inside a `transaction()` block, whose caller
 gets the raw connection and its raw errors.
+
+Outside a block, each public read runs on a reader connection of its own (a small pool), so
+another request's cursor that is still fetching can never pin the snapshot it reads: a row
+committed a moment ago is always seen.
 """
 
 from __future__ import annotations
@@ -42,6 +46,12 @@ _T = TypeVar("_T")
 
 # Pre-migration safety copies kept next to the database; older ones are removed.
 _KEEP_PRE_MIGRATE_BACKUPS = 3
+
+# Reader connections for a file database; more concurrent reads wait for a free one.
+_READER_CONNECTIONS = 4
+
+# Set by ``cache._protocols.writes``: such a method runs on the writer, never on a reader.
+RUNS_IN_TRANSACTION = "_notesmcp_runs_in_transaction"
 
 
 class TransactionBlock:
@@ -80,16 +90,49 @@ _active_transaction: ContextVar[TransactionBlock | None] = ContextVar(
     "notesmcp_sqlite_transaction", default=None
 )
 
+
+class _ReaderPool:
+    """Reader connections lent out one per top-level read and handed back when it ends."""
+
+    def __init__(self, conns: list[aiosqlite.Connection]) -> None:
+        self._all = conns
+        self._idle: asyncio.Queue[aiosqlite.Connection] = asyncio.Queue()
+        for conn in conns:
+            self._idle.put_nowait(conn)
+
+    @asynccontextmanager
+    async def lend(self) -> AsyncIterator[aiosqlite.Connection]:
+        conn = await self._idle.get()
+        try:
+            yield conn
+        finally:
+            self._idle.put_nowait(conn)
+
+    async def close(self) -> None:
+        for conn in self._all:
+            await conn.close()
+
+
+# The reader lent to the current task's read, with the cache that lent it.
+_active_reader: ContextVar[tuple[object, aiosqlite.Connection] | None] = ContextVar(
+    "notesmcp_sqlite_reader", default=None
+)
+
 _TRANSLATED = "_notesmcp_translates_operational_errors"
 
 
 def _operational_errors_as_adapter_errors(
     method: Callable[..., Awaitable[Any]],
 ) -> Callable[..., Awaitable[Any]]:
+    on_writer = bool(getattr(method, RUNS_IN_TRANSACTION, False))
+
     @functools.wraps(method)
     async def translated(self: SqliteCacheBase, *args: Any, **kwargs: Any) -> Any:
         try:
-            return await method(self, *args, **kwargs)
+            if on_writer:
+                return await method(self, *args, **kwargs)
+            async with self._own_reader():
+                return await method(self, *args, **kwargs)
         except sqlite3.OperationalError as e:
             # Inside transaction() the caller owns the raw connection and its errors.
             if self._current_transaction() is not None:
@@ -160,6 +203,7 @@ class SqliteCacheBase(CacheHost):
         self._keep_migration_backups = keep_migration_backups
         self._conn: aiosqlite.Connection | None = None
         self._writer: aiosqlite.Connection | None = None
+        self._readers: _ReaderPool | None = None
         self._tx_lock = asyncio.Lock()
 
     async def open(self) -> None:
@@ -167,6 +211,9 @@ class SqliteCacheBase(CacheHost):
         self._conn = await self._open_connection()
         if str(self._path) != ":memory:":
             self._writer = await self._open_connection()
+            self._readers = _ReaderPool(
+                [await self._open_connection() for _ in range(_READER_CONNECTIONS)]
+            )
 
     async def _open_connection(self) -> aiosqlite.Connection:
         conn = await aiosqlite.connect(self._path, isolation_level=None)
@@ -287,6 +334,9 @@ class SqliteCacheBase(CacheHost):
         return block
 
     async def close(self) -> None:
+        if self._readers is not None:
+            await self._readers.close()
+            self._readers = None
         if self._writer is not None:
             await self._writer.close()
             self._writer = None
@@ -367,10 +417,31 @@ class SqliteCacheBase(CacheHost):
         async with conn.execute("SELECT version FROM _schema_version ORDER BY version") as cur:
             return [row[0] async for row in cur]
 
+    @asynccontextmanager
+    async def _own_reader(self) -> AsyncIterator[None]:
+        """Lend this task's read a reader of its own, unless it is in a block or has one."""
+        lent = _active_reader.get()
+        if (
+            self._readers is None
+            or self._current_transaction() is not None
+            or (lent is not None and lent[0] is self)
+        ):
+            yield
+            return
+        async with self._readers.lend() as conn:
+            token = _active_reader.set((self, conn))
+            try:
+                yield
+            finally:
+                _active_reader.reset(token)
+
     def _require_conn(self) -> aiosqlite.Connection:
         block = self._current_transaction()
         if block is not None:
             return block.conn
+        lent = _active_reader.get()
+        if lent is not None and lent[0] is self and self._readers is not None:
+            return lent[1]
         if self._conn is None:
             raise AdapterError(backend=self._BACKEND, message=self._NOT_OPEN_MESSAGE)
         return self._conn

@@ -4,6 +4,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- **A write no longer answers 503 "vanished immediately after create" (or an old value) when it was saved.** Every read used one shared connection, so while another request's large read was still fetching its rows, the read-back of a just-committed write saw the database as it was before the write: up to 5 of 6 creates failed during a Today or Tasks page load on organisation-size data, and a retry without `idempotency_key` made a duplicate. Updates, archives, project and record-type writes answered stale values the same way. Each read outside a transaction now runs on a reader connection of its own (a pool of four on a file database; `:memory:` keeps its single connection), so a commit is always visible to the next read. (D-B1)
+
 ### Changed
 - **Veloce 0.24.0.** A route dependency now sees the calling key over MCP on every transport, streamed calls included, so the scope checks that sat first in a handler moved to `dependencies=[needs_scope(...)]` (MCP tools included) and `CallActorMiddleware`, our workaround for streamed calls, is gone. Every MCP tool's input schema says `additionalProperties: false` (`MCP_CLOSED_INPUT_SCHEMAS`); unknown arguments were already refused, and the message is unchanged. An MCP call over HTTP now logs the `X-Request-ID` of the request that carried it instead of an `mcp-...` id of its own.
 - **Internal: `aggregator/registry.py` is now `aggregator/build.py` and `sources/_registry.py` is `sources/_catalog.py`,** so `registry` names only the provider registry in `notesmcp.registry`.
