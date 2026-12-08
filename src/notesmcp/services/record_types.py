@@ -297,7 +297,7 @@ async def edit_type(
             author=author,
         )
         if filled:
-            await agg.cache.fill_record_data(filled)
+            await agg.cache.update_record_data(filled)
         if rekey is not None:
             await agg.cache.rekey_records(type_id, rekey)
         version = int(updated["version"])
