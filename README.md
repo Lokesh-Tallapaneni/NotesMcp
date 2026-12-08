@@ -167,7 +167,9 @@ The settings API (`/api/v1/settings/*`: access control, keys, master key, source
 accepts either a Settings session (signed in with the master key; changes also need the CSRF
 token) or an **admin** key; a `read` or `write` key gets `403 insufficient_scope`, and a caller
 with neither gets `401 session_required` in JSON (the HTML `/settings/*` pages still redirect a
-signed-out browser to the sign-in page).
+signed-out browser to the sign-in page). An agent key's changes wait for your review, so even an
+admin agent key cannot mint a person key, make a phone key, disconnect a source or sign out the
+browsers (`403 person_key_required`); it may mint agent keys.
 
 Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
 Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
@@ -354,6 +356,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `unknown_source` | 404 | no source with that name |
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
+| `person_key_required` | 403 | an agent key, of any scope, asked to mint a person key, make a phone key, disconnect a source or sign out the browsers |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
 | `confirm_required` | 409 | the change is allowed but has consequences (a record type edit that breaks records; `details.affected` is how many); repeat it with `confirm` to apply it |
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
