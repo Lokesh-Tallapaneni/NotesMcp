@@ -2,6 +2,9 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppError
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,6 +72,13 @@ class ErrorMapperTest {
         assertEquals(AppError.Offline, ErrorMapper.fromException(IOException("no route")))
         assertTrue(ErrorMapper.fromException(SerializationException("bad")) is AppError.BadResponse)
         assertTrue(ErrorMapper.fromException(IllegalStateException("x")) is AppError.Unknown)
+    }
+
+    @Test
+    fun `a timeout is a server that did not answer, not an offline phone`() {
+        assertEquals(AppError.ServerNotAnswering, ErrorMapper.fromException(SocketTimeoutException("timeout")))
+        assertEquals(AppError.ServerNotAnswering, ErrorMapper.fromException(InterruptedIOException("timeout")))
+        assertEquals(AppError.Offline, ErrorMapper.fromException(UnknownHostException("no such host")))
     }
 
     @Test

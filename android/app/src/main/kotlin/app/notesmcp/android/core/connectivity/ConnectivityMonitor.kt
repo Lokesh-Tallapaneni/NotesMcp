@@ -64,6 +64,14 @@ class DefaultConnectivityMonitor(
 
     override fun onUnreachable() = markOffline()
 
+    /** One timeout is enough for the banner: the person already waited the whole timeout. Offline stays offline. */
+    override fun onNoAnswer() {
+        synchronized(lock) {
+            if (mutableState.value != ConnectionState.OFFLINE) mutableState.value = ConnectionState.SERVER_ERROR
+        }
+        startProbing()
+    }
+
     override fun onServerTrouble() {
         synchronized(lock) {
             consecutiveServerErrors++

@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.core.connectivity.RequestObserver
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -9,6 +10,7 @@ import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -119,6 +121,38 @@ class ApiClientTest {
     fun `a dropped connection becomes offline`() = runTest {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         assertEquals(AppError.Offline, api.today().errorOrNull())
+    }
+
+    @Test
+    fun `an answer slower than the read timeout is a server not answering, not offline`() = runTest {
+        server.enqueue(MockResponse().setBody("{}").setHeadersDelay(2, TimeUnit.SECONDS))
+        val seen = mutableListOf<String>()
+        val observer = object : RequestObserver {
+            override fun onAnswered() {
+                seen += "answered"
+            }
+
+            override fun onUnreachable() {
+                seen += "unreachable"
+            }
+
+            override fun onNoAnswer() {
+                seen += "no answer"
+            }
+
+            override fun onServerTrouble() {
+                seen += "server trouble"
+            }
+        }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = key
+        }
+        val slow = OkHttpClient.Builder().readTimeout(200, TimeUnit.MILLISECONDS).build()
+        val result = NotesApi(ApiClient(slow, connection, dispatchers, observer = observer)).today()
+        assertEquals(AppError.ServerNotAnswering, result.errorOrNull())
+        assertEquals(listOf("no answer"), seen)
     }
 
     @Test

@@ -4,6 +4,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.RecordRuleError
 import app.notesmcp.android.data.remote.dto.ErrorBodyDto
 import java.io.IOException
+import java.io.InterruptedIOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -35,6 +36,8 @@ object ErrorMapper {
     }
 
     fun fromException(error: Throwable): AppError = when (error) {
+        // A timeout (SocketTimeoutException is one) means the server was slow, not that the phone is offline.
+        is InterruptedIOException -> AppError.ServerNotAnswering
         is IOException -> AppError.Offline
         is SerializationException -> AppError.BadResponse(error.message.orEmpty())
         else -> AppError.Unknown(error)

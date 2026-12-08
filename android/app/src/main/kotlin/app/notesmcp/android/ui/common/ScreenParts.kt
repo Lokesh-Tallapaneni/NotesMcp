@@ -26,18 +26,21 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 /** What a refresh is doing right now, shared by the list screens' view models. */
 data class RefreshState(val refreshing: Boolean = false, val error: AppError? = null)
 
+private val BANNER_ERRORS = setOf(AppError.Offline, AppError.ServerNotAnswering, AppError.Unauthorized)
+
 /**
  * The error to show as an inline notice on a screen that still has saved data. Offline, server trouble and a
  * rejected key already have the banner at the top of the app, so they are not repeated.
  */
 fun AppError.inlineNoticeOrNull(): AppError? = takeUnless {
-    it == AppError.Offline || it is AppError.ServerTrouble || it == AppError.Unauthorized
+    it is AppError.ServerTrouble || it in BANNER_ERRORS
 }
 
 /** Plain-words text for an error, from strings.xml (never a raw exception message). */
 @Composable
 fun AppError.message(): String = when (this) {
     AppError.Offline -> stringResource(R.string.error_offline_no_data)
+    AppError.ServerNotAnswering -> stringResource(R.string.error_server_not_answering)
     is AppError.ServerTrouble -> stringResource(R.string.error_server)
     AppError.Unauthorized -> stringResource(R.string.error_unauthorized)
     is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)

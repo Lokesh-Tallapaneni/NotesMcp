@@ -195,6 +195,7 @@ class ApiClient(
         when (val error = (result as? AppResult.Failure)?.error) {
             null -> observer.onAnswered()
             AppError.Offline -> observer.onUnreachable()
+            AppError.ServerNotAnswering -> observer.onNoAnswer()
             is AppError.ServerTrouble -> observer.onServerTrouble()
             is AppError.RateLimited -> {
                 if (!exemptFromLimit) gate.pause(error.retryAfterSeconds)

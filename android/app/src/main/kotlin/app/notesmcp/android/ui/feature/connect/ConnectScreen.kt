@@ -219,6 +219,7 @@ private fun ConnectFailure.message(): String = when (this) {
         }
     )
     ConnectFailure.Unreachable -> stringResource(R.string.connect_error_unreachable)
+    ConnectFailure.NotAnswering -> stringResource(R.string.connect_error_not_answering)
     ConnectFailure.NotNotesMcp -> stringResource(R.string.connect_error_not_notesmcp)
     ConnectFailure.KeyRejected -> stringResource(R.string.connect_error_key_rejected)
     ConnectFailure.AgentKey -> stringResource(R.string.connect_error_agent_key)

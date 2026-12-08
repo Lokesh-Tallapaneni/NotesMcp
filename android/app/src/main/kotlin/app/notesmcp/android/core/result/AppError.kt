@@ -5,6 +5,9 @@ sealed interface AppError {
     /** No network, or the server could not be reached. */
     data object Offline : AppError
 
+    /** The server was asked but did not answer in time (a read or call timeout): slow or stuck, not offline. */
+    data object ServerNotAnswering : AppError
+
     /** The server answered with 5xx. */
     data class ServerTrouble(val status: Int) : AppError
 
