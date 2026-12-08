@@ -26,6 +26,8 @@ from typing import Any
 import httpx
 from _sample_files import SPEC_PAGES, jpeg_rotated, pdf, png
 
+from notesmcp.core.limits import MAX_BODY_BYTES
+
 TEAMS = ["Payments", "Platform", "Mobile", "Data", "Security", "Growth"]
 AREAS = ["API", "Billing", "Checkout", "Auth", "Search", "Ingest", "Release", "Observability"]
 VERBS = ["Fix", "Add", "Migrate", "Investigate", "Remove", "Document", "Harden", "Speed up"]
@@ -144,6 +146,7 @@ class Seeder:
     def __init__(self, client: httpx.Client, rng: random.Random) -> None:
         self.client = client
         self.rng = rng
+        self.task_ids: set[str] = set()
 
     def send(self, path: str, payload: dict[str, Any], method: str = "POST") -> httpx.Response:
         """Send, waiting out the server's per-minute budget (429) instead of failing."""
@@ -164,25 +167,24 @@ class Seeder:
         """A four-level tree: team / area / epic / milestone."""
         ids: list[str] = []
         for team in TEAMS:
-            team_id = self.post("/api/v1/projects/manage", {"action": "create", "name": team})["id"]
+            team_id = self.post("/api/v1/projects", {"name": team})["id"]
             ids.append(team_id)
             for area in self.rng.sample(AREAS, 3):
                 area_id = self.post(
-                    "/api/v1/projects/manage",
-                    {"action": "create", "name": f"{team} {area}", "parent_id": team_id},
+                    "/api/v1/projects",
+                    {"name": f"{team} {area}", "parent_id": team_id},
                 )["id"]
                 ids.append(area_id)
                 epic_name = f"{area} reliability Q{self.rng.randint(1, 4)}"
                 epic_id = self.post(
-                    "/api/v1/projects/manage",
-                    {"action": "create", "name": epic_name, "parent_id": area_id},
+                    "/api/v1/projects",
+                    {"name": epic_name, "parent_id": area_id},
                 )["id"]
                 ids.append(epic_id)
                 ids.append(
                     self.post(
-                        "/api/v1/projects/manage",
+                        "/api/v1/projects",
                         {
-                            "action": "create",
                             "name": f"Milestone {self.rng.randint(1, 9)}",
                             "parent_id": epic_id,
                         },
@@ -219,7 +221,10 @@ class Seeder:
                 "due": due,
                 "priority": self.rng.choice(PRIORITIES),
             }
-            ids.append(self.post("/api/v1/items", payload)["id"])
+            made = self.post("/api/v1/items", payload)["id"]
+            ids.append(made)
+            if is_task:
+                self.task_ids.add(made)
         return ids
 
     def hierarchy_and_deps(self, ids: list[str]) -> None:
@@ -232,9 +237,11 @@ class Seeder:
         for index in range(len(ids) // 3):
             blocked = self.rng.randrange(1, len(ids))
             blocker = self.rng.randrange(0, blocked)
+            if ids[blocker] not in self.task_ids:
+                continue  # a note can never be done, so the server refuses it as a blocker
             response = self.send(
-                "/api/v1/dependencies/manage",
-                {"action": "add", "blocker_id": ids[blocker], "blocked_id": ids[blocked]},
+                "/api/v1/dependencies",
+                {"blocker_id": ids[blocker], "blocked_id": ids[blocked]},
             )
             if response.status_code >= 400 and response.status_code != 409:
                 print(f"dependency {index}: {response.status_code} {response.text[:120]}")
@@ -253,9 +260,9 @@ class Seeder:
             self.post(
                 "/api/v1/items",
                 {
-                    "title": "Huge note (500 KB)",
+                    "title": "Huge note (at the body limit)",
                     "body": ("Lorem ipsum dolor sit amet, consectetur adipiscing elit. " * 9000)[
-                        :500_000
+                        :MAX_BODY_BYTES
                     ],
                 },
             )["id"],

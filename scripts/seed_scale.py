@@ -338,8 +338,12 @@ async def seed(db: Path, profile: Profile, seed_value: int, anchor: date) -> dic
     triggers = await _drop_triggers(conn)
     await conn.execute("BEGIN")
 
+    # Noon keeps due days the same in every zone; past events count back from the day's start, so a
+    # seed made on the anchor day never stamps a change later than the moment it runs.
+    day_start = now - timedelta(hours=12)
+
     def stamp(days_ago: float) -> datetime:
-        return now - timedelta(days=days_ago)
+        return day_start - timedelta(days=days_ago)
 
     # Projects: 4 levels, roughly 1:3:9:27 of the total.
     projects: list[tuple[str, str | None, str, int]] = []
