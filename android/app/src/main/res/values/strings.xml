@@ -425,7 +425,7 @@
     <string name="agents_rule_off">Off</string>
     <string name="agents_changes">%1$d today, %2$d this week</string>
     <string name="agents_key_ai">AI tool</string>
-    <string name="agents_key_person">Person</string>
+    <string name="agents_key_person">Person app</string>
     <string name="agents_last_used">last used %1$s</string>
 
     <!-- Insights, map, tree, upcoming -->
