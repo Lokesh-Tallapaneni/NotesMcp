@@ -6,9 +6,9 @@ import org.junit.Test
 
 class RepeatChoiceTest {
     @Test
-    fun `each choice sends a phrase the server reads`() {
+    fun `the choices are the web's, sent as the server's stored keys`() {
         assertEquals(
-            listOf("daily", "every weekday", "weekly", "monthly", null),
+            listOf("days:1", "weekdays:1", "weeks:1", "weeks:2", "months:1", "years:1", null),
             RepeatChoice.entries.map { it.rule }
         )
     }

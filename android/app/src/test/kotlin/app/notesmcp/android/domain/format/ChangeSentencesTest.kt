@@ -21,6 +21,27 @@ class ChangeSentencesTest {
     }
 
     @Test
+    fun `a repeat change says whether it now repeats, and the operation alone says it changed`() {
+        val set = DiffLine("repeat", null, "{\"rule\":\"weeks:1\",\"label\":\"Weekly\"}")
+        assertEquals(listOf(ChangeSentence.RepeatChanged(true)), of("set_repeat", set))
+        assertEquals(listOf(ChangeSentence.RepeatChanged(false)), of("set_repeat", DiffLine("repeat", "x", null)))
+        assertEquals(ChangeSentence.RepeatChanged(null), ChangeSentences.ofOp("set_repeat"))
+    }
+
+    @Test
+    fun `a plan names its day and evening, and clearing it reads as removed`() {
+        val evening = DiffLine("plan", null, "{\"day\": \"2026-12-09\", \"evening\": true}")
+        assertEquals(
+            listOf(ChangeSentence.PlanChanged(LocalDate.of(2026, 12, 9), evening = true, removed = false)),
+            of("set_plan", evening)
+        )
+        assertEquals(
+            listOf(ChangeSentence.PlanChanged(null, evening = false, removed = true)),
+            of("set_plan", DiffLine("plan", "x", null))
+        )
+    }
+
+    @Test
     fun `a due change names the day in the server zone`() {
         val sentence = of("set_due", DiffLine("due_at", null, "2026-11-27T17:00:00+05:30")).single()
         assertEquals(ChangeSentence.DueChanged(LocalDate.of(2026, 11, 27)), sentence)

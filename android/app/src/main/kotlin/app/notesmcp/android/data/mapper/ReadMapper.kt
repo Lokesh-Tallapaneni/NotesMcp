@@ -141,7 +141,8 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     links = links.outgoing.map { it.toLink() },
     backlinks = links.incoming.map { it.toLink() },
     assignee = item.assignee?.trim()?.ifBlank { null },
-    pinned = item.pinned
+    pinned = item.pinned,
+    repeatLabel = repeat?.label?.ifBlank { null }
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =

@@ -72,6 +72,15 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a repeating task carries the server's phrase for its repeat`() {
+        val json = Fixtures.load("item_view_overdue").trimEnd().removeSuffix("}") +
+            ""","repeat": {"rule": "weeks:1", "label": "Weekly"}}"""
+        val detail = ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), json).toDetail()
+        assertEquals("Weekly", detail.repeatLabel)
+        assertNull(parse("item_view_overdue", ItemViewDto.serializer()).toDetail().repeatLabel)
+    }
+
+    @Test
     fun `every recorded item view maps without error`() {
         listOf(
             "item_view_agent_created", "item_view_archived", "item_view_child", "item_view_done",

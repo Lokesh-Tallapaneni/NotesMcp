@@ -107,7 +107,9 @@ data class ItemDetail(
     val blocks: List<MarkdownBlock> = Markdown.blocks(body),
     /** Local free text or the synced source's name; null when nobody. */
     val assignee: String? = null,
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    /** The server's phrase for how the task repeats ("Weekly"); null when it does not. */
+    val repeatLabel: String? = null
 )
 
 data class ProjectSummary(

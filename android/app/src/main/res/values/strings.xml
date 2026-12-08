@@ -348,6 +348,8 @@
     <string name="change_group_unlinked">%1$d items unlinked</string>
     <string name="change_group_commented">%1$d items commented on</string>
     <string name="change_group_pinned">%1$d items pinned</string>
+    <string name="change_group_repeat">%1$d items set to repeat</string>
+    <string name="change_group_plan">%1$d items planned</string>
     <string name="change_group_unpinned">%1$d items unpinned</string>
     <string name="change_repeated_more">%1$s and %2$d more</string>
     <string name="change_created">Created</string>
@@ -383,6 +385,13 @@
     <string name="change_unlinked">Link removed</string>
     <string name="change_commented">Commented</string>
     <string name="change_pinned">Pinned</string>
+    <string name="change_repeat_set">Set to repeat</string>
+    <string name="change_repeat_removed">No longer repeats</string>
+    <string name="change_repeat_changed">Repeat changed</string>
+    <string name="change_planned_for">Planned for %1$s</string>
+    <string name="change_planned_for_evening">Planned for %1$s evening</string>
+    <string name="change_plan_removed">Plan removed</string>
+    <string name="change_plan_changed">Plan changed</string>
     <string name="change_unpinned">Unpinned</string>
     <string name="change_refused">This change was refused.</string>
     <string name="inbox_title">Inbox</string>
@@ -810,7 +819,9 @@
     <string name="repeat_daily">Repeat daily</string>
     <string name="repeat_weekdays">Repeat every weekday</string>
     <string name="repeat_weekly">Repeat weekly</string>
+    <string name="repeat_every_other_week">Repeat every other week</string>
     <string name="repeat_monthly">Repeat monthly</string>
+    <string name="repeat_yearly">Repeat yearly</string>
     <string name="repeat_none">Stop repeating</string>
     <string name="settings_add_widget">Add the Today widget to the home screen</string>
 </resources>

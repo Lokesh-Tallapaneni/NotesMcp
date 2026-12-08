@@ -58,7 +58,26 @@ fun ChangeSentence.text(): String = when (this) {
         } else {
             stringResource(R.string.change_untagged_with, tags(names))
         }
+    is ChangeSentence.RepeatChanged -> stringResource(repeatRes(repeats))
+    is ChangeSentence.PlanChanged -> planText(this)
     else -> stringResource(plainRes())
+}
+
+private fun repeatRes(repeats: Boolean?): Int = when (repeats) {
+    true -> R.string.change_repeat_set
+    false -> R.string.change_repeat_removed
+    null -> R.string.change_repeat_changed
+}
+
+@Composable
+private fun planText(plan: ChangeSentence.PlanChanged): String {
+    val day = plan.day
+    return when {
+        plan.removed -> stringResource(R.string.change_plan_removed)
+        day == null -> stringResource(R.string.change_plan_changed)
+        plan.evening -> stringResource(R.string.change_planned_for_evening, dayText(day))
+        else -> stringResource(R.string.change_planned_for, dayText(day))
+    }
 }
 
 private fun ChangeSentence.plainRes(): Int = when (this) {
@@ -109,6 +128,8 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.Commented -> R.string.change_group_commented
     ChangeSentence.Pinned -> R.string.change_group_pinned
     ChangeSentence.Unpinned -> R.string.change_group_unpinned
+    is ChangeSentence.RepeatChanged -> R.string.change_group_repeat
+    is ChangeSentence.PlanChanged -> R.string.change_group_plan
 }
 
 private fun tags(names: List<String>): String = names.joinToString(" ") { "#$it" }

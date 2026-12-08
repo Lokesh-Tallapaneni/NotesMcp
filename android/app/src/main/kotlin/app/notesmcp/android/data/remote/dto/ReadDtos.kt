@@ -24,7 +24,16 @@ data class ItemViewDto(
     @SerialName("days_overdue") val daysOverdue: Int = 0,
     val placeholder: Boolean = false,
     val priority: String? = null,
-    val status: String? = null
+    val status: String? = null,
+    val repeat: RepeatDto? = null
+)
+
+/** How a task repeats: [label] is the server's phrase ("Weekly"); [managedBy] names a source that repeats it. */
+@Serializable
+data class RepeatDto(
+    val rule: String? = null,
+    val label: String = "",
+    @SerialName("managed_by") val managedBy: String? = null
 )
 
 @Serializable
