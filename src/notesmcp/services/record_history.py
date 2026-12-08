@@ -164,10 +164,10 @@ async def list_failures(
     cursor: str | None = None,
 ) -> RecordFailures:
     """Recent rejected writes, newest first; the same mistake is one entry with a count."""
-    await require_project(agg, project_id)
     size = clip_limit(limit, MAX_PAGE)
     query = query_fingerprint("record_failures", project_id, type_name)
     start = read_offset_cursor(cursor, query)
+    await require_project(agg, project_id)  # after the arguments, as every list checks them first
     rows, total = await agg.cache.list_failures(project_id, type_name, limit=size, offset=start)
     entries = [{key: value for key, value in row.items() if key != "signature"} for row in rows]
     end = start + len(entries)

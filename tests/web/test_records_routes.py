@@ -97,7 +97,8 @@ def test_delete_blocked_names_dependents_with_409(client: TestClient) -> None:  
     company = _write(client, project, "Company", {"name": "Google"}).json()["record"]["id"]
     job = _write(client, project, "Job", {"title": "t", "company": company}).json()["record"]["id"]
     blocked = client.delete(f"/api/v1/records/{company}", headers=H)
-    assert blocked.status_code == 409 and job in blocked.json()["message"]
+    assert blocked.status_code == 409 and "Job 't'" in blocked.json()["message"]
+    assert [r["id"] for r in blocked.json()["details"]["referrers"]] == [job]
     assert client.delete(f"/api/v1/records/{job}", headers=H).status_code == 204
     assert client.delete(f"/api/v1/records/{company}", headers=H).status_code == 204
 

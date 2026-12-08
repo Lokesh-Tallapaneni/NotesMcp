@@ -154,7 +154,7 @@ def test_source_save_refuses_unknown_and_locked(
         authed_client_unlocked.post(
             "/api/v1/settings/sources/nope", json={"values": {}}
         ).status_code
-        == 422
+        == 404
     )
 
 
