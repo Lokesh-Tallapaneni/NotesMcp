@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -117,7 +118,9 @@ def _selecting_layout(seeded: Seeded) -> dict[str, Any]:
 
 
 async def test_selecting_on_a_phone_keeps_each_row_on_one_line(seeded: Seeded) -> None:
-    await seeded.svc.add_item(title="Laid out", is_task=True)
+    # A date, so the due column is drawn and has to share the line.
+    due = datetime.now(UTC) + timedelta(days=2)
+    await seeded.svc.add_item(title="Laid out", is_task=True, due_at=due)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _selecting_layout(seeded))
     assert out == {
         "hints": False,
