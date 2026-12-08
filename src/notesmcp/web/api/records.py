@@ -175,7 +175,8 @@ async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
         "full record; filters "
         "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains; order_by (a field) and order "
         "(asc|desc); fields; include "
-        "(a reference field to expand, or 'referenced_by'); q (words to find in text fields); "
+        "(a reference field to expand, or 'referenced_by'); "
+        "q (words in text fields; `a OR b`, `NOT c`); "
         "limit (default 25); fit (true: the rows that fit the size cap instead of an error)."
     ),
 )
