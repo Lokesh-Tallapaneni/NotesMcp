@@ -129,8 +129,12 @@
 
   /* --- close the day: what got done, what slipped, what is set for tomorrow --- */
   var closeData = null;
-  function listOf(title, rows, empty) {
-    return '<h3 class="h3 s-2173cd5">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain s-592d196">' + rows.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.title(r.title, "(untitled)") + "</a></li>"; }).join("") + "</ul>" : '<p class="meta s-1169661">' + NM.esc(empty) + "</p>");
+  // Each list shows a screenful and links to the page that holds the rest, as Today's own list does.
+  var CLOSE_ROWS = 20;
+  function listOf(title, rows, empty, restHref) {
+    var shown = rows.slice(0, CLOSE_ROWS), rest = rows.length - shown.length;
+    var more = rest > 0 ? '<li><a class="link meta" href="' + restHref + '">Show ' + rest + " more</a></li>" : "";
+    return '<h3 class="h3 s-2173cd5">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain s-592d196">' + shown.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.title(r.title, "(untitled)") + "</a></li>"; }).join("") + more + "</ul>" : '<p class="meta s-1169661">' + NM.esc(empty) + "</p>");
   }
   function openCloseDay() {
     var dlg = $("close-dialog");
@@ -139,7 +143,7 @@
     if (!dlg.open) dlg.showModal();
     return NM.server.today.close().then(function (c) {
       closeData = c;
-      $("close-body").innerHTML = listOf("Done today", c.done, "Nothing finished yet.") + listOf("Still open from today", c.slipped, "Nothing slipped.") + listOf("Set for tomorrow", c.tomorrow, "Nothing planned for tomorrow.");
+      $("close-body").innerHTML = listOf("Done today", c.done, "Nothing finished yet.", "/activity") + listOf("Still open from today", c.slipped, "Nothing slipped.", "/today") + listOf("Set for tomorrow", c.tomorrow, "Nothing planned for tomorrow.", "/upcoming");
       $("close-slip").hidden = !c.slipped.some(function (r) { return !r.deadline; });
     }).catch(function (e) { $("close-body").innerHTML = '<p class="due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</p>"; });
   }
