@@ -154,6 +154,7 @@ private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Uni
                         Recognised.Kind.TAG -> R.string.quick_add_kind_tag
                         Recognised.Kind.DUE -> R.string.quick_add_kind_due
                         Recognised.Kind.PRIORITY -> R.string.quick_add_kind_priority
+                        Recognised.Kind.REPEAT -> R.string.quick_add_kind_repeat
                     }
                 )
             )

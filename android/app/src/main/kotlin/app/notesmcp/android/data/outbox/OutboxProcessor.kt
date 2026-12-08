@@ -218,6 +218,7 @@ class OutboxProcessor(
             is AppResult.Failure -> r
             is AppResult.Success -> AppResult.Success(Unit)
         }
+        FollowUp.REPEAT -> api.setRepeat(itemId, followUp.value)
         else -> api.setPriority(itemId, followUp.value)
     }
 

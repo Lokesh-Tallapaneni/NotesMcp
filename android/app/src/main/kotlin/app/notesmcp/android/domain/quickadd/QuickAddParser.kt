@@ -15,12 +15,14 @@ data class QuickAdd(
     /** The pieces recognised in the text, so the screen can highlight them and let the user undo one. */
     val recognised: List<Recognised>,
     /** A time given with the date ("dec 4 !3pm"); null means the default due time. */
-    val dueTime: LocalTime? = null
+    val dueTime: LocalTime? = null,
+    /** A repeat phrase as the server reads it ("every week", "every 2 days"); null when none was written. */
+    val repeat: String? = null
 )
 
 /** One recognised word: [text] as typed, and what it was read as. */
 data class Recognised(val text: String, val kind: Kind) {
-    enum class Kind { TAG, DUE, PRIORITY }
+    enum class Kind { TAG, DUE, PRIORITY, REPEAT }
 }
 
 private val PRIORITIES = mapOf(
@@ -32,6 +34,13 @@ private val PRIORITIES = mapOf(
 )
 private val TAG = Regex("^#([\\p{L}\\p{N}_-]+)$")
 private const val DAYS_IN_WEEK = 7
+private val REPEAT_UNITS = setOf("day", "week", "month", "year")
+
+/** "every week", and "every other week" or "every 3 weeks". */
+private const val SHORT_REPEAT = 2
+private const val LONG_REPEAT = 3
+
+private val REPEAT_UNITS_PLURAL = setOf("days", "weeks", "months", "years")
 
 /** A word starting with a backslash is kept as plain text, which is how a recognised word is undone. */
 private const val ESCAPE = "\\"
@@ -40,7 +49,8 @@ private const val ESCAPE = "\\"
  * Reads a capture line such as "Call Sam fri #payments !high". Recognised words are taken out of the title:
  * #tags, !priority (urgent, high, medium or med, low), a due day ([DatePhrases]: "fri", "next fri", "dec 4",
  * "4th of dec 2027", "in 3 days", ISO dates) with an optional time after it ("!3pm", or "3pm" when [timeWords]),
- * and "next week". Anything else stays in the title. The first date word and the first priority win; later ones stay
+ * "next week", and a repeat (the web capture's phrases: "every day", "every weekday", "every other week",
+ * "every 3 months"). Anything else stays in the title. The first date word and the first priority win; later ones stay
  * in the title. A word written with a leading backslash is always plain text.
  */
 object QuickAddParser {
@@ -63,6 +73,7 @@ private class Reader(private val today: LocalDate, private val timeWords: Boolea
     private var due: LocalDate? = null
     private var priority: Priority? = null
     private var dueTime: LocalTime? = null
+    private var repeat: String? = null
 
     /** Returns how many words were used (a date phrase and its time can use several). */
     fun read(words: List<String>, index: Int): Int {
@@ -70,6 +81,7 @@ private class Reader(private val today: LocalDate, private val timeWords: Boolea
         val next = words.getOrNull(index + 1)
         val lower = word.lowercase(Locale.ROOT)
         val date = if (due == null && !word.startsWith(ESCAPE)) DatePhrases.match(words, index, today) else null
+        val repeatWords = if (repeat == null) repeatLength(words, index) else 0
         return when {
             word.startsWith(ESCAPE) -> {
                 kept += word.removePrefix(ESCAPE)
@@ -78,6 +90,7 @@ private class Reader(private val today: LocalDate, private val timeWords: Boolea
             readTag(word) -> 1
             readPriority(word, lower) -> 1
             readNextWeek(word, lower, next) -> 2
+            repeatWords > 0 -> readRepeat(words, index, repeatWords)
             date != null -> readDate(words, index, date)
             else -> {
                 kept += word
@@ -86,7 +99,14 @@ private class Reader(private val today: LocalDate, private val timeWords: Boolea
         }
     }
 
-    fun result() = QuickAdd(kept.joinToString(" "), tags, due, priority, recognised, dueTime)
+    fun result() = QuickAdd(kept.joinToString(" "), tags, due, priority, recognised, dueTime, repeat)
+
+    private fun readRepeat(words: List<String>, index: Int, length: Int): Int {
+        val phrase = words.subList(index, index + length).joinToString(" ")
+        repeat = phrase.lowercase(Locale.ROOT)
+        recognised += Recognised(phrase, Recognised.Kind.REPEAT)
+        return length
+    }
 
     /** The phrase, and a time right after it: "!3pm" in capture, or "3pm" where [timeWords]. */
     private fun readDate(words: List<String>, index: Int, date: DateMatch): Int {
@@ -119,5 +139,18 @@ private class Reader(private val today: LocalDate, private val timeWords: Boolea
         due = today.with(DayOfWeek.MONDAY).plusDays(DAYS_IN_WEEK.toLong())
         recognised += Recognised("$word $next", Recognised.Kind.DUE)
         return true
+    }
+}
+
+/** How many words from [index] form a repeat phrase, or 0: "every" then a unit, "other" and a unit, or a count. */
+private fun repeatLength(words: List<String>, index: Int): Int {
+    if (!words[index].equals("every", ignoreCase = true)) return 0
+    val second = words.getOrNull(index + 1)?.lowercase(Locale.ROOT) ?: return 0
+    val third = words.getOrNull(index + 2)?.lowercase(Locale.ROOT)
+    return when {
+        second in REPEAT_UNITS || second == "weekday" -> SHORT_REPEAT
+        second == "other" && third in REPEAT_UNITS -> LONG_REPEAT
+        second.all(Char::isDigit) && third in REPEAT_UNITS_PLURAL -> LONG_REPEAT
+        else -> 0
     }
 }

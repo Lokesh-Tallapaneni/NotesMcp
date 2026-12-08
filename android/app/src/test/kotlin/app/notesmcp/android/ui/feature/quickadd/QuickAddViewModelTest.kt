@@ -31,10 +31,15 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuickAddViewModelTest {
     private class NoOutbox : OutboxRepository {
+        var created: NewItem? = null
+
         override val actions: Flow<List<OutboxAction>> = flowOf(emptyList())
         override val openCount: Flow<Int> = flowOf(0)
 
-        override suspend fun createItem(item: NewItem): AppResult<String> = AppResult.Success("local:1")
+        override suspend fun createItem(item: NewItem): AppResult<String> {
+            created = item
+            return AppResult.Success("local:1")
+        }
 
         override suspend fun createProject(name: String): AppResult<String> = error("not used")
 
@@ -60,8 +65,8 @@ class QuickAddViewModelTest {
 
     private val saved = SavedStateHandle()
 
-    private fun viewModel(handle: SavedStateHandle = saved) =
-        QuickAddViewModel(NoOutbox(), { LocalDate.of(2026, 11, 24) }, { ZoneOffset.UTC }, handle)
+    private fun viewModel(handle: SavedStateHandle = saved, outbox: NoOutbox = NoOutbox()) =
+        QuickAddViewModel(outbox, { LocalDate.of(2026, 11, 24) }, { ZoneOffset.UTC }, handle)
 
     @Before
     fun setUp() {
@@ -143,6 +148,25 @@ class QuickAddViewModelTest {
         runCurrent()
         assertTrue(vm.state.value.saved)
         assertFalse(vm.state.value.savedOffline)
+    }
+
+    @Test
+    fun `a repeat phrase is sent with the task and only with a task`() = runTest {
+        val outbox = NoOutbox()
+        val vm = viewModel(SavedStateHandle(), outbox)
+        vm.onEvent(QuickAddEvent.TextChanged("Pay rent every month"))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertEquals("Pay rent", outbox.created?.title)
+        assertEquals("every month", outbox.created?.repeat)
+
+        val notes = NoOutbox()
+        val note = viewModel(SavedStateHandle(), notes)
+        note.onEvent(QuickAddEvent.TypeChanged(isTask = false))
+        note.onEvent(QuickAddEvent.TextChanged("Pay rent every month"))
+        note.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertEquals(null, notes.created?.repeat)
     }
 
     @Test

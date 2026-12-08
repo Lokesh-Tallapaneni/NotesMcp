@@ -468,6 +468,7 @@
     <string name="quick_add_kind_tag">tag</string>
     <string name="quick_add_kind_due">due</string>
     <string name="quick_add_kind_priority">priority</string>
+    <string name="quick_add_kind_repeat">repeat</string>
     <string name="quick_add_view_only">This key is view-only, so new items can\'t be added.</string>
     <string name="action_ok">OK</string>
     <string name="queue_title">Waiting to send</string>
