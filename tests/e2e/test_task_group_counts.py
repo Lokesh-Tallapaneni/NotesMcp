@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""Tasks group headers count their whole group, not only the first rows on screen (B-B8)."""
+"""Tasks counts: group headers count their whole group (B-B8); tabs count open tasks (R4W-B4)."""
 
 from __future__ import annotations
 
@@ -40,3 +40,27 @@ async def test_a_group_header_counts_every_task_in_the_group(seeded: Seeded) -> 
     # The page shows the first 100 rows; the header still names the whole group.
     assert out["rows_on_screen"] == 100
     assert out["head"].split("\n")[-1].strip() == f"{out['no_project']} open"
+
+
+def _tabs_with_done(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        view = page.request.get(f"{seeded.base_url}/api/ui/tasks/view", headers=HDR).json()
+        out["open"] = view["tab_counts"]["all"]
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator(".task[data-id]").first.wait_for()
+        page.locator("#show-done").check()
+        expect(page.locator(".task[data-id]", has_text="Finished 0")).to_be_visible()
+        out["tab"] = page.locator("[data-tab=all] .count").inner_text()
+        browser.close()
+    return out
+
+
+async def test_all_open_counts_open_tasks_while_done_ones_are_shown(seeded: Seeded) -> None:
+    for n in range(3):
+        made = await seeded.svc.add_item(title=f"Finished {n}", is_task=True)
+        await seeded.svc.mark_done(made.id)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tabs_with_done(seeded))
+    assert out["tab"] == str(out["open"])

@@ -93,8 +93,8 @@
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
-      // A paged or server-narrowed list undercounts, so the server's counts (every open task) are used.
-      var n = (state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(t[2]).length;
+      // Tabs count open tasks, also with Show done on; a paged or server-narrowed list uses the server's counts.
+      var n = (state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(function (r) { return !r.done && t[2](r); }).length;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
