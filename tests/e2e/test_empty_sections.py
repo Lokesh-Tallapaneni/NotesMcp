@@ -78,7 +78,12 @@ def _records(base: str) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{base}/records")
         expect(page.locator(".empty", has_text="No record types yet")).to_be_visible()
-        out = {"sub": page.locator("#sub").inner_text()}
+        out = {
+            "sub": page.locator("#sub").inner_text(),
+            "new_type": page.locator("#new-type").count(),
+            "picker": page.locator("#new-type-project").count(),
+            "start": page.locator(".empty a").get_attribute("href"),
+        }
         browser.close()
     return out
 
@@ -86,3 +91,5 @@ def _records(base: str) -> dict[str, Any]:
 async def test_records_with_no_types_shows_one_empty_state(notes_only: str) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _records(notes_only))
     assert out["sub"] == "", out
+    # With no project there is nowhere to put a type: no button that leads to a 404 (C-B17).
+    assert out["new_type"] == 0 and out["picker"] == 0 and out["start"] == "/projects", out
