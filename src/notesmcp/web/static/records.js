@@ -123,7 +123,7 @@
 
   function loadRows(reset) {
     var mine = ++tab.seq;
-    NM.server.records.find({ project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null }).then(function (r) {
+    NM.server.records.find({ project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null, fit: true }).then(function (r) {
       if (mine !== tab.seq) return;
       tab.rows = reset ? r.items : tab.rows.concat(r.items);
       tab.next = r.next_cursor;
@@ -275,7 +275,7 @@
 
   function refSearch(input) {
     var name = input.getAttribute("data-ref"), f = fieldOf(form.def, name), mine = ++form.refSeq;
-    NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8 }).then(function (r) {
+    NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8, fit: true }).then(function (r) {
       if (mine !== form.refSeq) return;
       var menu = dlg.querySelector('[data-ref-menu="' + name + '"]');
       menu.innerHTML = r.items.length ? r.items.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';

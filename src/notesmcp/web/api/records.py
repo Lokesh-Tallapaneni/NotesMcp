@@ -166,12 +166,12 @@ async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
     mcp_annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     mcp_description=(
         "Read records of one type in small pages: compact rows (the type's summary fields), "
-        "total, truncated and next_cursor (pass it back as cursor). Optional: record_id for one "
+        "total and next_cursor (pass it back as cursor). Optional: record_id for one "
         "full record; filters "
         "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains; order_by (a field) and order "
         "(asc|desc); fields; include "
         "(a reference field to expand, or 'referenced_by'); q (words to find in text fields); "
-        "limit (default 25)."
+        "limit (default 25); fit (true: the rows that fit the size cap instead of an error)."
     ),
 )
 async def find_records(
@@ -190,6 +190,7 @@ async def find_records(
     cursor: Annotated[str | None, Body(None, embed=True)] = None,
     include_archived: Annotated[bool, Body(False, embed=True)] = False,
     q: Annotated[str | None, Body(None, embed=True)] = None,
+    fit: Annotated[bool, Body(False, embed=True)] = False,
 ) -> RecordFindResponse:
     """Find records of a type, as compact rows."""
     found = await record_reads.find_records(
@@ -206,6 +207,7 @@ async def find_records(
         cursor=cursor,
         include_archived=include_archived,
         q=q,
+        fit=fit,
     )
     return RecordFindResponse(**found)
 

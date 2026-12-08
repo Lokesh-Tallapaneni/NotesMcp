@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -306,6 +306,19 @@ async def _one(
     return {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
 
 
+def _rows_that_fit(page: Callable[[int], dict[str, Any]], count: int, cap: int) -> int:
+    """The most leading rows whose page stays under ``cap``; at least one, so a lone row too big is
+    still refused by the caller's check."""
+    low, high = 1, count
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(_text(page(middle))) <= cap:
+            low = middle
+        else:
+            high = middle - 1
+    return min(low, count)
+
+
 async def find_records(
     agg: AggregatorService,
     project_id: str,
@@ -321,11 +334,15 @@ async def find_records(
     cursor: str | None = None,
     include_archived: bool = False,
     q: str | None = None,
+    fit: bool = False,
 ) -> dict[str, Any]:
     """Read records of one type as small rows; ``record_id`` returns one full record instead.
 
-    ``q`` keeps the records whose text fields contain those words (any case).
+    ``q`` keeps the records whose text fields contain those words (any case). A page over the
+    response size cap is refused, unless ``fit`` asks for the leading rows that fit instead (with
+    ``next_cursor`` at the first row left out); a single row over the cap is refused either way.
     """
+    cap = agg.settings.records_max_response_chars
     handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _check_include(definition, include)
@@ -367,14 +384,19 @@ async def find_records(
         for record in stored:
             row = await reader.compact(definition, record, names)
             rows.append({**row, **await reader.related(definition, record, include)})
-        more = offset + len(stored) < total
-        response = {
-            "total": total,
-            "limit": size,
-            "next_cursor": offset_cursor(offset + len(stored), query) if more else None,
-            "items": rows,
-        }
-    cap = agg.settings.records_max_response_chars
+
+        def page(count: int) -> dict[str, Any]:
+            end = offset + count
+            return {
+                "total": total,
+                "limit": size,
+                "next_cursor": offset_cursor(end, query) if end < total else None,
+                "items": rows[:count],
+            }
+
+        response = page(len(rows))
+        if fit:
+            response = page(_rows_that_fit(page, len(rows), cap))
     # A record read by id is already bounded by the record size limit, so only pages are capped.
     if record_id is None and len(_text(response)) > cap:
         raise PageTooLargeError(total=int(response["total"]), cap=cap)

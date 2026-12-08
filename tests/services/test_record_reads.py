@@ -228,6 +228,39 @@ async def test_a_too_large_page_is_refused_and_names_a_fix(agg: AggregatorServic
     assert "lower the limit" in details["reason"] and "filter" in details["reason"]
 
 
+async def test_fit_returns_the_rows_that_fit_and_pages_on_from_there(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    for index in range(12):
+        await _write(agg, project, "Company", {"name": f"Company number {index:02d}"})
+    agg.settings.records_max_response_chars = 400
+    with pytest.raises(PageTooLargeError):
+        await _find(agg, project, "Company", limit=12)
+    seen: list[str] = []
+    cursor = None
+    pages = 0
+    while True:
+        page = await _find(agg, project, "Company", limit=12, cursor=cursor, fit=True)
+        assert 0 < len(page["items"]) < 12 and page["total"] == 12
+        seen += [row["name"] for row in page["items"]]
+        pages += 1
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert sorted(seen) == [f"Company number {index:02d}" for index in range(12)] and pages > 1
+
+
+async def test_fit_still_refuses_when_one_record_alone_is_over_the_cap(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    await _write(agg, project, "Company", {"name": "A company with a long name"})
+    agg.settings.records_max_response_chars = 20
+    with pytest.raises(PageTooLargeError):
+        await _find(agg, project, "Company", fit=True)
+
+
 async def test_many_to_many_reads_work_in_both_directions(agg: AggregatorService) -> None:
     project = str((await agg.create_project("Books")).id)
     for name in ("Author", "Tag", "Book"):
