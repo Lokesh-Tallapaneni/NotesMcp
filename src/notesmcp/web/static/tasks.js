@@ -457,16 +457,21 @@
     renderList(); renderBulk();
   }
   function endPress() { if (press) { clearTimeout(press.timer); press = null; } }
+  /* The press became a long press: select its row now, whether our timer or the browser said so first. */
+  function holdPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    var id = press.id;
+    held = { x: press.x, y: press.y };
+    press = null;
+    if (navigator.vibrate) navigator.vibrate(10);
+    if (!state.sel.has(id)) toggleSelected(id);
+  }
   document.addEventListener("pointerdown", function (e) {
     var r = e.pointerType === "touch" && e.target.closest(".task[data-id]");
     if (!r || e.target.closest("a, button, input")) return;
     endPress();
-    press = { x: e.clientX, y: e.clientY, timer: setTimeout(function () {
-      held = { x: press.x, y: press.y };
-      press = null;
-      if (navigator.vibrate) navigator.vibrate(10);
-      if (!state.sel.has(r.getAttribute("data-id"))) toggleSelected(r.getAttribute("data-id"));
-    }, PRESS_MS) };
+    press = { x: e.clientX, y: e.clientY, id: r.getAttribute("data-id"), timer: setTimeout(holdPress, PRESS_MS) };
   });
   document.addEventListener("pointermove", function (e) {
     if (press && !near(e, press)) endPress();
@@ -543,6 +548,8 @@
     var row = e.target.closest && e.target.closest(".task[data-id]");
     if (!row) return;
     e.preventDefault();
+    // Chrome on Android sends this at its own long-press time, often before ours: it is the long press.
+    if (press) { holdPress(); return; }
     // The browser's own long-press menu is not a second action.
     if (inLongPress()) return;
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);

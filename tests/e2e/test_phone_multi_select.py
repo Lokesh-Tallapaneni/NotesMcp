@@ -59,3 +59,33 @@ async def test_a_long_press_starts_selection_on_a_phone(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _select(seeded))
     assert out["after_press"] == "1 selected" and out["menu"] == 0 and out["box_shown"], out
     assert out["bar_on_screen"] and out["bar_after"], out
+
+
+def _chrome_long_press(seeded: Seeded) -> dict[str, Any]:
+    """Chrome on Android sends contextmenu at its own long-press time, while the finger is down."""
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport=PHONE, has_touch=True).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        row = page.locator(".task[data-id]", has_text="Held early")
+        expect(row).to_be_visible()
+        box = row.bounding_box()
+        at = {"pointerType": "touch", "isPrimary": True, "bubbles": True}
+        at |= {"clientX": box["x"] + box["width"] / 2, "clientY": box["y"] + box["height"] / 2}
+        title = row.locator(".t-title")
+        title.dispatch_event("pointerdown", at)
+        title.dispatch_event("contextmenu", at | {"cancelable": True})
+        menu = page.locator("#row-menu")
+        out = {"menu": menu.count(), "bulk": page.locator("#bulk").is_visible()}
+        page.wait_for_timeout(700)  # past the page's own long-press time: nothing more may happen
+        title.dispatch_event("pointerup", at)
+        title.dispatch_event("click", at)
+        out |= {"menu_after": menu.count(), "n": page.locator("#bulk-n").inner_text()}
+        browser.close()
+    return out
+
+
+async def test_chromes_early_long_press_menu_selects_the_row_instead(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="Held early", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _chrome_long_press(seeded))
+    assert out == {"menu": 0, "bulk": True, "menu_after": 0, "n": "1 selected"}, out
