@@ -71,6 +71,21 @@ class InboxActionsViewModelTest {
     }
 
     @Test
+    fun `a run is kept or undone change by change and the toast counts them`() = runTest {
+        val model = model()
+        model.onEvent(InboxActionsEvent.ReviewRun(listOf(3, 2, 1), keep = false))
+        assertEquals(listOf("revert 3", "revert 2", "revert 1"), reviewer.calls)
+        val undone = model.state.value.notice as ReviewNotice.RunReviewed
+        assertEquals(listOf(false, 3, 0), listOf(undone.kept, undone.done, undone.failed))
+
+        reviewer.result = AppResult.Failure(AppError.Conflict("changed since"))
+        model.onEvent(InboxActionsEvent.ReviewRun(listOf(5, 4), keep = true))
+        val refused = model.state.value.notice as ReviewNotice.RunReviewed
+        assertEquals(listOf(true, 0, 2), listOf(refused.kept, refused.done, refused.failed))
+        assertEquals(AppError.Conflict("changed since"), refused.firstError)
+    }
+
+    @Test
     fun `offline or view only nothing is sent and the notice says which`() = runTest {
         val model = model()
         online.value = false
