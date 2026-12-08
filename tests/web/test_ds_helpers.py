@@ -512,6 +512,11 @@ def test_a_value_that_is_not_a_date_has_no_day() -> None:
     assert run_ds('[NM.day("new"), NM.day(true), NM.day("2026-13-45")]') == ["", "", ""]
 
 
+def test_a_value_that_is_not_a_time_has_no_age() -> None:
+    # It read "NaN d ago" beside the row.
+    assert run_ds('[NM.ago("new"), NM.ago("2026-13-45T10:00:00Z"), NM.ago(null)]') == ["", "", ""]
+
+
 def test_a_date_change_is_a_day_never_a_timestamp() -> None:
     out = run_ds(
         f'NM.diff({{"due_at": [null, "{DUE}"], "snoozed_until": [null, "{DUE}"], "due": ["{DUE}", "{DUE}"]}})'

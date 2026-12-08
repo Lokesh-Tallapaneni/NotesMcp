@@ -669,7 +669,7 @@
     if (s < 3600) return Math.floor(s / 60) + " min" + tail;
     return (s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " d") + tail;
   };
-  NM.ago = function (iso) { return iso ? NM.agoSecs((Date.now() - new Date(iso).getTime()) / 1000) : ""; };
+  NM.ago = function (iso) { var at = iso ? new Date(iso).getTime() : NaN; return isNaN(at) ? "" : NM.agoSecs((Date.now() - at) / 1000); };
   /* The time until a moment, for an expiry: "in 29 days", or "expired". */
   NM.until = function (iso) {
     if (!iso) return "";
