@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- `find_records` refuses a filter value the field can never hold with `invalid_value` and what it expects (a number, true or false, text, a date, a record id, or the enum's options); `"5"` on a number field quietly matched nothing (C-B13).
 - An unknown source name answers 404 `unknown_source` on every route, as the webhook already did; `GET /sources/{name}` said `not_found` and saving or disconnecting one in Settings said 422 (D-B9).
 - Every record route that takes a project answers 404 "project not found" for an unknown one; the failures list answered 200 with nothing, and versions, violations and find_records said "record type not found" (C-B12).
 - Record search (`record-search`, the search page's Records group, `find_records` with `q`, and the records table filter) matches each word on its own, in any order and across text fields, as item search does; "outage database" found nothing unless the words sat side by side (B-B18).

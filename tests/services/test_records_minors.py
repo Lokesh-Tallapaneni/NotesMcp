@@ -13,7 +13,7 @@ from notesmcp.core.errors import ConflictError, RecordValidationError
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef, normalize_key
 from notesmcp.services import record_reads, record_types, records
 from notesmcp.services.record_reads import RecordFilter
-from tests.records_shapes import job_types
+from tests.records_shapes import book_types, job_types
 from tests.web.conftest import _build_aggregator
 
 AUTHOR = "tester"
@@ -273,3 +273,40 @@ async def test_a_key_change_reads_the_types_records_once(
         agg, company.row["id"], rekeyed, author=AUTHOR, confirm_breaking=True
     )
     assert reads == [company.row["id"]]
+
+
+@pytest.mark.parametrize(
+    ("type_name", "field", "value", "expected"),
+    [
+        ("Book", "year", "1965", "a number"),
+        ("Book", "year", True, "a number"),
+        ("Job", "title", 5, "text"),
+        ("Job", "applied_on", 20260101, "a date"),
+        ("Job", "status", "hired", "one of: applied, interview, offer, rejected"),
+        ("Job", "company", 7, "a record id"),
+    ],
+)
+async def test_a_filter_value_of_the_wrong_kind_is_refused_not_matched_against(
+    agg: AggregatorService, type_name: str, field: str, value: Any, expected: str
+) -> None:
+    project = await _jobs(agg)
+    await record_types.define_type(agg, project, book_types()["Author"], author=AUTHOR)
+    await record_types.define_type(agg, project, book_types()["Tag"], author=AUTHOR)
+    await record_types.define_type(agg, project, book_types()["Book"], author=AUTHOR)
+    with pytest.raises(RecordValidationError) as raised:
+        await record_reads.find_records(
+            agg, project, type_name, filters=[RecordFilter(field, "eq", value)]
+        )
+    [error] = raised.value.errors
+    assert (error["path"], error["rule"]) == ("filters[0].value", "invalid_value")
+    assert error["expected"] == expected
+
+
+async def test_a_filter_value_of_the_right_kind_still_matches(agg: AggregatorService) -> None:
+    project = await _jobs(agg)
+    company = (await _write(agg, project, "Company", {"name": "G"})).record["id"]
+    await _write(agg, project, "Job", {"title": "Dev", "company": company, "status": "offer"})
+    found = await record_reads.find_records(
+        agg, project, "Job", filters=[RecordFilter("status", "eq", "offer")]
+    )
+    assert found["total"] == 1

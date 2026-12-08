@@ -39,6 +39,8 @@ _FILTERABLE = frozenset(
     }
 )
 _OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains"})
+# What a filter value must be for the fields stored as text.
+_TEXT_LIKE = {FieldKind.DATE: "a date", FieldKind.REFERENCE: "a record id"}
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains"]
 
 
@@ -265,8 +267,28 @@ def _check_filters(
                 "one text, number or true/false value",
                 _short(condition.value),
             )
+        expected = _wrong_kind(field, condition.value)
+        if expected is not None:
+            # A value the field can never hold would quietly match nothing.
+            raise RecordValidationError.single(
+                f"{where}.value", "invalid_value", expected, condition.value, list(field.options)
+            )
         checked.append((condition.field, condition.op, condition.value))
     return checked
+
+
+def _wrong_kind(field: FieldDef, value: str | int | float | bool) -> str | None:
+    """What the field's values look like, when ``value`` cannot be one of them."""
+    if field.kind is FieldKind.NUMBER:
+        is_number = isinstance(value, int | float) and not isinstance(value, bool)
+        return None if is_number else "a number"
+    if field.kind is FieldKind.BOOLEAN:
+        return None if isinstance(value, bool) else "true or false"
+    if not isinstance(value, str):
+        return _TEXT_LIKE.get(field.kind, "text")
+    if field.kind is FieldKind.ENUM and value not in field.options:
+        return f"one of: {', '.join(field.options)}"
+    return None
 
 
 def _short(value: Any) -> Any:
