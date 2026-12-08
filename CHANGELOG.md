@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Allowed origins saved before they were normalized ("https://Notes.Example.com/") are read in the browser's form, so that origin is no longer locked out after upgrading; an entry that is no website is logged at startup (D-B16 audit).
 - `notesmcp --backup` that fails midway (disk full, no permission) prints one error line naming the file and removes the half-written copy, so a retry works; the success line prints the full path (D-B11 audit).
 - A refused credential `clear` names the field by its label and the source by its title ("GitHub has no field 'nope'"), as a save does, instead of raw keys (D-B10 audit).
 - A write onto an archived record and a key change that would make two records clash name the records by title (ids in `details`), not by raw id (C-B11 audit).
