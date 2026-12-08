@@ -13,8 +13,8 @@ import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
 import app.notesmcp.android.domain.quickadd.QuickAdd
 import app.notesmcp.android.domain.quickadd.QuickAddParser
+import app.notesmcp.android.ui.feature.item.ClockContext
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,11 +66,13 @@ private const val SAVED_PROJECT = "projectId"
  */
 class QuickAddViewModel(
     private val outbox: OutboxRepository,
-    private val today: () -> LocalDate,
-    private val zone: () -> ZoneId,
+    /** Now and the server's zone: a typed "tomorrow" is the server's tomorrow, at midnight there (E-B7). */
+    private val clock: () -> ClockContext,
     private val savedState: SavedStateHandle = SavedStateHandle(),
     online: Flow<Boolean> = flowOf(true)
 ) : ViewModel() {
+    private fun today(): LocalDate = clock().let { it.now.atZone(it.zone).toLocalDate() }
+
     private val mutable = MutableStateFlow(
         savedState.get<String>(SAVED_TEXT).orEmpty().let { text ->
             QuickAddUiState(
@@ -144,7 +146,7 @@ class QuickAddViewModel(
                     projectRef = project?.id,
                     projectName = project?.name,
                     tags = parsed.tags,
-                    due = if (current.isTask) parsed.due?.let { PickDate.dueAt(it, zone(), parsed.dueTime) } else null,
+                    due = if (current.isTask) dueOf(parsed) else null,
                     priority = if (current.isTask) parsed.priority else null,
                     repeat = if (current.isTask) parsed.repeat else null
                 )
@@ -167,4 +169,7 @@ class QuickAddViewModel(
             }
         }
     }
+
+    /** A typed day is the server's day, at midnight there unless a time was typed. */
+    private fun dueOf(parsed: QuickAdd): String? = parsed.due?.let { PickDate.dueAt(it, clock().zone, parsed.dueTime) }
 }

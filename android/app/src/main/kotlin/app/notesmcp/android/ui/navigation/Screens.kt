@@ -27,6 +27,7 @@ import app.notesmcp.android.di.recordFormFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
 import app.notesmcp.android.di.searchScreenFactory
+import app.notesmcp.android.di.serverClock
 import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
@@ -44,7 +45,6 @@ import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
 import app.notesmcp.android.ui.feature.inbox.InboxRoute
 import app.notesmcp.android.ui.feature.inbox.InboxTasksRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
-import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.item.ItemRoute
 import app.notesmcp.android.ui.feature.lists.ActivityRoute
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
@@ -367,10 +367,6 @@ private fun <D> resourceModel(
 
 /** An open item is read again every minute, like Today, so a change made elsewhere shows while it is open. */
 private const val OPEN_ITEM_INTERVAL_MS = 60_000L
-
-/** Now, and the server's zone, for the snooze and due-date choices. */
-private fun AppContainer.serverClock() =
-    ClockContext(clock.now(), ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone))
 
 /**
  * The catalog actions (projects, tags, views, admin) behind a screen. [name] keeps one instance per kind of screen,

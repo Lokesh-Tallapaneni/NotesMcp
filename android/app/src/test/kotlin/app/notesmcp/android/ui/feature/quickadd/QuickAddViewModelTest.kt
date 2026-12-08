@@ -10,7 +10,9 @@ import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.OutboxAction
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
-import java.time.LocalDate
+import app.notesmcp.android.ui.feature.item.ClockContext
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,6 +32,10 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuickAddViewModelTest {
+    private companion object {
+        val NOON_UTC = ClockContext(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC)
+    }
+
     private class NoOutbox : OutboxRepository {
         var created: NewItem? = null
 
@@ -66,7 +72,7 @@ class QuickAddViewModelTest {
     private val saved = SavedStateHandle()
 
     private fun viewModel(handle: SavedStateHandle = saved, outbox: NoOutbox = NoOutbox()) =
-        QuickAddViewModel(outbox, { LocalDate.of(2026, 11, 24) }, { ZoneOffset.UTC }, handle)
+        QuickAddViewModel(outbox, { NOON_UTC }, handle)
 
     @Before
     fun setUp() {
@@ -123,9 +129,7 @@ class QuickAddViewModelTest {
     }
 
     private fun connected(up: Boolean) =
-        QuickAddViewModel(NoOutbox(), {
-            LocalDate.of(2026, 11, 24)
-        }, { ZoneOffset.UTC }, SavedStateHandle(), flowOf(up))
+        QuickAddViewModel(NoOutbox(), { NOON_UTC }, SavedStateHandle(), flowOf(up))
 
     @Test
     fun `saving offline marks the item as not sent yet`() = runTest {
@@ -148,6 +152,18 @@ class QuickAddViewModelTest {
         runCurrent()
         assertTrue(vm.state.value.saved)
         assertFalse(vm.state.value.savedOffline)
+    }
+
+    @Test
+    fun `tomorrow is the server's tomorrow at midnight in the server's zone`() = runTest {
+        // Server on UTC, phone in India: midnight on the phone was still "today" on the server (E-B7).
+        val outbox = NoOutbox()
+        val lateEvening = ClockContext(Instant.parse("2026-11-24T20:00:00Z"), ZoneOffset.UTC)
+        val vm = QuickAddViewModel(outbox, { lateEvening }, SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Call Sam tomorrow"))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertEquals(OffsetDateTime.parse("2026-11-25T00:00Z"), outbox.created?.due?.let(OffsetDateTime::parse))
     }
 
     @Test
