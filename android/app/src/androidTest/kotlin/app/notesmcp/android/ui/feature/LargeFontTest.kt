@@ -29,6 +29,8 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.item.ItemActionBar
 import app.notesmcp.android.ui.feature.item.ItemActionsUiState
+import app.notesmcp.android.ui.feature.tasks.BatchBar
+import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.ui.navigation.ShellState
@@ -100,6 +102,17 @@ class LargeFontTest {
         }
         rule.onNodeWithText("More").assertIsDisplayed()
         rule.onNodeWithText("Archive").assertIsDisplayed()
+    }
+
+    @Test
+    fun everyBatchActionIsOnScreenAtDoubleFont() {
+        atDoubleFont {
+            Box(Modifier.width(360.dp)) {
+                BatchBar(BatchUiState(canWrite = true, selected = setOf("a", "b")), onEvent = {}, onOpenSheet = {})
+            }
+        }
+        rule.onNodeWithText("Complete").assertIsDisplayed()
+        rule.onNodeWithText("Assign").assertIsDisplayed()
     }
 
     @Test

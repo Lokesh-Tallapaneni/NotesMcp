@@ -1,14 +1,14 @@
 package app.notesmcp.android.ui.feature.projects
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -277,15 +277,18 @@ internal fun LazyListScope.archivedProject(
 
 private enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.projectActions(
     state: CatalogUiState,
     onEvent: (CatalogEvent) -> Unit,
     open: (ProjectDialog) -> Unit
 ) {
     item(key = "actions", contentType = "actions") {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        // Wraps rather than scrolls, so at a large font every action stays on screen.
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             val explain = { onEvent(CatalogEvent.TappedUnavailable) }
             Guarded(state.available, explain) {

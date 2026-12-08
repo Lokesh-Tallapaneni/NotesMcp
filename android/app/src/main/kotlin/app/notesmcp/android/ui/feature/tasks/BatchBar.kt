@@ -1,13 +1,13 @@
 package app.notesmcp.android.ui.feature.tasks
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +85,7 @@ fun SelectionHeader(
 }
 
 /** What is selected and what can be done to it, on one line so it fits over the header it replaces. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchBar(
     state: BatchUiState,
@@ -106,10 +107,11 @@ fun BatchBar(
             style = AppTheme.type.bodyStrong,
             maxLines = 1
         )
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+        // Wraps rather than scrolls, so at a large font every action stays on screen.
+        FlowRow(
+            Modifier.weight(1f).padding(vertical = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             Guarded(queueAvailable, explain) {
                 AppButton(
