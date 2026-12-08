@@ -475,6 +475,16 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"done": [False, True], "done_at": [None, DUE]}, ["Marked done"]),
         ({"done": [True, False]}, ["Reopened"]),
         ({"body": ["old", "new text"]}, ["Edited the note"]),
+        (
+            {"body": ["- [ ] buy milk\n- [ ] buy milk", "- [ ] buy milk\n- [x] buy milk"]},
+            ["Ticked “buy milk”"],
+        ),
+        (
+            {"body": ["intro\n  1. [X] **call** Sam", "intro\n  1. [ ] **call** Sam"]},
+            ["Unticked “call Sam”"],
+        ),
+        ({"body": ["- [ ] a\n- [ ] b", "- [x] a\n- [x] b"]}, ["Edited the note"]),
+        ({"body": ["- [ ] a", "- [x] a, done"]}, ["Edited the note"]),
         ({"priority": [None, "high"]}, ["Priority set to High"]),
         ({"priority": ["high", None]}, ["Priority removed"]),
         ({"tags": [["a"], ["a", "b"]]}, ["Tagged #b"]),

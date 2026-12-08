@@ -783,6 +783,22 @@
   }
   function listOf(v) { return Array.isArray(v) ? v : v ? [v] : []; }
   var empty = NM.isEmpty = function (v) { return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length); };
+  /* The one checkbox a body edit flipped, when that is all it changed: { text, checked }, else null. */
+  var TASK_LINE = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\](.*)$/;
+  function tickedLine(before, after) {
+    if (typeof before !== "string" || typeof after !== "string") return null;
+    var b = before.split("\n"), a = after.split("\n"), at = -1;
+    if (b.length !== a.length) return null;
+    for (var i = 0; i < b.length; i++) {
+      if (b[i] === a[i]) continue;
+      if (at !== -1) return null;
+      at = i;
+    }
+    var was = at === -1 ? null : TASK_LINE.exec(b[at]), now = was && TASK_LINE.exec(a[at]);
+    if (!now || was[1] !== now[1] || was[3] !== now[3]) return null;
+    return { text: now[3].trim(), checked: now[2] !== " " };
+  }
+
   var DIFF = {
     __created__: function () { return ["Created"]; },
     due_at: function (b, a) {
@@ -794,7 +810,10 @@
     done: function (b, a) { return [a ? "Marked done" : "Reopened"]; },
     done_at: function (b, a) { return [empty(a) ? "Reopened" : "Marked done"]; },
     archived: function (b, a) { return [a ? "Archived" : "Restored"]; },
-    body: function () { return ["Edited the note"]; },
+    body: function (b, a) {
+      var tick = tickedLine(b, a);
+      return [tick ? (tick.checked ? "Ticked “" : "Unticked “") + NM.clip(NM.plainTitle(tick.text), 80) + "”" : "Edited the note"];
+    },
     title: function (b, a) { return ["Renamed to “" + NM.clip(NM.plainTitle(a), 80) + "”"]; },
     priority: function (b, a) { return [empty(a) ? "Priority removed" : "Priority set to " + String(a).charAt(0).toUpperCase() + String(a).slice(1)]; },
     is_task: function (b, a) { return [a ? "Turned into a task" : "Turned into a note"]; },
