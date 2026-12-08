@@ -118,6 +118,11 @@
     return "";
   }
 
+  function groupCount(n) {
+    if (state.data.next_cursor) return n + " loaded";
+    return n + (state.showDone ? (n === 1 ? " task" : " tasks") : " open");
+  }
+
   function dueCell(t) {
     if (!t.due_at) return '<span class="muted">—</span>';
     // The row's first line already says how late it is, so the date itself stays plain.
@@ -170,6 +175,9 @@
       return;
     }
     var total = rows.length;
+    // A header counts its whole group, not only the first rows shown; "loaded" while the server has more.
+    var inGroup = {};
+    rows.forEach(function (t) { var k = groupKey(t); inGroup[k] = (inGroup[k] || 0) + 1; });
     var signature = [state.tab, state.group, state.order, state.source, state.mine, state.q, state.activeView, state.showDone].join("|");
     if (signature !== state.signature) { state.signature = signature; state.shown = 100; }
     rows = rows.slice(0, state.shown);
@@ -185,7 +193,7 @@
     NM.reconcile(host, order.map(function (k) {
       var list = groups[k];
       var head = "";
-      if (k) head = '<div class="group-head" data-key="head:' + NM.esc(k) + '"><span>' + NM.esc(k) + '</span><span class="muted">' + list.length + " open</span></div>";
+      if (k) head = '<div class="group-head" data-key="head:' + NM.esc(k) + '"><span>' + NM.esc(k) + '</span><span class="muted">' + groupCount(inGroup[k]) + "</span></div>";
       return head + list.map(row).join("");
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
