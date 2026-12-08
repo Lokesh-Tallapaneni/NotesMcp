@@ -1657,3 +1657,22 @@ def test_titles_read_as_plain_text_as_on_the_phone() -> None:
     raws = json.dumps([c["raw"] for c in cases])
     got = run_ds(f"{raws}.map(function (t) {{ return NM.plainTitle(t); }})")
     assert got == [c["plain"] for c in cases]
+
+
+SNOOZE_CASES = json.loads(
+    (DS.parents[4] / "android" / "fixtures" / "snooze_choices.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize(
+    "case", SNOOZE_CASES, ids=[f"{c['zone']}@{c['now']}" for c in SNOOZE_CASES]
+)
+def test_snooze_choices_match_the_phone(case: dict[str, Any]) -> None:
+    # The same cases drive Android's SnoozeChoicesTest.
+    got = run_ds(
+        f"NM.snoozeChoices(new Date({json.dumps(case['now'])}))"
+        ".map(function (c) { return { label: c.label, until: c.until.toISOString() }; })",
+        meta={"source-catalog": source_catalog_json(), "server-zone": case["zone"]},
+        extra=("pickers.js",),
+    )
+    assert got == [{"label": c["label"], "until": c["until"]} for c in case["choices"]]

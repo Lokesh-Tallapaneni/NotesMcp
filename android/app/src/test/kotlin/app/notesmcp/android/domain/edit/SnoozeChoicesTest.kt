@@ -3,11 +3,35 @@ package app.notesmcp.android.domain.edit
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** The same choices and times as the web's NM.snoozeChoices. */
 class SnoozeChoicesTest {
+    @Test
+    fun `the choices match the cases the web is tested against`() {
+        // fixtures/snooze_choices.json also drives the web's NM.snoozeChoices test.
+        val text = checkNotNull(javaClass.classLoader?.getResource("snooze_choices.json")).readText()
+        Json.parseToJsonElement(text).jsonObject.getValue("cases").jsonArray.forEach { element ->
+            val case = element.jsonObject
+            val now = Instant.parse(case.getValue("now").jsonPrimitive.content)
+            val zone = ZoneId.of(case.getValue("zone").jsonPrimitive.content)
+            val expected = case.getValue("choices").jsonArray.map {
+                val choice = it.jsonObject
+                choice.getValue("choice").jsonPrimitive.content to
+                    Instant.parse(choice.getValue("until").jsonPrimitive.content)
+            }
+            val actual = SnoozeChoices.offered(now, zone).map {
+                it.name.lowercase() to SnoozeChoices.at(it, now, zone).toInstant()
+            }
+            assertEquals("at $now in $zone", expected, actual)
+        }
+    }
+
     private val kolkata = ZoneId.of("Asia/Kolkata")
 
     // Saturday 14 November 2026, 10:00 in Kolkata.

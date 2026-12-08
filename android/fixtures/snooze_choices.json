@@ -1,0 +1,100 @@
+{
+  "_about": "Snooze choices offered at a moment in the server's zone (NM.snoozeChoices on the web, SnoozeChoices on the phone). Not a server answer.",
+  "cases": [
+    {
+      "now": "2026-12-09T04:00:00Z",
+      "zone": "Asia/Kolkata",
+      "choices": [
+        {
+          "choice": "later_today",
+          "label": "Later today",
+          "until": "2026-12-09T11:30:00.000Z"
+        },
+        {
+          "choice": "tomorrow",
+          "label": "Tomorrow",
+          "until": "2026-12-10T03:00:00.000Z"
+        },
+        {
+          "choice": "next_week",
+          "label": "Next week",
+          "until": "2026-12-14T03:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "now": "2026-12-09T11:10:00Z",
+      "zone": "Asia/Kolkata",
+      "choices": [
+        {
+          "choice": "tomorrow",
+          "label": "Tomorrow",
+          "until": "2026-12-10T03:00:00.000Z"
+        },
+        {
+          "choice": "next_week",
+          "label": "Next week",
+          "until": "2026-12-14T03:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "now": "2026-12-13T23:00:00Z",
+      "zone": "America/New_York",
+      "choices": [
+        {
+          "choice": "tomorrow",
+          "label": "Tomorrow",
+          "until": "2026-12-14T13:30:00.000Z"
+        },
+        {
+          "choice": "next_week",
+          "label": "Next week",
+          "until": "2026-12-14T13:30:00.000Z"
+        }
+      ]
+    },
+    {
+      "now": "2026-12-14T12:00:00Z",
+      "zone": "America/New_York",
+      "choices": [
+        {
+          "choice": "later_today",
+          "label": "Later today",
+          "until": "2026-12-14T22:00:00.000Z"
+        },
+        {
+          "choice": "tomorrow",
+          "label": "Tomorrow",
+          "until": "2026-12-15T13:30:00.000Z"
+        },
+        {
+          "choice": "next_week",
+          "label": "Next week",
+          "until": "2026-12-21T13:30:00.000Z"
+        }
+      ]
+    },
+    {
+      "now": "2027-03-13T15:00:00Z",
+      "zone": "America/New_York",
+      "choices": [
+        {
+          "choice": "later_today",
+          "label": "Later today",
+          "until": "2027-03-13T22:00:00.000Z"
+        },
+        {
+          "choice": "tomorrow",
+          "label": "Tomorrow",
+          "until": "2027-03-14T12:30:00.000Z"
+        },
+        {
+          "choice": "next_week",
+          "label": "Next week",
+          "until": "2027-03-15T12:30:00.000Z"
+        }
+      ]
+    }
+  ]
+}
