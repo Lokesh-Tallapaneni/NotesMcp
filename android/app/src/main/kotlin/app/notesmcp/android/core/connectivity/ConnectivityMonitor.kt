@@ -47,9 +47,15 @@ class DefaultConnectivityMonitor(
     private var probeJob: Job? = null
     private var consecutiveServerErrors = 0
 
+    /** What the device last reported; null until it does. */
+    @Volatile private var deviceHasNetwork: Boolean? = null
+
     init {
         watcher.hasNetwork
-            .onEach { available -> if (available) networkRegained() else markOffline() }
+            .onEach { available ->
+                deviceHasNetwork = available
+                if (available) networkRegained() else markOffline()
+            }
             .launchIn(scope)
     }
 
@@ -62,7 +68,15 @@ class DefaultConnectivityMonitor(
         }
     }
 
-    override fun onUnreachable() = markOffline()
+    /**
+     * The phone has a network but the server refused or could not be reached: the server is down, so the
+     * banner says so instead of "You're offline" (E-B3). Without a known network it is offline.
+     */
+    override fun onUnreachable() {
+        if (deviceHasNetwork != true) return markOffline()
+        synchronized(lock) { mutableState.value = ConnectionState.SERVER_ERROR }
+        startProbing()
+    }
 
     /** One timeout is enough for the banner: the person already waited the whole timeout. Offline stays offline. */
     override fun onNoAnswer() {

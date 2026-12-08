@@ -95,6 +95,19 @@ class ConnectivityMonitorTest {
     }
 
     @Test
+    fun `an unreachable server while the phone has a network is the server, not offline`() = runTest {
+        val h = Harness(this)
+        runCurrent()
+        h.watcher.flow.emit(true)
+        runCurrent()
+        h.monitor.onUnreachable()
+        assertEquals(ConnectionState.SERVER_ERROR, h.monitor.state.value)
+        advanceTimeBy(5_001)
+        h.monitor.onAnswered()
+        assertEquals(ConnectionState.ONLINE, h.monitor.state.value)
+    }
+
+    @Test
     fun `no answer while the network is gone stays offline`() = runTest {
         val h = Harness(this)
         runCurrent()
