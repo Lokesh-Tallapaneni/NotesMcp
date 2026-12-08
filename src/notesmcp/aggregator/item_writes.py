@@ -164,6 +164,30 @@ class ItemWrites(WriteBase):
         due_at: datetime | None,
         snoozed_until: datetime | None,
     ) -> Item:
+        item = await self._store_new_item(
+            title=title,
+            body=body,
+            project_id=project_id,
+            tags=tags,
+            is_task=is_task,
+            due_at=due_at,
+            snoozed_until=snoozed_until,
+        )
+        await self._body_changed(str(item.id), item.body, op="add_item", source=LOCAL_SOURCE)
+        return item
+
+    async def _store_new_item(
+        self,
+        *,
+        title: str | None,
+        body: str | None,
+        project_id: ProjectId | None,
+        tags: Iterable[str],
+        is_task: bool,
+        due_at: datetime | None,
+        snoozed_until: datetime | None,
+    ) -> Item:
+        """Store a new local item and its tags, without running the body hooks."""
         body = validate_body(body)
         effective_title = validate_title(title or first_line(body))
         if project_id is not None:
@@ -201,7 +225,6 @@ class ItemWrites(WriteBase):
         for tid in tag_ids:
             await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
         row = await self._read_back(str(new_id), "immediately after create")
-        await self._body_changed(str(new_id), body, op="add_item", source=LOCAL_SOURCE)
         item = row_to_item(row)
         return replace_tag_ids(item, tag_ids)
 

@@ -8,7 +8,7 @@ from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING
 
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import Item
+from notesmcp.core.models import LOCAL_SOURCE, Item
 from notesmcp.core.recurrence import next_due, parse_rule
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ class RecurrenceWrites:
 
     if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
-        async def _add_item(
+        async def _store_new_item(
             self,
             *,
             title: str | None,
@@ -40,6 +40,8 @@ class RecurrenceWrites:
             due_at: datetime | None,
             snoozed_until: datetime | None,
         ) -> Item: ...
+
+        async def _body_changed(self, item_id: str, body: str, *, op: str, source: str) -> None: ...
 
         async def _ensure_priority(self, item_id: str, level: str | None) -> None: ...
 
@@ -70,10 +72,11 @@ class RecurrenceWrites:
             tags = (await self._cache.get_tag_names_for_items([key])).get(key, [])
             priority = (await self._cache.get_priorities([key])).get(key)
             # One transaction: a follow-up never exists without its rule and spawn record, so a
-            # retry after a failure cannot make a second copy.
+            # retry after a failure cannot make a second copy. The body hooks run after it, so a
+            # slow hook holds no other write.
             async with self._cache.transaction():
                 # Internal create: the person's guards already allowed the completion asking for it.
-                follow_up = await self._add_item(
+                follow_up = await self._store_new_item(
                     title=done.title,
                     body=done.body,
                     project_id=done.project_id,
@@ -85,6 +88,9 @@ class RecurrenceWrites:
                 await self._ensure_priority(str(follow_up.id), priority)
                 await self._cache.set_recurrence(str(follow_up.id), rule.key())
                 await self._cache.record_spawn(key, str(follow_up.id))
+            await self._body_changed(
+                str(follow_up.id), follow_up.body, op="add_item", source=LOCAL_SOURCE
+            )
 
     async def _withdraw_next_occurrence(self, item_id: ItemId, follow_up: str | None) -> None:
         """Reopening a repeating task takes back the follow-up found before the guard."""
