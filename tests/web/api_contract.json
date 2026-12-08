@@ -1840,6 +1840,7 @@
     "cursor",
     "fields",
     "filters",
+    "fit",
     "include",
     "include_archived",
     "limit",
