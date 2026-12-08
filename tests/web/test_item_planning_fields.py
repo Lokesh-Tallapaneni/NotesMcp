@@ -43,6 +43,8 @@ def test_each_write_answers_what_it_stored_and_every_read_agrees(client: TestCli
     assert _planning(client.get(f"/api/v1/items/{item_id}", headers=H).json()["item"]) == expected
     listed = client.get("/api/v1/queries/find-items?is_task=true&limit=10", headers=H).json()
     assert [_planning(i) for i in listed["items"] if i["id"] == item_id] == [expected]
+    searched = client.get("/api/v1/queries/find-items?q=rent&limit=10&remote=off", headers=H).json()
+    assert [_planning(i) for i in searched["items"] if i["id"] == item_id] == [expected]
     page = client.get(f"/api/ui/items/{item_id}/view", headers=H).json()
     assert page["repeat"] == {"rule": "weeks:1", "label": "Weekly"} and page["priority"] == "high"
     # What an item answers is what update_item takes back: writing it again changes nothing.
