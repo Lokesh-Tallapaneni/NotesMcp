@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The MCP server instructions name `list_sources` (they said `sources`, which is no tool), and `find_items` marks `import_item` as "(full toolset only)"; a test now checks that every tool the instructions name is in every toolset and that core descriptions mark full-only tools (D-B4).
 - A keyless agent's WebSocket push (`/api/v1/agents/ws`) can reach its own messages: sent with the MCP session's `Mcp-Session-Id` header, the socket reads that session's inbox (`mcp-…`), the one `drain_messages` reads; before, a keyless socket always listened as `__local__` and never fired. The server instructions say so (D-B3).
 - The export download is named by the date and time in the server's time zone (`NOTESMCP_TIMEZONE`), not UTC, so an evening export no longer carries yesterday's or tomorrow's date (B-B12).
 - The `get_today` tool description says `recently_done` covers tasks done since the start of yesterday (in the server's time zone), which is what it returns; it claimed 24 hours (B-B10).

@@ -160,7 +160,7 @@ async def list_activity(
         "- q: full-text search (every word; `a OR b`, `NOT c`), best match first, with a "
         "`snippet` per item, "
         "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
-        "bring one in with import_item). remote=off|auto|always. No `total`."
+        "bring one in with import_item (full toolset only)). remote=off|auto|always. No `total`."
     ),
 )
 async def find_items(

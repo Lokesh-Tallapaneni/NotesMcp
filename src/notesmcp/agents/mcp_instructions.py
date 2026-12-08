@@ -14,7 +14,7 @@ from typing import Final
 
 INSTRUCTIONS: Final[str] = (
     "NotesMCP holds the owner's notes and tasks from every connected source (the local store "
-    "and each service the owner connected; `sources` lists them), plus a channel for "
+    "and each service the owner connected; `list_sources` lists them), plus a channel for "
     "messaging other AI agents connected to the same server.\n"
     "\n"
     "Notes and tasks: start with `get_agent_context` for 'what is on my plate' (or "
