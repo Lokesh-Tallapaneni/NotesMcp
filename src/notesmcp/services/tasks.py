@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict, get_args
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.models import Order, OrderBy
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
@@ -32,8 +33,9 @@ MAX_QUERY_LEN = 200
 # The most rows one tasks/view page returns (and its default page size).
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
-# A Tasks tab, or "upcoming" (due today or later, for the phone's Upcoming); "all" is every task.
-TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming"]
+# A Tasks tab, "upcoming" (due today or later, for the phone's Upcoming) or "inbox" (the Inbox:
+# no project and no date, newest capture first, as the web Inbox); "all" is every task.
+TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox"]
 _COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "nodue")
 
 
@@ -92,18 +94,23 @@ async def tasks_view(
         narrowed["assignee"] = wanted
     filters.update(narrowed)
     filters.update(_tab_filters(agg, tab))
+    # The Inbox lists the newest capture first, as on the web; every other tab is due first.
+    newest_first = tab == "inbox"
+    order_by: OrderBy = "created" if newest_first else "due"
+    order: Order = "desc" if newest_first else "asc"
+    sort_key = "created_at" if newest_first else "due_at"
     fetched = await agg.cache.find_item_rows(
         **filters,
         limit=limit + 1,
         after=after,
         projection="summary",
-        order_by="due",
-        order="asc",
+        order_by=order_by,
+        order=order,
     )
     rows = fetched[:limit]
     last = rows[-1] if rows else None
     next_cursor = (
-        item_cursor(str(last["due_at"] or ""), str(last["id"]), fingerprint)
+        item_cursor(str(last[sort_key] or ""), str(last["id"]), fingerprint)
         if last is not None and len(fetched) > limit
         else None
     )
@@ -157,8 +164,15 @@ def _tab_filters(agg: AggregatorService, tab: TasksTab) -> dict[str, Any]:
         "waiting": {"blocked": True, "not_overdue_before": start},
         "nodue": {"no_due": True},
         "upcoming": {"due_from": start},
+        "inbox": _inbox_filters(agg),
     }
     return by_tab[tab]
+
+
+def _inbox_filters(agg: AggregatorService) -> dict[str, Any]:
+    """The Inbox's own query (no project, no date, snoozed tasks hidden), so every Inbox agrees."""
+    query = agg.inbox_query().row_filters()
+    return {key: query[key] for key in ("no_project", "has_due", "include_snoozed")}
 
 
 async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:

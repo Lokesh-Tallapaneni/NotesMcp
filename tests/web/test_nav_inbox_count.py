@@ -1,76 +1,68 @@
-"""The sidebar's Inbox badge counts exactly what the Inbox page lists."""
+"""Every Inbox means one thing: open tasks with no project and no date (E-B2).
+
+The badge (``nav/counts.unsorted``), the web Inbox list (find-items) and the Inbox tab of
+``tasks/view`` that the phone reads must count and list the same tasks.
+"""
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 
 from veloce import TestClient
 
-from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
+WEB_INBOX = (
+    "/api/v1/queries/find-items?is_task=true&done=false&no_project=true&has_due=false"
+    "&order_by=created&order=desc&compact=true&with_total=true"
+)
 
 
-def _page_entries(client: TestClient) -> int:  # noqa: F811
-    """What the inbox page lists: agent changes + source problems + act-now + back-from-snooze."""
-    today = client.get("/api/ui/today/view", headers=H).json()
-    nav = client.get("/api/ui/nav/counts", headers=H).json()
-    changes = client.get("/api/v1/inbox/changes", headers=H).json()["items"]
-    sources = [s for s in nav["sources"] if s["state"] in {"not_configured", "failing", "stale"}]
-    return len(changes) + len(sources) + len(today["act_now"]) + len(today["back_from_snooze"])
-
-
-def _badge(client: TestClient) -> int:  # noqa: F811
-    return int(client.get("/api/ui/nav/counts", headers=H).json()["inbox"])
-
-
-def _make(client: TestClient, title: str, due: str | None = None) -> str:  # noqa: F811
+def _make(client: TestClient, title: str, **fields: object) -> str:  # noqa: F811
     r = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=H)
     item = str(r.json()["id"])
-    if due is not None:
-        client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=H)
+    if fields:
+        client.patch(f"/api/v1/items/{item}", json=fields, headers=H)
     return item
 
 
-def _agent(client: TestClient) -> dict[str, str]:  # noqa: F811
-    token = asyncio.run(ak.mint(client.app.state.service.cache, label="bot", scope="write")).token
-    return {**H, "Authorization": f"Bearer {token}"}
+def _badge(client: TestClient) -> int:  # noqa: F811
+    return int(client.get("/api/ui/nav/counts", headers=H).json()["unsorted"])
 
 
-def test_an_empty_workspace_has_an_empty_inbox(client: TestClient) -> None:  # noqa: F811
-    assert _badge(client) == 0 == _page_entries(client)
+def _phone_inbox(client: TestClient, **params: str) -> dict[str, object]:  # noqa: F811
+    query = "&".join(f"{k}={v}" for k, v in {"tab": "inbox", **params}.items())
+    return dict(client.get(f"/api/ui/tasks/view?{query}", headers=H).json())
 
 
-def test_overdue_and_due_today_items_count(client: TestClient) -> None:  # noqa: F811
+def _ids(rows: object) -> list[str]:
+    assert isinstance(rows, list)
+    return [str(r["id"]) for r in rows]
+
+
+def test_the_legacy_mixed_inbox_number_is_gone(client: TestClient) -> None:  # noqa: F811
+    assert "inbox" not in client.get("/api/ui/nav/counts", headers=H).json()
+
+
+def test_the_badge_the_web_list_and_the_phone_list_agree(client: TestClient) -> None:  # noqa: F811
     now = datetime.now(UTC)
-    _make(client, "late", due=(now - timedelta(days=3)).isoformat())
-    _make(client, "today", due=now.replace(hour=23, minute=0, second=0).isoformat())
-    assert _badge(client) == _page_entries(client) == 2
+    project = client.post("/api/v1/projects", json={"name": "Ops"}, headers=H).json()["id"]
+    first = _make(client, "first capture")
+    second = _make(client, "second capture")
+    _make(client, "has a date", due=(now + timedelta(days=2)).isoformat())
+    _make(client, "has a project", project_id=project)
+    _make(client, "asleep", snoozed_until=(now + timedelta(days=1)).isoformat())
+    _make(client, "finished", done=True)
+    web = client.get(WEB_INBOX, headers=H).json()
+    phone = _phone_inbox(client)
+    assert _ids(phone["items"]) == _ids(web["items"]) == [second, first]
+    assert phone["total"] == web["total"] == _badge(client) == 2
 
 
-def test_future_undated_and_finished_items_do_not_count(client: TestClient) -> None:  # noqa: F811
-    now = datetime.now(UTC)
-    _make(client, "later", due=(now + timedelta(days=5)).isoformat())
-    _make(client, "undated")
-    done = _make(client, "finished", due=(now - timedelta(days=2)).isoformat())
-    client.patch(f"/api/v1/items/{done}", json={"done": True}, headers=H)
-    assert _badge(client) == _page_entries(client) == 0
-
-
-def test_agent_changes_count_until_they_are_accepted(client: TestClient) -> None:  # noqa: F811
-    item = _make(client, "edited by an agent")
-    client.patch(f"/api/v1/items/{item}", json={"title": "agent edit"}, headers=_agent(client))
-    assert _badge(client) == _page_entries(client) == 1
-    client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H)
-    assert _badge(client) == _page_entries(client) == 0
-
-
-def test_everything_adds_up_together(client: TestClient) -> None:  # noqa: F811
-    now = datetime.now(UTC)
-    _make(client, "late", due=(now - timedelta(days=1)).isoformat())
-    woke = _make(client, "woke today")
-    client.patch(f"/api/v1/items/{woke}", json={"snoozed_until": now.isoformat()}, headers=H)
-    client.patch(f"/api/v1/items/{woke}", json={"title": "woke edited"}, headers=_agent(client))
-    assert _badge(client) == _page_entries(client) >= 2
+def test_the_phone_inbox_pages_newest_first_without_gaps(client: TestClient) -> None:  # noqa: F811
+    made = [_make(client, f"capture {n}") for n in range(5)]
+    first = _phone_inbox(client, limit="2")
+    rest = _phone_inbox(client, limit="10", cursor=str(first["next_cursor"]))
+    assert _ids(first["items"]) + _ids(rest["items"]) == list(reversed(made))
+    assert rest["next_cursor"] is None

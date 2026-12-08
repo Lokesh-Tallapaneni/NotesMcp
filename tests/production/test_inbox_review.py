@@ -51,7 +51,7 @@ def test_dashboard_edits_are_not_queued_but_agent_edits_are(client: TestClient) 
     (change,) = _changes(client)
     assert change["actor"] == "claude-laptop" and change["op"] == "update_item"
     assert change["diff"] == {"title": ["mine", "agent edit"]}
-    assert client.get("/api/ui/nav/counts").json()["inbox"] == 1
+    assert client.get("/api/ui/nav/counts").json()["review"] == 1
 
 
 def test_revert_restores_title_and_body(client: TestClient) -> None:  # noqa: F811

@@ -62,6 +62,6 @@ async def test_the_inbox_count_leaves_out_a_task_still_asleep(
     agg: AggregatorService, clock: _Clock
 ) -> None:
     await _snoozed(agg, "later today", NOON + timedelta(minutes=30))
-    before = (await nav.nav_counts(agg))["inbox"]
+    before = (await nav.nav_counts(agg))["unsorted"]
     clock.now = NOON + timedelta(minutes=31)
-    assert (before, (await nav.nav_counts(agg))["inbox"]) == (0, 1)
+    assert (before, (await nav.nav_counts(agg))["unsorted"]) == (0, 1)

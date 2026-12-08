@@ -60,8 +60,6 @@ async def test_s01_review_counts_agent_changes_and_not_a_persons(agg: Aggregator
     assert (await nav.nav_counts(agg))["review"] == 1
 
 
-async def test_the_legacy_mixed_inbox_number_is_still_there_for_older_clients(
-    agg: AggregatorService,
-) -> None:
-    counts = await nav.nav_counts(agg)
-    assert "inbox" in counts and isinstance(counts["inbox"], int)
+async def test_the_legacy_mixed_inbox_number_is_gone(agg: AggregatorService) -> None:
+    # Every Inbox means the same thing now: the unsorted count, as the web shows it (E-B2).
+    assert "inbox" not in await nav.nav_counts(agg)
