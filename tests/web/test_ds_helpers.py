@@ -488,10 +488,18 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"repeat": [None, "weeks:2"]}, ["Set to repeat"]),
         ({"repeat": ["weeks:2", None]}, ["No longer repeats"]),
         ({"plan": [{"day": "2026-01-02", "evening": False}, None]}, ["Plan removed"]),
+        # A value that is not a date still reads as a sentence; it never blanks the Review list.
+        ({"due_at": [None, "new"]}, ["Due date changed"]),
+        ({"due_at": [False, True]}, ["Due date changed"]),
+        ({"snoozed_until": ["old", "new"]}, ["Snoozed"]),
     ],
 )
 def test_a_change_reads_as_sentences(diff: dict[str, Any], sentences: list[str]) -> None:
     assert run_ds(f"NM.diff({json.dumps(diff)}, {{}})") == sentences
+
+
+def test_a_value_that_is_not_a_date_has_no_day() -> None:
+    assert run_ds('[NM.day("new"), NM.day(true), NM.day("2026-13-45")]') == ["", "", ""]
 
 
 def test_a_date_change_is_a_day_never_a_timestamp() -> None:

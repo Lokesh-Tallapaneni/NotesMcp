@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Review and Activity no longer stop at "Invalid time value" when a change's due or snooze value is not a date: the line reads "Due date changed" or "Snoozed", as on Android. `scripts/seed_scale.py` now writes change values shaped like the real change log (D-B7).
 - Android Review offers Keep on each change beside Undo, as the web does; Keep all is no longer the only way to keep one (E-B19).
 - Android quick add reads a repeat phrase ("every week", "every weekday", "every other month", "every 3 days") like the web capture: it leaves the title, shows as a repeat chip, and the new task repeats (E-B18).
 - Settings › Access: "Only people who are signed in" no longer says everything asks for the password; it says every page does, and that programs on this computer can still use the API and MCP without a key (D-B15).

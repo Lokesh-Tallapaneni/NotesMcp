@@ -633,8 +633,9 @@
   var MONTHS = (NM.MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
   var DAYS = (NM.DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
   NM.day = function (iso) {
-    if (!iso) return "";
-    var key = NM.dayKey(new Date(iso));
+    var when = typeof iso === "string" ? new Date(iso) : null;
+    if (!when || isNaN(when.getTime())) return "";
+    var key = NM.dayKey(when);
     var diff = NM.daysBetween(NM.todayKey(), key);
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
@@ -848,8 +849,12 @@
   var empty = NM.isEmpty = function (v) { return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length); };
   var DIFF = {
     __created__: function () { return ["Created"]; },
-    due_at: function (b, a) { return [empty(a) ? "Due date removed" : (empty(b) ? "Due set to " : "Due changed to ") + dayWords(a)]; },
-    snoozed_until: function (b, a) { return [empty(a) ? "Woken from snooze" : "Snoozed until " + dayWords(a)]; },
+    due_at: function (b, a) {
+      if (empty(a)) return ["Due date removed"];
+      var day = dayWords(a);
+      return [day ? (empty(b) ? "Due set to " : "Due changed to ") + day : "Due date changed"];
+    },
+    snoozed_until: function (b, a) { var day = dayWords(a); return [empty(a) ? "Woken from snooze" : day ? "Snoozed until " + day : "Snoozed"]; },
     done: function (b, a) { return [a ? "Marked done" : "Reopened"]; },
     done_at: function (b, a) { return [empty(a) ? "Reopened" : "Marked done"]; },
     archived: function (b, a) { return [a ? "Archived" : "Restored"]; },
