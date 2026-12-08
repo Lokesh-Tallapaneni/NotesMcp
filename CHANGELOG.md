@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Android: a picture in a list item, task, quote or heading is drawn (after the line's text) instead of showing as a link (E-B26 audit).
 - Android: when the server refuses a change because the thing was changed or deleted elsewhere (409 or 404), the phone reads it again, so a deleted item, project or tag no longer stays on screen (E-B24 audit).
 - A mistyped search filter (is:, due:, done:, source:) is refused in a plain sentence, without "query:" in front, on the web and the phone (E-B23 audit).
 - Android: the Tasks batch bar and a project's actions wrap onto a second line at large text sizes instead of hiding actions off screen (E-B22 audit).
