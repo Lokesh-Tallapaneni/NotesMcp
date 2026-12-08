@@ -42,6 +42,10 @@ from notesmcp.web.serialization import (
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
+# An agent's first read (its briefing, the weekly review) fits a tool-result budget on real data;
+# `totals`, `counts` and `next_cursor` say what more there is.
+AGENT_FIRST_READ_LIMIT = 10
+
 
 @router.get(
     "/today",
@@ -77,16 +81,16 @@ async def get_today(
     summary="Review queue",
     mcp_description=(
         "Weekly review since a date: created, completed, still_open and stale, each at most "
-        "`limit` items (max 500), with `truncated`, `totals` and `next_cursor` per bucket; "
-        "pass bucket plus its next_cursor as cursor for the rest of that bucket. "
-        "compact=true returns short body previews."
+        "`limit` items (default 20, max 500), with `truncated`, `totals` and `next_cursor` per "
+        "bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket. "
+        "Bodies are short previews unless compact=false."
     ),
 )
 async def get_review(
     svc: Agg,
     since: str,
-    limit: int = MAX_LIMIT,
-    compact: bool = False,
+    limit: int = AGENT_FIRST_READ_LIMIT * 2,
+    compact: bool = True,
     bucket: str | None = None,
     cursor: str | None = None,
 ) -> ReviewResponse:
@@ -262,17 +266,17 @@ async def get_stats(
     mcp_description=(
         "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
         "stale, snoozed_waking_today, recently_done, source health and `counts` (full sizes). "
-        "Each item appears in one bucket only. limit (1-500) per bucket; compact=true for "
-        "short previews."
+        "Each item appears in one bucket only. limit per bucket (default 10, max 500); bodies "
+        "are short previews unless compact=false."
     ),
 )
 async def get_agent_context(
     svc: Agg,
-    limit: int | None = None,
-    compact: bool = False,
+    limit: int = AGENT_FIRST_READ_LIMIT,
+    compact: bool = True,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    ctx = await agent_context(svc, limit=None if limit is None else clip_limit(limit))
+    ctx = await agent_context(svc, limit=clip_limit(limit))
     return await serialize_agent_context(svc, ctx, compact=compact)
 
 
