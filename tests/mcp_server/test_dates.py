@@ -34,8 +34,10 @@ def test_invalid_raises() -> None:
 
 
 def test_require_when_reports_the_field() -> None:
-    with pytest.raises(ValidationError, match="until"):
+    with pytest.raises(ValidationError, match="Use a date such as") as caught:
         require_when("until", "clearly not a date string", day=UTC_DAY)
+    # The help is a sentence, shown as is; the field travels in details.
+    assert caught.value.details()["field"] == "until"
 
 
 def test_plain_date_in_utc_is_utc_midnight_as_before() -> None:
