@@ -249,7 +249,8 @@ class ReadRepository(
                         it.health == "amber" ||
                         it.health == "grey"
                 },
-                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
+                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze),
+                changesWaiting = maxOf(inbox.count, inbox.changes.size)
             )
         }
 }

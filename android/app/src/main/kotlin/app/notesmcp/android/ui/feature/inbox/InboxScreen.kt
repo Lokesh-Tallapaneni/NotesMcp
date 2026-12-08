@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -105,18 +106,21 @@ internal fun LazyListScope.inboxSections(
     if (changes.isEmpty() && sources.isEmpty() && due.isEmpty()) {
         item(key = "empty") { MutedText(stringResource(R.string.inbox_empty)) }
     }
-    changeSection(changes, onOpen, review, onReview, zone)
+    changeSection(content.copy(changes = changes), onOpen, review, onReview, zone)
     sourceSection(sources)
     dueSection(due, onOpen)
 }
 
+/** The changes of [inbox] the tab shows, with Keep all for every change still waiting. */
 private fun LazyListScope.changeSection(
-    changes: List<ChangeEntry>,
+    inbox: InboxContent,
     onOpen: (String) -> Unit,
     review: InboxActionsUiState,
     onReview: (InboxActionsEvent) -> Unit,
     zone: ZoneId
 ) {
+    val changes = inbox.changes
+    val waiting = inbox.changesWaiting
     if (changes.isEmpty()) return
     val available = review.canWrite && review.online && !review.busy
     val explain = { onReview(InboxActionsEvent.TappedUnavailable) }
@@ -125,8 +129,9 @@ private fun LazyListScope.changeSection(
         // A read-only key is not offered review at all; offline the buttons stay, dimmed, and explain themselves.
         if (review.canWrite) {
             Guarded(available, explain) {
+                // The count says what one tap keeps, as the web's "Keep 2 changes" does.
                 AppButton(
-                    stringResource(R.string.inbox_accept_all),
+                    pluralStringResource(R.plurals.inbox_accept_all, waiting, waiting),
                     { onReview(InboxActionsEvent.AcceptAll) },
                     Modifier.padding(horizontal = Spacing.lg),
                     enabled = available,

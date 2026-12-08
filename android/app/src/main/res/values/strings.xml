@@ -53,6 +53,10 @@
     <string name="tasks_totals_at_least">%1$d+ open · %2$d done</string>
     <string name="tasks_searching_all">Searching all tasks</string>
     <string name="tasks_truncated">The server sent only part of your tasks, so not every task is listed here. The done total still counts all of them.</string>
+    <plurals name="inbox_accept_all">
+        <item quantity="one">Keep %d change</item>
+        <item quantity="other">Keep %d changes</item>
+    </plurals>
     <plurals name="load_more">
         <item quantity="one">Load more (%1$d left)</item>
         <item quantity="other">Load more (%1$d left)</item>
@@ -580,7 +584,6 @@
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
     <string name="inbox_accept">Keep</string>
     <string name="inbox_revert">Undo</string>
-    <string name="inbox_accept_all">Keep all</string>
     <string name="inbox_notice_accepted">Kept.</string>
     <string name="inbox_notice_reverted">Undone.</string>
     <string name="inbox_notice_all_accepted">All changes kept.</string>

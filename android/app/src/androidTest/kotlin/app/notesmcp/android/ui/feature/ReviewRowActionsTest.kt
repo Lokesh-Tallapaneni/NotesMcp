@@ -36,7 +36,7 @@ class ReviewRowActionsTest {
         )
         AppTheme(dark = false, reduceMotion = true) {
             Box(Modifier.width(360.dp)) {
-                val content = InboxContent(listOf(change), emptyList(), emptyList())
+                val content = InboxContent(listOf(change), emptyList(), emptyList(), changesWaiting = 308)
                 LazyColumn {
                     inboxSections(content, InboxTab.CHANGES, onOpen = {}, review = review, onReview = { sent += it })
                 }
@@ -50,6 +50,12 @@ class ReviewRowActionsTest {
         rule.onNodeWithText("Keep").performClick()
         rule.onNodeWithText("Undo").performClick()
         assertEquals(listOf(InboxActionsEvent.Accept(7), InboxActionsEvent.Revert(7)), sent)
+    }
+
+    @Test
+    fun keepAllSaysHowManyChangesItKeeps() {
+        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
+        rule.onNodeWithText("Keep 308 changes").assertExists()
     }
 
     @Test

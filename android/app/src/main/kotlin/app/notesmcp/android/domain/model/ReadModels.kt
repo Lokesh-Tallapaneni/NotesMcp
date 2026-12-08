@@ -294,7 +294,13 @@ data class SearchResults(
 )
 
 /** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */
-data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>) {
+data class InboxContent(
+    val changes: List<ChangeEntry>,
+    val sources: List<SourceSummary>,
+    val due: List<TaskSummary>,
+    /** Every change still waiting on the server, which Keep all keeps; the list holds only the first page. */
+    val changesWaiting: Int = changes.size
+) {
     /** Every row of the list: the "All" tab and the Inbox badge both show this one number. */
     val total: Int get() = changes.size + sources.size + due.size
 }

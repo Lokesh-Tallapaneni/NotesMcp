@@ -7,7 +7,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Fixed
 - `scripts/seed_realistic.py` runs again: it uses `POST /projects` and `POST /dependencies` instead of the retired `/manage` routes (405), sizes its huge note at the body limit, and picks only tasks as blockers. `scripts/seed_scale.py` no longer stamps changes later than the moment it runs (COORD-T1).
 - Review and Activity no longer stop at "Invalid time value" when a change's due or snooze value is not a date: the line reads "Due date changed" or "Snoozed", as on Android. `scripts/seed_scale.py` now writes change values shaped like the real change log (D-B7).
-- Android Review offers Keep on each change beside Undo, as the web does; Keep all is no longer the only way to keep one (E-B19).
+- Android Review offers Keep on each change beside Undo, as the web does, and Keep all names how many changes it keeps ("Keep 308 changes") instead of "Keep all" (E-B19).
 - Android quick add reads a repeat phrase ("every week", "every weekday", "every other month", "every 3 days") like the web capture: it leaves the title, shows as a repeat chip, and the new task repeats (E-B18).
 - Settings › Access: "Only people who are signed in" no longer says everything asks for the password; it says every page does, and that programs on this computer can still use the API and MCP without a key (D-B15).
 - Records: a type with long summary fields lists its records again on the web and Android. `find_records` takes `fit: true` to return the leading rows that fit the response size cap (with `next_cursor` for the rest) instead of `422 page_too_large`; without it the page is still refused (C-B18).
