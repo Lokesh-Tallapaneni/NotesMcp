@@ -65,7 +65,7 @@
     var gated = c.require_master_key_for_dashboard;
     pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
       '<fieldset class="s-5c9d879"><legend class="s-80affcc">Who can open NotesMCP?</legend>' +
-      '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Everything asks for your password, also on this computer.</span></span></label>' +
+      '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
       '<details class="s-87c136d"><summary class="s-ec5cc49">Advanced: limit by website or address</summary><div class="u-mt-12">' +
       field("Websites allowed to use the API (one per line)", '<textarea class="field s-1b6873a" name="origins" rows="3">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Technical name: CORS origins. Leave empty to allow only pages served by NotesMCP itself.") +

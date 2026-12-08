@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Settings › Access: "Only people who are signed in" no longer says everything asks for the password; it says every page does, and that programs on this computer can still use the API and MCP without a key (D-B15).
 - Records: a type with long summary fields lists its records again on the web and Android. `find_records` takes `fit: true` to return the leading rows that fit the response size cap (with `next_cursor` for the rest) instead of `422 page_too_large`; without it the page is still refused (C-B18).
 - Today's "Back from snooze" (web and Android) and the legacy Inbox count list a snoozed task only once it has woken, not while it is still asleep later today (A-B14).
 - Web: clicking a Markdown checkbox ticks or unticks its line (it sent the box's old state), and the checkboxes in the Notes pane now save too instead of changing only the screen (A-B11).
