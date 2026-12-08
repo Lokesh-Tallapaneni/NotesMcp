@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,6 +95,10 @@ val LocalToastClearance = compositionLocalOf<ToastClearance?> { null }
 /** The bottom padding a list keeps: room for the + button, plus the toast while one shows. */
 @Composable
 fun listBottomPadding(): Dp = Sizes.fabClearance + (LocalToastClearance.current?.height ?: 0.dp)
+
+/** [listBottomPadding] as a lazy list's content padding. */
+@Composable
+fun listContentPadding(): PaddingValues = PaddingValues(bottom = listBottomPadding())
 
 /** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)

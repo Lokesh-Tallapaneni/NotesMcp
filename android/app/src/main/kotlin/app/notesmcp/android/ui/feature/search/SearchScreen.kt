@@ -37,6 +37,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -106,7 +107,9 @@ fun SearchScreen(
                 focusRequester = focus
             )
             when (state) {
-                SearchUiState.Idle -> LazyColumn(Modifier.fillMaxSize()) { idleRows(recent, onTextChanged, onJump) }
+                SearchUiState.Idle -> LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
+                    idleRows(recent, onTextChanged, onJump)
+                }
                 SearchUiState.Loading -> LoadingRows(rows = 3)
                 is SearchUiState.Error -> ErrorState(state.error, onRetry)
                 is SearchUiState.Results -> Results(state, onJump, onMoreRecords)
@@ -140,7 +143,9 @@ internal fun LazyListScope.idleRows(recent: List<String>, onPick: (String) -> Un
 
 @Composable
 private fun Results(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit, onMoreRecords: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize()) { searchRows(state, onJump, onMoreRecords) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
+        searchRows(state, onJump, onMoreRecords)
+    }
 }
 
 internal fun LazyListScope.searchRows(
