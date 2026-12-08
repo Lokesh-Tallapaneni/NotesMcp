@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- `summarize_items` counts what the lists show (no snoozed items, nothing in an archived project), so its overdue figure matches Today and Tasks, and notes get their own `note` status instead of being counted as open tasks (B-B4).
 - Tasks: the "N done" figure (`tasks/view` `done_total`) counts what "Show done" lists: it follows the search and assignee and leaves out done tasks in archived projects (B-B3).
 - `scripts/seed_realistic.py` runs again: it uses `POST /projects` and `POST /dependencies` instead of the retired `/manage` routes (405), sizes its huge note at the body limit, and picks only tasks as blockers. `scripts/seed_scale.py` no longer stamps changes later than the moment it runs (COORD-T1).
 - Review and Activity no longer stop at "Invalid time value" when a change's due or snooze value is not a date: the line reads "Due date changed" or "Snoozed", as on Android. `scripts/seed_scale.py` now writes change values shaped like the real change log (D-B7).
