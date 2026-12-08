@@ -62,9 +62,9 @@ fun AppError.message(): String = when (this) {
     is AppError.Refused -> message.ifBlank { stringResource(R.string.error_refused) }
     is AppError.Validation -> when {
         reason.isBlank() -> stringResource(R.string.error_validation)
-        field.isNullOrBlank() -> reason
-        // The server names the field ("title", "tags"), so the person knows which input to change.
-        else -> stringResource(R.string.error_validation_field, field, reason)
+        // A fragment names the field ("title", "tags"), so the person knows which input to change.
+        namesField -> stringResource(R.string.error_validation_field, field.orEmpty(), reason)
+        else -> reason
     }
     is AppError.RecordRejected -> errors.joinToString(" ") { RecordSentences.say(it) }
     is AppError.NotAllowed -> stringResource(

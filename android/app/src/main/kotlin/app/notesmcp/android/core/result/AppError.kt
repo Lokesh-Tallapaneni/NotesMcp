@@ -45,7 +45,13 @@ sealed interface AppError {
     data class SyncFailed(val outcome: String, val reason: String?) : AppError
 
     /** 400/422: the server rejected a field. */
-    data class Validation(val field: String?, val reason: String) : AppError
+    data class Validation(val field: String?, val reason: String) : AppError {
+        /** A fragment ("must not be empty") needs its field; a full sentence is shown as is, as the server sends it. */
+        val namesField: Boolean get() = this.field?.isNotBlank() == true && !isSentence(reason)
+
+        private fun isSentence(text: String): Boolean =
+            text.firstOrNull()?.isUpperCase() == true && text.trimEnd().endsWith('.')
+    }
 
     /** 422: a record write broke the type's rules; the server lists every break, so the form shows them all. */
     data class RecordRejected(val errors: List<RecordRuleError>) : AppError
