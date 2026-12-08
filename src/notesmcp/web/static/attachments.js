@@ -9,12 +9,15 @@
   var TEXT_LIMIT = 512 * 1024;
 
   function isImage(a) { return a.mime_type.indexOf("image/") === 0; }
+  // Pictures whose file could not be loaded (missing or unreadable); they show their kind instead.
+  var lost = {};
+  function shows(a) { return isImage(a) && !lost[a.id]; }
   function kind(a) { return NM.fileKind(a.file_name, a.mime_type); }
 
   function render() {
     $("att-count").textContent = list.length ? list.length + (list.length === 1 ? " file" : " files") : "";
     $("att-list").innerHTML = list.length ? '<div class="att-grid">' + list.map(function (a, i) {
-      var thumb = isImage(a) ? '<img src="' + NM.href(a.url) + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
+      var thumb = shows(a) ? '<img data-att-img="' + NM.esc(a.id) + '" src="' + NM.href(a.url) + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
       // Removing deletes the stored file, so it takes a second, named confirmation.
       var del = confirming === a.id
         ? '<button type="button" class="link due-over" data-att-del="' + NM.esc(a.id) + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
@@ -92,12 +95,14 @@
     var anim = view.anim;
     view.anim = null;
     var textual = !isImage(a) && NM.isTextFile(a.file_name) && a.size_bytes <= TEXT_LIMIT;
-    var stage = isImage(a)
-      ? '<img id="v-img" src="' + NM.href(a.url) + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
+    var stage = lost[a.id]
+      ? '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</div><p>This picture could not be loaded; its file is missing on the server.</p></div>"
+      : isImage(a)
+      ? '<img id="v-img" data-att-img="' + NM.esc(a.id) + '" src="' + NM.href(a.url) + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
       : textual ? '<pre class="v-text" id="v-text" tabindex="0" aria-label="Contents of ' + NM.esc(a.file_name) + '">Loading…</pre>'
       : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</div><p>" + (a.inline ? "Opens in a new tab." : "No preview for this type. Download it to open it.") + '</p><a class="vbtn" href="' + NM.href(a.url) + '" ' + (a.inline ? 'target="_blank" rel="noopener">Open' : 'download="' + NM.esc(a.file_name) + '">Download') + "</a></div>";
     var strip = list.map(function (x, k) { return '<button type="button" class="v-thumb" data-v-go="' + k + '" aria-current="' + (k === view.i) + '">' + NM.esc(kind(x).split(" ")[0]) + "</button>"; }).join("");
-    var zoomBtns = isImage(a) ? '<button type="button" class="vbtn" data-v-zoom="-1" aria-label="Zoom out">−</button><span class="v-dim" aria-live="polite">' + Math.round(view.zoom * 100) + '%</span><button type="button" class="vbtn" data-v-zoom="1" aria-label="Zoom in">+</button>' : "";
+    var zoomBtns = shows(a) ? '<button type="button" class="vbtn" data-v-zoom="-1" aria-label="Zoom out">−</button><span class="v-dim" aria-live="polite">' + Math.round(view.zoom * 100) + '%</span><button type="button" class="vbtn" data-v-zoom="1" aria-label="Zoom in">+</button>' : "";
     var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
     el.innerHTML = '<header class="v-bar"><div><b>' + NM.esc(a.file_name) + '</b> <span class="v-dim">' + (view.i + 1) + " of " + list.length + '</span></div><div class="v-actions">' + zoomBtns +
       '<a class="vbtn" href="' + NM.href(a.url) + '" download="' + NM.esc(a.file_name) + '">Download</a><button type="button" class="vbtn" data-v-copy>Copy link</button><button type="button" class="vbtn" id="v-close" aria-label="Close viewer">✕</button></div></header>' +
@@ -119,6 +124,13 @@
   function step(n) { view.i = (view.i + n + list.length) % list.length; view.zoom = 1; view.anim = n < 0 ? "prev" : "next"; paint(); }
   function zoom(n) { view.zoom = Math.min(4, Math.max(0.25, view.zoom + n * 0.25)); paint(); }
 
+  document.addEventListener("error", function (e) {
+    var id = e.target && e.target.getAttribute && e.target.getAttribute("data-att-img");
+    if (!id || lost[id]) return;
+    lost[id] = true;
+    render();
+    if (view) paint();
+  }, true);
   document.addEventListener("click", function (e) {
     var t = e.target;
     var o = t.closest("[data-att-open]");
@@ -152,8 +164,8 @@
     if (e.key === "Escape") { close(); e.preventDefault(); }
     else if (e.key === "ArrowRight" && list.length > 1) { step(1); e.preventDefault(); }
     else if (e.key === "ArrowLeft" && list.length > 1) { step(-1); e.preventDefault(); }
-    else if ((e.key === "+" || e.key === "=") && isImage(list[view.i])) { zoom(1); e.preventDefault(); }
-    else if (e.key === "-" && isImage(list[view.i])) { zoom(-1); e.preventDefault(); }
+    else if ((e.key === "+" || e.key === "=") && shows(list[view.i])) { zoom(1); e.preventDefault(); }
+    else if (e.key === "-" && shows(list[view.i])) { zoom(-1); e.preventDefault(); }
     else if (e.key === "Tab") {
       var f = Array.prototype.slice.call($("viewer").querySelectorAll("button, a[href]"));
       if (!f.length) return;
