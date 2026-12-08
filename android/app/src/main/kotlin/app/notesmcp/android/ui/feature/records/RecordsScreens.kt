@@ -42,7 +42,7 @@ fun RecordsRoute(
             item(key = "project:${project.id}") { SectionHeader(project.name) }
             items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
                 ListRow(
-                    RowContent(type.name, ItemStatus.NOTE, typeMeta(type)),
+                    RowContent(type.name, ItemStatus.NOTE, typeMeta(type), statusSaid = false),
                     { onOpenType(project.id, type.name) },
                     Modifier.padding(horizontal = Spacing.md)
                 )
@@ -79,7 +79,7 @@ fun RecordTypeRoute(
         if (page.rows.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.records_type_empty)) }
         items(page.rows, key = { "record:${it.id}" }) { row ->
             ListRow(
-                RowContent(row.title, ItemStatus.NOTE, row.cells.take(ROW_VALUES).map { it.text }),
+                RowContent(row.title, ItemStatus.NOTE, row.cells.take(ROW_VALUES).map { it.text }, statusSaid = false),
                 { onOpenRecord(row.id) },
                 Modifier.padding(horizontal = Spacing.md)
             )
@@ -165,5 +165,9 @@ private fun LazyListScope.recordBreaks(detail: RecordDetail) {
 
 @Composable
 private fun recordRow(title: String, meta: List<String>, onClick: () -> Unit) {
-    ListRow(RowContent(title, ItemStatus.NOTE, meta), onClick, Modifier.padding(horizontal = Spacing.md))
+    ListRow(
+        RowContent(title, ItemStatus.NOTE, meta, statusSaid = false),
+        onClick,
+        Modifier.padding(horizontal = Spacing.md)
+    )
 }

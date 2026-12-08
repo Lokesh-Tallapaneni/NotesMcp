@@ -43,8 +43,8 @@ fun StatusIcon(
     status: ItemStatus,
     modifier: Modifier = Modifier,
     size: Dp = Sizes.statusIcon,
-    /** What a screen reader says: the item status, unless the glyph stands for something else (a connect step). */
-    description: String = status.label
+    /** What a screen reader says: the item status, another meaning (a connect step), or null for decoration. */
+    description: String? = status.label
 ) {
     val colors = AppTheme.colors
     val color = when (status) {
@@ -54,7 +54,7 @@ fun StatusIcon(
         ItemStatus.DONE -> colors.positive
         ItemStatus.PLACEHOLDER, ItemStatus.NOTE -> colors.ink3
     }
-    Canvas(modifier.size(size).semantics { contentDescription = description }) {
+    Canvas(modifier.size(size).semantics { description?.let { contentDescription = it } }) {
         statusGlyph(status, color, colors.surface)
     }
 }

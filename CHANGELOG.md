@@ -105,6 +105,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - **A record type without summary fields lists readable rows.** Its compact rows carried only the id, so record titles everywhere fell back to the id and the web table drew columns its rows did not fill. With no summary fields declared, rows now carry the title field (the first short text field) and the required fields, at most five, as the spec says. The type description answers this list as `shown_fields`, and the web table uses it instead of guessing its own. (C-B2)
 - **A retried create no longer adds another "Created" line.** Resending a create with the same `idempotency_key` (the phone's outbox does this after a lost answer) returned the first item but logged a second `add_item` row, so History and Activity showed the item created again on every retry. A replay now logs nothing. (E-B5)
 
+- Android screen readers no longer call record types, records, tags and Today's recent changes "Note"; only real notes say so.
 - Android confirmations that name an item (delete for good, archive a project, remove an attachment) show the name in quotes again; Android had dropped the quotes around the string.
 - Every Inbox means the same thing: the phone's Inbox now lists open tasks with no project and no date, newest first, as the web does, and its badge is the server's "to sort" count; the mixed list of agent changes, source problems and due tasks stays on Review. `nav/counts` no longer sends the legacy `inbox` number, and `tasks/view` gains an `inbox` tab (E-B2).
 ### Changed

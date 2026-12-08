@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +50,19 @@ class AccessibilityTest {
     fun aRowIsOneAnnouncementAndAtLeast56dpTall() {
         rule.setContent { AppTheme(dark = false, reduceMotion = true) { ListRow(rowContent, onClick = {}) } }
         rule.onNodeWithContentDescription("Call Sam, due today").assertHeightIsAtLeast(56.dp)
+    }
+
+    @Test
+    fun aRowThatIsNotAnItemDoesNotCallItselfANote() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Column {
+                    ListRow(RowContent("Priya", ItemStatus.NOTE, listOf("priya@example.com"), statusSaid = false), {})
+                    ListRow(RowContent("Meeting notes", ItemStatus.NOTE), {})
+                }
+            }
+        }
+        rule.onAllNodesWithContentDescription("Note", useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test

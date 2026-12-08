@@ -94,7 +94,7 @@ internal fun LazyListScope.tagRows(
     items(tags.size, key = { "tag:${tags[it].name}" }, contentType = { "tag" }) { index ->
         val tag = tags[index]
         ListRow(
-            RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString())),
+            RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString()), statusSaid = false),
             { onOpen(tag.name) },
             Modifier.padding(horizontal = Spacing.md),
             onLongClick = { onManage(tag.name) }
