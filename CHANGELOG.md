@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- A project page for an unknown id shows one "This project does not exist" state with a link to Projects, instead of the error text over Set target, Post update, the Burn-up card and the add-task form (R4W-B3).
 - Records counts of rule-breaking records agree in number and match the Android wording: "1 record breaks a rule", "2 records break a rule" (it said "1 record break this type" and "1 record need fixing") (C-B8).
 - Records pages no longer show the floating + beside their own New record button; it opened a new inbox item, not a record, and covered the last table row on a phone (C-B7).
 - Records tables on a phone have no header row: each record is its title line with the other values named after it ("Status applied"), so the first row sits in the top third (C-B6).

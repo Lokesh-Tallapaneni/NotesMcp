@@ -68,7 +68,20 @@
       return NM.server.projects.view(pid);
     },
     render: function (d) { $("error").hidden = true; render(d); },
-    failed: function (e) { $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = ""; },
+    failed: function (e) {
+      $("sub").textContent = "";
+      // A project that does not exist is one empty state, without the controls of a project.
+      var missing = e && e.status === 404;
+      ["project-actions", "tiles", "project-body"].forEach(function (id) { $(id).hidden = missing; });
+      $("project-missing").hidden = !missing;
+      if (missing) {
+        $("project-missing").innerHTML = '<div class="empty">This project does not exist. <a class="link" href="/projects">See all projects</a>.</div>';
+        $("error").hidden = true;
+        return;
+      }
+      $("error").hidden = false;
+      $("error").textContent = e.message;
+    },
   });
   var load = refresh.load;
   var dlg = $("update-dialog");
