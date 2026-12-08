@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- A reference to an archived record says so: the record page's `references` carry `archived`, `find_records` related rows add `archived: true`, compact reference titles end in "(archived)", and the web record page and Android mark it (C-B3).
 - The command palette previews only items and notes; a highlighted project asked for an item preview of its own id and got a 404 and "No preview." (B-B15).
 - "Close the day" shows at most 20 rows per list, with "Show N more" linking to Activity, Today or Upcoming; it drew every row (995 on a busy server, 20,000 px tall) (B-B14).
 - The Tags page filter searches every tag on the server (`GET /api/v1/tags?q=`, also `list_tags`), so a tag past the first 200 is found; it filtered only the loaded page and said "No tags match" while more pages existed (A-B16).

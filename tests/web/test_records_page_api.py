@@ -77,7 +77,9 @@ def test_a_record_page_carries_the_record_its_type_and_its_context(client: TestC
     assert page["title"] == "Backend Engineer"
     assert page["record"]["title"] == "Backend Engineer" and page["record"]["status"] == "applied"
     refs = page["references"]
-    assert refs["company"] == [{"id": world["company"], "title": "Google", "type": "Company"}]
+    assert refs["company"] == [
+        {"id": world["company"], "title": "Google", "type": "Company", "archived": False}
+    ]
     assert refs["contacts"][0]["title"] == "Priya"
     assert page["violations"] == [] and page["links"] == []
 

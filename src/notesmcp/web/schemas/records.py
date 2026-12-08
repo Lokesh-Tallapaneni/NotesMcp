@@ -122,6 +122,7 @@ class RecordRefResponse(WireModel):
     id: str
     title: str
     type: str
+    archived: bool
 
 
 class RecordReferrerResponse(WireModel):

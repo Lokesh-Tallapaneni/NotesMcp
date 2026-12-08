@@ -11,7 +11,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, PageTooLargeError, ValidationError
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
-from notesmcp.services import record_reads, record_types, records
+from notesmcp.services import record_pages, record_reads, record_types, records
 from notesmcp.services.record_reads import RecordFilter
 from tests.records_shapes import book_types, job_types, meeting_type
 from tests.web.conftest import _build_aggregator
@@ -354,3 +354,29 @@ async def test_a_type_without_summary_fields_lists_its_title_and_required_fields
     assert found["items"] == [{"id": made["id"], "name": "Priya", "email": "priya@example.com"}]
     described = await record_types.describe_types(agg, project, "Contact")
     assert (described["summary_fields"], described["shown_fields"]) == ([], ["name", "email"])
+
+
+async def test_an_archived_target_is_marked_archived_in_every_reference_shape(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    job = await _job(agg, project, company, "Backend Engineer")
+    await records.archive_record(agg, company, True)
+    row = (await _find(agg, project, "Job", include=["company"]))["items"][0]
+    assert row["company"] == "Google (archived)"
+    assert row["related"] == {"company": [{"id": company, "name": "Google", "archived": True}]}
+    page = await record_pages.record_page(agg, job)
+    assert page["references"]["company"] == [
+        {"id": company, "title": "Google", "type": "Company", "archived": True}
+    ]
+
+
+async def test_a_live_target_carries_no_archived_mark(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    job = await _job(agg, project, company, "Backend Engineer")
+    row = (await _find(agg, project, "Job", include=["company"]))["items"][0]
+    assert row["company"] == "Google" and "archived" not in row["related"]["company"][0]
+    page = await record_pages.record_page(agg, job)
+    assert page["references"]["company"][0]["archived"] is False

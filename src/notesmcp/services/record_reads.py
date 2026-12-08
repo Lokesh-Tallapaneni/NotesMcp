@@ -124,11 +124,19 @@ class _Reader:
         record = await self.record(record_id)
         return record_id if record is None else await self.title(record)
 
+    async def reference_label(self, record_id: str) -> str:
+        """A referenced record's title, marked when archived so it does not read as live."""
+        record = await self.record(record_id)
+        if record is None:
+            return record_id
+        title = await self.title(record)
+        return f"{title} (archived)" if record["archived"] else title
+
     async def reference(self, field: FieldDef, value: Any) -> Any:
         if isinstance(value, list):
-            titles = [await self.title_of(i) for i in value[:PREVIEW_ITEMS] if isinstance(i, str)]
-            return {"count": len(value), "preview": titles}
-        return await self.title_of(value) if isinstance(value, str) else value
+            shown = [i for i in value[:PREVIEW_ITEMS] if isinstance(i, str)]
+            return {"count": len(value), "preview": [await self.reference_label(i) for i in shown]}
+        return await self.reference_label(value) if isinstance(value, str) else value
 
     async def compact(
         self, definition: RecordTypeDef, record: Mapping[str, Any], names: Sequence[str]
@@ -166,7 +174,10 @@ class _Reader:
                 target = await self.record(target_id)
                 target_def = await self.definition(target["type_id"]) if target else None
                 if target is not None and target_def is not None:
-                    rows.append(await self.compact(target_def, target, target_def.shown_fields()))
+                    row = await self.compact(target_def, target, target_def.shown_fields())
+                    if target["archived"]:
+                        row["archived"] = True
+                    rows.append(row)
             expanded[name] = rows
         if expanded:
             extra["related"] = expanded

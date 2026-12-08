@@ -402,3 +402,18 @@ async def test_records_that_break_a_type_are_listed_and_enforce_is_refused_until
     out = await asyncio.to_thread(_violations_and_refusal, world)
     assert "minimum" in out["panel"] or "at least" in out["panel"] or "-3" in out["panel"]
     assert "1 record" in out["refused"]
+
+
+def _archived_reference(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/record/{world.ids['job']}")
+        expect(page.locator('[data-field="company"] a')).to_have_text("Google")
+        return {"company": page.locator('[data-field="company"]').inner_text()}
+
+    return _browse(world, go)
+
+
+async def test_a_reference_to_an_archived_record_says_archived(world: World) -> None:
+    await records.archive_record(world.svc, world.ids["google"], True)
+    out = await asyncio.to_thread(_archived_reference, world)
+    assert out["company"].rstrip().endswith("Google (archived)"), out
