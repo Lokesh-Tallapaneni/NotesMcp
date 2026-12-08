@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- A row's age is left empty instead of "NaN d ago" when its time cannot be read (D-B7 audit).
 - Android Review keeps or undoes one agent's run of changes at once ("Keep 6", "Undo 6"), as the web does (E-B19 audit).
 - Capture (web and Android) reads a repeat only for counts the server accepts (every 1 to 365 units); "every 0 days" stays in the title instead of refusing the whole task (E-B18 audit).
 - The first-run Setup page describes the sign-in choice as Settings does: pages ask for the password, programs on this computer still use the API and MCP without a key (D-B15 audit).
