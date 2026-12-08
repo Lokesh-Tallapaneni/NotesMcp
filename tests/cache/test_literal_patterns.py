@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache._records import _path
+from notesmcp.cache._record_sql import _path
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
 

@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any
 import aiosqlite
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_sql import record_order, where_sql
 from notesmcp.cache._types import chunks
-from notesmcp.core.errors import AdapterError, ConflictError, ValidationError
+from notesmcp.core.errors import AdapterError, ConflictError
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -20,21 +21,9 @@ if TYPE_CHECKING:
 else:
     CacheHost = object
 
-_COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
-
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
-
-
-def _path(field: str) -> str:
-    """The JSON path of a top-level field, bound as a parameter so the name is never SQL.
-
-    SQLite's JSON paths cannot escape a quote inside a quoted key, so such a name is refused.
-    """
-    if '"' in field:
-        raise ValidationError(field="field", reason=f"field name {field!r} cannot hold a quote")
-    return '$."' + field + '"'
 
 
 def _type_row(row: aiosqlite.Row) -> dict[str, Any]:
@@ -51,36 +40,6 @@ def _record_row(row: aiosqlite.Row) -> dict[str, Any]:
     data["data"] = json.loads(data.pop("data_json"))
     data["archived"] = bool(data["archived"])
     return data
-
-
-def _where(
-    type_id: str,
-    filters: Sequence[tuple[str, str, Any]],
-    include_archived: bool,
-    search: tuple[str, Sequence[str]] | None = None,
-) -> tuple[str, list[Any]]:
-    clauses = ["type_id = ?"]
-    params: list[Any] = [type_id]
-    if not include_archived:
-        clauses.append("archived = 0")
-    for field, op, value in filters:
-        column = "json_extract(data_json, ?)"
-        if op == "contains":
-            clauses.append(f"instr(lower({column}), lower(?)) > 0")
-        else:
-            clauses.append(f"{column} {_COMPARE[op]} ?")
-        params.extend([_path(field), int(value) if isinstance(value, bool) else value])
-    if search is not None and search[1]:
-        text, names = search
-        marks = ",".join("?" * len(names))
-        # Each word on its own, as item search matches them: any order, any of the text fields.
-        for word in text.split():
-            clauses.append(
-                "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
-                f"AND key IN ({marks}) AND instr(lower(value), lower(?)) > 0)"
-            )
-            params.extend([*names, word])
-    return " AND ".join(clauses), params
 
 
 class RecordsMixin(CacheHost):
@@ -299,35 +258,15 @@ class RecordsMixin(CacheHost):
         Each row carries its ``sort_value`` (the sort field's value, else ``created_at``).
         """
         conn = self._require_conn()
-        where, params = _where(type_id, filters, include_archived, search)
+        where, params = where_sql(type_id, filters, include_archived, search)
         async with conn.execute(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
-        if sort is None:
-            value, value_params = "created_at", []
-            order, key, direction = "created_at, id", "(created_at, id)", ">"
-            after_params = [] if after is None else [after[0], after[1]]
-        else:
-            # Missing values first going up, last going down, as SQLite sorts NULL; the flag keeps
-            # a keyset comparison working across them (a NULL compares as unknown).
-            value, value_params = "json_extract(data_json, ?)", [_path(sort[0])]
-            way = "DESC" if sort[1] else "ASC"
-            order = f"({value} IS NOT NULL) {way}, COALESCE({value}, 0) {way}, id {way}"
-            key = f"(({value} IS NOT NULL), COALESCE({value}, 0), id)"
-            direction = "<" if sort[1] else ">"
-            after_params = (
-                []
-                if after is None
-                else [int(after[0] is not None), 0 if after[0] is None else after[0], after[1]]
-            )
-        keyset, keyset_params = "", []
-        if after is not None:
-            keyset = f" AND {key} {direction} (?, ?, ?)" if sort else f" AND {key} > (?, ?)"
-            keyset_params = [*(value_params * 2 if sort else []), *after_params]
-        order_params = value_params * 2 if sort else []
+        value, order, keyset, value_params, keyset_params = record_order(sort, after)
         sql = (
             f"SELECT *, {value} AS sort_value FROM records WHERE {where}{keyset} "
             f"ORDER BY {order} LIMIT ? OFFSET ?"
         )
+        order_params = value_params * 2 if sort else []
         bound = [*value_params, *params, *keyset_params, *order_params, limit, offset]
         async with conn.execute(sql, bound) as cur:
             return [_record_row(row) async for row in cur], total
