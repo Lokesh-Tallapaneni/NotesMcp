@@ -1,4 +1,4 @@
-"""The realistic seed refuses a server that already has items instead of stopping half way (COORD-T1)."""
+"""The realistic seed refuses a server that already has items, not stopping half way (COORD-T1)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import seed_realistic  # noqa: E402
+import seed_realistic
 
 
 def test_a_server_that_already_has_items_is_refused_before_any_write(
