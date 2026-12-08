@@ -28,6 +28,9 @@ async def did_you_mean(
     words = [w for w in text.split() if ":" not in w and not w.startswith("#") and len(w) >= 4]
     if len(words) != 1:
         return None, None
+    # A word that finds items is spelled right; the empty result came from the rest of the query.
+    if await svc.search(words[0], limit=1, source=source):
+        return None, None
     titles = await svc.cache.list_item_titles(limit=_VOCABULARY_ROWS)
     vocabulary = {w.lower() for title in titles for w in _WORD.findall(title)}
     for candidate in difflib.get_close_matches(

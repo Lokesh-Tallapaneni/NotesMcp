@@ -412,3 +412,10 @@ async def test_did_you_mean_still_suggests_from_titles(agg: AggregatorService) -
     suggestion, count = await search.did_you_mean(agg, "quartrly", None)
     assert (suggestion, count) == ("quarterly", 1)
     assert await search.did_you_mean(agg, "zzzzzzzz", None) == (None, None)
+
+
+async def test_a_word_that_finds_items_gets_no_other_spelling(agg: AggregatorService) -> None:
+    # "report OR" found nothing because of the OR, never because of how report is spelled.
+    await agg.add_item(title="Quarterly report", is_task=True)
+    await agg.add_item(title="Export the ledger", is_task=True)
+    assert await search.did_you_mean(agg, "report OR", None) == (None, None)

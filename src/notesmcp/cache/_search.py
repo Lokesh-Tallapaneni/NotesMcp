@@ -34,16 +34,50 @@ def _mark_title(title: str, text: str) -> str:
     return f"{title[:at]}[{title[at:end]}]{title[end:]}"
 
 
-def _fts_query(text: str) -> str:
-    """Build a safe FTS5 query: each user word becomes a quoted prefix term.
+_MAX_WORDS = 12
+_OPERATORS = frozenset({"OR", "AND", "NOT"})
 
-    ``"veloce audi"`` → ``"veloce"* "audi"*`` — implicit AND, prefix match on
-    every word, and no way for user input to inject FTS syntax (quotes inside
-    a quoted token aren't possible because tokens contain no quote chars).
-    Returns "" when the text has no indexable word characters.
+
+def _group(parts: list[str], joiner: str) -> str:
+    return parts[0] if len(parts) == 1 else "(" + f" {joiner} ".join(parts) + ")"
+
+
+def _fts_query(text: str) -> str:
+    """Build a safe FTS5 query: each user word becomes a quoted prefix term, all of them required.
+
+    ``"veloce audi"`` → ``"veloce"* AND "audi"*``. Upper-case ``OR`` makes its neighbours
+    alternatives, ``NOT word`` leaves out items with that word and ``AND`` is the default. An
+    operator with nothing to join is dropped, except a leading ``NOT``, which stays a word so the
+    search never turns into its opposite. User input cannot inject FTS syntax: tokens hold no
+    quotes. Returns "" when the text has no indexable word characters.
     """
-    words = _FTS_TOKEN.findall(text)[:12]
-    return " ".join(f'"{w}"*' for w in words)
+    clauses: list[tuple[bool, list[list[str]]]] = []  # (left out, alternatives of words)
+    pending: str | None = None
+    budget = _MAX_WORDS
+    for chunk in text.split():
+        if chunk in _OPERATORS and (clauses or chunk != "NOT"):
+            pending = chunk if clauses else None
+            continue
+        words = _FTS_TOKEN.findall(chunk)[:budget]
+        if not words:
+            continue
+        budget -= len(words)
+        if pending == "OR":
+            clauses[-1][1].append(words)
+        else:
+            clauses.append((pending == "NOT", [words]))
+        pending = None
+        if not budget:
+            break
+    rendered = [
+        (left_out, _group([_group([f'"{w}"*' for w in alt], "AND") for alt in alts], "OR"))
+        for left_out, alts in clauses
+    ]
+    kept = [part for left_out, part in rendered if not left_out]
+    if not kept:
+        return ""
+    query = _group(kept, "AND") if len(kept) < len(rendered) else " AND ".join(kept)
+    return query + "".join(f" NOT {part}" for left_out, part in rendered if left_out)
 
 
 # Same projection the items_search triggers maintain; used to rebuild the index from scratch.
