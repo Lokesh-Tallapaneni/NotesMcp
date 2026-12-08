@@ -102,3 +102,58 @@ async def test_the_overdue_tab_asks_the_server_once_the_list_is_paged(seeded: Se
     assert "1" in out["overdue_tab"], out
     assert out["no_filters_note"] == 0, out
     assert out["asked_mine"], out
+
+
+def _source_flow(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    asked: list[dict[str, list[str]]] = []
+
+    def view(route: Any) -> None:
+        query = parse_qs(urlparse(route.request.url).query)
+        asked.append(query)
+        if query.get("source") == ["github"]:
+            items, total, cursor = [_row(7, title="Review the PR", source="github")], 1, None
+        else:
+            items, total, cursor = [_row(n) for n in range(1, 4)], 5, "p2"
+        body = {
+            "items": items,
+            "counts": {},
+            "tab_counts": {**COUNTS, "all": total},
+            "done_total": 0,
+            "total": total,
+            "limit": 3,
+            "next_cursor": cursor,
+            "now": "2026-12-08T10:00:00+00:00",
+        }
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route("**/api/ui/tasks/view*", view)
+        page.goto(f"{seeded.base_url}/tasks")
+        expect(page.locator(".task[data-id]").first).to_be_visible()
+        page.evaluate("NM.sourceNames = ['github', 'local']")
+        page.locator("#open-display").click()
+        with page.expect_request(lambda r: "source=github" in r.url):
+            page.locator('#display-pop [data-sheet-s="github"]').click()
+        expect(page.locator("#list", has_text="Review the PR")).to_be_visible()
+        out["rows"] = page.locator(".task[data-id]").count()
+        out["nothing"] = page.locator("#list", has_text="Nothing matches").count()
+        out["note"] = page.locator("#list", has_text="Filters cover").count()
+        page.locator("#open-display").click()
+        with page.expect_request(lambda r: "tasks/view" in r.url and "source=" not in r.url):
+            page.locator('#display-pop [data-sheet-s="all"]').click()
+        expect(page.locator(".task[data-id]")).to_have_count(3)
+        browser.close()
+    return out
+
+
+async def test_a_source_past_the_loaded_page_is_offered_and_asked_of_the_server(
+    seeded: Seeded,
+) -> None:
+    # Every loaded row is local; the GitHub task is past the page, so only the server can find it.
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _source_flow(seeded))
+    assert out["rows"] == 1, out
+    assert out["nothing"] == 0, out
+    assert out["note"] == 0, out

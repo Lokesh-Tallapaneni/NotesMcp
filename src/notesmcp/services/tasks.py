@@ -63,6 +63,7 @@ async def tasks_view(
     assignee: str | None = None,
     q: str | None = None,
     tab: TasksTab = "all",
+    source: str | None = None,
 ) -> TasksView:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
@@ -74,7 +75,7 @@ async def tasks_view(
     if tab not in get_args(TasksTab):
         raise ValidationError(field="tab", reason=f"must be one of {', '.join(get_args(TasksTab))}")
     limit = clip_limit(limit, TASKS_PAGE_MAX)
-    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q, tab)
+    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q, tab, source)
     after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     filters: dict[str, Any] = {
@@ -85,8 +86,10 @@ async def tasks_view(
     text = (q or "").strip().lstrip("#").strip()
     if len(text) > MAX_QUERY_LEN:
         raise ValidationError(field="q", reason=f"must be <= {MAX_QUERY_LEN} chars")
-    # The tab counts follow the search and assignee too, so the numbers describe the list on screen.
+    # Tab counts follow the search, assignee and source, so they describe the list on screen.
     narrowed: dict[str, Any] = {"text_match": text} if text else {}
+    if source:
+        narrowed["source"] = source
     wanted = (assignee or "").strip()
     if wanted.lower() == "me":
         narrowed["mine_name"] = await agg.cache.get_my_name()
@@ -132,7 +135,7 @@ async def tasks_view(
         due = parse_time(it["due_at"])
         if due is not None and due.astimezone(now.tzinfo).date() == now.date() and not it["done"]:
             counts["due_today"] += 1
-    # What "Show done" adds: the list's own filters with the search and assignee, done only.
+    # What "Show done" adds: the list's own filters (search, assignee, source), done only.
     done_total = await agg.cache.count_item_rows(
         is_task=True, done=True, include_snoozed=True, **narrowed
     )

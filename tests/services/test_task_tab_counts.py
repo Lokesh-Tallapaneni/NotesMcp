@@ -186,3 +186,30 @@ async def test_the_done_figure_counts_what_show_done_lists(
     listed_done = sum(1 for t in shown["items"] if t["done"])
     assert (await tasks_service.tasks_view(agg, q=q))["done_total"] == listed_done
     assert listed_done == {None: 3, "invoice": 2, "nothing matches this": 0}[q]
+
+
+async def test_a_source_filter_is_applied_in_sql_across_pages_and_counts(
+    agg: AggregatorService,
+) -> None:
+    # On a paged list the web's source filter must not look only at the loaded rows.
+    now = datetime.now(UTC)
+    ids = [
+        (await agg.add_item(title=f"t{n}", is_task=True, due_at=now - timedelta(days=3))).id
+        for n in range(4)
+    ]
+    conn = agg.cache._require_conn()
+    for item_id in ids[1::2]:
+        await conn.execute("UPDATE items SET source = 'github' WHERE id = ?", (str(item_id),))
+    first = await tasks_service.tasks_view(agg, source="github", limit=1, tab="overdue")
+    assert first["total"] == 2
+    assert first["tab_counts"]["all"] == 2
+    assert first["tab_counts"]["overdue"] == 2
+    assert first["next_cursor"] is not None
+    second = await tasks_service.tasks_view(
+        agg, source="github", limit=1, tab="overdue", cursor=first["next_cursor"]
+    )
+    listed = {t["id"] for t in [*first["items"], *second["items"]]}
+    assert listed == {str(i) for i in ids[1::2]}
+    # A cursor is bound to its filters: it cannot continue a list of another source.
+    with pytest.raises(ValidationError):
+        await tasks_service.tasks_view(agg, source="local", limit=1, cursor=first["next_cursor"])

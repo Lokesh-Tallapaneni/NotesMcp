@@ -1,7 +1,7 @@
 /* Tasks page: one fetch of the tasks view, then grouping, selection, bulk actions and peek happen in
    the browser; actions call the item APIs and re-fetch. A tab is picked in the browser while every
    task is loaded, and by the server (tasks/view?tab=) once the list is paged, so it never shows only
-   the loaded part. "Assigned to me" and the text search always run on the server. */
+   the loaded part. "Assigned to me", the source and the text search always run on the server. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -51,8 +51,13 @@
   function opts(attr, list, cur) {
     return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
   }
+  /* Every enabled source, not only those among the loaded rows, so a paged list still offers each one. */
+  function sourceOptions() {
+    var names = (NM.sourceNames || []).concat(state.data.items.map(function (t) { return t.source; }), state.source === "all" ? [] : [state.source]);
+    return [["all", "All"]].concat(Array.from(new Set(names)).sort().map(function (s) { return [s, s]; }));
+  }
   function renderSheet() {
-    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.items.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    var sources = sourceOptions();
     document.getElementById("sheet-body").innerHTML =
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
@@ -62,7 +67,7 @@
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
   }
   function renderDisplay() {
-    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.items.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    var sources = sourceOptions();
     document.getElementById("display-pop").innerHTML =
       '<div class="sheet-sec s-772c600"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
@@ -208,8 +213,8 @@
       : nextPage(localFilters())));
   }
 
-  /* Filters applied only to the loaded rows: the source, and a tab while every task is loaded. */
-  function localFilters() { return state.source !== "all" || (state.tab !== "all" && state.data.tab === "all"); }
+  /* A filter applied only to the loaded rows: a tab while every task is loaded. */
+  function localFilters() { return state.tab !== "all" && state.data.tab === "all"; }
   /* The server sends at most one page of tasks; past the loaded rows, a row offers the next page and
      says honestly that filters only look at what is loaded. */
   function nextPage(filtered) {
@@ -221,7 +226,7 @@
   }
   // The cursor is bound to the filters, so every page of one list sends the same ones.
   function pageQuery(cursor, tab) {
-    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null };
+    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null, source: state.source !== "all" ? state.source : null };
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
@@ -307,14 +312,14 @@
     return load(true).then(done, done);
   }
   function applyState(st) {
-    var keep = state.showDone;
+    var keep = state.showDone, keepSource = state.source;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
     state.mine = !!st.mine; state.showDone = !!st.showDone; state.q = st.q || ""; state.source = st.source || "all";
     document.getElementById("filter").value = state.q;
     document.getElementById("assigned-me").checked = state.mine;
     document.getElementById("show-done").checked = state.showDone;
     document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-g") === state.group)); });
-    if (keep === state.showDone && state.q === searched && state.complete && !state.mine) { paint(); return Promise.resolve(); }
+    if (keep === state.showDone && keepSource === state.source && state.q === searched && state.complete && !state.mine) { paint(); return Promise.resolve(); }
     searched = state.q;
     return load(true);
   }
@@ -373,7 +378,7 @@
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
       var hadSearch = !!state.q;
-      var wasNarrowed = state.mine || state.data.tab !== "all";
+      var wasNarrowed = state.mine || state.source !== "all" || state.data.tab !== "all";
       state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
       document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
       if (hadSearch || wasNarrowed) { searched = ""; load(true); } else paint();
@@ -408,8 +413,12 @@
     if (sg || so || ss) {
       if (sg) state.group = sg.getAttribute("data-sheet-g");
       if (so) state.order = so.getAttribute("data-sheet-o");
+      var sourceWas = state.source;
       if (ss) state.source = ss.getAttribute("data-sheet-s");
-      syncGroupSeg(); renderSheet(); if (!document.getElementById("display-pop").hidden) renderDisplay(); paint(); return;
+      syncGroupSeg(); renderSheet(); if (!document.getElementById("display-pop").hidden) renderDisplay();
+      // The source is filtered on the server, so a paged list never hides a match past the loaded rows.
+      if (state.source !== sourceWas) narrow(); else paint();
+      return;
     }
     var g = e.target.closest("#group button");
     if (g) {
