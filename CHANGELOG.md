@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- `get_source` gives the same `items_total` as `list_sources`: archived items are left out of both (R4M-B2).
 - `get_stats` counts like `find_items` and Today: snoozed items and items in archived projects are left out of its totals and its by-source and by-project counts, and its description says so (R4M-B3).
 - The web Today badge's screen-reader label says "931 need action", as on Android, instead of "931 due today" when most of them are overdue (B-B6).
 - Tasks group headers count the whole group, not only the first 100 rows on screen; while the server still holds more tasks they read "N loaded" (web and Android) (B-B8).

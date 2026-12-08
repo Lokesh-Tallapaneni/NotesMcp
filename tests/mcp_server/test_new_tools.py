@@ -86,6 +86,18 @@ async def test_source_status_returns_status_dict() -> None:
     assert "items_total" in out
 
 
+async def test_get_source_counts_items_as_list_sources_does() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    await add_item_via_service(svc, title="kept")
+    gone = await add_item_via_service(svc, title="archived")
+    await svc.archive_item(gone["id"])
+    listed = await mcp_call(server, "list_sources")
+    card = next(s for s in listed["sources"] if s["name"] == "local")
+    one = await mcp_call(server, "get_source", name="local")
+    assert one["items_total"] == card["items_total"] == 1
+
+
 @pytest.mark.asyncio
 async def test_sync_source_local_returns_ok() -> None:
     svc = await make_service()

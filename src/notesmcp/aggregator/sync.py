@@ -165,7 +165,9 @@ class SyncCollaborator:
 
     async def source_status(self, name: str) -> SourceStatus:
         state = self._require(name).sync_state()
-        return SourceStatus(state=state, items_total=await self._cache.count_items(source=name))
+        # Same count as the list_sources card: archived items are not part of a source's total.
+        total = await self._cache.count_items(source=name, include_archived=False)
+        return SourceStatus(state=state, items_total=total)
 
     async def source_health_check(self, name: str) -> HealthCheck:
         return await self._require(name).health_check()
