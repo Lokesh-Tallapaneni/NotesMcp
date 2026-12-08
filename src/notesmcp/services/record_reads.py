@@ -18,9 +18,9 @@ from notesmcp.core.errors import (
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services.pagination import (
     clip_limit,
-    offset_cursor,
     query_fingerprint,
-    read_offset_cursor,
+    read_record_cursor,
+    record_cursor,
 )
 from notesmcp.services.record_types import TypeHandle, require_type
 
@@ -236,17 +236,18 @@ def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _page_start(cursor: str | None, query: str, limit: int) -> tuple[int, int]:
-    """Where a page starts and its size, refused in the record error shape (rule + expected)."""
+def _page_start(cursor: str | None, query: str, limit: int) -> tuple[tuple[Any, str] | None, int]:
+    """The keyset a page starts after and its size, refused in the record error shape."""
     if limit < 1:
         raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
     try:
-        offset = read_offset_cursor(cursor, query)
-    except ValidationError as exc:
+        position = read_record_cursor(cursor, query)
+        after = None if position is None else (json.loads(position[0]), position[1])
+    except (ValidationError, ValueError) as exc:
         raise RecordValidationError.single(
             "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
         ) from exc
-    return offset, clip_limit(limit, limits.RECORD_MAX_LIMIT)
+    return after, clip_limit(limit, limits.RECORD_MAX_LIMIT)
 
 
 def _names(definition: RecordTypeDef) -> list[str]:
@@ -408,16 +409,18 @@ async def find_records(
             words,
         )
 
-        offset, size = _page_start(cursor, query, limit)
-        stored, total = await agg.cache.list_records(
+        after, size = _page_start(cursor, query, limit)
+        # One row past the page only says whether there is more.
+        fetched, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
             sort=(order_by, descending) if order_by else None,
-            limit=size,
-            offset=offset,
+            limit=size + 1,
             include_archived=include_archived,
             search=(words, text_fields) if words else None,
+            after=after,
         )
+        stored, more = fetched[:size], len(fetched) > size
         names = list(fields) if fields else list(definition.shown_fields())
         await reader.prefetch_references(definition, stored, [*names, *include])
         rows = []
@@ -426,11 +429,17 @@ async def find_records(
             rows.append({**row, **await reader.related(definition, record, include)})
 
         def page(count: int) -> dict[str, Any]:
-            end = offset + count
+            # A keyset, not an offset: a record archived or re-sorted meanwhile shifts nothing.
+            last = stored[count - 1] if count else None
+            follows = count < len(stored) or more
             return {
                 "total": total,
                 "limit": size,
-                "next_cursor": offset_cursor(end, query) if end < total else None,
+                "next_cursor": (
+                    record_cursor(json.dumps(last["sort_value"]), str(last["id"]), query)
+                    if last is not None and follows
+                    else None
+                ),
                 "items": rows[:count],
             }
 

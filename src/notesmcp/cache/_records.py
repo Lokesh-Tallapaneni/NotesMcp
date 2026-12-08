@@ -286,25 +286,50 @@ class RecordsMixin(CacheHost):
         filters: Sequence[tuple[str, str, Any]],
         sort: tuple[str, bool] | None,
         limit: int,
-        offset: int,
+        offset: int = 0,
         include_archived: bool,
         search: tuple[str, Sequence[str]] | None = None,
+        after: tuple[Any, str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Rows and the total match count; filter and sort field names are validated by callers.
 
         ``search`` is ``(words, text field names)``: a record matches when every word is in one
-        of those fields, ignoring case and order.
+        of those fields, ignoring case and order. ``after`` is a keyset ``(sort value, id)``: the
+        rows after it in this order, so a row archived or re-sorted meanwhile shifts nothing.
+        Each row carries its ``sort_value`` (the sort field's value, else ``created_at``).
         """
         conn = self._require_conn()
         where, params = _where(type_id, filters, include_archived, search)
         async with conn.execute(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
-        order, order_params = "created_at, id", []
-        if sort is not None:
-            order = f"json_extract(data_json, ?) {'DESC' if sort[1] else 'ASC'}, id"
-            order_params = [_path(sort[0])]
-        sql = f"SELECT * FROM records WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?"
-        async with conn.execute(sql, [*params, *order_params, limit, offset]) as cur:
+        if sort is None:
+            value, value_params = "created_at", []
+            order, key, direction = "created_at, id", "(created_at, id)", ">"
+            after_params = [] if after is None else [after[0], after[1]]
+        else:
+            # Missing values first going up, last going down, as SQLite sorts NULL; the flag keeps
+            # a keyset comparison working across them (a NULL compares as unknown).
+            value, value_params = "json_extract(data_json, ?)", [_path(sort[0])]
+            way = "DESC" if sort[1] else "ASC"
+            order = f"({value} IS NOT NULL) {way}, COALESCE({value}, 0) {way}, id {way}"
+            key = f"(({value} IS NOT NULL), COALESCE({value}, 0), id)"
+            direction = "<" if sort[1] else ">"
+            after_params = (
+                []
+                if after is None
+                else [int(after[0] is not None), 0 if after[0] is None else after[0], after[1]]
+            )
+        keyset, keyset_params = "", []
+        if after is not None:
+            keyset = f" AND {key} {direction} (?, ?, ?)" if sort else f" AND {key} > (?, ?)"
+            keyset_params = [*(value_params * 2 if sort else []), *after_params]
+        order_params = value_params * 2 if sort else []
+        sql = (
+            f"SELECT *, {value} AS sort_value FROM records WHERE {where}{keyset} "
+            f"ORDER BY {order} LIMIT ? OFFSET ?"
+        )
+        bound = [*value_params, *params, *keyset_params, *order_params, limit, offset]
+        async with conn.execute(sql, bound) as cur:
             return [_record_row(row) async for row in cur], total
 
     @writes

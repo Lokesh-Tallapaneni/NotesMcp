@@ -169,6 +169,26 @@ def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
     return position[0], position[1]
 
 
+def record_cursor(sort_value: str, record_id: str, query: str) -> str:
+    """A keyset cursor over records: the next page starts after ``(sort_value, record_id)``;
+    ``sort_value`` is the row's sort key as JSON text, so a number or a missing value survives."""
+    return _pack("r", [sort_value, record_id], query)
+
+
+def read_record_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
+    """The ``(sort_value, record_id)`` a record cursor resumes after (None without one)."""
+    if cursor is None:
+        return None
+    position = _unpack(cursor, "r", query)
+    if not (
+        isinstance(position, list)
+        and len(position) == 2
+        and all(isinstance(part, str) for part in position)
+    ):
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    return position[0], position[1]
+
+
 _Row = TypeVar("_Row")
 
 

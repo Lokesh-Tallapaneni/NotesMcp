@@ -380,3 +380,69 @@ async def test_a_live_target_carries_no_archived_mark(agg: AggregatorService) ->
     assert row["company"] == "Google" and "archived" not in row["related"]["company"][0]
     page = await record_pages.record_page(agg, job)
     assert page["references"]["company"][0]["archived"] is False
+
+
+async def _all_pages(
+    agg: AggregatorService, project: str, between: Any, **kwargs: Any
+) -> list[str]:
+    """Every row id across pages of 2, running ``between`` after the first page."""
+    page = await _find(agg, project, "Company", limit=2, **kwargs)
+    seen = [r["id"] for r in page["items"]]
+    await between(seen)
+    while page["next_cursor"]:
+        page = await _find(agg, project, "Company", limit=2, cursor=page["next_cursor"], **kwargs)
+        seen += [r["id"] for r in page["items"]]
+    return seen
+
+
+async def test_archiving_a_read_record_between_pages_skips_nothing(
+    agg: AggregatorService,
+) -> None:
+    # B-B2 for records: an offset page shifted by one when a row before it left the list.
+    project = await _jobs_project(agg)
+    made = [
+        str((await _write(agg, project, "Company", {"name": f"Co {n}"}))["id"]) for n in range(6)
+    ]
+
+    async def archive_first(seen: list[str]) -> None:
+        await records.archive_record(agg, seen[0], True)
+
+    assert await _all_pages(agg, project, archive_first) == made
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+async def test_editing_the_sort_field_between_pages_repeats_and_skips_nothing(
+    agg: AggregatorService, order: str
+) -> None:
+    project = await _jobs_project(agg)
+    names = ["Ant", "Bee", "Cat", "Dog", "Eel", "Fox"]
+    for name in names:
+        await _write(agg, project, "Company", {"name": name}, upsert=False)
+
+    async def rename_read_row(seen: list[str]) -> None:
+        # A row already read moves to the far end of the order.
+        far = "Zzz" if order == "asc" else "Aaa"
+        await records.write_record(
+            agg, project, "Company", {"name": far}, author=AUTHOR, record_id=seen[0]
+        )
+
+    seen = await _all_pages(agg, project, rename_read_row, order_by="name", order=order)
+    # Each record once; the moved one may come again at its new place, nothing is skipped.
+    assert len(set(seen)) == 6
+    assert len(seen) - len(set(seen)) <= 1
+
+
+async def test_a_sort_with_missing_values_pages_through_every_record(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    for n in range(5):
+        values = {"name": f"Co {n}", **({"website": f"w{n}.co"} if n % 2 else {})}
+        await _write(agg, project, "Company", values, upsert=False)
+    for order in ("asc", "desc"):
+
+        async def nothing(seen: list[str]) -> None:
+            return None
+
+        seen = await _all_pages(agg, project, nothing, order_by="website", order=order)
+        assert len(seen) == len(set(seen)) == 5
