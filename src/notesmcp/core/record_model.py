@@ -61,14 +61,20 @@ def _number_check(field: FieldDef) -> Callable[[Any], Any]:
     return check
 
 
+def is_iso_day(value: Any) -> bool:
+    """Whether ``value`` is a day written ``YYYY-MM-DD``, the one form a date field holds."""
+    if not (isinstance(value, str) and _ISO_DAY.fullmatch(value)):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _date_check(value: Any) -> Any:
-    if isinstance(value, str) and _ISO_DAY.fullmatch(value):
-        try:
-            date.fromisoformat(value)
-        except ValueError:
-            pass
-        else:
-            return value
+    if is_iso_day(value):
+        return value
     raise _RuleError("type", "date")
 
 

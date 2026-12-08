@@ -15,6 +15,7 @@ from notesmcp.core.errors import (
     RecordValidationError,
     ValidationError,
 )
+from notesmcp.core.record_model import is_iso_day
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services.pagination import (
     clip_limit,
@@ -305,6 +306,8 @@ def _wrong_kind(field: FieldDef, value: str | int | float | bool) -> str | None:
         return None if isinstance(value, bool) else "true or false"
     if not isinstance(value, str):
         return _TEXT_LIKE.get(field.kind, "text")
+    if field.kind is FieldKind.DATE and not is_iso_day(value):
+        return "a date"
     if field.kind is FieldKind.ENUM and value not in field.options:
         return f"one of: {', '.join(field.options)}"
     return None

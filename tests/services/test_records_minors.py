@@ -283,6 +283,9 @@ async def test_a_key_change_reads_the_types_records_once(
         ("Book", "year", True, "a number"),
         ("Job", "title", 5, "text"),
         ("Job", "applied_on", 20260101, "a date"),
+        # Compared as text, these would order wrongly or match nothing.
+        ("Job", "applied_on", "Dec 5", "a date"),
+        ("Job", "applied_on", "2026-1-5", "a date"),
         ("Job", "status", "hired", "one of: applied, interview, offer, rejected"),
         ("Job", "company", 7, "a record id"),
     ],
