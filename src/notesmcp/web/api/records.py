@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from pydantic import StrictBool
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core import limits
@@ -25,7 +24,7 @@ from notesmcp.web.api._responses import (
     send_etag,
     version_checked,
 )
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     RecordErrorResponse,
     RecordFindResponse,
@@ -135,11 +134,15 @@ async def replace_record_type(
     agg: Agg,
     type_id: str,
     definition: Annotated[dict[str, Any], Body(embed=True)],
-    confirm_breaking: Annotated[StrictBool, Body(False, embed=True)] = False,
+    confirm_breaking: Annotated[Flag, Body(False, embed=True)] = False,
 ) -> RecordTypeRowResponse:
     """Replace a type's definition; a breaking edit that affects records needs confirm_breaking."""
     row = await type_service.edit_type(
-        agg, type_id, _definition(definition), author=_author(), confirm_breaking=confirm_breaking
+        agg,
+        type_id,
+        _definition(definition),
+        author=_author(),
+        confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
     )
     return RecordTypeRowResponse(**row)
 
@@ -189,9 +192,9 @@ async def find_records(
         int, Body(limits.RECORD_DEFAULT_LIMIT, embed=True)
     ] = limits.RECORD_DEFAULT_LIMIT,
     cursor: Annotated[str | None, Body(None, embed=True)] = None,
-    include_archived: Annotated[StrictBool, Body(False, embed=True)] = False,
+    include_archived: Annotated[Flag, Body(False, embed=True)] = False,
     q: Annotated[str | None, Body(None, embed=True)] = None,
-    fit: Annotated[StrictBool, Body(False, embed=True)] = False,
+    fit: Annotated[Flag, Body(False, embed=True)] = False,
 ) -> RecordFindResponse:
     """Find records of a type, as compact rows."""
     found = await record_reads.find_records(
@@ -206,9 +209,9 @@ async def find_records(
         include=include or (),
         limit=limit,
         cursor=cursor,
-        include_archived=include_archived,
+        include_archived=read_flag(include_archived, "include_archived", False),
         q=q,
-        fit=fit,
+        fit=read_flag(fit, "fit", False),
     )
     return RecordFindResponse(**found)
 
@@ -234,7 +237,7 @@ async def write_record(
     type_name: Annotated[str, Body(embed=True)],
     values: Annotated[dict[str, Any], Body(embed=True)],
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
-    upsert: Annotated[StrictBool, Body(False, embed=True)] = False,
+    upsert: Annotated[Flag, Body(False, embed=True)] = False,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> RecordWriteResponse:
     """Write a record."""
@@ -246,7 +249,7 @@ async def write_record(
             type_name,
             values,
             record_id=record_id,
-            upsert=upsert,
+            upsert=read_flag(upsert, "upsert", False),
             author=_author(),
             expected_updated_at=parse_expected(expected_text),
         )

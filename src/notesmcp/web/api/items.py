@@ -6,7 +6,6 @@ import json
 import logging
 from typing import Annotated
 
-from pydantic import StrictBool
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
@@ -34,7 +33,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ItemAuthorsResponse,
     ItemChangeResponse,
@@ -209,7 +208,7 @@ async def create_item(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    is_task: Annotated[StrictBool, Body(False, embed=True)] = False,
+    is_task: Annotated[Flag, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
@@ -221,7 +220,7 @@ async def create_item(
         body=body,
         project_id=as_project_id(project_id),
         tags=list(tags or ()),
-        is_task=is_task,
+        is_task=read_flag(is_task, "is_task", False),
         due_at=due_at,
         idempotency_key=request_idempotency_key(request, idempotency_key),
         priority=priority,
@@ -274,7 +273,7 @@ async def toggle_body_task(
     svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
-    checked: Annotated[StrictBool, Body(embed=True)],
+    checked: Annotated[Flag, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Set the Markdown task checkbox on a 0-based body line.
@@ -286,7 +285,7 @@ async def toggle_body_task(
 
     expected = parse_expected(expected_updated_at)
     current = (await svc.get_item(as_item_id(item_id))).item
-    updated = toggle_task_line(current.body, line, checked)
+    updated = toggle_task_line(current.body, line, read_flag(checked, "checked"))
     saved = await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
     [row] = await serialize_rows(svc, [saved])
     return row
@@ -318,20 +317,20 @@ async def update_item(
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
-    is_task: Annotated[StrictBool | None, Body(None, embed=True)] = None,
+    is_task: Annotated[Flag, Body(None, embed=True)] = None,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    archived: Annotated[StrictBool | None, Body(None, embed=True)] = None,
-    done: Annotated[StrictBool | None, Body(None, embed=True)] = None,
-    force: Annotated[StrictBool, Body(False, embed=True)] = False,
+    archived: Annotated[Flag, Body(None, embed=True)] = None,
+    done: Annotated[Flag, Body(None, embed=True)] = None,
+    force: Annotated[Flag, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
-    pinned: Annotated[StrictBool | None, Body(None, embed=True)] = None,
+    pinned: Annotated[Flag, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
-    plan_evening: Annotated[StrictBool, Body(False, embed=True)] = False,
+    plan_evening: Annotated[Flag, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
     assignee: Annotated[str | None, Body(None, embed=True)] = None,
     status: Annotated[str | None, Body(None, embed=True)] = None,
@@ -383,12 +382,12 @@ async def update_item(
             expected_updated_at=expected_updated_at,
             archived=archived,
             done=done,
-            force=force,
+            force=read_flag(force, "force", False),
             snoozed_until=snoozed_until,
             pinned=pinned,
             priority=priority,
             plan=plan,
-            plan_evening=plan_evening,
+            plan_evening=read_flag(plan_evening, "plan_evening", False),
             repeat=repeat,
             assignee=assignee,
             status=status,

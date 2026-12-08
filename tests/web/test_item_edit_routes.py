@@ -118,4 +118,9 @@ def test_a_word_for_done_is_refused_and_the_task_is_untouched(
     item_id = made.json()["id"]
     r = client.patch(f"/api/v1/items/{item_id}", json={"done": word}, headers=H)
     assert r.status_code == 422, r.text
-    assert client.get(f"/api/v1/items/{item_id}", headers=H).json()["done"] is False
+    assert client.get(f"/api/v1/items/{item_id}", headers=H).json()["item"]["done"] is False
+
+
+def test_null_for_a_flag_with_a_default_reads_as_the_default(client: TestClient) -> None:
+    made = client.post("/api/v1/items", json={"title": "Note", "is_task": None}, headers=H)
+    assert made.status_code in (200, 201) and made.json()["is_task"] is False

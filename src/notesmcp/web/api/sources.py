@@ -14,13 +14,12 @@ import logging
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from pydantic import StrictBool
 from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ErrorResponse,
     HealthCheckResponse,
@@ -202,17 +201,18 @@ async def sync_sources(
     request: Request,
     agg: Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
-    wait: Annotated[StrictBool, Body(True, embed=True)] = True,
+    wait: Annotated[Flag, Body(True, embed=True)] = True,
 ) -> SyncResultsMapResponse:
     """The one sync: every source or one, waiting briefly for the result unless ``wait`` is false.
 
     ``source`` omitted, ``null``, or ``"all"`` fans out across every source;
     a name syncs just that one.
     """
+    waits = read_flag(wait, "wait", True)
     if source in (None, "", "all"):
-        return await _sync_all(request, agg, wait)
+        return await _sync_all(request, agg, waits)
     assert source is not None  # narrowed by the branch above
-    return SyncResultsMapResponse(results={source: await _sync_one(request, agg, source, wait)})
+    return SyncResultsMapResponse(results={source: await _sync_one(request, agg, source, waits)})
 
 
 @router.get("/sync-rules")
