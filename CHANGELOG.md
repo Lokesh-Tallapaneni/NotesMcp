@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- A mistyped search filter (is:, due:, done:, source:) is refused in a plain sentence, without "query:" in front, on the web and the phone (E-B23 audit).
 - Android: the Tasks batch bar and a project's actions wrap onto a second line at large text sizes instead of hiding actions off screen (E-B22 audit).
 - Android: a Tasks "Load more" that failed no longer makes every later refresh read that extra page (E-B21 audit).
 - Android: tag toasts name the tag as it is stored ("Created #big-ideas", not "##Big Ideas"), and a rename that only changes capitals says the tag stays, as on the web (E-B20 audit).
