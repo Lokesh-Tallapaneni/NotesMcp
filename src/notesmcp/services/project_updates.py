@@ -23,6 +23,13 @@ MAX_UPDATE_CHARS = limits.MAX_PROJECT_UPDATE_CHARS
 MAX_LIST = 200
 
 
+def project_health(reported: str | None, *, overdue: int, waiting: int) -> str:
+    """A posted health wins; otherwise overdue work is off track and blocked work at risk."""
+    if reported is not None:
+        return reported
+    return "off_track" if overdue else "at_risk" if waiting else "on_track"
+
+
 async def list_updates(
     agg: AggregatorService, project_id: str, limit: int, cursor: str | None = None
 ) -> Page[dict[str, Any]]:

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The Projects list and a project's page give a project the same health: a posted update's health wins on both, the list uses the page's On track / At risk / Off track words, and the page reads a posted health even after 20 later updates (C-B5).
 - With "Show done" on, the Tasks "All open" tab still counts open tasks; it counted done ones too (R4W-B4).
 - `get_source` gives the same `items_total` as `list_sources`: archived items are left out of both (R4M-B2).
 - `get_stats` counts like `find_items` and Today: snoozed items and items in archived projects are left out of its totals and its by-source and by-project counts, and its description says so (R4M-B3).

@@ -59,6 +59,18 @@ class ProjectUpdatesMixin(CacheHost):
         )
         return update
 
+    async def latest_reported_health(self) -> dict[str, str]:
+        """``{project_id: health}`` from each project's newest update that set one."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT project_id, health FROM ("
+            " SELECT project_id, health, ROW_NUMBER() OVER ("
+            "  PARTITION BY project_id ORDER BY created_at DESC, id DESC) AS newest"
+            " FROM project_updates WHERE health IS NOT NULL"
+            ") WHERE newest = 1"
+        ) as cur:
+            return {str(r["project_id"]): str(r["health"]) async for r in cur}
+
     async def list_all_project_updates(self) -> list[dict[str, Any]]:
         """Every project's updates, oldest first (for the export)."""
         conn = self._require_conn()

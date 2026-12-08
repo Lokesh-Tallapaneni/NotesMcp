@@ -48,7 +48,8 @@
       rows.map(function (p) {
         var c = counts[p.id] || { open_all: 0, done: 0, total: 0 };
         var f = open.projects[p.id] || NONE, overdue = f.overdue, waiting = f.waiting, next = f.next_due;
-        var health = overdue ? ["overdue", "Off track", "due-over"] : waiting ? ["waiting", "Blocked work", "due-wait"] : f.open && !f.dated ? ["open", "No dates", "muted"] : ["done", "On track", ""];
+        // The server's health, so a posted update wins here as on the project page.
+        var h = NM.HEALTH[open.health[p.id] || "on_track"], health = [h[2], h[0], h[1]];
         var total = c.done + f.open, pct = total ? Math.round(c.done / total * 100) : 0;
         // The figure columns are hidden on a phone, so the row says what is open, overdue and waiting.
         var figures = [[f.open, "open"], [overdue, "overdue"], [waiting, "waiting"]].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + " " + x[1]; }).join(" · ");

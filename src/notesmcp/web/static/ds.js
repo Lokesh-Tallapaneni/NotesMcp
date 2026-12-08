@@ -519,6 +519,9 @@
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5"/>',
   };
   var LABELS = { open: "Open", waiting: "Waiting", overdue: "Overdue", done: "Done", placeholder: "Not visible" };
+  /* A project's health word, its colour class and the status dot it shares; the list and the project page use the same three. */
+  NM.HEALTH = { off_track: ["Off track", "due-over", "overdue"], at_risk: ["At risk", "due-wait", "waiting"], on_track: ["On track", "", "done"] };
+
   NM.status = function (s) {
     s = SHAPES[s] ? s : "open";
     return (

@@ -25,6 +25,7 @@ from notesmcp.services.pagination import (
     query_fingerprint,
     read_item_cursor,
 )
+from notesmcp.services.project_updates import project_health
 
 MAX_STATUS_IDS = 100
 MAX_QUERY_LEN = 200
@@ -48,6 +49,7 @@ class TasksView(PageFields):
 class TasksByProject(TypedDict):
     open_tasks: int
     projects: dict[str, dict[str, Any]]
+    health: dict[str, str]
 
 
 async def tasks_view(
@@ -208,7 +210,18 @@ async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
         ):
             entry["waiting"] += 1
     open_tasks = await agg.cache.count_item_rows(is_task=True, done=False, include_snoozed=True)
-    return {"open_tasks": open_tasks, "projects": figures}
+    return {"open_tasks": open_tasks, "projects": figures, "health": await _health(agg, figures)}
+
+
+async def _health(agg: AggregatorService, figures: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Each project's health by the project page's rule; a project left out is on track."""
+    reported = await agg.cache.latest_reported_health()
+    health = {
+        pid: project_health(None, overdue=f["overdue"], waiting=f["waiting"])
+        for pid, f in figures.items()
+    }
+    health.update(reported)
+    return {pid: h for pid, h in health.items() if h != "on_track"}
 
 
 async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:

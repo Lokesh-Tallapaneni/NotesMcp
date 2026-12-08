@@ -124,8 +124,10 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     updates = await agg.cache.list_project_updates(project_id, limit=20)
     target_at = found.target_at
     target = parse_time(target_at)
-    reported = next((u["health"] for u in updates if u["health"]), None)
-    computed = "off_track" if counts["overdue"] else "at_risk" if counts["waiting"] else "on_track"
+    reported = (await agg.cache.latest_reported_health()).get(project_id)
+    health = project_updates.project_health(
+        reported, overdue=counts["overdue"], waiting=counts["waiting"]
+    )
     return {
         "project": {
             "id": project_id,
@@ -137,7 +139,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         "days_to_target": (
             (target.astimezone(now.tzinfo).date() - now.date()).days if target is not None else None
         ),
-        "health": reported or computed,
+        "health": health,
         "health_reported": reported is not None,
         "updates": updates,
         "burnup": _burnup(rows, now),

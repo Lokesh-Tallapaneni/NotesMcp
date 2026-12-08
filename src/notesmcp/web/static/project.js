@@ -4,7 +4,6 @@
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
   var pid = location.pathname.split("/").filter(Boolean)[1];
-  var HEALTH = { off_track: ["Off track", "due-over"], at_risk: ["At risk", "due-wait"], on_track: ["On track", ""] };
   var view = null;
 
   function tile(label, value, sub, cls) {
@@ -27,14 +26,14 @@
     view = d;
     var c = d.counts, health = d.health;
     document.title = d.project.name + " · NotesMCP";
-    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + ' s-0e09fe0">' + HEALTH[health][0] + "</span>";
+    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + NM.HEALTH[health][1] + ' s-0e09fe0">' + NM.HEALTH[health][0] + "</span>";
     $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
     NM.fitChart($("burn"), function (width) { return burnup(d.burnup, width); });
     $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
       var mine = u.author === "web" || u.author === "local";
-      var h = u.health ? ' <span class="pill ' + HEALTH[u.health][1] + '">' + HEALTH[u.health][0] + "</span>" : "";
+      var h = u.health ? ' <span class="pill ' + NM.HEALTH[u.health][1] + '">' + NM.HEALTH[u.health][0] + "</span>" : "";
       return '<div class="row s-b168b8b"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div class="s-a548ea7">' + NM.esc(u.body) + "</div></div></div>";
     }).join("") : '<div class="empty">No updates yet. Post one when the plan changes.</div>';
     $("tasks-n").textContent = d.tasks.length + " open";
