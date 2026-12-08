@@ -79,7 +79,15 @@
 
   // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
   function deleteView(id) {
-    NM.server.savedViews.remove(id).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+    var gone = state.views.filter(function (v) { return v.id === id; })[0];
+    NM.server.savedViews.remove(id).then(function () {
+      if (state.activeView === id) state.activeView = null;
+      // Undo saves the same name and settings again, so the view comes back as it was.
+      NM.toast("Removed view: " + (gone ? gone.name : "view"), gone ? function () {
+        NM.server.savedViews.save(gone.name, gone.state).then(loadViews).catch(function (err) { NM.toast(err.message); });
+      } : null);
+      return loadViews();
+    }).catch(function (err) { NM.toast(err.message); });
   }
 
   document.addEventListener("keydown", function (e) {
