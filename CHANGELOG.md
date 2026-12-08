@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Android: signing out (or switching to another server) now also takes the old server's reminder notifications off the screen (E-B4 audit).
 - Android: with Wi-Fi or mobile data up, a stopped server showed "You're offline"; it now shows "The server isn't responding" and keeps checking (E-B3 audit).
 - A comment retried with the same idempotency key (the phone's outbox retries) added another "Commented" line to History each time; it is logged once (E-B5 audit).
 - A record type with no title field and no required field (only optional numbers, dates or choices) listed its records as bare ids; rows now show its first short fields (C-B2 audit).
