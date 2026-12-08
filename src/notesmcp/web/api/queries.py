@@ -205,8 +205,8 @@ async def find_items(
     summary="Summarize items",
     mcp_description=(
         "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
-        "created_month, done_week (status: done, overdue, waiting, open, note). Counts what the "
-        "lists show: no archived or snoozed items. Each row: count, open, done, overdue, waiting. "
+        "created_month, done_week (status: done, overdue, waiting, open, note). "
+        "Each row: count, open, done, overdue, waiting. "
         "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )
