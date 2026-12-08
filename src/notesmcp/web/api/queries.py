@@ -235,8 +235,8 @@ async def assignees(
     expose_as_mcp_tool=True,
     summary="Statistics",
     mcp_description=(
-        "Workspace overview: counts by source and project, and items created and completed "
-        "per day for the last `days` days (1 to 365)."
+        "Workspace overview: counts by source and project (as find_items counts: no snoozed or "
+        "archived items), and items created and completed per day for the last `days` days."
     ),
 )
 async def get_stats(

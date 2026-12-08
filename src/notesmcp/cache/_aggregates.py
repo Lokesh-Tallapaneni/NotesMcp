@@ -26,6 +26,13 @@ else:
 logger = logging.getLogger(__name__)
 
 
+def _add_visible(wheres: list[str], params: list[Any]) -> None:
+    """Narrow a count to what the lists show: no archived, archived-project or snoozed items."""
+    clauses, values = visible_items_sql()
+    wheres.extend(clauses)
+    params.extend(values)
+
+
 def _local_strftime(value: str | None, fmt: str, zone: str) -> str | None:
     """SQL ``local_strftime(ts, fmt, zone)``: ``ts`` formatted in IANA ``zone``.
 
@@ -116,8 +123,12 @@ class AggregatesMixin(CacheHost):
         is_task: bool | None = None,
         done: bool | None = None,
         include_archived: bool = True,
+        visible_only: bool = False,
     ) -> int:
-        """Exact ``COUNT(*)`` of real (non-placeholder) items; never loads rows."""
+        """Exact ``COUNT(*)`` of real (non-placeholder) items; never loads rows.
+
+        ``visible_only`` counts what the lists show (:func:`visible_items_sql`).
+        """
         conn = self._require_conn()
         wheres = ["is_placeholder = 0"]
         params: list[Any] = []
@@ -135,6 +146,8 @@ class AggregatesMixin(CacheHost):
             params.append(int(done))
         if not include_archived:
             wheres.append("archived = 0")
+        if visible_only:
+            _add_visible(wheres, params)
         async with conn.execute(
             "SELECT COUNT(*) AS n FROM items WHERE " + " AND ".join(wheres), params
         ) as cur:
@@ -169,9 +182,17 @@ class AggregatesMixin(CacheHost):
             return {str(row["source"]): int(row["n"]) async for row in cur}
 
     async def count_by(
-        self, column: str, *, source: str | None = None, include_archived: bool = False
+        self,
+        column: str,
+        *,
+        source: str | None = None,
+        include_archived: bool = False,
+        visible_only: bool = False,
     ) -> dict[str, ItemTally]:
-        """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted)."""
+        """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted).
+
+        ``visible_only`` counts what the lists show (:func:`visible_items_sql`).
+        """
         if column not in {"source", "project_id"}:
             raise ValidationError(field="column", reason=f"cannot tally by {column!r}")
         conn = self._require_conn()
@@ -182,6 +203,8 @@ class AggregatesMixin(CacheHost):
             params.append(source)
         if not include_archived:
             wheres.append("archived = 0")
+        if visible_only:
+            _add_visible(wheres, params)
         sql = (
             f"SELECT {column} AS grp, COUNT(*) AS total, "
             "SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open_all, "

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- `get_stats` counts like `find_items` and Today: snoozed items and items in archived projects are left out of its totals and its by-source and by-project counts, and its description says so (R4M-B3).
 - The web Today badge's screen-reader label says "931 need action", as on Android, instead of "931 due today" when most of them are overdue (B-B6).
 - Tasks group headers count the whole group, not only the first 100 rows on screen; while the server still holds more tasks they read "N loaded" (web and Android) (B-B8).
 - The agent briefing's inbox (`get_agent_context`) is the owner's Inbox: open tasks with no project and no date, the same set and number as the web Inbox and `nav/counts` `unsorted`; it no longer lists done tasks, dated tasks and notes (D-B8).

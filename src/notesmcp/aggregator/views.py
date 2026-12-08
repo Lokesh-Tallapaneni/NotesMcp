@@ -141,10 +141,13 @@ class ViewsCollaborator:
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         """Counts by source and project plus created/done per day, all computed in SQL."""
         since = self._clock() - timedelta(days=days)
-        by_source = await self._cache.count_by("source", source=source)
-        by_project = await self._cache.count_by("project_id", source=source)
+        # Counted like find_items and Today: snoozed items and archived projects left out.
+        by_source = await self._cache.count_by("source", source=source, visible_only=True)
+        by_project = await self._cache.count_by("project_id", source=source, visible_only=True)
         return {
-            "total": await self._cache.count_items(source=source, include_archived=False),
+            "total": await self._cache.count_items(
+                source=source, include_archived=False, visible_only=True
+            ),
             "by_source": {k: asdict(v) for k, v in by_source.items()},
             "by_project": {k: asdict(v) for k, v in by_project.items()},
             "created_per_day": await self._cache.count_by_day(
