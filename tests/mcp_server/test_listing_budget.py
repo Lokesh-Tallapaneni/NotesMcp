@@ -34,11 +34,13 @@ NEW_TOOL_MAX_CHARS = 3_000
 # Item answers gained priority, repeat, plan and plan_evening (A-B3): about +260 on each of
 # the nine tools that return items, +2,350 in all; those ceilings and the cap re-measured.
 # get_record_type answers shown_fields, the fields a compact row carries (C-B2): 1,363.
+# A bulk result names a repeating task's next due day (next_due, A-B2) and an empty search
+# counts its hidden matches (hidden_matches, B-B1): bulk_update_items 4,289, find_items 7,157.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
     "broadcast_message": 950,
-    "bulk_update_items": 4_250,
+    "bulk_update_items": 4_550,
     "check_source_health": 900,
     "create_comment": 1_100,
     "create_dependency": 1_100,
@@ -51,7 +53,7 @@ TOOL_MAX_CHARS = {
     "delete_tag": 500,
     "drain_messages": 1_400,
     "duplicate_item": 2_650,
-    "find_items": 7_100,
+    "find_items": 7_550,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_250,
     "get_agent_context": 5_200,
