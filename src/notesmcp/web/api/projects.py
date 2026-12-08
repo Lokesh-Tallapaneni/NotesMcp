@@ -20,7 +20,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     ProjectResponse,
     ProjectRestoreResponse,
@@ -84,6 +84,7 @@ def _tagged(row: ProjectResponse) -> ProjectResponse:
 
 @router.post(
     "",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Create project",
     mcp_description=(
@@ -148,6 +149,7 @@ async def update_project(
 
 @router.post(
     "/{project_id}/archive",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Archive project",
     mcp_annotations={"destructiveHint": True},
@@ -173,7 +175,7 @@ async def archive_project(
 
 
 # HTTP-only: restore an archived project (the MCP surface keeps archive final).
-@router.post("/{project_id}/restore")
+@router.post("/{project_id}/restore", dependencies=[needs_scope("write")])
 async def restore_project(
     svc: Agg,
     project_id: str,

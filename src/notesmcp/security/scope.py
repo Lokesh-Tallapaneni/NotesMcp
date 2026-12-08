@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -122,6 +122,29 @@ def require_scope(needed: str) -> None:
     actor = current_actor()
     if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
         raise ScopeError(needed=needed, actual=actor.scope, actor=actor)
+
+
+_NEEDED_ATTR = "__nm_needed_scope__"
+
+
+def scope_check(needed: str) -> Callable[[], None]:
+    """A check that refuses a key below ``needed``, marked so ``declared_scope`` can find it."""
+
+    def check() -> None:
+        require_scope(needed)
+
+    check.__name__ = f"needs_{needed}_scope"
+    setattr(check, _NEEDED_ATTR, needed)
+    return check
+
+
+def declared_scope(dependencies: Iterable[Any]) -> str | None:
+    """The scope a route declares among its ``Depends`` (``needs_scope``), if any."""
+    for dep in dependencies:
+        needed = getattr(getattr(dep, "dependency", None), _NEEDED_ATTR, None)
+        if isinstance(needed, str):
+            return needed
+    return None
 
 
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])

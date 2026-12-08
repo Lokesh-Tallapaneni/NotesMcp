@@ -92,6 +92,7 @@ MAX_WELCOME_PEERS = 50
 
 @router.post(
     "/register",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Register agent",
     mcp_description=(
@@ -134,6 +135,7 @@ async def register_agent(
 
 @router.post(
     "/send",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Send message",
     mcp_description=(
@@ -285,6 +287,7 @@ async def receive_messages(
 
 @router.post(
     "/ack",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Acknowledge messages",
     mcp_description=(
@@ -369,6 +372,7 @@ async def list_messages(
 
 @router.post(
     "/drain",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(

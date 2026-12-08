@@ -190,6 +190,7 @@ async def get_item_relationships(
 
 @router.post(
     "",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Create item",
     mcp_description=(
@@ -230,6 +231,7 @@ async def create_item(
 
 @router.post(
     "/{item_id}/duplicate",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Duplicate item",
     mcp_description=(
@@ -266,7 +268,7 @@ async def duplicate_item(
 
 
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
-@router.post("/{item_id}/body/task")
+@router.post("/{item_id}/body/task", dependencies=[needs_scope("write")])
 async def toggle_body_task(
     svc: Agg,
     item_id: str,

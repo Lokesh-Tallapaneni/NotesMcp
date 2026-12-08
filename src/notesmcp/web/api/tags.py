@@ -78,6 +78,7 @@ async def create_tag(
 
 @router.patch(
     "/{tag_id}",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Rename tag",
     mcp_description=(
@@ -96,6 +97,7 @@ async def rename_tag(
 
 @router.post(
     "/{tag_id}/merge",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Merge tags",
     mcp_annotations={"destructiveHint": True},
@@ -115,6 +117,7 @@ async def merge_tags(
 
 @router.delete(
     "/{tag_id}",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Delete tag",
     mcp_annotations={"destructiveHint": True},

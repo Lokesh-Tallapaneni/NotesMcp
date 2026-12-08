@@ -12,7 +12,7 @@ from notesmcp.core.ids import as_project_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     BulkResultResponse,
     ItemQueryRequest,
@@ -39,6 +39,7 @@ class _Pick(TypedDict):
 
 @router.post(
     "/apply",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Bulk update items",
     mcp_annotations={"destructiveHint": True},

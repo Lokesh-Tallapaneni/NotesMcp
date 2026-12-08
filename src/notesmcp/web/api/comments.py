@@ -14,7 +14,7 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.api._responses import answer_created, request_idempotency_key
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import CommentResponse, CommentsResponse
 
 router = APIRouter(prefix="/items", tags=["comments"])
@@ -58,6 +58,7 @@ async def list_comments(
 
 @router.post(
     "/{item_id}/comments",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Create comment",
     mcp_annotations={"openWorldHint": True},

@@ -23,7 +23,7 @@ from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
-from notesmcp.security.scope import current_actor, require_scope
+from notesmcp.security.scope import current_actor, scope_check
 from notesmcp.web import state as app_state
 
 if TYPE_CHECKING:
@@ -40,11 +40,7 @@ def needs_scope(scope: str) -> Any:
     a route dependency sees the calling key on every MCP call, streamed ones included).
     """
 
-    def check() -> None:
-        require_scope(scope)
-
-    check.__name__ = f"needs_{scope}_scope"
-    return Depends(check)
+    return Depends(scope_check(scope))
 
 
 def get_aggregator(request: Request) -> AggregatorService:
