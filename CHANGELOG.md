@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- On a real Android phone, long-pressing a Tasks row in Chrome opened the row menu as well as selecting the row, because Chrome sends its own long-press event first; it now only selects. Selected rows stay on one line with a ticked box, and the keyboard-shortcut strip is hidden on touch screens (A-B18).
 - Android switches, checkboxes and radios (such as the review rules) are reported to accessibility services as checkable and on or off (R4-AND-B2).
 - Android Agents screen says whether each connected key is an AI tool or a person, from the kind the server sends (R4-AND-B1).
 - Android draws a picture inside a sentence as a picture, between the text around it, as the web does, instead of a link (E-B26).
