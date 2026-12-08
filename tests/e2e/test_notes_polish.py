@@ -305,3 +305,26 @@ async def test_the_reader_meta_with_one_source_does_not_start_with_a_separator(
     note = await seeded.svc.add_item(title="Raft summary", body="text", is_task=False)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _row_and_reader(seeded, str(note.id)))
     assert out["meta"].startswith("Edited "), out
+
+
+def _missing_note(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note=01JZZZZZZZZZZZZZZZZZZZZZZZ")
+        pane = page.locator("#note-pane")
+        expect(pane.locator(".empty")).to_have_text("This note does not exist.")
+        out = {
+            "alert": pane.locator("[role=alert]").count(),
+            "list": page.locator("[data-note]").count(),
+        }
+        browser.close()
+    return out
+
+
+async def test_a_link_to_a_missing_note_says_it_does_not_exist(seeded: Seeded) -> None:
+    # Past the first page a missing note is still opened; it was a red "Could not open" alert.
+    for n in range(205):
+        await seeded.svc.add_item(title=f"Note {n}", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _missing_note(seeded))
+    assert out["alert"] == 0 and out["list"] > 0, out

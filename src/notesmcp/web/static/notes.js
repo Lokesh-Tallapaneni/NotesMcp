@@ -135,7 +135,9 @@
       $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p class="s-c94d43e">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
-      $("note-pane").innerHTML = '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
+      $("note-pane").innerHTML = e && e.status === 404
+        ? '<div class="empty">This note does not exist.</div>'
+        : '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
     });
   }
 
