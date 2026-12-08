@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- A link to a note that no longer exists says "This note does not exist." instead of a red error with the server's text (R4W-B3 audit).
 - A record rule with a limit of one reads "needs at least 1 character" (and "1 item") instead of "1 characters", on the web and the phone (C-B8 audit).
 - The Review page no longer shows the + button, matching the phone (C-B7 audit).
 - On a phone, the Sources table, the Insights pivot, the Map's dependency list and Today's projects table drop their header row and name each value, as the Records tables do (C-B6 audit).
