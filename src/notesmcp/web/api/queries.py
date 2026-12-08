@@ -77,7 +77,8 @@ async def get_today(
     expose_as_mcp_tool=True,
     summary="Review queue",
     mcp_description=(
-        "Weekly review since a date: created, completed, still_open and stale, each at most "
+        "Weekly review since a date: created and completed since it, still_open (every open "
+        "task) and stale (open tasks not changed since it), each at most "
         "`limit` items (default 20, max 500), with `truncated`, `totals` and `next_cursor` per "
         "bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket. "
         "Bodies are short previews unless compact=false."
