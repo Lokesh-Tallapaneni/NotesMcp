@@ -75,7 +75,8 @@ def read_flag(value: bool | None, name: str, default: bool | None = None) -> boo
     return default
 
 
-_UNKEYED_ACTORS = frozenset({"local", "anonymous"})
+# Only the owner on this computer reads the local inbox; an open-mode "anonymous" has its own.
+_UNKEYED_ACTORS = frozenset({"local"})
 
 
 def get_identity(request: Request) -> str:

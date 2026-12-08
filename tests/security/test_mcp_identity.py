@@ -165,3 +165,27 @@ async def test_a_keyless_api_caller_on_this_computer_is_still_the_owner(
     response = await server.get("/api/v1/agents/whoami", headers={"X-Requested-With": "NotesMCP"})
     assert response.status_code == 200, response.text
     assert response.json()["kind"] == "person"
+
+
+async def test_a_made_up_session_id_is_refused(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    # The identity is derived from the session id, so an id the server never issued must not work.
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    headers = {**_ACCEPT, "Mcp-Session-Id": "made-up-session"}
+    response = await live[0].post("/mcp", json=call, headers=headers)
+    assert response.status_code in {400, 404}, response.text
+
+
+async def test_open_dev_mode_still_gives_each_keyless_session_its_own_identity(
+    live: tuple[LiveServer, AggregatorService], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Off this computer with no keys and NOTESMCP_ALLOW_UNAUTHENTICATED_API=1, two MCP sessions
+    # were both "anonymous", which reads the owner's own inbox.
+    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    monkeypatch.setenv("NOTESMCP_ALLOW_UNAUTHENTICATED_API", "1")
+    server, _ = live
+    one = await _call_tool(server, await _open_session(server, {}), "get_current_agent")
+    two = await _call_tool(server, await _open_session(server, {}), "get_current_agent")
+    assert one["prefix"].startswith("mcp-") and two["prefix"].startswith("mcp-")
+    assert one["prefix"] != two["prefix"]
