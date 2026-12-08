@@ -59,6 +59,9 @@ private val INLINE = Regex(
         "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))"
 )
 private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
+
+/** A picture anywhere in a line; a linked picture (`[![a](u)](v)`) is left to the text, as a link. */
+private val IMAGE_IN_TEXT = Regex("(?<!\\[)!\\[([^\\]]*)]\\(([^)\\s]+)\\)")
 private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
 private val TITLE_WIKILINK = Regex("!?\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?]]")
@@ -207,11 +210,28 @@ private class BlockParser {
             }
             footnote != null -> footnotes += Footnote(footnote.groupValues[1], footnote.groupValues[2].trim())
             RULE.matches(line) -> addBlock(MarkdownBlock.Rule)
-            else -> {
-                val block = lineBlock(line)
-                if (block != null) addBlock(block) else paragraph += line.trim()
-            }
+            else -> feedLine(line)
         }
+    }
+
+    private fun feedLine(line: String) {
+        val block = lineBlock(line)
+        when {
+            block != null -> addBlock(block)
+            IMAGE_IN_TEXT.containsMatchIn(line) -> splitAtPictures(line)
+            else -> paragraph += line.trim()
+        }
+    }
+
+    /** A picture inside a sentence is drawn as on the web: the text before it, the picture, then the rest. */
+    private fun splitAtPictures(line: String) {
+        var from = 0
+        IMAGE_IN_TEXT.findAll(line).forEach { match ->
+            line.substring(from, match.range.first).trim().takeIf { it.isNotEmpty() }?.let { paragraph += it }
+            addBlock(MarkdownBlock.Image(match.groupValues[1].trim(), match.groupValues[2]))
+            from = match.range.last + 1
+        }
+        line.substring(from).trim().takeIf { it.isNotEmpty() }?.let { paragraph += it }
     }
 
     private fun closeCode(lines: List<String>) {

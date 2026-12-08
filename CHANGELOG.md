@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Android draws a picture inside a sentence as a picture, between the text around it, as the web does, instead of a link (E-B26).
 - Android item page shows how a task repeats, history words repeat and plan changes as sentences instead of "Edited", and the repeat sheet offers the web's choices including Every other week and Yearly (E-B25).
 - Android item page shows the latest version after a conflicting edit, and an open item (details, history, attachments) is re-read every minute so changes made elsewhere appear (E-B24).
 - A validation refusal written as a full sentence ("A note cannot block a task ...") is shown without the wire name of the field on the web and Android; fragments such as "must not be empty" still name their field (E-B23).
