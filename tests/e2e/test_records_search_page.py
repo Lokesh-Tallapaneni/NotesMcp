@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("playwright.sync_api")
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
-from tests.e2e.test_records_ui import World, _browse, world  # noqa: F401
+from tests.e2e.test_records_ui import World, _browse, world  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
 
@@ -57,9 +58,7 @@ def _counts(world: World) -> dict[str, Any]:
         out["heading"] = page.locator('[data-section="records"] h2 .meta').inner_text()
         out["first_page"] = page.locator('[data-section="records"] .row').count()
         page.locator("#more-records").click()
-        page.wait_for_function(
-            "document.querySelectorAll('[data-section=\"records\"] .row').length > 10"
-        )
+        expect(page.locator('[data-section="records"] .row')).to_have_count(20)
         out["after_more"] = page.locator('[data-section="records"] .row').count()
         return out
 
