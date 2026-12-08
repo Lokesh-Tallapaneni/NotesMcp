@@ -186,12 +186,21 @@ private fun Steps(state: ConnectUiState) {
                         StepStatus.RUNNING -> ItemStatus.WAITING
                         StepStatus.DONE -> ItemStatus.DONE
                         StepStatus.FAILED -> ItemStatus.OVERDUE
-                    }
+                    },
+                    description = stringResource(step.status.label())
                 )
                 AppText(stringResource(step.step.label()))
             }
         }
     }
+}
+
+/** The step's own state in words; the glyph is borrowed from task status, its meaning is not. */
+private fun StepStatus.label(): Int = when (this) {
+    StepStatus.PENDING -> R.string.connect_status_pending
+    StepStatus.RUNNING -> R.string.connect_status_running
+    StepStatus.DONE -> R.string.connect_status_done
+    StepStatus.FAILED -> R.string.connect_status_failed
 }
 
 @Composable

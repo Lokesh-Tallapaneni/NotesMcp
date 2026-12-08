@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.JumpTarget
+import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
 import app.notesmcp.android.domain.model.RecordHit
 import app.notesmcp.android.ui.common.ErrorState
@@ -140,7 +141,7 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
         item(key = "jump-title") { SectionHeader(stringResource(R.string.search_jump)) }
         items(jump.size, key = { "jump:$it" }, contentType = { "jump" }) { index ->
             val (entry, target) = jump[index]
-            JumpRow(entry) { onJump(target) }
+            JumpRow(entry.rowContent(results.items)) { onJump(target) }
         }
     }
     recordRows(results.records, results.recordsTotal, onJump)
@@ -163,7 +164,12 @@ private fun LazyListScope.recordRows(records: List<RecordHit>, total: Int, onJum
     items(records.size, key = { "record:${records[it].id}" }, contentType = { "record" }) { index ->
         val hit = records[index]
         ListRow(
-            RowContent(hit.title, ItemStatus.NOTE, listOf(hit.typeName, hit.projectName)),
+            RowContent(
+                hit.title,
+                ItemStatus.NOTE,
+                listOf(hit.typeName, hit.projectName),
+                iconRes = R.drawable.ic_records
+            ),
             { onJump(JumpTarget.Record(hit.id)) },
             Modifier.padding(horizontal = Spacing.md)
         )
@@ -179,10 +185,28 @@ private fun LazyListScope.recordRows(records: List<RecordHit>, total: Int, onJum
 }
 
 @Composable
-private fun JumpRow(entry: PaletteEntry, onClick: () -> Unit) {
-    ListRow(
-        RowContent(entry.label, ItemStatus.NOTE, listOfNotNull(entry.sub.takeIf { it.isNotBlank() })),
-        onClick,
-        Modifier.padding(horizontal = Spacing.md)
-    )
+private fun JumpRow(content: RowContent, onClick: () -> Unit) {
+    ListRow(content, onClick, Modifier.padding(horizontal = Spacing.md))
+}
+
+/**
+ * A Jump entry as a row: a task with its status (done when the results say so, else open, as the web palette shows
+ * it), a note as a note, and anything else (project, tag, person) with its own icon instead of an item status.
+ */
+internal fun PaletteEntry.rowContent(results: List<NoteSummary>): RowContent {
+    val meta = listOfNotNull(sub.takeIf { it.isNotBlank() })
+    return when (kind) {
+        "item" -> {
+            val done = results.firstOrNull { it.id == id }?.done == true
+            RowContent(label, if (done) ItemStatus.DONE else ItemStatus.OPEN, meta, done = done)
+        }
+        "note" -> RowContent(label, ItemStatus.NOTE, meta)
+        else -> RowContent(label, ItemStatus.NOTE, meta, iconRes = kindIcon(kind))
+    }
+}
+
+private fun kindIcon(kind: String): Int = when (kind) {
+    "project" -> R.drawable.ic_projects
+    "tag" -> R.drawable.ic_tags
+    else -> R.drawable.ic_search
 }

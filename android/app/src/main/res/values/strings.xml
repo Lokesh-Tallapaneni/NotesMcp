@@ -130,6 +130,10 @@
     <string name="connect_step_key">Key accepted</string>
     <string name="connect_step_identity">Who the key is</string>
     <string name="connect_step_requirements">Key type checked</string>
+    <string name="connect_status_pending">Not checked yet</string>
+    <string name="connect_status_running">Checking</string>
+    <string name="connect_status_done">Passed</string>
+    <string name="connect_status_failed">Failed</string>
     <string name="connect_error_empty">Enter the server address.</string>
     <string name="connect_error_malformed">That doesn\'t look like a server address.</string>
     <string name="connect_error_plain_http">Plain http:// is only allowed for private addresses such as 192.168.x.x, localhost or Tailscale. Use https:// for this server.</string>
@@ -439,8 +443,14 @@
         <item quantity="one">%1$d more</item>
         <item quantity="other">%1$d more</item>
     </plurals>
-    <string name="tree_show_children">Show %1$d children</string>
-    <string name="tree_hide_children">Hide %1$d children</string>
+    <plurals name="tree_show_children">
+        <item quantity="one">Show %1$d child</item>
+        <item quantity="other">Show %1$d children</item>
+    </plurals>
+    <plurals name="tree_hide_children">
+        <item quantity="one">Hide %1$d child</item>
+        <item quantity="other">Hide %1$d children</item>
+    </plurals>
     <string name="tree_done_below">%1$d of %2$d done</string>
     <string name="tree_empty">No tasks yet.</string>
     <string name="upcoming_title">Upcoming</string>

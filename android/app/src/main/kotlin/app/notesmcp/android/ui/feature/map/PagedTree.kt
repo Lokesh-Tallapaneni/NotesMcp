@@ -150,8 +150,9 @@ private fun NodeLine(line: TreeLine.Node, loading: Boolean, onToggle: () -> Unit
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (node.children > 0) {
-            val label = stringResource(
-                if (line.expanded) R.string.tree_hide_children else R.string.tree_show_children,
+            val label = pluralStringResource(
+                if (line.expanded) R.plurals.tree_hide_children else R.plurals.tree_show_children,
+                node.children,
                 node.children
             )
             TouchTarget(onToggle, Modifier.semantics { contentDescription = label }) {
