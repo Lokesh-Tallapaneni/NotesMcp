@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator._change_log import mark_replayed
 from notesmcp.aggregator._idempotency import (
     _fingerprint,
     validate_idempotency_key,
@@ -130,6 +131,7 @@ class ItemWrites(WriteBase):
                 row = await self._cache.get_item_row(seen)
                 if row is not None:
                     await self._ensure_priority(seen, priority)
+                    mark_replayed()
                     return await self._enrich(row_to_item(row))
             # One transaction: a crash can never keep the item but lose its key.
             async with self._cache.transaction():
