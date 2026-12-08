@@ -259,7 +259,9 @@ data class AgentKeyDto(
     @SerialName("changes_today") val changesToday: Int = 0,
     @SerialName("changes_week") val changesWeek: Int = 0,
     @SerialName("last_used_at") val lastUsedAt: String? = null,
-    @SerialName("expires_at") val expiresAt: String? = null
+    @SerialName("expires_at") val expiresAt: String? = null,
+    /** "agent" (an AI tool, its changes can be held for review) or "person". */
+    val kind: String? = null
 )
 
 @Serializable

@@ -211,6 +211,9 @@ class ReadMapperTest {
                 parse("agents_rules", AgentRulesDto.serializer())
             )
         assertTrue(agents.keys.any { it.scope == KeyScope.ADMIN })
+        // Each key says whether it is an AI tool or a person's app, as the server sends it.
+        assertEquals(ActorKind.AGENT, agents.keys.single { it.label == "Claude agent (test)" }.kind)
+        assertEquals(ActorKind.PERSON, agents.keys.single { it.label == "Android app (test)" }.kind)
         assertTrue(agents.rules.isNotEmpty())
         val page = parse("graph", GraphPageDto.serializer())
         val graph = GraphDto(nodes = page.items, blocks = page.blocks).toGraph()
