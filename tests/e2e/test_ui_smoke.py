@@ -2768,3 +2768,27 @@ async def test_mobile_tasks_moves_the_extra_controls_into_the_sheet(seeded: Seed
         "desktop_inline": True,
         "desktop_checkbox": True,
     }
+
+
+def _complete_repeating(seeded: Seeded, item_id: str) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.locator('[data-do="done"]').first.click()
+        toast = page.locator(".toast.show", has_text="Completed").last
+        expect(toast).to_be_visible()
+        text = toast.inner_text()
+        browser.close()
+    return text
+
+
+async def test_completing_a_repeating_task_names_the_day_its_next_copy_is_due(
+    seeded: Seeded,
+) -> None:
+    task = await seeded.svc.add_item(title="Water plants", is_task=True)
+    await seeded.svc.set_repeat(str(task.id), "daily")
+    text = await asyncio.to_thread(
+        _in_browser_thread, lambda: _complete_repeating(seeded, str(task.id))
+    )
+    assert "Completed: Water plants. Next one due tomorrow." in text, text
