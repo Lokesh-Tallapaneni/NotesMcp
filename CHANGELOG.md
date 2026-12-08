@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Linking a mention from an item page says "Linked in: <note>" and offers Undo, which restores that note's text unless it was edited since (D-B14 audit).
 - Undoing the removal of the saved view you were on selects it again (B-B17 audit).
 - A link to a note that no longer exists says "This note does not exist." instead of a red error with the server's text (R4W-B3 audit).
 - A record rule with a limit of one reads "needs at least 1 character" (and "1 item") instead of "1 characters", on the web and the phone (C-B8 audit).
