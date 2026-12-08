@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- The command palette offers a filter query's search once ("Search: due:today", subtitle "Search page") instead of two rows to the same page, one subtitled "scope=today" (B-B5 audit).
 - Record search (the Search page's Records group, `find_records q`) reads upper-case `OR` and `NOT` as item search does, and the record `contains` filter ignores case in every script (B-B9 audit).
 - An agent message of only spaces is refused, and send, broadcast and comments all say "body: must not be empty" (A-B13 audit).
 - Allowed origins saved before they were normalized ("https://Notes.Example.com/") are read in the browser's form, so that origin is no longer locked out after upgrading; an entry that is no website is logged at startup (D-B16 audit).
