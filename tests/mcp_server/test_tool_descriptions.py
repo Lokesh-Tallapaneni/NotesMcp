@@ -28,6 +28,8 @@ MUST_MENTION: dict[str, tuple[str, ...]] = {
     "receive_messages": ("blocks", "max 60", "next_cursor"),
     "drain_messages": ("ack", "truncated=true"),
     "get_current_agent": ("review",),
+    # The done window is calendar days in the server's zone, not a rolling 24 h.
+    "get_today": ("recently_done (since the start of yesterday)",),
 }
 
 INSTRUCTIONS_MUST_MENTION = (

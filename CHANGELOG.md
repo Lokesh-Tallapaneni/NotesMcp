@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The `get_today` tool description says `recently_done` covers tasks done since the start of yesterday (in the server's time zone), which is what it returns; it claimed 24 hours (B-B10).
 - Keep and Undo on one change in Review, and Undo in Activity, name the item ("Kept: Pay rent", "Undone: Pay rent") on the web and in the Android app; they said only "Kept" or "Undone" (D-B14).
 - Removing a saved Tasks view names it and offers Undo, which saves it again with the same settings ("Removed view: Late work"), on the web and in the Android app; it said "View removed" / "Deleted." with no way back (B-B17).
 - Tags "Tidy up" asks "Delete #x?" before deleting an unused tag (one tap deleted it), and the toast names the tag ("Deleted tag: #x") (A-B17).
