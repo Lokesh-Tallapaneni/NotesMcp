@@ -3302,6 +3302,12 @@ dialog[open] {
     min-height: 36px;
   }
 }
+/* Keyboard shortcuts mean nothing on a touch-only screen. */
+@media (hover: none) and (pointer: coarse) {
+  .hints {
+    display: none;
+  }
+}
 
 .welcome-grid {
   display: grid;

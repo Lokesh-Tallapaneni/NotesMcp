@@ -17,6 +17,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   #save-view{display:none}
   body.v3 .task input[type="checkbox"]{display:none}
   body.v3 .task-list.selecting .task input[type="checkbox"]{display:inline-block}
+  body.v3 .task-list.selecting .task{grid-template-columns:auto 22px minmax(0,1fr) auto}
   .task{-webkit-touch-callout:none}
   dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in var(--t-base) var(--ease-sheet)}
 }
