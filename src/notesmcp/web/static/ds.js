@@ -893,7 +893,7 @@
   };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
-  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["due today", "due today"] };
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"] };
   NM.countLabel = function (key, n) {
     if (!(n > 0)) return "";
     var w = COUNT_WORDS[key] || ["", ""];

@@ -588,7 +588,9 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
         ("unsorted", 3, "3 to sort"),
         ("review", 1, "1 change to review"),
         ("review", 6, "6 changes to review"),
-        ("today", 2, "2 due today"),
+        # Today counts overdue and due-today tasks: the words Android's badge uses.
+        ("today", 1, "1 needs action"),
+        ("today", 931, "931 need action"),
         ("notes", 0, ""),
     ],
 )
