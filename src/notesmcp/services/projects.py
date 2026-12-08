@@ -124,7 +124,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     updates = await agg.cache.list_project_updates(project_id, limit=20)
     target_at = found.target_at
     target = parse_time(target_at)
-    reported = (await agg.cache.latest_reported_health()).get(project_id)
+    reported = (await agg.cache.get_reported_health()).get(project_id)
     health = project_updates.project_health(
         reported, overdue=counts["overdue"], waiting=counts["waiting"]
     )

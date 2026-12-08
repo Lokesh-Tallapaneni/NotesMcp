@@ -135,7 +135,13 @@ async def _figures_one_row_at_a_time(agg: AggregatorService) -> dict[str, Any]:
         sources[pid][str(row["source"])] += 1
     for pid, entry in figures.items():
         entry["source"] = sources[pid].most_common(1)[0][0]
-    return {"open_tasks": len(rows), "projects": figures}
+    # No updates are posted here, so health follows the figures: overdue first, then waiting.
+    health = {
+        pid: "off_track" if f["overdue"] else "at_risk"
+        for pid, f in figures.items()
+        if f["overdue"] or f["waiting"]
+    }
+    return {"open_tasks": len(rows), "projects": figures, "health": health}
 
 
 async def test_grouped_project_figures_match_counting_every_task(agg: AggregatorService) -> None:

@@ -335,7 +335,8 @@ async def test_today_partitions_by_due(service: AggregatorService) -> None:
 
 async def test_inbox_only_unprojected_active(service: AggregatorService) -> None:
     p = await service.create_project(name="Work")
-    a = await service.add_item(title="orphan")
+    # The Inbox holds open tasks with no project and no date (D-B8).
+    a = await service.add_item(title="orphan", is_task=True)
     b = await service.add_item(title="in project", project_id=p.id)
     ids = {i.id for i in await service.inbox()}
     assert a.id in ids

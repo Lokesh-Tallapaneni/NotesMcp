@@ -342,7 +342,7 @@ async def test_inbox_returns_items_without_project(svc) -> None:
         external_id=None,
         title="loose",
         body="",
-        is_task=False,
+        is_task=True,
         done=False,
         assigned_to_me=False,
     )

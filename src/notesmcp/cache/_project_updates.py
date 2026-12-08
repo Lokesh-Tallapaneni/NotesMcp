@@ -59,7 +59,7 @@ class ProjectUpdatesMixin(CacheHost):
         )
         return update
 
-    async def latest_reported_health(self) -> dict[str, str]:
+    async def get_reported_health(self) -> dict[str, str]:
         """``{project_id: health}`` from each project's newest update that set one."""
         conn = self._require_conn()
         async with conn.execute(
