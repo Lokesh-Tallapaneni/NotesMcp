@@ -2,8 +2,10 @@ package app.notesmcp.android.ui.feature
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,6 +18,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
@@ -24,6 +27,8 @@ import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.item.ItemActionBar
+import app.notesmcp.android.ui.feature.item.ItemActionsUiState
 import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.ui.navigation.ShellState
@@ -76,6 +81,25 @@ class LargeFontTest {
     private fun why(text: String): String = layoutOf(text).let {
         "$text was cut: lines=${it.lineCount} ellipsis=${it.isLineEllipsized(it.lineCount - 1)} " +
             "height overflow=${it.didOverflowHeight}"
+    }
+
+    @Test
+    fun everyItemActionIsOnScreenAtDoubleFont() {
+        val stamp = "2026-12-01T09:00:00Z"
+        val task = ItemDetail(
+            id = "item1", title = "Title", body = "", bodyTruncated = false, isTask = true, done = false,
+            status = null, daysOverdue = 0, priority = null, dueAt = null, snoozedUntil = null, projectId = null,
+            projectName = null, tags = emptyList(), source = "local", externalUrl = "", createdAt = stamp,
+            updatedAt = stamp, archived = false, placeholder = false, lastChange = null, children = emptyList(),
+            waitsOn = emptyList(), holdsUp = emptyList(), progress = null, links = emptyList(), backlinks = emptyList()
+        )
+        atDoubleFont {
+            Box(Modifier.width(360.dp)) {
+                ItemActionBar(task, ItemActionsUiState(canWrite = true), onEvent = {}, onOpenSheet = {})
+            }
+        }
+        rule.onNodeWithText("More").assertIsDisplayed()
+        rule.onNodeWithText("Archive").assertIsDisplayed()
     }
 
     @Test

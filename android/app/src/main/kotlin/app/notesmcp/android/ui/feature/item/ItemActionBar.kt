@@ -1,12 +1,12 @@
 package app.notesmcp.android.ui.feature.item
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -67,6 +67,7 @@ data class ClockContext(val now: Instant, val zone: ZoneId)
  * Complete, Snooze, Archive and More for one item. While the phone is offline or the key cannot write, the
  * buttons stay visible but dimmed, and a tap explains why instead of doing nothing (spec section 8).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ItemActionBar(
     detail: ItemDetail,
@@ -85,9 +86,11 @@ fun ItemActionBar(
     }
     val run = { action: ItemAction -> onEvent(ItemActionsEvent.Run(action)) }
     Column(modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        // Wraps instead of scrolling sideways, so at a large font More is on screen, not hidden past the edge.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             if (detail.isTask) {
                 val buttons = ButtonsState(queueAvailable, queueAvailable && !state.providerItem, state.busy)

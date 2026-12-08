@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Android item actions wrap onto a second line at a large font instead of scrolling More off the screen (E-B22).
 - Android Tasks "Load more" reads only the next page instead of every page again, and a complete open list is no longer marked as cut off because the server caps done rows (E-B21).
 - Android project and tag toasts name what changed ("Created: Ops", "Archived: Ops", "Created #ops", "Renamed #a to #b") instead of "Created." or "Archived." (E-B20).
 - Small wording fixes (E-B17): the palette on the web and the phone names an item's source only when two or more sources are on; Android Sources says "1 item"; a record with no summary values is titled by its id instead of a blank row; and the record form on both surfaces points out empty required fields once before sending (a second Save sends it as it is).
