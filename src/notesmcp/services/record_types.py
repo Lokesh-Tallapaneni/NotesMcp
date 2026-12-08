@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 from pydantic import BaseModel
 
@@ -191,21 +191,33 @@ async def _all_records(agg: AggregatorService, type_id: str) -> list[dict[str, A
             return found
 
 
-def _new_keys(records: list[dict[str, Any]], type_def: RecordTypeDef) -> dict[str, str | None]:
+async def _new_keys(
+    agg: AggregatorService, records: list[dict[str, Any]], type_def: RecordTypeDef
+) -> dict[str, str | None]:
     """The key every record would have under ``type_def``; two records may not share one."""
     keys: dict[str, str | None] = {}
     owner: dict[str, str] = {}
     for record in records:
         key = normalize_key(type_def, record["data"])
         if key is not None and key in owner:
-            raise ConflictError(
-                f"the new key would give records {owner[key]} and {record['id']} the same key; "
-                "change or remove one of them first"
-            )
+            await _refuse_key_clash(agg, [owner[key], str(record["id"])])
         if key is not None:
             owner[key] = record["id"]
         keys[record["id"]] = key
     return keys
+
+
+async def _refuse_key_clash(agg: AggregatorService, record_ids: list[str]) -> NoReturn:
+    # record_reads imports this module, so its title reader is imported when needed.
+    from notesmcp.services.record_reads import record_titles
+
+    titles = await record_titles(agg, record_ids)
+    first, second = (titles[i] for i in record_ids)
+    raise ConflictError(
+        f"the new key would give {first!r} and {second!r} the same key; "
+        "change or remove one of them first",
+        details={"record_ids": record_ids},
+    )
 
 
 def _validate_all(
@@ -286,7 +298,7 @@ async def edit_type(
         _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
         rekey = None
         if old.key_fields != type_def.key_fields:
-            rekey = _new_keys(records, type_def)
+            rekey = await _new_keys(agg, records, type_def)
         updated = await agg.cache.update_record_type(
             type_id,
             schema_json=json.dumps(type_def.to_json()),

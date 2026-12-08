@@ -140,7 +140,12 @@ async def _locate(
     else:
         return None
     if existing is not None and existing["archived"]:
-        raise ConflictError(f"record {existing['id']} is archived; restore it first")
+        archived_id = str(existing["id"])
+        title = (await record_titles(agg, [archived_id]))[archived_id]
+        raise ConflictError(
+            f"{handle.row['name']} {title!r} is archived; restore it first",
+            details={"existing_id": archived_id},
+        )
     return existing
 
 

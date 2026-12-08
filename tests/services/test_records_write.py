@@ -248,8 +248,11 @@ async def test_upsert_onto_an_archived_key_is_a_conflict(agg: AggregatorService)
     project = await _jobs_project(agg)
     first = await _write(agg, project, "Company", {"name": "Google"}, upsert=True)
     await records.archive_record(agg, first.record["id"], True)
-    with pytest.raises(ConflictError, match="archived"):
+    with pytest.raises(ConflictError) as raised:
         await _write(agg, project, "Company", {"name": "Google"}, upsert=True)
+    assert "Company 'Google' is archived" in str(raised.value)
+    assert first.record["id"] not in str(raised.value)
+    assert raised.value.details() == {"existing_id": first.record["id"]}
 
 
 async def test_concurrent_upserts_on_one_key_leave_one_record(agg: AggregatorService) -> None:
