@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Completing a repeating task says when the next one is due ("Completed: Water plants. Next one due tomorrow."); the bulk result carries `next_due` for it (A-B2 audit).
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, tzinfo
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import LOCAL_SOURCE, Item
@@ -103,10 +103,19 @@ class RecurrenceWrites:
 
     async def _open_follow_up(self, item_id: ItemId) -> str | None:
         """The follow-up a completion created, while it is still open."""
+        row = await self._open_follow_up_row(item_id)
+        return str(row["id"]) if row is not None else None
+
+    async def next_copy_due(self, item_id: ItemId) -> str | None:
+        """When the open copy a completed repeating task made is due (ISO), else ``None``."""
+        row = await self._open_follow_up_row(item_id)
+        return str(row["due_at"]) if row is not None and row["due_at"] else None
+
+    async def _open_follow_up_row(self, item_id: ItemId) -> Mapping[str, Any] | None:
         follow_up = await self._cache.get_spawn(str(item_id))
         if follow_up is None:
             return None
         row = await self._cache.get_item_row(follow_up)
         if row is None or bool(row["done"]) or bool(row["archived"]):
             return None
-        return follow_up
+        return row

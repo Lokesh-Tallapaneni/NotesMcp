@@ -252,6 +252,7 @@ def serialize_bulk_result(result: BulkResult) -> BulkResultResponse:
                 if r.error is not None
                 else None,
                 previous=r.previous,
+                next_due=r.next_due,
             )
             for r in result.results
         ],

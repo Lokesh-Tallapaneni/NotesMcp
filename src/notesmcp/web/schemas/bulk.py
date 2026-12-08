@@ -22,6 +22,8 @@ class BulkItemResultResponse(WireModel):
     ok: bool
     error: BulkItemError | None = None
     previous: dict[str, Any] | None = None
+    # Completing a repeating task: when the next copy is due.
+    next_due: str | None = None
 
 
 class BulkResultResponse(WireModel):

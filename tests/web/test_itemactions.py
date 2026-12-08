@@ -34,7 +34,8 @@ NM.api = function (path, opts) {
     if (server.refuse[id]) return { id: id, source: it.source, ok: false, error: { code: "read_only", message: server.refuse[id] } };
     var previous = {}; previous[field] = it[field];
     it[field] = { snooze: body.until, wake: null, complete: true, reopen: false, archive: true, restore: false }[body.action];
-    return { id: id, source: it.source, ok: true, previous: previous };
+    var made = body.action === "complete" && it.next_due ? { next_due: it.next_due } : {};
+    return Object.assign({ id: id, source: it.source, ok: true, previous: previous }, made);
   });
   return Promise.resolve({ matched: results.length, results: results });
 };
@@ -403,3 +404,24 @@ return { status: status, disabled: box.disabled };
 """
     )
     assert out == {"status": 409, "disabled": False}
+
+
+def test_completing_a_repeating_task_says_when_the_next_one_is_due() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+item("w").next_due = new Date(Date.now() + 86400000).toISOString();
+item("v").next_due = "2031-03-04T09:00:00Z";
+var r = await NM.itemActions.run("done", ["w"]);
+NM.itemActions.report(r, function () {}, { title: "Water plants" });
+var later = await NM.itemActions.run("done", ["v"]);
+NM.itemActions.report(later, function () {}, { title: "Pay rent" });
+var two = await NM.itemActions.run("done", ["x", "y"]);
+NM.itemActions.report(two, function () {}, {});
+return toasts;
+""")
+    assert out == [
+        {"text": "Completed: Water plants. Next one due tomorrow.", "undo": True},
+        {"text": "Completed: Pay rent. Next one due Tue 4 Mar.", "undo": True},
+        {"text": "Completed 2 tasks", "undo": True},
+    ]

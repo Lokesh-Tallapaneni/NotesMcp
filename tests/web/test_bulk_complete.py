@@ -72,3 +72,24 @@ def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:
     reasons = {r["id"]: r["error"]["code"] for r in body["results"] if not r["ok"]}
     assert reasons == {blocked: "blocked_by_dependencies"}
     assert not _done(client, blocked)
+
+
+def test_completing_a_repeating_task_says_when_its_next_copy_is_due(
+    client: TestClient,  # noqa: F811
+) -> None:
+    plain = _make(client, "Buy milk")
+    repeating = _make(client, "Water plants")
+    patched = client.patch(f"/api/v1/items/{repeating}", json={"repeat": "daily"}, headers=H)
+    assert patched.status_code == 200, patched.text
+    body = client.post(
+        "/api/v1/bulk/apply",
+        json={"action": "complete", "ids": [plain, repeating]},
+        headers=H,
+    ).json()
+    by_id = {r["id"]: r for r in body["results"]}
+    assert "next_due" not in by_id[plain] or by_id[plain]["next_due"] is None
+    next_copy = client.get(
+        "/api/v1/queries/find-items", params={"q": "Water plants", "done": "false"}, headers=H
+    ).json()["items"]
+    assert len(next_copy) == 1 and next_copy[0]["due_at"]
+    assert by_id[repeating]["next_due"] == next_copy[0]["due_at"]
