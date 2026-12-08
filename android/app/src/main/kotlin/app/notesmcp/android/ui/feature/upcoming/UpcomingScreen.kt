@@ -41,14 +41,22 @@ internal fun LazyListScope.upcomingRows(
     onOpen: (String) -> Unit
 ) {
     if (upcoming.isEmpty) item(key = "empty") { MutedText(stringResource(R.string.upcoming_empty)) }
-    group("overdue", overdueLabel, upcoming.overdue, onOpen)
+    group("overdue", overdueLabel, upcoming.overdue, onOpen, more = upcoming.overdueMore)
     upcoming.days.forEach { (day, tasks) -> group("day-$day", dayLabel(day), tasks, onOpen) }
     group("later", laterLabel, upcoming.later, onOpen)
 }
 
-private fun LazyListScope.group(key: String, title: String, tasks: List<TaskSummary>, onOpen: (String) -> Unit) {
+private fun LazyListScope.group(
+    key: String,
+    title: String,
+    tasks: List<TaskSummary>,
+    onOpen: (String) -> Unit,
+    more: Boolean = false
+) {
     if (tasks.isEmpty()) return
-    item(key = "$key-title", contentType = "section") { SectionHeader(title, count = tasks.size.toString()) }
+    // "500+" when the server holds more than were read, as on the web.
+    val count = if (more) "${tasks.size}+" else tasks.size.toString()
+    item(key = "$key-title", contentType = "section") { SectionHeader(title, count = count) }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         val task = tasks[index]
         ListRow(task.toRowContent(), { onOpen(task.id) }, Modifier.padding(horizontal = Spacing.md))

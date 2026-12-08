@@ -241,7 +241,8 @@ private fun ContentBody(
                         )
                     }
                 }
-                if (state.rows.isEmpty()) {
+                // While the server is still answering, "No tasks here" would be a guess.
+                if (state.rows.isEmpty() && !searchingAll()) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
                 }
                 taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit)

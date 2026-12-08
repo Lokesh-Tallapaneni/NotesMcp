@@ -19,6 +19,7 @@ import app.notesmcp.android.data.mapper.toInbox
 import app.notesmcp.android.data.mapper.toNoteSummary
 import app.notesmcp.android.data.mapper.toSummaries
 import app.notesmcp.android.data.mapper.toSummary
+import app.notesmcp.android.data.mapper.toTaskSummary
 import app.notesmcp.android.data.mapper.toViews
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
@@ -40,6 +41,7 @@ import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
+import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ChangeInfo
@@ -58,6 +60,7 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.model.dueEntries
+import app.notesmcp.android.domain.task.DatedTasks
 import app.notesmcp.android.domain.task.SavedView
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.KSerializer
@@ -208,6 +211,24 @@ class ReadRepository(
         }
     ) { overview(it.keys, it.rules) }
 
+    /** Upcoming's tasks: the server's overdue ones and those due today or later, however many undated tasks exist. */
+    fun datedTasks(): Resource<DatedTasks> = resource(
+        "upcoming",
+        DatedTasksRaw.serializer(),
+        {
+            api.tasks(tab = "overdue", limit = NotesApi.UPCOMING_PAGE).flatMap { overdue ->
+                api.tasks(tab = "upcoming", limit = NotesApi.UPCOMING_PAGE).map { coming ->
+                    DatedTasksRaw(overdue, coming)
+                }
+            }
+        }
+    ) { raw ->
+        DatedTasks(
+            (raw.overdue.tasks + raw.coming.tasks).map { it.toTaskSummary() },
+            overdueMore = raw.overdue.nextCursor != null
+        )
+    }
+
     fun graph(): Resource<Graph> = resource("graph", GraphDto.serializer(), { api.wholeGraph() }, GraphDto::toGraph)
 
     fun insights(): Resource<Insights> = resource(
@@ -232,6 +253,10 @@ class ReadRepository(
             )
         }
 }
+
+/** Upcoming's two task pages saved together. */
+@Serializable
+data class DatedTasksRaw(val overdue: TaskListDto, val coming: TaskListDto)
 
 /** The two agent answers saved together. */
 @Serializable

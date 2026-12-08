@@ -71,12 +71,17 @@ class NotesApi(private val client: ApiClient) {
     /** Today's lists and the extras beside them, from one request. */
     suspend fun today(): AppResult<TodayAnswer> = client.get(Endpoints.TODAY, strategy = TodayAnswerReader)
 
-    /** One page of the task list; [cursor] is the previous page's next_cursor, asked with the same filters. */
+    /**
+     * One page of the task list; [cursor] is the previous page's next_cursor, asked with the same filters. [tab] keeps
+     * one Tasks tab, chosen by the server ("overdue", "today", "waiting", "nodue", or "upcoming": due today or later).
+     */
     suspend fun tasks(
         includeDone: Boolean = false,
         cursor: String? = null,
         limit: Int = TASK_PAGE,
-        q: String? = null
+        q: String? = null,
+        tab: String? = null,
+        assignee: String? = null
     ): AppResult<TaskListDto> =
         client.get(
             Endpoints.TASKS,
@@ -85,6 +90,8 @@ class NotesApi(private val client: ApiClient) {
                 cursor?.let { put("cursor", it) }
                 if (limit != TASK_PAGE) put("limit", limit.toString())
                 q?.let { put("q", it) }
+                tab?.let { put("tab", it) }
+                assignee?.let { put("assignee", it) }
             },
             TaskListDto.serializer()
         )
@@ -384,6 +391,9 @@ class NotesApi(private val client: ApiClient) {
 
         /** The server's largest task page. */
         const val TASK_PAGE = 2000
+
+        /** Overdue and coming tasks read for Upcoming, each; the web's Upcoming reads as many. */
+        const val UPCOMING_PAGE = 500
         const val SEARCH_PAGE = 50
         const val ARCHIVE_PAGE = 500
 

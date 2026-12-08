@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskSearchPage
+import app.notesmcp.android.domain.task.TaskServerQuery
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
 import kotlinx.coroutines.Dispatchers
@@ -248,6 +249,52 @@ class TasksViewModelTest {
     }
 
     @Test
+    fun `on a list cut off at the page size a tab asks the server for its own tasks`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        scenario.tasks.limits.value = TaskListLimits(
+            doneTotal = 0,
+            truncated = true,
+            tabCounts = mapOf(TaskTab.ALL_OPEN to 7892, TaskTab.OVERDUE to 947),
+            openTotal = 7892,
+            moreOpen = true
+        )
+        val late = scenario.tasks.tasks.value.first().copy(
+            id = "late",
+            status = TaskStatus.OVERDUE,
+            dueAt = "2026-01-01T09:00:00Z"
+        )
+        scenario.tasks.searchResult = AppResult.Success(
+            TaskSearchPage(
+                "",
+                listOf(late),
+                total = 947,
+                tabCounts = emptyMap(),
+                nextCursor = "p2",
+                tab = TaskTab.OVERDUE
+            )
+        )
+        val state = observe()
+        viewModel.onEvent(TasksUiEvent.SelectTab(TaskTab.OVERDUE))
+        runCurrent()
+        assertEquals(listOf(TaskServerQuery("", TaskTab.OVERDUE)), scenario.tasks.asks)
+        // The saved overdue row stays first; the server's rows the phone does not hold follow it.
+        assertEquals(listOf("a", "late"), content(state).rows.map { it.id })
+        // The tab's own list is the server's: the notice about the cut-off saved list does not apply.
+        assertEquals(false, content(state).truncated)
+        assertEquals(945, content(state).moreLeft)
+    }
+
+    @Test
+    fun `a list the phone holds whole is filtered on the phone without asking the server`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        scenario.tasks.limits.value = TaskListLimits(doneTotal = 0, truncated = false)
+        observe()
+        viewModel.onEvent(TasksUiEvent.SelectTab(TaskTab.OVERDUE))
+        runCurrent()
+        assertEquals(emptyList<TaskServerQuery>(), scenario.tasks.asks)
+    }
+
+    @Test
     fun `filter text is matched on the server, which also gives the tab counts`() = runTest {
         scenario.tasks.updated.value = FIXED_NOW
         val far = scenario.tasks.tasks.value.first().copy(id = "far", title = "Ledger far away")
@@ -288,7 +335,7 @@ class TasksViewModelTest {
     fun `the search icon is not left dimmed when the filter is cleared mid request`() = runTest {
         val hanging = object : app.notesmcp.android.data.repository.TaskRepository by scenario.tasks {
             override suspend fun search(
-                text: String,
+                asked: TaskServerQuery,
                 includeDone: Boolean,
                 previous: TaskSearchPage?
             ): AppResult<TaskSearchPage> = kotlinx.coroutines.awaitCancellation()

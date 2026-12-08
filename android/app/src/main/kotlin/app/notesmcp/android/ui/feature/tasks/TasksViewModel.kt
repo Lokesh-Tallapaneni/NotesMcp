@@ -20,6 +20,7 @@ import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskSearchMerge
 import app.notesmcp.android.domain.task.TaskSearchPage
 import app.notesmcp.android.domain.task.TaskSections
+import app.notesmcp.android.domain.task.TaskServerQuery
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.RefreshState
@@ -68,7 +69,8 @@ class TasksViewModel(
     private val typed = MutableStateFlow(query.value.text)
 
     /**
-     * The server's matches for the current filter text; null without text or when it could not be asked (offline).
+     * The server's answer for the current filter text, or for the tab and "mine" once the saved list is cut off; null
+     * when the saved rows answer the list or the server could not be asked (offline).
      * Declared before `init`: its collector runs at once on the app's immediate main dispatcher.
      */
     private val search = MutableStateFlow<TaskSearchPage?>(null)
@@ -89,18 +91,21 @@ class TasksViewModel(
             }
         }
         // The rows follow the text at once (loaded rows); the server is asked once typing has settled, for matches
-        // among tasks not loaded. A newer text cancels the request in flight (latest query wins).
+        // among tasks not loaded, and at once for a tab or "mine" on a cut-off list. A newer question cancels the
+        // request in flight (latest query wins).
         viewModelScope.launch {
-            query.map { it.text.trim() to it.showDone }.distinctUntilChanged().collectLatest { (text, done) ->
-                if (text.isBlank()) {
+            combine(query, repository.observeLimits()) { current, limits ->
+                TaskFilters.serverQuery(current, limits?.truncated == true) to current.showDone
+            }.distinctUntilChanged().collectLatest { (asked, done) ->
+                if (asked == null) {
                     search.value = null
                     return@collectLatest
                 }
-                delay(SERVER_SETTLE_MS)
+                if (asked.text.isNotEmpty()) delay(SERVER_SETTLE_MS)
                 searching.value = true
-                // finally: a newer text cancels this block, and the icon must not stay dimmed.
+                // finally: a newer question cancels this block, and the icon must not stay dimmed.
                 try {
-                    search.value = repository.search(text, done).getOrNull()
+                    search.value = repository.search(asked, done).getOrNull()
                 } finally {
                     searching.value = false
                 }
@@ -129,7 +134,7 @@ class TasksViewModel(
                 refresh.update { it.copy(refreshing = true) }
                 val found = search.value
                 val result = if (found != null && found.nextCursor != null) {
-                    repository.search(found.text, query.value.showDone, found).map { search.value = it }
+                    repository.search(found.asked, query.value.showDone, found).map { search.value = it }
                 } else {
                     repository.loadMore()
                 }
@@ -168,15 +173,15 @@ class TasksViewModel(
         val timezone = serverTimezone()
         val today = ServerDay.today(now, timezone)
         val zone = ServerDay.zoneOf(timezone)
-        // Rows the server already matched by text are only narrowed by tab, done and mine here.
+        // Rows the server already matched are only narrowed by tab, done and mine here.
         val local = TaskFilters.apply(tasks, currentQuery, today, zone, list.myName)
         val unfiltered = currentQuery.copy(text = "")
-        val merged = TaskSearchMerge.merge(local, tasks.mapTo(HashSet()) { it.id }, list.found, currentQuery.text) {
+        val asked = TaskFilters.serverQuery(currentQuery, list.limits?.truncated == true)
+        val merged = TaskSearchMerge.merge(local, tasks.mapTo(HashSet()) { it.id }, list.found, asked) {
             TaskFilters.apply(listOf(it), unfiltered, today, zone, list.myName).isNotEmpty()
         }
         val rows = merged.rows
-        // The server's answer for this very text gives the tab counts and how many matches remain to load.
-        val answer = list.found?.takeIf { currentQuery.text.isNotBlank() && it.text == currentQuery.text.trim() }
+        val answer = list.answerTo(asked)
         val tabCounts = answer?.tabCounts?.takeIf { it.isNotEmpty() }
             ?.let { counts -> TaskTab.entries.associateWith { counts[it] ?: 0 } }
             ?: TaskFilters.tabCounts(tasks, today, zone, list.limits)
@@ -190,7 +195,8 @@ class TasksViewModel(
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,
             refreshError = refreshState.error?.inlineNoticeOrNull(),
-            truncated = list.limits?.truncated == true,
+            // The cut-off notice is about the saved rows; a list the server answered is not cut off.
+            truncated = list.limits?.truncated == true && answer == null,
             moreLeft =
             answer?.nextCursor?.let { (answer.total - rows.size).coerceAtLeast(0) } ?: moreLeft(tasks, list.limits),
             mineAvailable = list.myName.isNotBlank() || tasks.any { it.assignedToMe }
@@ -244,3 +250,7 @@ private fun saveQuery(state: SavedStateHandle, query: TaskQuery) {
     state[SAVED_ORDER] = query.order.name
     state[SAVED_MINE] = query.mine
 }
+
+/** The server's answer to this very question: it gives the tab counts and how many matches remain to load. */
+private fun TaskList.answerTo(asked: TaskServerQuery?): TaskSearchPage? =
+    found?.takeIf { asked != null && it.asked == asked }

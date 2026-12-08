@@ -13,7 +13,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
-import app.notesmcp.android.data.repository.mapValue
+import app.notesmcp.android.data.repository.combineResources
 import app.notesmcp.android.data.repository.withQueuedChanges
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.attachmentFactory
@@ -288,8 +288,13 @@ internal fun TopLevelScreen(
                 "upcoming",
                 scope,
                 container,
-                container.sync.tasks.asResource().mapValue {
-                    UpcomingGroups.group(it, serverToday, ServerDay.zoneOf(account.serverTimezone))
+                combineResources(reads.datedTasks(), container.sync.tasks.asResource()) { dated, saved ->
+                    UpcomingGroups.group(
+                        UpcomingGroups.withLocal(dated.tasks, saved),
+                        serverToday,
+                        ServerDay.zoneOf(account.serverTimezone),
+                        dated.overdueMore
+                    )
                 }
             ),
             openItem

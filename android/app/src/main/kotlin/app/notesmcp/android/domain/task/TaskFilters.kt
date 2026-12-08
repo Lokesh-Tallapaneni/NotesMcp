@@ -54,19 +54,40 @@ data class TaskListLimits(
 }
 
 /**
- * The server's answer to a text filter (`tasks/view?q=`): the matching rows read so far, how many match in all, the
- * open count per tab for those matches, and where the next page starts.
+ * What the Tasks list asks the server: the filter text, and the tab and "assigned to me" once the saved list is cut
+ * off at the page size (the saved rows then cannot answer them).
+ */
+data class TaskServerQuery(val text: String, val tab: TaskTab = TaskTab.ALL_OPEN, val mine: Boolean = false)
+
+/**
+ * The server's answer to a [TaskServerQuery] (`tasks/view?q=&tab=&assignee=`): the matching rows read so far, how many
+ * match in all, the open count per tab for those matches, and where the next page starts.
  */
 data class TaskSearchPage(
     val text: String,
     val rows: List<TaskSummary>,
     val total: Int,
     val tabCounts: Map<TaskTab, Int>,
-    val nextCursor: String?
-)
+    val nextCursor: String?,
+    val tab: TaskTab = TaskTab.ALL_OPEN,
+    val mine: Boolean = false
+) {
+    val asked: TaskServerQuery get() = TaskServerQuery(text, tab, mine)
+}
 
 /** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */
 object TaskFilters {
+    /**
+     * What to ask the server for [query], or null when the saved rows answer it: text always goes to the server; the
+     * tab and "mine" only when the saved list is [truncated].
+     */
+    fun serverQuery(query: TaskQuery, truncated: Boolean): TaskServerQuery? {
+        val text = query.text.trim()
+        val tab = if (truncated) query.tab else TaskTab.ALL_OPEN
+        val mine = truncated && query.mine
+        return if (text.isEmpty() && tab == TaskTab.ALL_OPEN && !mine) null else TaskServerQuery(text, tab, mine)
+    }
+
     /**
      * Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. Due days are
      * read in [zone], the server's, like [today].

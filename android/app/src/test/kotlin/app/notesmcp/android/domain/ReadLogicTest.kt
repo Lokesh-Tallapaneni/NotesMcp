@@ -164,6 +164,45 @@ class ReadLogicTest {
         assertEquals(listOf(today), inIndia.days.map { it.first })
     }
 
+    @Test
+    fun `upcoming comes from the servers dated tasks however many undated tasks the saved list holds`() {
+        val server = listOf(
+            task("late", dueAt = "2026-11-01T09:00:00+00:00"),
+            task("soon", dueAt = "2026-11-14T09:00:00Z")
+        )
+        val savedFirstPage = (1..3).map { task("undated$it") }
+        val upcoming = UpcomingGroups.group(UpcomingGroups.withLocal(server, savedFirstPage), today)
+        assertEquals(listOf("late"), upcoming.overdue.map { it.id })
+        assertEquals(listOf("soon"), upcoming.days.flatMap { it.second }.map { it.id })
+    }
+
+    @Test
+    fun `a task changed on the phone shows its local state in upcoming before the server hears of it`() {
+        val server = listOf(
+            task("paid", dueAt = "2026-11-14T09:00:00Z"),
+            task("moved", dueAt = "2026-11-14T09:00:00Z")
+        )
+        val saved = listOf(
+            task("paid", dueAt = "2026-11-14T09:00:00Z", done = true, pending = true),
+            task("moved", dueAt = "2026-11-20T09:00:00Z", pending = true),
+            task("added offline", dueAt = "2026-11-15T09:00:00Z", pending = true),
+            task("added offline, no date", pending = true)
+        )
+        val upcoming = UpcomingGroups.group(UpcomingGroups.withLocal(server, saved), today)
+        assertEquals(
+            listOf("added offline", "moved"),
+            upcoming.days.flatMap { it.second }.map { it.id }
+        )
+    }
+
+    @Test
+    fun `more overdue tasks than one page are marked so the header can say so`() {
+        val late = listOf(task("late", dueAt = "2026-11-01T09:00:00Z"))
+        val upcoming = UpcomingGroups.group(late, today, overdueMore = true)
+        assertTrue(upcoming.overdueMore)
+        assertTrue(!UpcomingGroups.group(emptyList(), today).overdueMore)
+    }
+
     // ---- Markdown
     @Test
     fun `markdown blocks`() {
