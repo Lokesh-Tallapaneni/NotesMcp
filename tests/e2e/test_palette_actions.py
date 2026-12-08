@@ -257,3 +257,34 @@ async def test_no_parent_and_undo_of_a_first_parent_take_the_item_out(seeded: Se
     item = await seeded.svc.add_item(title="Loose task", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _parent_flow(seeded, str(item.id)))
     assert out == {"after_undo": None, "after_clear": None, "errors": []}
+
+
+def _tick_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    read = f"NM.server.items.get('{item_id}').then(function (d) {{ return d.item.body; }})"
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        box = page.locator(".body input[type=checkbox]").first
+        box.click()
+        expect(box).to_be_checked()
+        out["item_ticked"] = page.evaluate(read)
+        page.goto(f"{seeded.base_url}/notes?note={item_id}")
+        box = page.locator("#note-pane .body input[type=checkbox]").first
+        expect(box).to_be_checked()
+        box.click()
+        expect(box).not_to_be_checked()
+        expect(box).to_be_enabled()
+        out["notes_unticked"] = page.evaluate(read)
+        browser.close()
+    return out
+
+
+async def test_a_body_checkbox_ticks_its_line_on_the_item_page_and_in_notes(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Packing list", body="- [ ] one\n- [ ] two\n")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tick_flow(seeded, str(item.id)))
+    assert out == {
+        "item_ticked": "- [x] one\n- [ ] two\n",
+        "notes_unticked": "- [ ] one\n- [ ] two\n",
+    }

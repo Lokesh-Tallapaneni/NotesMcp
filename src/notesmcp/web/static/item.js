@@ -464,17 +464,14 @@
       return;
     }
     var cb = e.target.closest(".body input[type=checkbox]");
-    if (cb) {
-      var line = parseInt(cb.getAttribute("data-task-line"), 10);
-      if (isNaN(line)) line = -1;
-      if (line >= 0) {
-        e.preventDefault();
-        // The line number is only right for the version shown: a changed note refuses the tick.
-        NM.server.items.checkTaskLine(id, { line: line, checked: !cb.checked, expected_updated_at: v.item.updated_at }).then(load).catch(function (err) {
-          if (err.status !== 409) { $("err").textContent = err.message; return; }
-          load().then(function () { $("err").textContent = "This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to."; });
-        });
-      }
+    var tick = cb && NM.itemActions.tickLine(id, cb, v.item.updated_at);
+    if (tick) {
+      // The page shows the server's answer, not the box's own flip.
+      e.preventDefault();
+      tick.then(load).catch(function (err) {
+        if (err.status !== 409) { $("err").textContent = err.message; return; }
+        load().then(function () { $("err").textContent = NM.itemActions.STALE_TICK; });
+      });
     }
   });
   load();

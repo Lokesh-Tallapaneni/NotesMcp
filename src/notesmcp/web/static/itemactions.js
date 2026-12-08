@@ -28,6 +28,21 @@
     return e;
   }
 
+  actions.STALE_TICK = "This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to.";
+
+  /* A task box in a rendered body was clicked: tick or untick its line on the version shown (`version`
+     is that version's updated_at). Called from the click handler, where the box has already flipped,
+     so the box's own state is the one asked for. Returns null for a box that names no line, else a
+     promise that rejects like the server (409: the body changed since it was shown). */
+  actions.tickLine = function (itemId, box, version) {
+    var line = parseInt(box.getAttribute("data-task-line"), 10);
+    if (isNaN(line) || line < 0) return null;
+    box.disabled = true;
+    var release = function () { box.disabled = false; };
+    return NM.server.items.checkTaskLine(itemId, { line: line, checked: box.checked, expected_updated_at: version })
+      .then(function (out) { release(); return out; }, function (err) { release(); throw err; });
+  };
+
   /* POST /bulk/apply for `ids`. Resolves { ok: [ids], failed: [{id, error}], results } and never
      rejects: when the whole request fails, every id fails with that error. */
   actions.bulk = function (body, ids) {

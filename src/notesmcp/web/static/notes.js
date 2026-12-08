@@ -139,6 +139,16 @@
     });
   }
 
+  /* The note's latest version drawn into the open pane in place, so a tick neither flashes nor scrolls it. */
+  function redrawBody(id) {
+    return NM.server.items.view(id).then(function (v) {
+      if (!state.view || state.view.item.id !== id || state.editing) return;
+      state.view = v;
+      var body = document.querySelector("#note-pane .body");
+      if (body) body.innerHTML = v.rendered_body || '<p class="muted">Empty note.</p>';
+    });
+  }
+
   // Rows show a snippet and the filter reads title and preview; the full note loads when opened.
   var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated&with_total=true", 200);
   NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
@@ -194,6 +204,17 @@
         NM.toast((was ? "Unpinned: " : "Pinned to the top: ") + pinnedTitle);
         if (row) { row.pinned = !was; row.pinned_at = was ? null : done.pinned_at; }
         renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
+      return;
+    }
+    var box = e.target.closest("#note-pane .body input[type=checkbox]");
+    var tick = box && state.view && NM.itemActions.tickLine(state.view.item.id, box, state.view.item.updated_at);
+    if (tick) {
+      e.preventDefault();
+      var noteId = state.view.item.id;
+      tick.then(function () { return redrawBody(noteId); }).catch(function (err) {
+        if (err.status !== 409) { NM.reportError(err, null); return; }
+        redrawBody(noteId).then(function () { NM.toast(NM.itemActions.STALE_TICK); });
+      });
       return;
     }
     var keep = e.target.closest("[data-keep]");

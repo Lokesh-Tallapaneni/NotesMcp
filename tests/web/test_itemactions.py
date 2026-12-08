@@ -353,3 +353,53 @@ NM.itemActions.report(bad, function () {}, { title: "Ship [it](http://x)" });
 return toasts;
 """)
     assert out == ["Could not reopen: Ship it. One Way cannot reopen a done item."]
+
+
+TICK = """
+var sent = [];
+NM.server = { items: { checkTaskLine: function (id, body) { sent.push([id, body]); return box.fail ? Promise.reject(box.fail) : Promise.resolve({ ok: true }); } } };
+var box = { checked: true, disabled: false, attrs: { "data-task-line": "2" }, getAttribute: function (k) { return this.attrs[k] === undefined ? null : this.attrs[k]; } };
+"""
+
+
+def test_a_tick_asks_for_the_state_the_box_now_shows() -> None:
+    out = run(
+        TICK
+        + """
+var during;
+var p = NM.itemActions.tickLine("n1", box, "v1");
+during = box.disabled;
+await p;
+return { sent: sent, during: during, after: box.disabled };
+"""
+    )
+    assert out == {
+        "sent": [["n1", {"line": 2, "checked": True, "expected_updated_at": "v1"}]],
+        "during": True,
+        "after": False,
+    }
+
+
+def test_unticking_sends_unchecked_and_a_box_without_a_line_sends_nothing() -> None:
+    out = run(
+        TICK
+        + """
+box.checked = false;
+await NM.itemActions.tickLine("n1", box, "v1");
+var plain = { checked: true, getAttribute: function () { return null; } };
+return { sent: sent.map(function (s) { return s[1].checked; }), plain: NM.itemActions.tickLine("n1", plain, "v1") };
+"""
+    )
+    assert out == {"sent": [False], "plain": None}
+
+
+def test_a_refused_tick_rejects_and_frees_the_box() -> None:
+    out = run(
+        TICK
+        + """
+box.fail = Object.assign(new Error("changed"), { status: 409 });
+var status = await NM.itemActions.tickLine("n1", box, "v1").then(function () { return "ok"; }, function (e) { return e.status; });
+return { status: status, disabled: box.disabled };
+"""
+    )
+    assert out == {"status": 409, "disabled": False}
