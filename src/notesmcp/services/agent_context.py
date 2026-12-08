@@ -19,9 +19,11 @@ from notesmcp.core.views import TodayBuckets
 logger = logging.getLogger(__name__)
 
 # Per-bucket caps keep the briefing payload bounded.
-AGENT_CONTEXT_PRIMARY_CAP = 50
-AGENT_CONTEXT_INBOX_CAP = 25
-AGENT_CONTEXT_STALE_CAP = 25
+# Rows per bucket when no limit is given: small enough for an agent's tool-result budget on real
+# data, with `counts` giving each bucket's full size.
+AGENT_CONTEXT_PRIMARY_CAP = 10
+AGENT_CONTEXT_INBOX_CAP = 10
+AGENT_CONTEXT_STALE_CAP = 10
 AGENT_CONTEXT_RECENTLY_DONE_CAP = 10
 
 

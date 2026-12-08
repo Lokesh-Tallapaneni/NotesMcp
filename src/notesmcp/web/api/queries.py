@@ -42,9 +42,9 @@ from notesmcp.web.serialization import (
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
-# An agent's first read (its briefing, the weekly review) fits a tool-result budget on real data;
-# `totals`, `counts` and `next_cursor` say what more there is.
-AGENT_FIRST_READ_LIMIT = 10
+# An agent's first weekly review fits a tool-result budget on real data; `totals` and
+# `next_cursor` say what more there is.
+REVIEW_FIRST_READ_LIMIT = 20
 
 
 @router.get(
@@ -89,7 +89,7 @@ async def get_today(
 async def get_review(
     svc: Agg,
     since: str,
-    limit: int = AGENT_FIRST_READ_LIMIT * 2,
+    limit: int = REVIEW_FIRST_READ_LIMIT,
     compact: bool = True,
     bucket: str | None = None,
     cursor: str | None = None,
@@ -272,11 +272,11 @@ async def get_stats(
 )
 async def get_agent_context(
     svc: Agg,
-    limit: int = AGENT_FIRST_READ_LIMIT,
+    limit: int | None = None,
     compact: bool = True,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    ctx = await agent_context(svc, limit=clip_limit(limit))
+    ctx = await agent_context(svc, limit=None if limit is None else clip_limit(limit))
     return await serialize_agent_context(svc, ctx, compact=compact)
 
 

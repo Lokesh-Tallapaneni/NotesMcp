@@ -27,8 +27,8 @@ async def test_review_totals_count_past_the_page(monkeypatch: pytest.MonkeyPatch
 
 async def test_review_limit_and_compact_shrink_the_lists() -> None:
     server = await _server_with_tasks(4)
-    full = await mcp_call(server, "get_review", since="2000-01-01")
-    small = await mcp_call(server, "get_review", since="2000-01-01", limit=2, compact=True)
+    full = await mcp_call(server, "get_review", since="2000-01-01", compact=False)
+    small = await mcp_call(server, "get_review", since="2000-01-01", limit=2)
     assert len(full["created"]) == 4 and full["truncated"]["created"] is False
     assert len(small["created"]) == 2 and small["truncated"]["created"] is True
     assert small["totals"]["created"] == 4
