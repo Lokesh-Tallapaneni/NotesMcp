@@ -3495,6 +3495,41 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .proj-figures {
   display: none;
 }
+/* Records tables on a phone: no header row; the first column is the row's line, the rest follow it named. */
+.cell-label {
+  display: none;
+}
+@media (max-width: 600px) {
+  table.rec-grid thead {
+    display: none;
+  }
+  table.rec-grid tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  table.rec-grid td {
+    padding: 0;
+    border-bottom: 0;
+    text-align: left;
+    font: var(--type-caption);
+    color: var(--ink-2);
+  }
+  table.rec-grid td:first-child {
+    flex: 1 1 100%;
+    font: var(--type-body);
+    color: var(--ink);
+  }
+  table.rec-grid td:empty {
+    display: none;
+  }
+  .cell-label {
+    display: inline;
+    color: var(--ink-3);
+  }
+}
 /* Projects on a phone: name and health on one line, the actions under it, the open figures in the meta line. */
 @media (max-width: 600px) {
   .proj-figures {

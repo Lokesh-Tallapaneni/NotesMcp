@@ -417,3 +417,39 @@ async def test_a_reference_to_an_archived_record_says_archived(world: World) -> 
     await records.archive_record(world.svc, world.ids["google"], True)
     out = await asyncio.to_thread(_archived_reference, world)
     assert out["company"].rstrip().endswith("Google (archived)"), out
+
+
+def _phone_tables(world: World) -> dict[str, Any]:
+    def run() -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        with sync_api.sync_playwright() as pw:
+            browser = _launch(pw)
+            page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+            page.goto(f"{world.base_url}/records")
+            expect(page.locator("[data-type-link=Job]")).to_be_visible()
+            out["overview_head"] = page.locator("#records-body thead").first.is_visible()
+            out["overview_row"] = page.locator("tr[data-type=Job]").inner_text()
+            page.goto(f"{world.base_url}/records/{world.project}/Job")
+            first = page.locator("#records-body tbody tr").first
+            expect(first).to_be_visible()
+            out["table_head"] = page.locator("#records-body thead").is_visible()
+            out["table_row"] = first.inner_text()
+            out["row_top"] = first.bounding_box()["y"]
+            out["scrolls_sideways"] = page.evaluate(
+                "() => document.documentElement.scrollWidth > window.innerWidth"
+            )
+            browser.close()
+        return out
+
+    return _in_browser_thread(run)
+
+
+async def test_records_tables_on_a_phone_have_no_header_and_label_their_values(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_phone_tables, world)
+    assert not out["overview_head"] and not out["table_head"], out
+    assert "Records 1" in out["overview_row"] and "Mode enforce" in out["overview_row"], out
+    assert out["table_row"].startswith("Backend Engineer") and "Status applied" in out["table_row"]
+    assert out["row_top"] < 844 / 3, out
+    assert not out["scrolls_sideways"], out

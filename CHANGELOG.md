@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Records tables on a phone have no header row: each record is its title line with the other values named after it ("Status applied"), so the first row sits in the top third (C-B6).
 - The "N new changes · Show" notice is a slim chip that floats at the top of the page and stays in view while scrolling; it was a 70 px block that pushed the title and the first row down (on a phone, out of the top third) (B-B11).
 - Records with no record types shows one empty state; the subtitle no longer adds "Nothing here yet" above it (C-B14).
 - Today, Upcoming and Review draw no empty sections: an empty Act now is one sentence without an "Act now · 0 items" heading (and no longer calls a workspace with notes "fresh"), the This week panel and the projects/chart disclosure hide when they have nothing, Upcoming drops an empty Next 14 days card and "0 more have none", and Review no longer repeats "Nothing to review." as its subtitle (B-B7).
