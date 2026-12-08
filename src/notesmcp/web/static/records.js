@@ -59,6 +59,7 @@
       immutable_name: "A type keeps the name it was created with (“" + x + "”).",
       fields_required: "Add at least one field.",
       too_many_fields: "A type can have at most " + x + " fields; this one has " + e.received + ".",
+      too_many_summary_fields: "Lists can show at most " + x + " fields; " + e.received + " are picked.",
       options_required: who + " needs at least one option.",
       target_required: who + " needs the record type it points at.",
       item_required: who + " needs to say what each item in the list is.",
@@ -453,7 +454,7 @@
       '<div class="u-mb-12"><label class="meta" for="schema-mode">When a record breaks the rules</label><select class="field" id="schema-mode"><option value="report"' + (d.mode === "report" ? " selected" : "") + '>Save it and report the problem</option><option value="enforce"' + (d.mode === "enforce" ? " selected" : "") + ">Refuse it</option></select></div>" +
       '<table class="grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th>Details</th><th></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(rowHtml).join("") + "</tbody></table>" +
       '<div class="u-mt-12"><button type="button" class="btn" id="schema-add-field">Add field</button></div>' +
-      '<div class="u-mt-12 u-mb-12"><label class="meta" for="schema-summary">Fields shown in lists (comma separated)</label><input class="field" id="schema-summary" value="' + esc((d.summary_fields || []).join(", ")) + '" autocomplete="off"></div>' +
+      '<div class="u-mt-12 u-mb-12"><label class="meta" for="schema-summary">Fields shown in lists (up to 5, comma separated)</label><input class="field" id="schema-summary" value="' + esc((d.summary_fields || []).join(", ")) + '" autocomplete="off"></div>' +
       '<div class="u-mb-12"><label class="meta" for="schema-key">Fields that identify a record, so it is never added twice (comma separated)</label><input class="field" id="schema-key" value="' + esc((d.key_fields || []).join(", ")) + '" autocomplete="off"></div>' +
       '<p id="schema-msg" class="due-over" role="alert"></p><button type="submit" class="btn primary" id="schema-save">Save</button></form>' +
       (isNew ? "" : '<div class="u-pad-16"><h2 class="h2">History</h2><ul id="schema-history" class="u-mt-8"></ul></div>');

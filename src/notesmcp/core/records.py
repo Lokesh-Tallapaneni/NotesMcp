@@ -370,6 +370,16 @@ def check_schema(type_def: RecordTypeDef) -> list[RecordError]:
         errors.append(
             _error("fields", "too_many_fields", limits.MAX_FIELDS_PER_TYPE, len(type_def.fields))
         )
+    if len(type_def.summary_fields) > MAX_SHOWN_FIELDS:
+        # A row is a summary: with more fields one row alone could outgrow a page.
+        errors.append(
+            _error(
+                "summary_fields",
+                "too_many_summary_fields",
+                MAX_SHOWN_FIELDS,
+                len(type_def.summary_fields),
+            )
+        )
     for name in type_def.summary_fields:
         field = type_def.field(name)
         if field is None:

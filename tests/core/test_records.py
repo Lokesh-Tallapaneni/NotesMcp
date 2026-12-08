@@ -9,6 +9,7 @@ import pytest
 
 from notesmcp.core import limits
 from notesmcp.core.records import (
+    MAX_SHOWN_FIELDS,
     MISSING,
     FieldDef,
     FieldKind,
@@ -115,6 +116,17 @@ def test_check_schema_rejects_a_reference_without_a_target_type() -> None:
 
 def test_check_schema_rejects_a_type_with_no_fields() -> None:
     assert "fields_required" in _rules(_type())
+
+
+def test_a_row_summary_is_at_most_as_many_fields_as_a_row_shows() -> None:
+    # A row of many long summary fields could alone pass the page cap, and then no page could
+    # step over it.
+    fields = [FieldDef(f"f{i}", FieldKind.TEXT) for i in range(MAX_SHOWN_FIELDS + 1)]
+    names = tuple(f.name for f in fields)
+    assert "too_many_summary_fields" in _rules(_type(*fields, summary_fields=names))
+    assert "too_many_summary_fields" not in _rules(
+        _type(*fields, summary_fields=names[:MAX_SHOWN_FIELDS])
+    )
 
 
 def test_check_schema_rejects_too_many_fields() -> None:
