@@ -92,7 +92,7 @@
     return found ? found.id : null;
   }
   var tagPager = NM.pager(function (cursor) {
-    return NM.server.tags.list({ cursor: cursor }).then(function (d) { return { items: d.items, next: d.next_cursor, total: d.total }; });
+    return NM.server.tags.list({ cursor: cursor, q: state.tagFilter.trim() }).then(function (d) { return { items: d.items, next: d.next_cursor, total: d.total }; });
   });
   if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
   function fetchTags(paged) {
@@ -112,10 +112,10 @@
     });
     var notes = {}; r[2].rows.forEach(function (x) { notes[x.group[0]] = x.count; });
     var src = {}; r[3].rows.forEach(function (x) { (src[x.group[0]] = src[x.group[0]] || []).push(x.group[1]); });
-    var all = r[0].items;
-    $("sub").textContent = (r[0].total == null ? all.length : r[0].total) + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
-    var q = state.tagFilter.toLowerCase();
-    var rows = all.filter(function (t) { return !q || t.name.toLowerCase().indexOf(q) !== -1; });
+    // The server filters by name (q), so every page is searched, not just the loaded one.
+    var all = r[0].items, rows = all, q = state.tagFilter.trim();
+    var total = r[0].total == null ? all.length : r[0].total;
+    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”." : total + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
     var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
     var table = rows.length ? '<table class="grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th><th>Comes from</th><th></th></tr></thead><tbody>' + rows.map(function (t) {
       var c = by[t.name] || { open: 0, overdue: 0, done: 0 };
@@ -126,7 +126,7 @@
       var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Remove #' + NM.esc(t.name) + " from " + used + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
       var from = (src[t.name] || []).map(function (x) { return '<span class="src-tag">' + NM.esc(NM.srcCode(x)) + "</span>"; }).join(" ");
       return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + '</td><td class="num">' + c.done + '</td><td class="num">' + (notes[t.name] || 0) + '</td><td><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + from + '</td><td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
-    }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match." : "No tags yet. Add #tags to items.") + "</div>";
+    }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match “" + NM.esc(q) + "”." : "No tags yet. Add #tags to items.") + "</div>";
     var tidy = [];
     all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
     all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '">Delete</button></div>'); });
@@ -232,6 +232,14 @@
   var load = refresh.load;
   // The page's own reloads go through the wrapper too, so an older answer can never draw over a newer one.
   function loadTags(paged) { return load(paged); }
+  // Like the Tasks search: wait for a pause in typing, then ask the server; the old list dims in place.
+  var TAG_FILTER_PAUSE_MS = 150, tagTimer = null;
+  function filterTags() {
+    host.classList.add("is-searching");
+    host.setAttribute("aria-busy", "true");
+    var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
+    return loadTags(false).then(done, function (err) { done(); fail(err); });
+  }
   function loadActivity(more) { return load(more); }
 
   function run(call, ok) {
@@ -306,7 +314,11 @@
   });
 
   document.addEventListener("input", function (e) {
-    if (e.target.id === "tag-filter") { state.tagFilter = e.target.value; loadTags(true).catch(fail); }
+    if (e.target.id === "tag-filter") {
+      state.tagFilter = e.target.value;
+      clearTimeout(tagTimer);
+      tagTimer = setTimeout(filterTags, TAG_FILTER_PAUSE_MS);
+    }
   });
 
   document.addEventListener("submit", function (e) {

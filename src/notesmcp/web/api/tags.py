@@ -29,21 +29,24 @@ _LIST_TAGS_PAGE_SIZE = 200
     summary="List tags",
     mcp_description=(
         "Tags with item counts, most used first (limit up to 500; pass next_cursor back as "
-        "cursor until it is null). Use an id in find_items(tag_ids=...) or a name in tags=..."
+        "cursor until it is null); q keeps names containing it. Use an id in "
+        "find_items(tag_ids=...) or a name in tags=..."
     ),
 )
 async def list_tags(
     svc: Agg,
     limit: int = _LIST_TAGS_PAGE_SIZE,
     cursor: str | None = None,
+    q: str | None = None,
 ) -> TagsListResponse:
-    """List tags with item counts, most used first."""
+    """List tags with item counts, most used first; ``q`` keeps names that contain it."""
     size = clip_limit(limit)
-    tags = await svc.list_tags()
+    words = (q or "").strip().lower()
+    tags = [t for t in await svc.list_tags() if words in t.name.lower()]
     counts = await tag_counts(svc, include_archived=True)
     # Rank every tag before paging, so the busiest tags are on the first page.
     ranked = sorted(tags, key=lambda t: counts.get(str(t.id), 0), reverse=True)
-    page = paged_window(ranked, cursor, size, query_fingerprint("tags"))
+    page = paged_window(ranked, cursor, size, query_fingerprint("tags", words))
     out = [
         TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
         for t in page.window

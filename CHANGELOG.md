@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The Tags page filter searches every tag on the server (`GET /api/v1/tags?q=`, also `list_tags`), so a tag past the first 200 is found; it filtered only the loaded page and said "No tags match" while more pages existed (A-B16).
 - The command palette always ends with "See all results" for a query; with 30 or more matches, or beside a filter search such as `project:plat`, it was cut off or merged away (B-B5).
 - Search reads upper-case `OR`, `AND` and `NOT` as operators (`report OR review`, `report NOT draft`) and drops one with nothing to join, so `report OR` finds what `report` finds instead of nothing; "did you mean" no longer offers another spelling for a word that already finds items (B-B9).
 - An empty or blank comment is refused with `body: must not be empty` before the provider is called; REST and `create_comment` posted it (A-B13).
