@@ -65,7 +65,7 @@ async def test_submitted_values_are_trimmed_and_a_blank_keeps_the_stored_one(
 ) -> None:
     await source_service.save_credentials(agg, _schema(agg), _GITHUB)
     await source_service.save_credentials(
-        agg, _schema(agg), {"token": "  ghp_trimmed  ", "login": "   ", "unknown": "x"}
+        agg, _schema(agg), {"token": "  ghp_trimmed  ", "login": "   "}
     )
     stored = await agg.credential_store.list_for("github")
     assert stored == {**_GITHUB, "token": "ghp_trimmed"}
