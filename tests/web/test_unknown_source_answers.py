@@ -1,4 +1,7 @@
-"""An unknown source name is one error everywhere: 404 unknown_source (D32, D-B9)."""
+"""An unknown source name is one error everywhere: 404 unknown_source (D32, D-B9).
+
+The Settings routes, which need a session, are checked in test_settings_source_credentials.py.
+"""
 
 from __future__ import annotations
 
@@ -15,8 +18,6 @@ H = {"X-Requested-With": "NotesMCP"}
     [
         ("GET", "/api/v1/sources/nosuch"),
         ("POST", "/webhooks/nosuch"),
-        ("DELETE", "/api/v1/settings/sources/nosuch"),
-        ("POST", "/api/v1/settings/sources/nosuch"),
     ],
 )
 def test_an_unknown_source_is_unknown_source_on_every_route(

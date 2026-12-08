@@ -167,6 +167,11 @@ def test_disconnect_refuses_an_unknown_source(client: TestClient) -> None:
     assert r.status_code == 404 and r.json()["code"] == "unknown_source"
 
 
+def test_saving_refuses_an_unknown_source(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/nope", json={"values": {}}, headers=_XRW)
+    assert r.status_code == 404 and r.json()["code"] == "unknown_source"
+
+
 def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
     from notesmcp.security import api_keys as ak
 
