@@ -33,7 +33,6 @@ TODAY_FIELDS = {
     "pinned_notes",
 }
 NAV_FIELDS = {
-    "inbox",
     "review",
     "unsorted",
     "tasks",
