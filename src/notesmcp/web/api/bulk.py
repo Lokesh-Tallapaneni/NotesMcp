@@ -25,6 +25,12 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
 # arguments under `body: {...}` on the wire.
 
 
+def _refuse_blank(field: str, value: str | None) -> None:
+    """Null clears, as on the single edit; a blank value is refused rather than read as null."""
+    if value is not None and not value.strip():
+        raise ValidationError(field=field, reason="send null to clear it")
+
+
 _Action = Literal[
     "archive", "restore", "snooze", "wake", "tag", "complete", "reopen", "move", "set_due"
 ]
@@ -94,8 +100,10 @@ async def bulk_update_items(
     elif action == "reopen":
         result = await svc.bulk_reopen(**pick)
     elif action == "move":
+        _refuse_blank("project_id", project_id)
         result = await svc.bulk_move(project_id=as_project_id(project_id), **pick)
     elif action == "set_due":
+        _refuse_blank("until", until)
         result = await svc.bulk_set_due(
             due=require_when("until", until, day=svc.local_day) if until else None, **pick
         )
