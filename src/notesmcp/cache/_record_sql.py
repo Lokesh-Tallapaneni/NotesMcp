@@ -41,11 +41,11 @@ def where_sql(
     if search is not None and search[1]:
         text, names = search
         marks = ",".join("?" * len(names))
-        # Each word on its own, as item search matches them: any order, any of the text fields.
+        # Each word on its own, as item search matches them: any order, any field, any case.
         for word in text.split():
             clauses.append(
                 "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
-                f"AND key IN ({marks}) AND instr(lower(value), lower(?)) > 0)"
+                f"AND key IN ({marks}) AND instr(ulower(value), ulower(?)) > 0)"
             )
             params.extend([*names, word])
     return " AND ".join(clauses), params
