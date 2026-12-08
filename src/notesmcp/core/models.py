@@ -187,6 +187,13 @@ def validate_title(title: str) -> str:
     return stripped
 
 
+def validate_comment_body(body: str) -> str:
+    """A comment's text as written; one with nothing but spaces is refused."""
+    if not require_text(body, "body").strip():
+        raise ValidationError(field="body", reason="must not be empty")
+    return body
+
+
 @dataclass(slots=True, frozen=True)
 class Dependency:
     """Directed blocker → blocked relationship between two tasks."""

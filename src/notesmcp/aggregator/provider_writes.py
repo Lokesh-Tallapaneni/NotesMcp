@@ -27,6 +27,7 @@ from notesmcp.core.models import (
     is_local,
     normalize_tag_name,
     validate_assignee,
+    validate_comment_body,
 )
 from notesmcp.providers.contract import Comment, searchable
 
@@ -81,6 +82,7 @@ class ProviderWrites(WriteBase):
         the first call created. At least once, not exactly once: the provider has no key of its
         own, so a crash between its answer and saving the key lets a retry post the comment again.
         """
+        body = validate_comment_body(body)
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "add_comment")
         await self._guard_row(row, "add_comment")
