@@ -39,7 +39,8 @@
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
-      var has = !!(it && it.id);
+      // Only items and notes have an item preview; a project entry's id is not an item id.
+      var has = !!(it && it.id && (it.kind === "item" || it.kind === "note"));
       dlg.classList.toggle("has-preview", has);
       preview.hidden = !has;
       if (!has) return;

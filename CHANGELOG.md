@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The command palette previews only items and notes; a highlighted project asked for an item preview of its own id and got a 404 and "No preview." (B-B15).
 - "Close the day" shows at most 20 rows per list, with "Show N more" linking to Activity, Today or Upcoming; it drew every row (995 on a busy server, 20,000 px tall) (B-B14).
 - The Tags page filter searches every tag on the server (`GET /api/v1/tags?q=`, also `list_tags`), so a tag past the first 200 is found; it filtered only the loaded page and said "No tags match" while more pages existed (A-B16).
 - The command palette always ends with "See all results" for a query; with 30 or more matches, or beside a filter search such as `project:plat`, it was cut off or merged away (B-B5).
