@@ -105,7 +105,7 @@
     Promise.all([NM.server.records.overview(), NM.server.projects.all({ include_archived: false })]).then(function (r) {
       var projects = r[0].projects, all = r[1].items;
       var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
-      sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "Nothing here yet";
+      sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "";
       var pick = '<select class="field" id="new-type-project" aria-label="Project for a new type">' + NM.projectOptions(all, projects.length ? projects[0].id : "") + "</select>";
       actions.innerHTML = pick + '<a class="btn primary" id="new-type" href="#">New record type</a>';
       var link = function () { $("new-type").setAttribute("href", tableUrl($("new-type-project").value, "_new") + "/schema"); };

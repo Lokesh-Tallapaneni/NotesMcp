@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Records with no record types shows one empty state; the subtitle no longer adds "Nothing here yet" above it (C-B14).
 - Today, Upcoming and Review draw no empty sections: an empty Act now is one sentence without an "Act now · 0 items" heading (and no longer calls a workspace with notes "fresh"), the This week panel and the projects/chart disclosure hide when they have nothing, Upcoming drops an empty Next 14 days card and "0 more have none", and Review no longer repeats "Nothing to review." as its subtitle (B-B7).
 - Archiving a record type that another type's reference field points at is refused (409, naming each `Type.field`); a record of an archived type can no longer be referenced through a new type that took its name (C-B10).
 - A reference to an archived record says so: the record page's `references` carry `archived`, `find_records` related rows add `archived: true`, compact reference titles end in "(archived)", and the web record page and Android mark it (C-B3).

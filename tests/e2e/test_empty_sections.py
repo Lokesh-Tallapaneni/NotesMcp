@@ -70,3 +70,19 @@ async def test_pages_with_no_tasks_draw_no_empty_sections(notes_only: str) -> No
     assert out["today_close_day"] == 1, out
     assert out["upcoming_next"] == 0 and "0 more have none" not in out["upcoming_sub"], out
     assert out["review_sentences"] == 1 and out["review_sub"] == "", out
+
+
+def _records(base: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/records")
+        expect(page.locator(".empty", has_text="No record types yet")).to_be_visible()
+        out = {"sub": page.locator("#sub").inner_text()}
+        browser.close()
+    return out
+
+
+async def test_records_with_no_types_shows_one_empty_state(notes_only: str) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _records(notes_only))
+    assert out["sub"] == "", out
