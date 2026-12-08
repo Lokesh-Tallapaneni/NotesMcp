@@ -188,7 +188,7 @@ async def test_send_to_unknown_recipient_raises(cache: UnifiedCache, wake: WakeR
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", ["", " 	 "])
+@pytest.mark.parametrize("body", ["", " \t "])
 async def test_empty_body_rejected(cache: UnifiedCache, wake: WakeRegistry, body: str) -> None:
     # A message of only spaces was delivered; the refusal read "body: empty_body".
     await register(cache, prefix="a", display_name="A")
