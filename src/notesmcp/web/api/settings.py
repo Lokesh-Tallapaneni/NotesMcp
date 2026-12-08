@@ -24,6 +24,7 @@ from notesmcp.services import appearance as appearance_service
 from notesmcp.services import connect, connect_phone
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
+from notesmcp.services.guards import UnknownSourceError
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.services.settings import (
     build_security_settings,
@@ -146,7 +147,7 @@ async def settings_disconnect_source(
 def _editable_schema(svc: AggregatorService, name: str) -> CredentialSchema:
     sources = dict(svc.iter_sources())
     if name not in sources:
-        raise ValidationError(field="name", reason=f"unknown source: {name}")
+        raise UnknownSourceError(f"no source called {name!r}")
     if svc.credential_store.is_locked:
         raise ConfigError("Your source credentials are locked: set NOTESMCP_MASTER_KEY.")
     schema = source_service.credential_schema_for(name, sources[name])

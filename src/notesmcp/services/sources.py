@@ -12,7 +12,6 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import (
     CredentialValidationError,
     NotesMCPError,
-    NotFoundError,
     ValidationError,
 )
 from notesmcp.credentials.schema import CredentialSchema
@@ -20,6 +19,7 @@ from notesmcp.providers.contract import HealthCheck
 from notesmcp.registry import Capability, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
+from notesmcp.services.guards import UnknownSourceError
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +63,9 @@ class HealthReport:
 
 
 def require_known_source(agg: AggregatorService, name: str) -> None:
-    """A name no provider has is not found (404); a provider that is not set up is a 409."""
+    """An unknown name is ``unknown_source`` (404); a provider that is not set up is a 409."""
     if not lookup.is_registered(name):
-        raise NotFoundError(f"no source called {name!r}")
+        raise UnknownSourceError(f"no source called {name!r}")
     agg.require_source(name)
 
 

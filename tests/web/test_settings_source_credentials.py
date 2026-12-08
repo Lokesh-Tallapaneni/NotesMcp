@@ -164,7 +164,7 @@ def test_disconnect_reports_a_source_still_configured_from_the_environment(
 
 def test_disconnect_refuses_an_unknown_source(client: TestClient) -> None:
     r = client.delete("/api/v1/settings/sources/nope", headers=_XRW)
-    assert r.status_code == 422
+    assert r.status_code == 404 and r.json()["code"] == "unknown_source"
 
 
 def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
