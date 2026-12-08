@@ -354,11 +354,17 @@
   var KINDS = ["text", "number", "boolean", "date", "enum", "list", "reference", "object"];
   var ITEM_KINDS = ["text", "number", "boolean", "date"];
 
-  function detailsHtml(f, siblings) {
+  // A type being created can point at itself, so its typed name is offered too.
+  function referenceTargets() {
+    var own = !schema.typeId && $("schema-name") ? $("schema-name").value.trim() : "";
+    return own && schema.types.indexOf(own) < 0 ? schema.types.concat(own) : schema.types;
+  }
+
+  function detailsHtml(f) {
     if (f.kind === "text") return '<input class="field" type="number" min="1" name="max_length" placeholder="Max length" aria-label="Max length" value="' + esc(f.max_length || "") + '"><label class="hstack"><input type="checkbox" name="long"' + (f.long ? " checked" : "") + "> Long text</label>";
     if (f.kind === "number") return '<input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '"><input class="field" type="number" step="any" name="maximum" placeholder="Maximum" aria-label="Maximum" value="' + esc(f.maximum === undefined ? "" : f.maximum) + '">';
     if (f.kind === "enum") return '<input class="field" type="text" name="options" placeholder="Options, comma separated" aria-label="Options" value="' + esc((f.options || []).join(", ")) + '">';
-    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + schema.types.map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
+    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + referenceTargets().map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
     if (f.kind === "list") return '<select class="field" name="item_kind" aria-label="Item kind">' + ITEM_KINDS.map(function (k) { return '<option value="' + k + '"' + (f.item && f.item.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select>";
     if (f.kind === "object") return '<span class="meta">Nested fields are edited over the API.</span>';
     return "";
@@ -369,12 +375,17 @@
       KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '></td><td class="hstack wrap" data-details>' + detailsHtml(f) + '</td><td><button type="button" class="btn quiet" data-remove-field>Remove</button></td></tr>';
   }
 
-  function fieldFromRow(tr) {
+  // Name, kind and required only: the details inputs belong to the kind drawn before a kind change.
+  function baseField(tr) {
     var orig = JSON.parse(tr.getAttribute("data-orig")), q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
     var kind = q("kind").value, f = kind === orig.kind ? orig : { kind: kind };
     f.name = q("name").value.trim();
-    f.kind = kind;
     if (q("required").checked) f.required = true; else delete f.required;
+    return f;
+  }
+
+  function fieldFromRow(tr) {
+    var f = baseField(tr), kind = f.kind, q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
     var num = function (n, whole) { var el = q(n); if (!el) return; if (el.value === "") delete f[n]; else f[n] = whole ? parseInt(el.value, 10) : Number(el.value); };
     if (kind === "text") { num("max_length", true); if (q("long").checked) f.long = true; else delete f.long; }
     if (kind === "number") { num("minimum"); num("maximum"); }
@@ -466,7 +477,7 @@
   });
   document.addEventListener("change", function (e) {
     var tr = e.target.closest && e.target.closest("[data-field-row]");
-    if (tr && e.target.name === "kind") { var f = fieldFromRow(tr); tr.querySelector("[data-details]").innerHTML = detailsHtml(f); }
+    if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });
   document.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); } });
 

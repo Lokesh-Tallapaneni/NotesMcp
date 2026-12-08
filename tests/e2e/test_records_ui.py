@@ -287,6 +287,72 @@ async def test_a_new_type_is_created_from_the_editor_and_starts_in_report_mode(
     assert out == {"created": "Idea", "mode": "report"}
 
 
+def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
+    def details(row: Any) -> list[str]:
+        names = row.locator("[data-details] [name]").evaluate_all("els => els.map(e => e.name)")
+        return [str(n) for n in names]
+
+    def add(page: Any, name: str, kind: str) -> Any:
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill(name)
+        row.locator('[name="kind"]').select_option(kind)
+        return row
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Lead")
+        add(page, "title", "text")
+        stage = add(page, "stage", "enum")
+        out["enum_details"] = details(stage)
+        stage.locator('[name="options"]').fill("new, won")
+        company = add(page, "company", "reference")
+        out["reference_details"] = details(company)
+        company.locator('[name="target_type"]').select_option("Company")
+        company.locator('[name="many"]').check()
+        parent = add(page, "parent", "reference")
+        # A new type can point at itself: its own name is offered once typed.
+        parent.locator('[name="target_type"]').select_option("Lead")
+        tags = add(page, "tags", "list")
+        out["list_details"] = details(tags)
+        # Back to text redraws the text details.
+        flip = add(page, "flip", "enum")
+        flip.locator('[name="kind"]').select_option("text")
+        out["back_to_text"] = details(flip)
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Lead")
+        page.goto(f"{world.base_url}/records/{world.project}/Lead/schema")
+        rows = page.locator("[data-field-row]")
+        expect(rows).to_have_count(6)
+        out["saved"] = rows.evaluate_all(
+            """rows => rows.map(r => {
+                const v = n => { const e = r.querySelector('[name="' + n + '"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; };
+                return [v('name'), v('kind'), v('options'), v('target_type'), v('many'), v('item_kind')];
+            })"""
+        )
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_editor_adds_enum_reference_and_list_fields(world: World) -> None:
+    out = await asyncio.to_thread(_every_kind_from_the_editor, world)
+    assert out["enum_details"] == ["options"]
+    assert out["reference_details"] == ["target_type", "many"]
+    assert out["list_details"] == ["item_kind"]
+    assert out["back_to_text"] == ["max_length", "long"]
+    assert out["saved"] == [
+        ["title", "text", None, None, None, None],
+        ["stage", "enum", "new, won", None, None, None],
+        ["company", "reference", None, "Company", True, None],
+        ["parent", "reference", None, "Lead", False, None],
+        ["tags", "list", None, None, None, "text"],
+        ["flip", "text", None, None, None, None],
+    ]
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
