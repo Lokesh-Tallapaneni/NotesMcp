@@ -68,7 +68,7 @@ class LinkWrites:
             elif len(found) > 1:
                 warnings.append(
                     f"[[{title}]] was not linked: {len(found)} items have that title "
-                    "(rename one, or link by id with link_items)"
+                    "(rename one, or link by id with create_link)"
                 )
         return warnings
 
