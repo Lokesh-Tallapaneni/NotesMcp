@@ -10,6 +10,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.clock import LocalDay
 
 # Internal row fields that are not part of the export: the source payload can carry upstream
 # context, and the assignee is exported once, in "assignees".
@@ -48,9 +49,9 @@ def _clean(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if k not in _LEFT_OUT}
 
 
-def export_filename() -> str:
-    """Timestamped download name."""
-    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+def export_filename(local_day: LocalDay) -> str:
+    """Download name stamped with the date and time in the server's time zone."""
+    stamp = local_day.now().strftime("%Y%m%d-%H%M%S")
     return f"notesmcp-export-{stamp}.json"
 
 

@@ -32,11 +32,12 @@ async def export_everything(agg: Agg) -> StreamingResponse:
         finally:
             await chunks.aclose()  # a dropped download releases the read snapshot now
 
+    filename = service.export_filename(agg.local_day)
     return StreamingResponse(
         stream(),
         content_type="application/json",
         headers={
-            "Content-Disposition": f'attachment; filename="{service.export_filename()}"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },

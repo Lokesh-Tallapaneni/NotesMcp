@@ -367,7 +367,7 @@ async def test_export_omits_payloads_and_names_the_file(agg: AggregatorService) 
     await _item(agg)
     payload = await export.build_export(agg)
     assert all("raw_payload" not in row for row in payload["items"])
-    assert export.export_filename().startswith("notesmcp-export-")
+    assert export.export_filename(agg.local_day).startswith("notesmcp-export-")
     assert export.export_bytes(payload).startswith(b"{")
 
 
