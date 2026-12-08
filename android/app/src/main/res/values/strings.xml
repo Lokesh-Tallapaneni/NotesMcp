@@ -681,6 +681,7 @@
     <string name="projects_archived">Archived</string>
     <string name="project_restore">Restore</string>
     <string name="project_restore_a11y">Restore %1$s</string>
+    <string name="project_archived_hidden">Archived. Its tasks and notes are hidden until you restore it.</string>
     <string name="notice_done_moved">Moved.</string>
     <string name="name_too_long">Use at most %1$d characters (now %2$d).</string>
     <string name="project_picker_search">Search projects</string>

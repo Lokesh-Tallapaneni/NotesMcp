@@ -224,6 +224,7 @@ fun ProjectRoute(
     val notice = catalogState.notice
     LaunchedEffect(notice?.id) {
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
+        if (notice is CatalogNotice.Done && notice.action is CatalogAction.UnarchiveProject) viewModel.refreshNow()
     }
     Box(modifier) {
         // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
@@ -231,16 +232,46 @@ fun ProjectRoute(
             ProjectTree.label(ProjectTree.ancestors(project.id, projects).map { it.name }).ifBlank { null }
         }
         ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack, subtitle = crumb) { project ->
-            projectHeader(project)
-            projectActions(catalogState, catalog::onEvent) { dialog = it }
-            projectUpdates(project)
-            projectTasks(project, onOpenItem)
-            projectNotes(project, onOpenItem)
+            if (project.archived) {
+                archivedProject(project, catalogState.available, catalog::onEvent)
+            } else {
+                projectHeader(project)
+                projectActions(catalogState, catalog::onEvent) { dialog = it }
+                projectUpdates(project)
+                projectTasks(project, onOpenItem)
+                projectNotes(project, onOpenItem)
+            }
         }
         CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
     if (current != null) {
         ProjectDialogs(current, projects, dialog, { dialog = ProjectDialog.NONE }, catalog::onEvent, notice)
+    }
+}
+
+/** Its items are hidden everywhere while archived, so figures would all read 0: one notice with Restore instead. */
+internal fun LazyListScope.archivedProject(
+    project: ProjectDetail,
+    available: Boolean,
+    onEvent: (CatalogEvent) -> Unit
+) {
+    item(key = "archived", contentType = "notice") {
+        Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
+            AppText(project.name, style = AppTheme.type.sectionTitle)
+            AppText(
+                stringResource(R.string.project_archived_hidden),
+                Modifier.padding(vertical = Spacing.sm),
+                style = AppTheme.type.body,
+                color = AppTheme.colors.ink2
+            )
+            Guarded(available, { onEvent(CatalogEvent.TappedUnavailable) }) {
+                AppButton(
+                    stringResource(R.string.project_restore),
+                    { onEvent(CatalogEvent.Run(CatalogAction.UnarchiveProject(project.id, project.name))) },
+                    enabled = available
+                )
+            }
+        }
     }
 }
 
