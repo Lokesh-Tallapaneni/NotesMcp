@@ -46,7 +46,14 @@ def test_a_good_request_is_unaffected_by_the_wording_changes(client: TestClient)
     assert client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H).status_code == 200
 
 
-BAD_FILTERS = ["is:nope", "is:waitng", "due:someday", "done:maybe", "is:open is:done", "source:nope"]
+BAD_FILTERS = [
+    "is:nope",
+    "is:waitng",
+    "due:someday",
+    "done:maybe",
+    "is:open is:done",
+    "source:nope",
+]
 
 
 @pytest.mark.parametrize("q", BAD_FILTERS)
