@@ -163,3 +163,26 @@ async def test_a_cursor_from_another_tab_is_refused(agg: AggregatorService) -> N
 async def test_an_unknown_tab_is_refused(agg: AggregatorService) -> None:
     with pytest.raises(ValidationError):
         await tasks_service.tasks_view(agg, tab="later")  # type: ignore[arg-type]
+
+
+async def _done(agg: AggregatorService, title: str, **kw: object) -> None:
+    item = await agg.add_item(title=title, is_task=True, **kw)  # type: ignore[arg-type]
+    await agg.mark_done(item.id)
+
+
+@pytest.mark.parametrize("q", [None, "invoice", "nothing matches this"])
+async def test_the_done_figure_counts_what_show_done_lists(
+    agg: AggregatorService, q: str | None
+) -> None:
+    # It once counted every done task: past the search, and inside archived projects.
+    old = await agg.create_project("Old work")
+    await _done(agg, "Send invoice")
+    await _done(agg, "Pay invoice")
+    await _done(agg, "Call the bank")
+    await _done(agg, "Invoice in an old project", project_id=old.id)
+    await agg.add_item(title="Open invoice", is_task=True)
+    await agg.archive_project(old.id)
+    shown = await tasks_service.tasks_view(agg, include_done=True, q=q)
+    listed_done = sum(1 for t in shown["items"] if t["done"])
+    assert (await tasks_service.tasks_view(agg, q=q))["done_total"] == listed_done
+    assert listed_done == {None: 3, "invoice": 2, "nothing matches this": 0}[q]

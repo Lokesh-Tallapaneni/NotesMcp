@@ -123,7 +123,10 @@ async def tasks_view(
         due = parse_time(it["due_at"])
         if due is not None and due.astimezone(now.tzinfo).date() == now.date() and not it["done"]:
             counts["due_today"] += 1
-    done_total = await agg.cache.count_items(is_task=True, done=True, include_archived=False)
+    # What "Show done" adds: the list's own filters with the search and assignee, done only.
+    done_total = await agg.cache.count_item_rows(
+        is_task=True, done=True, include_snoozed=True, **narrowed
+    )
     return {
         "items": items,
         "counts": dict(counts),
