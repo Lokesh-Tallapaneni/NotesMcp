@@ -32,6 +32,13 @@ def test_validation_error_carries_field_and_reason() -> None:
     assert "title" in str(err)
 
 
+def test_a_validation_reason_written_as_a_sentence_is_the_whole_message() -> None:
+    err = ValidationError(field="blocker_id", reason="A note cannot block a task.")
+    assert str(err) == "A note cannot block a task."
+    assert err.details() == {"field": "blocker_id", "reason": "A note cannot block a task."}
+    assert str(ValidationError(field="title", reason="Field required")) == "title: Field required"
+
+
 def test_blocked_by_dependencies_carries_blocker_ids() -> None:
     err = BlockedByDependenciesError(blocker_ids=("01A", "01B"))
     assert err.blocker_ids == ("01A", "01B")
