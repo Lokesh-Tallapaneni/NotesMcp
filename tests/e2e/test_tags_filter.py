@@ -56,7 +56,10 @@ def _tidy(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.request.post(f"{base}/api/v1/items", data={"title": "Use #alpha"}, headers=HDR)
+        item = page.request.post(
+            f"{base}/api/v1/items", data={"title": "Tagged"}, headers=HDR
+        ).json()["id"]
+        page.request.patch(f"{base}/api/v1/items/{item}", data={"add_tags": ["alpha"]}, headers=HDR)
         page.goto(f"{base}/tags")
         expect(page.locator("td", has_text="#alpha")).to_be_visible()
         out["tidy_when_clean"] = page.locator("h2", has_text="Tidy up").count()
