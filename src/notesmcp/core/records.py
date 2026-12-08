@@ -318,8 +318,10 @@ def _default_problem(field: FieldDef) -> str | None:
 
 
 def _check_name(name: str, path: str, errors: list[RecordError]) -> None:
-    if not _NAME_RE.fullmatch(name) or name in _RESERVED_NAMES:
+    if not _NAME_RE.fullmatch(name):
         errors.append(_error(path, "invalid_field_name", _NAME_PATTERN, name))
+    elif name in _RESERVED_NAMES:
+        errors.append(_error(path, "reserved_name", "a name records do not use themselves", name))
 
 
 def _check_field(field: FieldDef, path: str, errors: list[RecordError]) -> None:

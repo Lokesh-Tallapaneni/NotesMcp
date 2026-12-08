@@ -250,6 +250,10 @@ def _schema_editor(world: World) -> dict[str, Any]:
         page.locator("#schema-save").click()
         expect(page.locator("#schema-msg")).to_contain_text("name")
         out["bad_name"] = page.locator("#schema-msg").inner_text()
+        page.locator("[data-field-row]").last.locator('[name="name"]').fill("id")
+        page.locator("#schema-save").click()
+        expect(page.locator("#schema-msg")).to_contain_text("already uses")
+        out["reserved"] = page.locator("#schema-msg").inner_text()
         page.reload()
         out["rows_after"] = page.locator("[data-field-row]").count()
         return out
@@ -262,9 +266,9 @@ async def test_the_schema_editor_adds_a_field_records_history_and_explains_a_bad
 ) -> None:
     out = await asyncio.to_thread(_schema_editor, world)
     assert out["mode"] == "enforce" and out["rows"] == 3
-    assert (out["versions"] == 2 and "invalid_field_name" in out["bad_name"]) or "name" in out[
-        "bad_name"
-    ]
+    assert out["versions"] == 2 and "is not a usable field name" in out["bad_name"]
+    assert "“id” is a name every record already uses" in out["reserved"]
+    assert "_" not in out["reserved"]  # a sentence, not a rule code
     assert out["rows_after"] == 4
 
 

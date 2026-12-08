@@ -124,7 +124,7 @@ def test_check_schema_rejects_too_many_fields() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["a.b", "x y", "A", "1x", "model_config", "json", "", "n" * 65, "abc\n"],
+    ["a.b", "x y", "A", "1x", "", "n" * 65, "abc\n"],
 )
 def test_check_schema_rejects_unsafe_field_names(name: str) -> None:
     assert "invalid_field_name" in _rules(_type(FieldDef(name, FieldKind.TEXT)))

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- A field named `id` (or another name records use themselves) is refused as `reserved_name`, not as a pattern mismatch it does not have, and the schema editor says every type-definition error as a sentence instead of a rule code (C-B19).
 - Record errors name records by title, not id: a key clash says which record already has the key (its id and title in `details`), and refusing to delete a referenced record lists the records that use it (in `details.referrers`, linked in the web delete dialog) and suggests archiving instead (C-B11).
 - `drain_messages` with `max_messages` 0 or below is refused with a 422 naming `max_messages`; it was read as 1, so a caller asking for none lost (acked) a message (D-B13).
 - `send_message` to an agent that never registered answers 404 `not_found`, as the tool description says and as a revoked or expired recipient already did; it answered 422 `validation` (R4M-B1).
