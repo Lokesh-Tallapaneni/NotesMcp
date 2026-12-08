@@ -108,12 +108,15 @@ def _selecting_layout(seeded: Seeded) -> dict[str, Any]:
         box, title = row.bounding_box(), row.locator(".t-title").bounding_box()
         mark = row.locator("svg.st").bounding_box()
         due = row.locator(".t-due").bounding_box()
+        box_input = row.locator("input[type=checkbox]")
+        tick = box_input.evaluate("c => getComputedStyle(c, '::after').display")
         browser.close()
     return {
         "hints": hints,
         "title_after_mark": 0 <= title["x"] - (mark["x"] + mark["width"]) <= 16,
         "due_on_the_title_line": abs(_middle(due) - _middle(title)) < 8,
         "one_line_row": box["height"] < 60,
+        "tick_drawn": tick != "inline",
     }
 
 
@@ -127,4 +130,5 @@ async def test_selecting_on_a_phone_keeps_each_row_on_one_line(seeded: Seeded) -
         "title_after_mark": True,
         "due_on_the_title_line": True,
         "one_line_row": True,
+        "tick_drawn": True,
     }, out
