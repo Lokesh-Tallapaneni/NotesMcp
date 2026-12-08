@@ -78,3 +78,32 @@ async def test_q_ignores_references_and_non_text_fields(agg: AggregatorService) 
     )
     assert (await record_reads.find_records(agg, project, "Job", q=company["id"]))["total"] == 0
     assert (await record_reads.find_records(agg, project, "Job", q="engineer"))["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("q", "names"),
+    [
+        # The words item search understands; they were matched as the words "or" and "not".
+        ("google OR stripe", ["Google", "Stripe"]),
+        ("company NOT remote", []),
+        ("payments NOT google", ["Stripe"]),
+        ("Mountain OR zebra", ["Google"]),
+        # A leading NOT stays a word, so a search never turns into its opposite.
+        ("NOT google", []),
+        # Lower-case words are words.
+        ("remote or", []),
+    ],
+)
+async def test_q_reads_or_and_not_as_item_search_does(
+    agg: AggregatorService, q: str, names: list[str]
+) -> None:
+    project = await _project(agg)
+    assert sorted(await _names(agg, project, q=q)) == names
+
+
+async def test_a_contains_filter_ignores_case_in_every_script(agg: AggregatorService) -> None:
+    # It folded ASCII only, so "zürich" missed "ZÜRICH".
+    project = await _project(agg)
+    await records.write_record(agg, project, "Company", {"name": "ZÜRICH Ölwerke"}, author="t")
+    found = await _names(agg, project, filters=[RecordFilter("name", "contains", "zürich")])
+    assert found == ["ZÜRICH Ölwerke"]

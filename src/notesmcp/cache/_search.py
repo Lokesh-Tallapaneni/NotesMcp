@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
@@ -42,23 +42,23 @@ def _group(parts: list[str], joiner: str) -> str:
     return parts[0] if len(parts) == 1 else "(" + f" {joiner} ".join(parts) + ")"
 
 
-def _fts_query(text: str) -> str:
-    """Build a safe FTS5 query: each user word becomes a quoted prefix term, all of them required.
+SearchClause = tuple[bool, list[list[str]]]  # (left out, alternatives, each a list of words)
 
-    ``"veloce audi"`` → ``"veloce"* AND "audi"*``. Upper-case ``OR`` makes its neighbours
-    alternatives, ``NOT word`` leaves out items with that word and ``AND`` is the default. An
-    operator with nothing to join is dropped, except a leading ``NOT``, which stays a word so the
-    search never turns into its opposite. User input cannot inject FTS syntax: tokens hold no
-    quotes. Returns "" when the text has no indexable word characters.
+
+def parse_search(text: str, words_of: Callable[[str], list[str]]) -> list[SearchClause]:
+    """The clauses of a search: upper-case ``OR`` joins alternatives, ``NOT`` leaves one out.
+
+    ``AND`` is the default; an operator with nothing to join is dropped, except a leading
+    ``NOT``, which stays a word. ``words_of`` splits one chunk into the words it requires.
     """
-    clauses: list[tuple[bool, list[list[str]]]] = []  # (left out, alternatives of words)
+    clauses: list[SearchClause] = []
     pending: str | None = None
     budget = _MAX_WORDS
     for chunk in text.split():
         if chunk in _OPERATORS and (clauses or chunk != "NOT"):
             pending = chunk if clauses else None
             continue
-        words = _FTS_TOKEN.findall(chunk)[:budget]
+        words = words_of(chunk)[:budget]
         if not words:
             continue
         budget -= len(words)
@@ -69,6 +69,19 @@ def _fts_query(text: str) -> str:
         pending = None
         if not budget:
             break
+    return clauses
+
+
+def _fts_query(text: str) -> str:
+    """Build a safe FTS5 query: each user word becomes a quoted prefix term, all of them required.
+
+    ``"veloce audi"`` → ``"veloce"* AND "audi"*``. Upper-case ``OR`` makes its neighbours
+    alternatives, ``NOT word`` leaves out items with that word and ``AND`` is the default. An
+    operator with nothing to join is dropped, except a leading ``NOT``, which stays a word so the
+    search never turns into its opposite. User input cannot inject FTS syntax: tokens hold no
+    quotes. Returns "" when the text has no indexable word characters.
+    """
+    clauses = parse_search(text, _FTS_TOKEN.findall)
     rendered = [
         (left_out, _group([_group([f'"{w}"*' for w in alt], "AND") for alt in alts], "OR"))
         for left_out, alts in clauses

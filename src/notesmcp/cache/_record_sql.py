@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from notesmcp.cache._search import parse_search
 from notesmcp.core.errors import ValidationError
 
 _COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
@@ -34,20 +35,22 @@ def where_sql(
     for field, op, value in filters:
         column = "json_extract(data_json, ?)"
         if op == "contains":
-            clauses.append(f"instr(lower({column}), lower(?)) > 0")
+            clauses.append(f"instr(ulower({column}), ulower(?)) > 0")
         else:
             clauses.append(f"{column} {_COMPARE[op]} ?")
         params.extend([_path(field), int(value) if isinstance(value, bool) else value])
     if search is not None and search[1]:
         text, names = search
         marks = ",".join("?" * len(names))
-        # Each word on its own, as item search matches them: any order, any field, any case.
-        for word in text.split():
-            clauses.append(
-                "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
-                f"AND key IN ({marks}) AND instr(ulower(value), ulower(?)) > 0)"
-            )
-            params.extend([*names, word])
+        # Each word in any order, field or case; OR and NOT read as in item search.
+        word = (
+            "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
+            f"AND key IN ({marks}) AND instr(ulower(value), ulower(?)) > 0)"
+        )
+        for left_out, alternatives in parse_search(text, lambda chunk: [chunk]):
+            either = " OR ".join(" AND ".join([word] * len(words)) for words in alternatives)
+            clauses.append(f"NOT ({either})" if left_out else f"({either})")
+            params.extend(p for words in alternatives for w in words for p in (*names, w))
     return " AND ".join(clauses), params
 
 
