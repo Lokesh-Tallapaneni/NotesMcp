@@ -126,6 +126,11 @@ NOPE = "01NOPROJECT0000000000000000"
         ("get", f"/api/v1/projects/{NOPE}/record-types/Job", None),
         ("post", "/api/v1/records/find", {"project_id": NOPE, "type_name": "Job"}),
         ("post", "/api/v1/records", {"project_id": NOPE, "type_name": "Job", "values": {}}),
+        (
+            "post",
+            "/api/v1/record-types",
+            {"project_id": NOPE, "definition": book_types("enforce")["Author"].to_json()},
+        ),
     ],
 )
 def test_every_record_route_says_an_unknown_project_is_not_found(
