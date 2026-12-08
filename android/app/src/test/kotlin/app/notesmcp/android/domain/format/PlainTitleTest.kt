@@ -1,34 +1,31 @@
 package app.notesmcp.android.domain.format
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
+/** The cases live in fixtures/plain_titles.json, which the web's NM.plainTitle test reads too. */
 @RunWith(Parameterized::class)
 class PlainTitleTest(private val raw: String, private val plain: String) {
     @Test
-    fun `a title reads as plain text`() {
+    fun `a title reads as plain text, as on the web`() {
         assertEquals(plain, Markdown.plainTitle(raw))
     }
 
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun cases() = listOf(
-            arrayOf("Todoist on mobile ([Watch](https://youtu.be/3VVTwfjs))", "Todoist on mobile (Watch)"),
-            arrayOf("See ![logo](http://x/l.png) here", "See logo here"),
-            arrayOf("**Bold** and `code` and ~~gone~~", "Bold and code and gone"),
-            // Brackets and leading markers are part of a title, as on the web.
-            arrayOf("[E2E-B] offset repro", "[E2E-B] offset repro"),
-            arrayOf("[ ] Buy milk", "[ ] Buy milk"),
-            arrayOf("## Plan", "## Plan"),
-            arrayOf("- Item", "- Item"),
-            arrayOf("See [[Roadmap|the plan]] and [[Ops]]", "See the plan and Ops"),
-            arrayOf("Spaces   and\ttabs", "Spaces and tabs"),
-            arrayOf("snake_case stays", "snake_case stays"),
-            arrayOf("Plain title", "Plain title"),
-            arrayOf("", "")
-        )
+        fun cases(): List<Array<String>> {
+            val text = checkNotNull(PlainTitleTest::class.java.classLoader?.getResource("plain_titles.json")).readText()
+            return Json.parseToJsonElement(text).jsonObject.getValue("cases").jsonArray.map {
+                val case = it.jsonObject
+                arrayOf(case.getValue("raw").jsonPrimitive.content, case.getValue("plain").jsonPrimitive.content)
+            }
+        }
     }
 }

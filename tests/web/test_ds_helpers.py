@@ -1648,3 +1648,12 @@ def test_settings_offers_remove_for_a_saved_optional_value_and_sends_clear() -> 
     assert "NM.server.settings.connectSource(name, values, clear)" in js
     api = (DS.parent / "api.js").read_text(encoding="utf-8")
     assert "{ values: values, clear: clear }" in api
+
+
+def test_titles_read_as_plain_text_as_on_the_phone() -> None:
+    # The same cases drive Android's PlainTitleTest, so the two surfaces cannot drift apart.
+    fixture = DS.parents[4] / "android" / "fixtures" / "plain_titles.json"
+    cases = json.loads(fixture.read_text(encoding="utf-8"))["cases"]
+    raws = json.dumps([c["raw"] for c in cases])
+    got = run_ds(f"{raws}.map(function (t) {{ return NM.plainTitle(t); }})")
+    assert got == [c["plain"] for c in cases]
