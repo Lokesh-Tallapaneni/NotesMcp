@@ -30,6 +30,7 @@ async def test_a_seed_made_any_time_on_its_day_has_no_future_change_and_only_rea
     values = [
         value
         for _, diff in rows
+        if diff is not None
         for field, pair in json.loads(diff).items()
         if field in DATE_FIELDS
         for value in pair
