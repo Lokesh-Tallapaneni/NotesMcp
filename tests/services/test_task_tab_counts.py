@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 
 import pytest
 
@@ -213,3 +214,38 @@ async def test_a_source_filter_is_applied_in_sql_across_pages_and_counts(
     # A cursor is bound to its filters: it cannot continue a list of another source.
     with pytest.raises(ValidationError):
         await tasks_service.tasks_view(agg, source="local", limit=1, cursor=first["next_cursor"])
+
+
+async def test_paging_through_each_tab_yields_exactly_its_count(agg: AggregatorService) -> None:
+    now = datetime.now(UTC)
+    blocker = await agg.add_item(title="blocker", is_task=True)
+    waiting = await agg.add_item(title="waits", is_task=True)
+    await agg.add_dependency(blocker.id, waiting.id)
+    for days in (-3, -1, 0, 0, 2, 9):
+        await agg.add_item(title=f"due {days}", is_task=True, due_at=now + timedelta(days=days))
+    for index in range(3):
+        await agg.add_item(title=f"undated {index}", is_task=True)
+    snoozed = await agg.add_item(title="snoozed", is_task=True)
+    await agg.snooze(snoozed.id, now + timedelta(days=2))
+    done = await agg.add_item(title="done", is_task=True)
+    await agg.mark_done(done.id)
+    shelved = await agg.create_project("Shelved")
+    await agg.add_item(title="shelved", is_task=True, project_id=shelved.id)
+    await agg.archive_project(shelved.id)
+    view = await tasks_service.tasks_view(agg)
+    counts = view["tab_counts"]
+    with_done = await tasks_service.tasks_view(agg, include_done=True)
+    assert with_done["total"] == counts["all"] + view["done_total"] == counts["all"] + 1
+    for tab in get_args(tasks_service.TasksTab):
+        if tab not in counts:
+            continue
+        seen: list[str] = []
+        cursor = None
+        while True:
+            page = await tasks_service.tasks_view(agg, tab=tab, limit=2, cursor=cursor)
+            seen += [row["id"] for row in page["items"]]
+            assert page["total"] == counts[tab], tab
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+        assert len(seen) == len(set(seen)) == counts[tab], tab
