@@ -95,6 +95,9 @@ def test_the_add_button_shows_where_adding_is_the_natural_action(client, path: s
         "/archive",
         "/welcome",
         "/notes",
+        "/records",
+        "/records/some-project/Job",
+        "/record/some-record",
     ],
 )
 def test_the_add_button_is_hidden_where_adding_is_not_the_point(client, path: str) -> None:  # noqa: F811
