@@ -156,6 +156,12 @@ class Seeder:
                 return response
             time.sleep(float(response.json().get("details", {}).get("retry_after", 2)))
 
+    def existing_items(self) -> int:
+        """How many items the server already holds; the seed is for an empty, throwaway server."""
+        response = self.send("/api/v1/queries/stats", {}, "GET")
+        response.raise_for_status()
+        return int(response.json()["total"])
+
     def post(self, path: str, payload: dict[str, Any], method: str = "POST") -> dict[str, Any]:
         response = self.send(path, payload, method)
         if response.status_code >= 400:
@@ -307,6 +313,15 @@ def main(argv: list[str] | None = None) -> int:
     rng = random.Random(args.seed)
     with httpx.Client(base_url=args.base_url, timeout=60) as client:
         seeder = Seeder(client, rng)
+        existing = seeder.existing_items()
+        if existing:
+            # A second run would stop half way at the first project name already taken.
+            print(
+                f"{args.base_url} already holds {existing} items; seed a new, empty server "
+                "(start one with its own NOTESMCP_SQLITE_PATH).",
+                file=sys.stderr,
+            )
+            return 2
         project_ids = seeder.projects()
         specials = seeder.specials(project_ids)
         seeder.attachments(specials[0])

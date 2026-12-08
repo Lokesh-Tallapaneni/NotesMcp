@@ -182,7 +182,7 @@ def test_every_android_path_is_a_server_route(spec: dict[str, Any]) -> None:
 
 SEED_SCRIPT = ROOT / "scripts" / "seed_realistic.py"
 SEED_CALL = re.compile(
-    r'self\.(?:post|send)\(\s*f?"(/api/v1/[^"]+)"(?:[^\n]*"(PATCH|PUT|DELETE)"\))?'
+    r'self\.(?:post|send)\(\s*f?"(/api/v1/[^"]+)"(?:[^\n]*"(GET|PATCH|PUT|DELETE)"\))?'
 )
 
 
