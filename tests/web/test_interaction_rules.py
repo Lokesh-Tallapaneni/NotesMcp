@@ -279,6 +279,7 @@ def test_scripts_set_no_literal_font_size() -> None:
     [
         'NM.toast(pinned ? "Unpinned" : "Pinned"',
         'NM.toast("Saved")',
+        'NM.toast("Linked")',
         '"Target set")',
         "Due date set on ",
         "NM.toast(NM.REVIEW.undone)",

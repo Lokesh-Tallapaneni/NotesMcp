@@ -142,12 +142,15 @@ def _mention(seeded: Seeded, target_id: str, source_id: str) -> dict[str, Any]:
         expect(page.locator("#sg-ment")).to_be_visible()
         out["listed"] = page.locator("#mentioned").inner_text()
         page.get_by_role("button", name="Link").click()
-        expect(page.locator(".toast.show", has_text="Linked")).to_be_visible()
+        toast = page.locator(".toast.show", has_text="Linked in: Call notes")
+        expect(toast).to_be_visible()
         expect(page.locator("#sg-ment")).to_be_hidden()
         out["linked_in"] = page.locator("#linked-in").inner_text()
-        out["body"] = page.evaluate(
-            f"fetch('/api/v1/items/{source_id}').then(r => r.json()).then(j => j.item.body)"
-        )
+        body = f"fetch('/api/v1/items/{source_id}').then(r => r.json()).then(j => j.item.body)"
+        out["body"] = page.evaluate(body)
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#sg-ment")).to_be_visible()
+        out["undone"] = page.evaluate(body)
         browser.close()
     return out
 
@@ -162,6 +165,7 @@ async def test_s04_mentioned_in_offers_a_one_click_link(seeded: Seeded) -> None:
     )
     assert "Call notes" in out["listed"] and "Call notes" in out["linked_in"]
     assert out["body"] == "Talked about the [[draft pricing page]] today."
+    assert out["undone"] == "Talked about the draft pricing page today."
 
 
 def _item_editor(seeded: Seeded, item_id: str) -> dict[str, Any]:

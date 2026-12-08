@@ -448,13 +448,23 @@
     var lm = e.target.closest("[data-link-mention]");
     if (lm) {
       lm.disabled = true;
-      var srcId = lm.getAttribute("data-link-mention"), name = v.item.title;
-      NM.server.items.get(srcId).then(function (src) {
-        var at = src.item.body.toLowerCase().indexOf(name.toLowerCase());
+      var srcId = lm.getAttribute("data-link-mention"), name = v.item.title, src, linked;
+      NM.server.items.get(srcId).then(function (got) {
+        src = got.item;
+        var at = src.body.toLowerCase().indexOf(name.toLowerCase());
         if (at < 0) throw new Error("That note no longer mentions this title.");
-        var linked = src.item.body.slice(0, at) + "[[" + src.item.body.slice(at, at + name.length) + "]]" + src.item.body.slice(at + name.length);
-        return NM.server.items.edit(srcId, { body: linked, expected_updated_at: src.item.updated_at });
-      }).then(function () { NM.toast("Linked"); return load(); }).catch(function (err) { lm.disabled = false; NM.reportError(err, function () { lm.click(); }); });
+        linked = src.body.slice(0, at) + "[[" + src.body.slice(at, at + name.length) + "]]" + src.body.slice(at + name.length);
+        return NM.server.items.edit(srcId, { body: linked, expected_updated_at: src.updated_at });
+      }).then(function () {
+        // Undo puts the other note's text back, unless it was edited again since.
+        NM.toast("Linked in: " + NM.plainTitle(src.title), function () {
+          NM.server.items.get(srcId).then(function (now) {
+            if (now.item.body !== linked) throw new Error(NM.plainTitle(src.title) + " changed since; open it to undo by hand.");
+            return NM.server.items.edit(srcId, { body: src.body, expected_updated_at: now.item.updated_at });
+          }).then(load).catch(function (err) { NM.reportError(err); });
+        });
+        return load();
+      }).catch(function (err) { lm.disabled = false; NM.reportError(err, function () { lm.click(); }); });
       return;
     }
     var mk = e.target.closest("[data-create-title]");
