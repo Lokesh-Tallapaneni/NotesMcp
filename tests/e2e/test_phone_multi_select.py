@@ -22,10 +22,10 @@ def _long_press(page: Any, row: Any) -> None:
     at = {"pointerType": "touch", "isPrimary": True, "bubbles": True}
     at |= {"clientX": box["x"] + box["width"] / 2, "clientY": box["y"] + box["height"] / 2}
     row.locator(".t-title").dispatch_event("pointerdown", at)
-    page.wait_for_timeout(700)
+    expect(page.locator("#bulk")).to_be_visible()  # selected while the finger is still down
     row.locator(".t-title").dispatch_event("pointerup", at)
-    row.locator(".t-title").dispatch_event("contextmenu", {"bubbles": True, "cancelable": True})
-    row.locator(".t-title").dispatch_event("click", {"bubbles": True})
+    row.locator(".t-title").dispatch_event("contextmenu", at | {"cancelable": True})
+    row.locator(".t-title").dispatch_event("click", at)
 
 
 def _select(seeded: Seeded) -> dict[str, Any]:
@@ -42,7 +42,6 @@ def _select(seeded: Seeded) -> dict[str, Any]:
         out["after_press"] = page.locator("#bulk-n").inner_text()
         out["menu"] = page.locator("#row-menu").count()
         out["box_shown"] = first.locator("input[type=checkbox]").is_visible()
-        page.wait_for_timeout(400)  # a person's next tap, not the click the lift itself makes
         second.locator(".t-title").tap()
         expect(page.locator("#bulk-n")).to_have_text("2 selected")
         bar = page.locator("#bulk").bounding_box()

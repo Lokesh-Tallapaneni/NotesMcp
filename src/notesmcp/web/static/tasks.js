@@ -431,7 +431,7 @@
     var r = e.target.closest(".task[data-id]");
     if (r) {
       var id = r.getAttribute("data-id");
-      if (Date.now() < pressedUntil) return;
+      if (isLiftClick(e)) return;
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
@@ -440,8 +440,18 @@
   });
 
   /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
-  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10, AFTER_LIFT_MS = 300;
-  var press = null, held = false, pressedUntil = 0;
+  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
+  // held: a press that selected and is still down; lifted: where it was let go, until its own click arrives.
+  var press = null, held = null, lifted = null;
+  function near(e, at) { return Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) <= PRESS_SLOP_PX; }
+  /* The click a long press makes when the finger lifts is not a tap; a tap anywhere else still counts. */
+  function isLiftClick(e) {
+    if (held) return true;
+    if (!lifted || Date.now() > lifted.until || !near(e, lifted)) return false;
+    lifted = null;
+    return true;
+  }
+  function inLongPress() { return !!held || (!!lifted && Date.now() <= lifted.until); }
   function toggleSelected(id) {
     if (state.sel.has(id)) state.sel.delete(id); else state.sel.add(id);
     renderList(); renderBulk();
@@ -452,21 +462,19 @@
     if (!r || e.target.closest("a, button, input")) return;
     endPress();
     press = { x: e.clientX, y: e.clientY, timer: setTimeout(function () {
+      held = { x: press.x, y: press.y };
       press = null;
-      // The browser's own long-press menu, and the click when the finger lifts, are not a second action.
-      held = true;
-      pressedUntil = Infinity;
       if (navigator.vibrate) navigator.vibrate(10);
       if (!state.sel.has(r.getAttribute("data-id"))) toggleSelected(r.getAttribute("data-id"));
     }, PRESS_MS) };
   });
   document.addEventListener("pointermove", function (e) {
-    if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > PRESS_SLOP_PX) endPress();
+    if (press && !near(e, press)) endPress();
   });
   ["pointerup", "pointercancel"].forEach(function (type) {
     document.addEventListener(type, function () {
       endPress();
-      if (held) { held = false; pressedUntil = Date.now() + AFTER_LIFT_MS; }
+      if (held) { lifted = { x: held.x, y: held.y, until: Date.now() + LIFT_CLICK_MS }; held = null; }
     });
   });
   document.addEventListener("input", function (e) {
@@ -535,7 +543,8 @@
     var row = e.target.closest && e.target.closest(".task[data-id]");
     if (!row) return;
     e.preventDefault();
-    if (Date.now() < pressedUntil) return;
+    // The browser's own long-press menu is not a second action.
+    if (inLongPress()) return;
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
   });
   document.addEventListener("keydown", function (e) {
