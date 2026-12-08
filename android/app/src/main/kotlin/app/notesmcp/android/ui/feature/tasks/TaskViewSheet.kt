@@ -118,7 +118,7 @@ private fun SavedViewList(
             Guarded(available, explain) {
                 AppButton(
                     stringResource(R.string.action_delete),
-                    { onCatalog(CatalogEvent.Run(CatalogAction.DeleteView(view.id))) },
+                    { onCatalog(CatalogEvent.Run(CatalogAction.DeleteView(view.id, view.name, view.query))) },
                     style = ButtonStyle.DANGER,
                     enabled = available
                 )

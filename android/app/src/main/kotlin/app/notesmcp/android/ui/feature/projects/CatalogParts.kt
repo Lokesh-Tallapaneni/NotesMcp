@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.undo
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -68,9 +69,12 @@ fun NameDialog(
 /** The message after a rename, archive or merge: what happened, or why it did not. */
 @Composable
 fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifier: Modifier = Modifier) {
-    val restored = (notice as? CatalogNotice.Done)?.action as? CatalogAction.UnarchiveProject
+    val done = (notice as? CatalogNotice.Done)?.action
+    val restored = done as? CatalogAction.UnarchiveProject
+    val removedView = done as? CatalogAction.DeleteView
     val text = when {
         notice == null -> ""
+        removedView != null -> stringResource(R.string.notice_removed_view, removedView.name)
         restored != null && (notice as CatalogNotice.Done).movedToRoot ->
             stringResource(R.string.notice_restored_top, restored.name)
         restored != null -> stringResource(R.string.notice_restored, restored.name)
@@ -84,8 +88,8 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
         else -> ""
     }
-    // Undo of a restore archives the project again.
-    val undo = restored?.let { { onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(it.projectId))) } }
+    // Undo of a restore archives the project again; Undo of a removed view saves it again.
+    val undo = done?.undo()?.let { back -> { onEvent(CatalogEvent.Run(back)) } }
     ToastHost(
         message = notice?.let { ToastMessage(it.id, text, undo) },
         onDismiss = { id -> onEvent(CatalogEvent.DismissNotice(id)) },

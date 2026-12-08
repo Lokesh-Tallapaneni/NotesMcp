@@ -38,7 +38,8 @@ sealed interface CatalogAction {
         val idempotencyKey: String = java.util.UUID.randomUUID().toString()
     ) : CatalogAction
 
-    data class DeleteView(val id: String) : CatalogAction
+    /** Removes a saved view; [name] and [query] let Undo save it again as it was. */
+    data class DeleteView(val id: String, val name: String = "", val query: TaskQuery? = null) : CatalogAction
 
     /** Admin only: delete archived items for good. */
     data class DeleteForever(val ids: List<String>) : CatalogAction
@@ -58,3 +59,10 @@ sealed interface CatalogAction {
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
 enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
+
+/** The action that takes this one back, offered as Undo on its toast; null when there is none. */
+fun CatalogAction.undo(): CatalogAction? = when (this) {
+    is CatalogAction.UnarchiveProject -> CatalogAction.ArchiveProject(projectId)
+    is CatalogAction.DeleteView -> query?.let { CatalogAction.SaveView(name, it) }
+    else -> null
+}
