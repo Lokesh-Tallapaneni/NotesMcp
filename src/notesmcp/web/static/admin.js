@@ -257,7 +257,7 @@
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
     if ((a = t.closest("[data-act-revert]"))) {
       var revertId = a.getAttribute("data-act-revert");
-      var undoneEntry = (state.shownFeed || []).filter(function (x) { return x.id === revertId; })[0];
+      var undoneEntry = (state.shownFeed || []).filter(function (x) { return String(x.id) === revertId; })[0];
       a.disabled = true;
       NM.server.inbox.revert(revertId).then(function () { NM.toast(NM.REVIEW.named(NM.REVIEW.undone, undoneEntry && undoneEntry.item_title)); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
     if ((a = t.closest("[data-merge]"))) { confirmMerge(a.getAttribute("data-merge").split("|")); return; }
