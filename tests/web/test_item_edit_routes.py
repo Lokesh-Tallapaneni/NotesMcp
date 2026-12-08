@@ -139,3 +139,21 @@ def test_a_note_can_be_neither_completed_nor_reopened(client: TestClient, done: 
         headers=H,
     ).json()
     assert bulk["applied"] == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "status", "words"),
+    [
+        ({"action": "tag", "add": [""]}, 422, "tag name must not be empty"),
+        ({"action": "tag", "remove": ["   "]}, 422, "tag name must not be empty"),
+        ({"action": "move", "project_id": "01NOPROJECT0000000000000000"}, 404, "project not found"),
+    ],
+)
+def test_a_bulk_argument_wrong_for_every_item_is_refused_once(
+    client: TestClient, args: dict[str, Any], status: int, words: str
+) -> None:
+    # As the single edit answers; per item it read "applied 0, skipped 1" with the same error.
+    task = client.post("/api/v1/items", json={"title": "Bulk me", "is_task": True}, headers=H)
+    r = client.post("/api/v1/bulk/apply", json={**args, "ids": [task.json()["id"]]}, headers=H)
+    assert r.status_code == status, r.text
+    assert words in r.json()["message"]

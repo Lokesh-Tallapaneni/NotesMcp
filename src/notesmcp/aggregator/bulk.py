@@ -17,7 +17,7 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import Item, ItemQuery
+from notesmcp.core.models import Item, ItemQuery, normalize_tag_names
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
@@ -187,6 +187,9 @@ class BulkCollaborator:
         limit: int | None = None,
     ) -> BulkResult:
         """Move every picked item to ``project_id`` (``None`` returns them to the inbox)."""
+        # Checked once: a missing project would fail every item alike.
+        if project_id is not None:
+            await self._writes.get_project(project_id)
 
         async def op(item_id: ItemId) -> object:
             return await self._writes.set_project(item_id, project_id)
@@ -272,6 +275,8 @@ class BulkCollaborator:
         """Add and remove tag names on every picked item; ``previous`` is its tag names before."""
         if not add and not remove:
             raise ValidationError(field="tags", reason="must specify add or remove")
+        # Checked once: a bad name would fail every item alike.
+        normalize_tag_names([*add, *remove])
         names = {str(t.id): t.name for t in await self._views.list_tags()}
 
         async def op(item_id: ItemId) -> object:
