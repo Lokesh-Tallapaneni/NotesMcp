@@ -49,7 +49,9 @@ def _select(seeded: Seeded) -> dict[str, Any]:
         out["bar_on_screen"] = bool(bar) and bar["y"] + bar["height"] <= PHONE["height"]
         page.locator("#bulk [data-bulk=done]").click()
         expect(page.locator(".toast.show", has_text="Completed 2 tasks")).to_be_visible()
-        out["bar_after"] = page.locator("#bulk").is_hidden()
+        # The bar leaves with its exit motion, so wait for it rather than look once.
+        expect(page.locator("#bulk")).to_be_hidden()
+        out["bar_after"] = True
         browser.close()
     return out
 
