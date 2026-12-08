@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.JumpTarget
@@ -47,6 +48,11 @@ fun SearchRoute(viewModel: SearchViewModel, onJump: (JumpTarget) -> Unit, modifi
     val text by viewModel.text.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
+    // Back from an item that may have changed: the results are the server's, so ask again.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshShown()
+        onPauseOrDispose { }
+    }
     SearchScreen(
         text,
         state,

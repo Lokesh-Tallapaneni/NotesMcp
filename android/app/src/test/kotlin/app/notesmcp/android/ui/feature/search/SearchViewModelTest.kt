@@ -90,6 +90,33 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `coming back to the results asks again and swaps them without a loading state`() = runTest {
+        search.result = AppResult.Success(SearchResults(listOf(note), emptyList(), false))
+        val seen = mutableListOf<SearchUiState>()
+        viewModel.state.onEach { seen += it }.launchIn(backgroundScope)
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(400)
+        runCurrent()
+        // The item was renamed on its own page; the search answer is the server's, not saved here.
+        val renamed = note.copy(title = "Payments due")
+        search.result = AppResult.Success(SearchResults(listOf(renamed), emptyList(), false))
+        seen.clear()
+        viewModel.refreshShown()
+        runCurrent()
+        assertEquals(listOf("pay", "pay"), search.queries)
+        assertEquals(listOf(renamed), (viewModel.state.value as SearchUiState.Results).results.items)
+        assertTrue(seen.none { it is SearchUiState.Loading })
+    }
+
+    @Test
+    fun `nothing is asked again when no results are shown`() = runTest {
+        observe()
+        viewModel.refreshShown()
+        runCurrent()
+        assertTrue(search.queries.isEmpty())
+    }
+
+    @Test
     fun `fast typing asks the server once`() = runTest {
         observe()
         "payments".forEachIndexed { index, _ ->
