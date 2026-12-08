@@ -75,9 +75,9 @@ async def _inbox_count(
     """
     count = agg.cache.count_item_rows
     due: dict[str, Any] = {"is_task": True, "done": False, "due_before": tomorrow}
-    waking = (start, tomorrow)
+    waking = (start, agg.local_day.now())
     act_now = await count(**due)
-    # Waking today and not already counted as due: the due filter plus the waking window.
+    # Woke today and not already counted as due: the due filter plus the window up to now.
     back = await count(snoozed_between=waking, include_snoozed=True) - await count(
         **due, snoozed_between=waking
     )

@@ -289,8 +289,9 @@ async def today_view(agg: AggregatorService) -> TodayView:
 
     recent = await agg.recent_activity(limit=6)
     listed = {str(r["id"]) for r in act_now}
+    # Woke today and already awake: a snooze that ends later today is still asleep (D14).
     woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow),
+        snoozed_between=(start, now),
         include_snoozed=True,
         limit=NO_LIMIT,
         projection="summary",
