@@ -432,8 +432,8 @@
   });
 
   /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
-  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10;
-  var press = null, pressedUntil = 0;
+  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10, AFTER_LIFT_MS = 300;
+  var press = null, held = false, pressedUntil = 0;
   function toggleSelected(id) {
     if (state.sel.has(id)) state.sel.delete(id); else state.sel.add(id);
     renderList(); renderBulk();
@@ -445,8 +445,9 @@
     endPress();
     press = { x: e.clientX, y: e.clientY, timer: setTimeout(function () {
       press = null;
-      // The click and the browser's own long-press menu that follow this press are not a second action.
-      pressedUntil = Date.now() + 800;
+      // The browser's own long-press menu, and the click when the finger lifts, are not a second action.
+      held = true;
+      pressedUntil = Infinity;
       if (navigator.vibrate) navigator.vibrate(10);
       if (!state.sel.has(r.getAttribute("data-id"))) toggleSelected(r.getAttribute("data-id"));
     }, PRESS_MS) };
@@ -454,7 +455,12 @@
   document.addEventListener("pointermove", function (e) {
     if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > PRESS_SLOP_PX) endPress();
   });
-  ["pointerup", "pointercancel"].forEach(function (type) { document.addEventListener(type, endPress); });
+  ["pointerup", "pointercancel"].forEach(function (type) {
+    document.addEventListener(type, function () {
+      endPress();
+      if (held) { held = false; pressedUntil = Date.now() + AFTER_LIFT_MS; }
+    });
+  });
   document.addEventListener("input", function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; narrow(); return; }
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-done")) { state.showDone = e.target.checked; document.getElementById("show-done").checked = state.showDone; load(); return; }

@@ -42,6 +42,7 @@ def _select(seeded: Seeded) -> dict[str, Any]:
         out["after_press"] = page.locator("#bulk-n").inner_text()
         out["menu"] = page.locator("#row-menu").count()
         out["box_shown"] = first.locator("input[type=checkbox]").is_visible()
+        page.wait_for_timeout(400)  # a person's next tap, not the click the lift itself makes
         second.locator(".t-title").tap()
         expect(page.locator("#bulk-n")).to_have_text("2 selected")
         bar = page.locator("#bulk").bounding_box()
