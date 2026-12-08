@@ -159,12 +159,12 @@ class _PendingDiff:
 
 
 _PENDING_DIFF: ContextVar[_PendingDiff | None] = ContextVar("notesmcp_pending_diff", default=None)
-# Set by a create answered from its idempotency key: it made nothing, so it logs nothing.
-_REPLAYED: ContextVar[bool] = ContextVar("notesmcp_replayed_create", default=False)
+# Set by a write answered from its idempotency key: it changed nothing, so it logs nothing.
+_REPLAYED: ContextVar[bool] = ContextVar("notesmcp_replayed_write", default=False)
 
 
 def mark_replayed() -> None:
-    """Note that the running create returned an earlier result for its idempotency key."""
+    """Note that the running write returned an earlier result for its idempotency key."""
     _REPLAYED.set(True)
 
 
@@ -222,7 +222,7 @@ async def _record_change(
     """After a successful item write, log which key made it and what it changed."""
     if pending is not None and pending.token is not None:
         _PENDING_DIFF.reset(pending.token)
-    if op not in _LOGGED_OPS or (op in _CREATES and _REPLAYED.get()):
+    if op not in _LOGGED_OPS or _REPLAYED.get():
         return
     if op in _NO_DIFF_OPS and result is False:
         return  # the write found things already as asked, so nothing changed to log

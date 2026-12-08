@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator._change_log import mark_replayed
 from notesmcp.aggregator._idempotency import (
     _fingerprint,
     validate_idempotency_key,
@@ -92,6 +93,7 @@ class ProviderWrites(WriteBase):
             if key is not None:
                 record = await self._replayed_record("comment", key, request_hash)
                 if record is not None:
+                    mark_replayed()
                     return _stored_comment(record.response, body)
             row = await self._current_row(item_id, expected_updated_at)
             posted: Comment = await self._remote_write(row, op="add_comment", body=body)

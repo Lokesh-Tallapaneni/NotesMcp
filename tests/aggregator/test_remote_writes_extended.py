@@ -368,6 +368,23 @@ async def test_a_retried_comment_with_the_same_key_posts_once(cache: UnifiedCach
 
 
 @pytest.mark.asyncio
+async def test_a_retried_comment_is_one_history_line(cache: UnifiedCache) -> None:
+    # The phone's outbox retries with the same key; History must show one comment, not two.
+    svc = _make_svc(
+        cache, {"local": _Source("local", is_remote=False), "github": _Source("github")}
+    )
+    await _seed_remote(cache)
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    history = await svc.item_history("R1")  # type: ignore[arg-type]
+    assert [row["op"] for row in history].count("add_comment") == 1, history
+    # The replay leaves nothing behind: the next comment is logged as usual.
+    await svc.add_comment("R1", "ship it")  # type: ignore[arg-type]
+    history = await svc.item_history("R1")  # type: ignore[arg-type]
+    assert [row["op"] for row in history].count("add_comment") == 2, history
+
+
+@pytest.mark.asyncio
 async def test_a_comment_key_reused_with_another_body_is_refused(cache: UnifiedCache) -> None:
     from notesmcp.core.errors import ConflictError
 
