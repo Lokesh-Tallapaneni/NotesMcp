@@ -4,6 +4,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
+
 ### Fixed
 - On a real Android phone, long-pressing a Tasks row in Chrome opened the row menu as well as selecting the row, because Chrome sends its own long-press event first; it now only selects. Selected rows stay on one line with a ticked box, and the keyboard-shortcut strip is hidden on touch screens (A-B18).
 - Android switches, checkboxes and radios (such as the review rules) are reported to accessibility services as checkable and on or off (R4-AND-B2).
