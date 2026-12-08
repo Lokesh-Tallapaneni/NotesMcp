@@ -16,12 +16,12 @@ BODY = "A long meeting note. " * 150  # about 3 KB, like a real note
 BUDGET_BYTES = 40_000
 
 
-def _client() -> TestClient:
+def _client(*, overdue: bool = False) -> TestClient:
     svc = asyncio.run(_build_aggregator())
 
     async def seed() -> None:
-        # Overdue, so the same tasks fill get_today's overdue bucket too.
-        due = datetime.now(UTC) - timedelta(days=3)
+        # Overdue tasks fill get_today's overdue bucket; undated ones the briefing's inbox.
+        due = datetime.now(UTC) - timedelta(days=3) if overdue else None
         for n in range(ITEMS):
             await svc.add_item(title=f"Task {n}", body=BODY, is_task=True, due_at=due)
 
@@ -46,7 +46,7 @@ def test_the_default_review_and_briefing_fit_an_agents_budget() -> None:
 
 
 def test_the_default_today_fits_an_agents_budget() -> None:
-    client = _client()
+    client = _client(overdue=True)
     size, today = _get(client, "/api/v1/queries/today")
     assert size < BUDGET_BYTES, size
     assert today["totals"]["overdue"] == ITEMS and today["next_cursor"]["overdue"]
@@ -59,5 +59,5 @@ def test_full_bodies_and_bigger_pages_are_still_one_argument_away() -> None:
     _, context = _get(client, "/api/v1/queries/agent-context?limit=30&compact=false")
     assert len(review["created"]) == 50 and review["created"][0]["body"] == BODY
     assert len(context["inbox"]) == 30 and context["inbox"][0]["body"] == BODY
-    _, today = _get(client, "/api/v1/queries/today?limit=60&compact=false")
+    _, today = _get(_client(overdue=True), "/api/v1/queries/today?limit=60&compact=false")
     assert len(today["overdue"]) == 60 and today["overdue"][0]["body"] == BODY
