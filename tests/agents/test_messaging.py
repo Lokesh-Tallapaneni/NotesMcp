@@ -179,9 +179,9 @@ async def test_two_waiters_both_wake_on_single_send(
 @pytest.mark.asyncio
 async def test_send_to_unknown_recipient_raises(cache: UnifiedCache, wake: WakeRegistry) -> None:
     await register(cache, prefix="a", display_name="A")
-    with pytest.raises(ValidationError) as ei:
+    # not_found, as the send tool promises, like a revoked or expired recipient.
+    with pytest.raises(NotFoundError, match="ghost"):
         await send(cache, wake, from_prefix="a", to_prefix="ghost", body="hi")
-    assert "unknown_recipient" in str(ei.value)
 
 
 # 9 ---------------------------------------------------------------------------

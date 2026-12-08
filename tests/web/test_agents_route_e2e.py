@@ -247,3 +247,17 @@ def test_every_agents_history_pages_to_the_end() -> None:
         if cursor is None:
             break
     assert cursor is None and len(seen) == len(set(seen)) == 3
+
+
+def test_a_message_to_an_unknown_agent_is_not_found(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, _ = two_keys_client
+    r = client.post(
+        "/api/v1/agents/send",
+        json={"to_prefix": "nosuchagent", "body": "x"},
+        headers={"Authorization": f"Bearer {claude_token}"},
+    )
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "not_found"
+    assert "nosuchagent" in r.json()["message"]

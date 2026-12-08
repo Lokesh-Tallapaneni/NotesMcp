@@ -204,12 +204,9 @@ async def send(
     if await is_key_dead(cache, to_prefix):
         raise NotFoundError(f"agent {to_prefix!r} is gone: its API key was revoked or expired")
     if not await _agent_exists(cache, to_prefix):
-        raise ValidationError(
-            field="to_prefix",
-            reason=(
-                f"unknown_recipient: no agent with the prefix {to_prefix!r} has registered yet, "
-                "so the message cannot be delivered."
-            ),
+        raise NotFoundError(
+            f"agent {to_prefix!r} not found: no agent with that prefix has registered, "
+            "so the message cannot be delivered"
         )
 
     pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
