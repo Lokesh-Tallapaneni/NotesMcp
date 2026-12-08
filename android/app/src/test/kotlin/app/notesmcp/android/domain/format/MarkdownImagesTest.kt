@@ -33,6 +33,23 @@ class MarkdownImagesTest {
     }
 
     @Test
+    fun `a picture in a list item, task or quote is drawn after the line's text, as the web shows it`() {
+        val red = MarkdownBlock.Image("red", "attachment:01ABCDEFGHJKMNPQRSTVWXYZ12")
+        assertEquals(
+            listOf(MarkdownBlock.Bullet("Chart:", 0), red),
+            Markdown.blocks("- Chart: ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)")
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Task("Check this", false, 0, 0), red),
+            Markdown.blocks("- [ ] Check ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12) this")
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Quote("Seen"), red),
+            Markdown.blocks("> Seen ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)")
+        )
+    }
+
+    @Test
     fun `a picture inside a link stays a link`() {
         val blocks = Markdown.blocks("See [![x](https://example.com/a.png)](https://example.com) here")
         assertEquals(1, blocks.size)

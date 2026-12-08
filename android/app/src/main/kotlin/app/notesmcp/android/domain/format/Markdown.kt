@@ -62,6 +62,7 @@ private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 
 /** A picture anywhere in a line; a linked picture (`[![a](u)](v)`) is left to the text, as a link. */
 private val IMAGE_IN_TEXT = Regex("(?<!\\[)!\\[([^\\]]*)]\\(([^)\\s]+)\\)")
+private val SPACES = Regex("\\s+")
 private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
 private val TITLE_WIKILINK = Regex("!?\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?]]")
@@ -217,7 +218,7 @@ private class BlockParser {
     private fun feedLine(line: String) {
         val block = lineBlock(line)
         when {
-            block != null -> addBlock(block)
+            block != null -> addWithPictures(block)
             IMAGE_IN_TEXT.containsMatchIn(line) -> splitAtPictures(line)
             else -> paragraph += line.trim()
         }
@@ -232,6 +233,36 @@ private class BlockParser {
             from = match.range.last + 1
         }
         line.substring(from).trim().takeIf { it.isNotEmpty() }?.let { paragraph += it }
+    }
+
+    /**
+     * A list item, task, quote or heading cannot hold a block, so its pictures are drawn right after its text; the web
+     * draws them inside the line. A picture inside a link stays a link.
+     */
+    private fun addWithPictures(block: MarkdownBlock) {
+        val text = block.lineText()
+        val pictures = text?.let { IMAGE_IN_TEXT.findAll(it).toList() }.orEmpty()
+        if (text == null || pictures.isEmpty()) return addBlock(block)
+        addBlock(block.withLineText(IMAGE_IN_TEXT.replace(text, " ").replace(SPACES, " ").trim()))
+        pictures.forEach { addBlock(MarkdownBlock.Image(it.groupValues[1].trim(), it.groupValues[2])) }
+    }
+
+    private fun MarkdownBlock.lineText(): String? = when (this) {
+        is MarkdownBlock.Heading -> text
+        is MarkdownBlock.Bullet -> text
+        is MarkdownBlock.Task -> text
+        is MarkdownBlock.Numbered -> text
+        is MarkdownBlock.Quote -> text
+        else -> null
+    }
+
+    private fun MarkdownBlock.withLineText(value: String): MarkdownBlock = when (this) {
+        is MarkdownBlock.Heading -> copy(text = value)
+        is MarkdownBlock.Bullet -> copy(text = value)
+        is MarkdownBlock.Task -> copy(text = value)
+        is MarkdownBlock.Numbered -> copy(text = value)
+        is MarkdownBlock.Quote -> copy(text = value)
+        else -> this
     }
 
     private fun closeCode(lines: List<String>) {
