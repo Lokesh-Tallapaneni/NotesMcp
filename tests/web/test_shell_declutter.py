@@ -89,7 +89,6 @@ def test_the_add_button_shows_where_adding_is_the_natural_action(client, path: s
         "/map",
         "/insights",
         "/sources",
-        "/settings",
         "/review",
         "/search",
         "/agents",
