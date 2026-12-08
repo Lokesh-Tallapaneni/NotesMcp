@@ -184,7 +184,7 @@
       if (g.items.length > 1) return head + repeatRow(g.items, time);
       if (e.refused) {
         var did = NM.TRIED[e.op.split(":")[1]] || "change";
-        return head + '<div class="row s-c8a0128"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
+        return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
       var status = e.review === "accepted" ? NM.REVIEW.kept : e.review === "reverted" ? NM.REVIEW.undone : e.revertable ? NM.REVIEW.state : "";
       return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + (tagChange(e) || NM.esc(NM.verb(e.op)) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) && diffLine(e.diff, e.op) ? '<div class="meta s-7a21c6a">' + diffLine(e.diff, e.op) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + NM.esc(e.id) + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
