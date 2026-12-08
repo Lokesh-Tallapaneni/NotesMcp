@@ -372,9 +372,12 @@ def _violations_and_refusal(world: World) -> dict[str, Any]:
         page.goto(f"{world.base_url}/records/{world.project}/Loose")
         expect(page.locator("#records-title")).to_have_text("Loose")
         expect(page.locator("#rec-violations")).to_contain_text("1 record")
+        out["button"] = page.locator("#rec-violations").inner_text()
         page.locator("#rec-violations").click()
         expect(page.locator("#rec-violations-panel")).to_contain_text("-3")
         out["panel"] = page.locator("#rec-violations-panel").inner_text()
+        page.goto(f"{world.base_url}/records")
+        out["overview"] = page.locator("tr[data-type=Loose]").inner_text()
         page.goto(f"{world.base_url}/records/{world.project}/Loose/schema")
         page.locator("#schema-mode").select_option("enforce")
         page.locator("#schema-save").click()
@@ -402,6 +405,8 @@ async def test_records_that_break_a_type_are_listed_and_enforce_is_refused_until
     out = await asyncio.to_thread(_violations_and_refusal, world)
     assert "minimum" in out["panel"] or "at least" in out["panel"] or "-3" in out["panel"]
     assert "1 record" in out["refused"]
+    # The same words as the Android app, with the verb agreeing with the count (C-B8).
+    assert out["button"] == "1 record breaks a rule" and "1 record breaks a rule" in out["overview"]
 
 
 def _archived_reference(world: World) -> dict[str, Any]:

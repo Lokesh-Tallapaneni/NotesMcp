@@ -25,6 +25,8 @@
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
   // A value's column name, shown only on a phone, where the table has no header row.
   function label(name) { return '<span class="cell-label">' + esc(name) + "</span> "; }
+  // The words the Android app uses for records that break their type's rules.
+  function breaking(n) { return plural(n, "record") + (n === 1 ? " breaks a rule" : " break a rule"); }
   function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
   function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
   function fieldOf(def, name) { return (def.fields || []).filter(function (f) { return f.name === name; })[0]; }
@@ -118,7 +120,7 @@
         return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid rec-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
           p.types.map(function (t) {
             return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(t.name) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + label("Records") + t.records + "</td><td>" + label("Mode") + esc(t.mode) + "</td><td>" +
-              (t.violations ? '<a href="' + tableUrl(p.id, t.name) + '">' + plural(t.violations, "record") + " need fixing</a>" : "") + "</td></tr>";
+              (t.violations ? '<a href="' + tableUrl(p.id, t.name) + '">' + breaking(t.violations) + "</a>" : "") + "</td></tr>";
           }).join("") + "</tbody></table></div>";
       }).join("");
     }).catch(fail);
@@ -158,7 +160,7 @@
     var def = tab.def, cols = columnsOf(def);
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
     var panel = $("rec-violations-panel") ? $("rec-violations-panel").outerHTML : "";
-    var note = def.violations ? '<div class="u-pad-16"><button type="button" class="btn quiet" id="rec-violations">' + plural(def.violations, "record") + " break this type</button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
+    var note = def.violations ? '<div class="u-pad-16"><button type="button" class="btn quiet" id="rec-violations">' + breaking(def.violations) + "</button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
     if (tooBig) { body.innerHTML = note + '<div class="empty">' + esc(tooBig) + "</div>"; return; }
     if (!tab.rows.length) {
       body.innerHTML = note + '<div class="empty">' + (tab.q ? "Nothing matches “" + esc(tab.q) + "”." : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
