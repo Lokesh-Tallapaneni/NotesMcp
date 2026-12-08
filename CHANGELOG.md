@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- A record type with no title field and no required field (only optional numbers, dates or choices) listed its records as bare ids; rows now show its first short fields (C-B2 audit).
 - A record write with a rule problem now stores exactly what a valid write would (nested defaults filled, a sent null clears), and adding a field with a default to a type gives that default to the records already stored (C-B1 audit).
 - An agent admin key could set the first sign-in password (no secret asked), sign in to Settings as the owner and skip Review; setting the password, changing who may connect and revoking a person's key now need a person key (D-B6 audit).
 - In open dev mode (`NOTESMCP_ALLOW_UNAUTHENTICATED_API=1`, no keys) every remote MCP session was the same agent and read the owner's inbox; each session now has its own identity (D-B2 audit).
