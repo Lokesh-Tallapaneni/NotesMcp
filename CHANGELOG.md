@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- `activity/feed?days=` refuses a window outside 1 to 365 days, as `stats` does, instead of quietly clamping it (D-B13 audit).
 - Bulk `move` and `set_due` refuse a blank `project_id`/`until` with "send null to clear it", as the single edit does, instead of moving every picked item to the inbox or clearing its due date (A-B8 audit).
 - One edit can turn a note into a task and complete it (`{is_task: true, done: true}`), and an edit can no longer leave a note marked done (`{is_task: false, done: true}` is refused) (A-B7 audit).
 - A record filter on a date field refuses a value that is not a `YYYY-MM-DD` day ("Dec 5", "2026-1-5") instead of quietly comparing it as text (C-B13 audit).
