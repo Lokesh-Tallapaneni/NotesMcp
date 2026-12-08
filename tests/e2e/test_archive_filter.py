@@ -53,6 +53,7 @@ def _filter(seeded: Seeded) -> dict[str, Any]:
         page.locator("#empty-archive").click()
         out["purge_heading"] = page.locator("#pg-h").inner_text()
         page.locator("#pg-cancel").click()
+        expect(page.locator("#purge-dialog")).not_to_be_visible()
         page.locator("#filter").fill("no such words at all")
         expect(page.locator(".empty", has_text="No archived items match")).to_be_visible()
         out["empty"] = page.locator(".empty").inner_text()
