@@ -145,6 +145,9 @@ class ProviderWrites(WriteBase):
     async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
         """A local item's assignee is free text kept beside it; empty clears it."""
         name = validate_assignee(assignee)
+        if (await self._cache.get_assignees([str(item_id)])).get(str(item_id)) == name:
+            # Unchanged: the version stays, so another client's If-Match still holds.
+            return await self._enrich(row_to_item(await self._read_back(str(item_id), "assignee")))
         await self._cache.set_assignee(str(item_id), name)
         return await self._apply_mutation(
             item_id,

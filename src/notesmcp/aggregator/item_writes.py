@@ -347,11 +347,12 @@ class ItemWrites(WriteBase):
         *,
         expected_updated_at: datetime | None = None,
     ) -> Item:
-        async def build(_row: dict[str, Any]) -> dict[str, Any]:
+        async def build(_row: dict[str, Any]) -> dict[str, Any] | None:
+            before = await self._tag_set(item_id)
             for n in normalize_tag_names(names):
                 tag = await self._get_or_create_tag(n)
                 await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
-            return {}
+            return {} if await self._tag_set(item_id) != before else None
 
         return await self._enrich(
             row_to_item(await self._edit_local(item_id, expected_updated_at, build, op="add_tags"))
@@ -364,13 +365,14 @@ class ItemWrites(WriteBase):
         *,
         expected_updated_at: datetime | None = None,
     ) -> Item:
-        async def build(_row: dict[str, Any]) -> dict[str, Any]:
+        async def build(_row: dict[str, Any]) -> dict[str, Any] | None:
+            before = await self._tag_set(item_id)
             for n in names:
                 tag_row = await self._cache.get_tag_by_name(normalize_tag_name(n))
                 if tag_row is None:
                     continue
                 await self._cache.remove_item_tag(item_id=str(item_id), tag_id=str(tag_row["id"]))
-            return {}
+            return {} if await self._tag_set(item_id) != before else None
 
         return await self._enrich(
             row_to_item(

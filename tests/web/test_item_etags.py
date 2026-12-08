@@ -125,6 +125,25 @@ def test_setting_what_is_already_set_keeps_the_version(client: TestClient) -> No
     assert again.headers["etag"] == first.headers["etag"]
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"add_tags": ["home"]},
+        {"remove_tags": ["work"]},
+        {"assignee": "Bob"},
+        {"snoozed_until": "2031-01-01T09:00:00+00:00"},
+    ],
+)
+def test_repeating_an_edit_keeps_the_version(client: TestClient, change: dict[str, object]) -> None:
+    # A no-op must not move the ETag, or another client's If-Match fails for nothing.
+    item_id = _new_item(client)
+    first = client.patch(f"/api/v1/items/{item_id}", json=change, headers=H)
+    assert first.status_code == 200, first.text
+    again = client.patch(f"/api/v1/items/{item_id}", json=change, headers=H)
+    assert again.status_code == 200, again.text
+    assert again.headers["etag"] == first.headers["etag"]
+
+
 def test_a_current_if_match_covers_a_priority_and_an_assignee_in_one_edit(
     client: TestClient,
 ) -> None:
