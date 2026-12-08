@@ -45,7 +45,7 @@ class RecordEditorTest {
             RecordFieldDef("title", RecordFieldKind.TEXT, required = true),
             RecordFieldDef("notes", RecordFieldKind.TEXT, long = true)
         ),
-        summaryFields = listOf("title")
+        shownFields = listOf("title")
     )
 
     @Before
@@ -140,7 +140,7 @@ class RecordEditorTest {
     fun `a type's definition is read from the server by project and name`() = runTest {
         server.enqueue(
             MockResponse().setBody(
-                """{"name":"Job","summary_fields":["title"],"fields":[{"name":"title","kind":"text","required":true}]}"""
+                """{"name":"Job","shown_fields":["title"],"fields":[{"name":"title","kind":"text","required":true}]}"""
             )
         )
         val result = editor.definition("p1", "Job") as AppResult.Success

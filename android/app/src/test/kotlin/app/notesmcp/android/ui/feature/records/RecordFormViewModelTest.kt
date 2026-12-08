@@ -33,7 +33,7 @@ class RecordFormViewModelTest {
             RecordFieldDef("title", RecordFieldKind.TEXT, required = true),
             RecordFieldDef("company", RecordFieldKind.REFERENCE, targetType = "Company")
         ),
-        summaryFields = listOf("title")
+        shownFields = listOf("title")
     )
 
     private class FakeEditor(private val definition: AppResult<RecordTypeDefinition>) : RecordEditor {

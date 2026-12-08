@@ -18,7 +18,7 @@ class RecordDefinitionMapperTest {
     @Test
     fun `a definition keeps each field's kind, rules and order`() {
         val def = parse(
-            """{"name":"Job","summary_fields":["title"],"fields":[
+            """{"name":"Job","shown_fields":["title"],"fields":[
               {"name":"title","kind":"text","required":true},
               {"name":"notes","kind":"text","long":true},
               {"name":"status","kind":"enum","options":["applied","offer"]},
@@ -29,7 +29,7 @@ class RecordDefinitionMapperTest {
               {"name":"address","kind":"object","fields":[{"name":"city","kind":"text"}]}]}"""
         ).toDefinition()
         assertEquals("Job", def.name)
-        assertEquals(listOf("title"), def.summaryFields)
+        assertEquals(listOf("title"), def.shownFields)
         assertEquals(
             listOf("title", "notes", "status", "salary", "company", "tags", "contacts", "address"),
             def.fields.map { it.name }

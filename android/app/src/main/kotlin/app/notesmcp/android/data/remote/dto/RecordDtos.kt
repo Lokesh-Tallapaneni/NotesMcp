@@ -51,7 +51,7 @@ data class RecordTypeInfoDto(
     val name: String,
     val mode: String = "enforce",
     val fields: List<RecordFieldDefDto>,
-    @SerialName("summary_fields") val summaryFields: List<String> = emptyList()
+    @SerialName("shown_fields") val shownFields: List<String> = emptyList()
 )
 
 /** What a record write answers: the stored record and whether it was newly made. */
