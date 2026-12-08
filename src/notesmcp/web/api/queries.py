@@ -9,15 +9,12 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services import items as item_service
 from notesmcp.services.agent_context import agent_context
-from notesmcp.services.changes import latest_changes
+from notesmcp.services.changes import activity_page
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
     MAX_LIMIT,
     clip_limit,
-    offset_page,
-    query_fingerprint,
-    read_offset_cursor,
 )
 from notesmcp.services.today import review_buckets, today_buckets
 from notesmcp.web.deps import Agg
@@ -121,12 +118,7 @@ async def list_activity(
     cursor: str | None = None,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
-    limit = clip_limit(limit)
-    query = query_fingerprint("list_activity")
-    events = await svc.recent_activity(limit=read_offset_cursor(cursor, query) + limit + 1)
-    page = offset_page(events, cursor, limit, query)
-    window = page.window
-    latest = await latest_changes(svc, [str(e.item_id) for e in window])
+    page = await activity_page(svc, limit, cursor)
     return RecentActivityResponse(
         items=[
             ActivityEventResponse(
@@ -134,11 +126,9 @@ async def list_activity(
                 item_id=str(e.item_id),
                 item_title=e.title,
                 at=e.occurred_at.isoformat(),
-                actor=str(latest[str(e.item_id)]["actor_label"])
-                if str(e.item_id) in latest
-                else None,
+                actor=e.actor,
             )
-            for e in window
+            for e in page.window
         ],
         next_cursor=page.next_cursor,
         limit=page.limit,

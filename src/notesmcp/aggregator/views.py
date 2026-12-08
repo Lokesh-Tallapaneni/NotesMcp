@@ -483,23 +483,44 @@ class ViewsCollaborator:
         )
 
     async def recent_activity(
-        self, limit: int = 10, *, source: str | None = None
+        self,
+        limit: int = 10,
+        *,
+        source: str | None = None,
+        before: tuple[datetime, str] | None = None,
     ) -> list[ActivityEvent]:
-        rows = await self.find_items(
-            ItemQuery(
-                order_by="updated",
-                order="desc",
-                limit=max(limit * 3, 30),
-                include_archived=True,
-                include_snoozed=True,
-            ),
-            source=source,
-        )
+        """Each item's latest event, newest first (ties by id); with ``before``, only events
+        older than that ``(occurred_at, item_id)`` keyset, so a write meanwhile shifts nothing.
+
+        An event is never later than its item's ``updated_at``, so items are read newest-updated
+        first until no unread item can beat the oldest event kept.
+        """
+        batch, offset = max(limit * 3, 30), 0
         events: list[ActivityEvent] = []
-        for it in rows:
-            kind, when = classify_activity(it)
-            events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
-        events.sort(key=lambda e: e.occurred_at, reverse=True)
+        while True:
+            rows = await self.find_items(
+                ItemQuery(
+                    order_by="updated",
+                    order="desc",
+                    limit=batch,
+                    offset=offset,
+                    include_archived=True,
+                    include_snoozed=True,
+                ),
+                source=source,
+            )
+            for it in rows:
+                kind, when = classify_activity(it)
+                if before is None or (when, str(it.id)) < before:
+                    events.append(
+                        ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when)
+                    )
+            events.sort(key=lambda e: (e.occurred_at, str(e.item_id)), reverse=True)
+            if len(rows) < batch:
+                break
+            if len(events) >= limit and rows[-1].updated_at < events[limit - 1].occurred_at:
+                break
+            offset += batch
         events = events[:limit]
         latest = await self._cache.get_latest_changes_by_ids([str(e.item_id) for e in events])
         return [
