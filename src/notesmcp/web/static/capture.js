@@ -38,7 +38,9 @@
     if (pm && ignored.indexOf("!" + pm[1].toLowerCase()) === -1) { priority = pm[1].toLowerCase(); title = title.replace(PRIORITY_WORD, " "); }
     var tm = title.match(TIME_TOKEN);
     if (tm && ignored.indexOf("!" + tm[1].toLowerCase()) === -1) { timeWord = tm[1].toLowerCase().replace(/\s+/g, ""); title = title.replace(TIME_TOKEN, " "); }
-    var rm = title.match(REPEAT_PHRASE);
+    var rm = title.match(REPEAT_PHRASE), count = rm && /\d+/.exec(rm[1]);
+    // The server repeats every 1 to 365 units; another count stays in the title.
+    if (count && !(+count[0] >= 1 && +count[0] <= 365)) rm = null;
     if (rm && ignored.indexOf(rm[1].toLowerCase()) === -1) { repeat = rm[1].toLowerCase().replace(/\s+/g, " "); title = title.replace(REPEAT_PHRASE, " "); }
     var m = title.match(DATE_WORD);
     if (m && ignored.indexOf(m[1].toLowerCase()) === -1) { dateWord = m[1].toLowerCase(); title = title.replace(DATE_WORD, " "); }

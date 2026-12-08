@@ -349,12 +349,16 @@ var c = NM.parseCapture("Team sync every other week");
 var d = NM.parseCapture("Gym every weekday");
 var e = NM.parseCapture("Weekly report");
 var f = NM.parseCapture("Pay rent every month", ["every month"]);
-return [a.title, a.repeat, a.dateWord, a.tags, b.repeat, b.title, c.repeat, d.repeat, e.repeat, e.title, f.repeat, f.title];
+var g = NM.parseCapture("Backup every 0 days");
+var h = NM.parseCapture("Backup every 400 days");
+return [a.title, a.repeat, a.dateWord, a.tags, b.repeat, b.title, c.repeat, d.repeat, e.repeat, e.title, f.repeat, f.title,
+  g.repeat, g.title, h.repeat, h.title];
 """)
     assert out == [
         "Pay rent", "every month", "tomorrow", ["bills"],
         "every 3 days", "Water plants", "every other week", "every weekday",
         None, "Weekly report", None, "Pay rent every month",
+        None, "Backup every 0 days", None, "Backup every 400 days",
     ]  # fmt: skip
 
 
