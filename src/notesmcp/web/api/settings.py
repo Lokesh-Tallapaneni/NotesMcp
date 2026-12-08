@@ -161,12 +161,16 @@ def _fields_to_clear(
 ) -> set[str]:
     keys = {f.key for f in schema.fields}
     for key in clear:
+        # Named as a save names a field: the source's title for an unknown key, else the label.
         if key not in keys:
-            raise ValidationError(field="clear", reason=f"unknown field: {key}")
-        if schema.field(key).required:
-            raise ValidationError(field="clear", reason=f"{key} is required and cannot be cleared")
+            raise ValidationError(field="clear", reason=f"{schema.title} has no field {key!r}")
+        field = schema.field(key)
+        if field.required:
+            reason = f"{field.label} is required and cannot be cleared"
+            raise ValidationError(field="clear", reason=reason)
         if (values.get(key) or "").strip():
-            raise ValidationError(field="clear", reason=f"{key} has a value and is also cleared")
+            reason = f"{field.label} has a value and is also cleared"
+            raise ValidationError(field="clear", reason=reason)
     return set(clear)
 
 

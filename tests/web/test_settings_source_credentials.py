@@ -268,3 +268,21 @@ def test_an_unknown_field_is_refused_and_nothing_is_stored(client: TestClient) -
     assert r.status_code == 422, r.text
     assert "nope" in r.json()["message"]
     assert _stored(client) == {}
+
+
+@pytest.mark.parametrize(
+    ("clear", "words"),
+    [
+        (["nope"], "GitHub has no field 'nope'"),
+        (["login"], "GitHub username is required and cannot be cleared"),
+        (["webhook_secret"], "Webhook secret has a value and is also cleared"),
+    ],
+)
+def test_a_wrong_clear_is_named_as_a_save_names_it(
+    client: TestClient, clear: list[str], words: str
+) -> None:
+    # The clear list said raw keys ("unknown field: nope", "login is required").
+    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB, "clear": clear})
+    assert r.status_code == 422, r.text
+    assert words in r.json()["message"]
+    assert _stored(client) == {}
