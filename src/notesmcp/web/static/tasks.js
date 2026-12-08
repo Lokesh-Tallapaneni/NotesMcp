@@ -31,15 +31,16 @@
   }
 
   /* Mine: what a source marks as mine, or a local task under my name (Settings > Your name). */
-  var myName = "";
+  var myName = "", seenRemoteMine = false;
   function isMine(t) {
     return t.assigned_to_me || (!!myName && !!t.assignee && t.assignee.trim().toLowerCase() === myName.toLowerCase());
   }
   function syncMineControl() {
     var box = document.getElementById("assigned-me"), label = box && box.closest("label");
     if (!box) return;
-    var anyRemote = state.data && state.data.items.some(function (t) { return t.assigned_to_me; });
-    box.disabled = !myName && !anyRemote;
+    // Sticky: a list narrowed to one tab may hold none of the synced tasks marked as mine.
+    if (state.data && state.data.items.some(function (t) { return t.assigned_to_me; })) seenRemoteMine = true;
+    box.disabled = !myName && !seenRemoteMine && !state.mine;
     if (label) label.title = box.disabled ? "Set your name in Settings, Appearance, to filter your own tasks" : "";
   }
   NM.server.settings.me().then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
