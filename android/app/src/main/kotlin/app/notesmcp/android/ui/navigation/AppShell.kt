@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.ui.common.ConnectionChip
 import app.notesmcp.android.ui.common.StatusBanners
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.common.currentWindowSize
@@ -35,11 +36,13 @@ import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Fab
 import app.notesmcp.android.ui.designsystem.components.LocalAddButtonShown
 import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
+import app.notesmcp.android.ui.designsystem.components.LocalStatusChipShown
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
 import app.notesmcp.android.ui.designsystem.components.SheetTracker
 import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What the shell needs to draw; the stateful wrapper fills it from the app's state. */
@@ -77,10 +80,22 @@ fun AppShell(
     val phoneSelected = if (state.destination in barDestinations) state.destination.name else Destination.MENU_KEY
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            StatusBanners(state.connection, state.keyRejected, onSignIn)
+            StatusBanners(state.keyRejected, onSignIn)
             Box(Modifier.fillMaxSize()) {
                 val addShown = onQuickAdd != null && sheets.open == 0
-                CompositionLocalProvider(LocalAddButtonShown provides addShown) { content() }
+                val chipShown = state.connection != ConnectionState.ONLINE
+                CompositionLocalProvider(
+                    LocalAddButtonShown provides addShown,
+                    LocalStatusChipShown provides chipShown
+                ) { content() }
+                ConnectionChip(
+                    state.connection,
+                    Modifier.align(Alignment.BottomStart).padding(
+                        start = Spacing.lg,
+                        end = Spacing.lg + Sizes.fab + Spacing.lg,
+                        bottom = Spacing.lg + (Sizes.fab - Sizes.statusChip) / 2
+                    )
+                )
                 if (onQuickAdd != null && addShown) {
                     Fab(
                         iconRes = R.drawable.ic_plus,

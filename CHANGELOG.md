@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- In the Android app the offline chip floats beside the + button instead of pushing the page title down when the connection drops (E-B15).
 - In the Android Tasks list, a task completed by swipe while filtering leaves the list at once instead of staying Open, a filtered answer with nothing more to read no longer offers the whole list's "Load more", and toasts sit above the keyboard (E-B14).
 - In the Android archive, Delete for good asks "Delete 1 item for good?" and names the item (emptying the archive names how many go), and keys that are not admin see the button dimmed with the reason before confirming anything (E-B13).
 - On the Android item page, completing, reopening, snoozing, unsnoozing, archiving, restoring or pinning names the item ("Completed: Pay rent") and offers Undo, as the web does; it said "Marked done." with no Undo (E-B12).

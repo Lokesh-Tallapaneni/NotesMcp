@@ -80,6 +80,9 @@ val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 /** True while the shell draws the + button over the content's bottom-right corner; toasts then sit above it. */
 val LocalAddButtonShown = compositionLocalOf { false }
 
+/** The offline chip floats in the + button's band; a toast then sits above that band, as it does over the +. */
+val LocalStatusChipShown = compositionLocalOf { false }
+
 /** The height the toast on screen takes above the list's bottom, so a list can scroll its last row clear of it. */
 class ToastClearance {
     var height by mutableStateOf(0.dp)
@@ -138,7 +141,7 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     @Suppress("UNUSED_EXPRESSION")
     version
     // Above the + button when it is there, so the button never covers the message or its Undo; above the keyboard too.
-    val bottom = if (LocalAddButtonShown.current) Sizes.fabClearance else Spacing.lg
+    val bottom = if (LocalAddButtonShown.current || LocalStatusChipShown.current) Sizes.fabClearance else Spacing.lg
     val clearance = LocalToastClearance.current
     val density = LocalDensity.current
     DisposableEffect(clearance) { onDispose { clearance?.height = 0.dp } }
