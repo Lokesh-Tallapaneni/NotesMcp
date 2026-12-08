@@ -1568,8 +1568,10 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         out["tiles"] = page.locator("#tiles").inner_text()
         out["tasks"] = page.locator("#tasks .row").count()
         page.goto(f"{base}/projects/01NOSUCHPROJECT0000000000")
-        page.locator("#error").wait_for(state="visible")
-        out["error"] = page.locator("#error").inner_text()
+        # An unknown project is one empty state, without the project's controls (R4W-B3).
+        missing = page.locator("#project-missing .empty")
+        missing.wait_for(state="visible")
+        out["error"] = missing.inner_text()
         browser.close()
     return out
 
@@ -1578,7 +1580,7 @@ async def test_a_project_page_opens_from_the_list_and_shows_its_work(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _project_page(seeded))
     assert out["url"] is True and out["tasks"] == 2
     assert "Waiting" in str(out["tiles"]) and "of 2" in str(out["tiles"])
-    assert "not found" in str(out["error"])
+    assert "does not exist" in str(out["error"])
 
 
 def _projects_grouping(seeded: Seeded) -> dict[str, object]:
