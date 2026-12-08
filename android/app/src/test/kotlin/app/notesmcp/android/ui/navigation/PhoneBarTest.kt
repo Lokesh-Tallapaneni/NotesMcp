@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.navigation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,6 +24,15 @@ class PhoneBarTest {
         val all = bar + menu
         assertEquals(Destination.entries.toSet(), all.toSet())
         assertEquals(all.size, all.toSet().size)
+    }
+
+    @Test
+    fun `a key without admin scope is not offered Agents, which it can never load`() {
+        val menu = Destination.menuGroups(canAdmin = false).flatMap { it.destinations }
+        assertFalse(Destination.AGENTS in menu)
+        assertFalse(Destination.AGENTS in Destination.reachable(canAdmin = false))
+        assertTrue(Destination.AGENTS in Destination.reachable(canAdmin = true))
+        assertTrue(Destination.ACTIVITY in menu)
     }
 
     @Test

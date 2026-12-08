@@ -34,12 +34,18 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
         /** Pinned under the Menu's list so it is reachable without scrolling. */
         val MENU_PINNED = SETTINGS
 
+        /** Screens whose data only an admin key may read (the server answers 403 to any other key). */
+        val ADMIN_ONLY = setOf(AGENTS)
+
+        /** The screens a key may open: one without admin scope is not offered a screen that can never load. */
+        fun reachable(canAdmin: Boolean): List<Destination> = entries.filter { canAdmin || it !in ADMIN_ONLY }
+
         /** The Menu sheet: what is not on the bar, grouped as the web sidebar groups it (Workspace, System). */
-        fun menuGroups(): List<MenuGroup> = listOf(
+        fun menuGroups(canAdmin: Boolean = true): List<MenuGroup> = listOf(
             MenuGroup(null, listOf(REVIEW, UPCOMING, SEARCH)),
             MenuGroup(R.string.nav_group_workspace, listOf(PROJECTS, RECORDS, TREE, MAP, INSIGHTS, TAGS)),
             MenuGroup(R.string.nav_group_system, listOf(ACTIVITY, AGENTS, SOURCES, ARCHIVE))
-        )
+        ).map { group -> group.copy(destinations = group.destinations.filter { canAdmin || it !in ADMIN_ONLY }) }
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
 

@@ -78,16 +78,24 @@ fun AppError.message(): String = when (this) {
     is AppError.Unknown -> stringResource(R.string.error_unknown)
 }
 
-/** A screen that could not load at all: the reason and one Try again button. */
+/** A screen that could not load at all: the reason, and Try again when trying again can help. */
 @Composable
 fun ErrorState(error: AppError, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val retry = retryCanHelp(error)
     EmptyState(
         title = stringResource(R.string.error_load_title),
         body = error.message(),
-        actionLabel = stringResource(R.string.action_try_again),
-        onAction = onRetry,
+        actionLabel = if (retry) stringResource(R.string.action_try_again) else null,
+        onAction = if (retry) onRetry else null,
         modifier = modifier
     )
+}
+
+/** A key's own limits do not change by asking again; everything else (network, server, rate limit) may. */
+internal fun retryCanHelp(error: AppError): Boolean = when (error) {
+    is AppError.Forbidden, AppError.Unauthorized -> false
+    is AppError.NotAllowed -> error.reason == AppError.NotAllowed.Reason.OFFLINE
+    else -> true
 }
 
 /** Grey rows standing in for a list while it loads. Announced as one "Loading" region. */

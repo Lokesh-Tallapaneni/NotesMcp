@@ -195,7 +195,8 @@ private fun Shell(
                 destination,
                 inboxBadge(counts, inboxList?.value),
                 connection,
-                keyRejected
+                keyRejected,
+                account.canAdmin
             ),
             onSelect = ::select,
             onSignIn = onSignIn,

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Android: Agents is offered only to admin keys (the server answers 403 to any other), and a permission error no longer offers Try again (E-B8).
 - Android: row dates (Notes, Archive, Search, Activity, Inbox) show the server's calendar day, not the UTC day (E-B7).
 - Android: the Insights tiles Total, Open and Done count the same items (every item, with or without a project), so Open plus Done is the Total (E-B6).
 - Android: signing out clears the connect form (the key no longer comes back behind "Show key") and ends every screen's state, so a Tasks filter does not survive signing in again (E-B4).
