@@ -344,7 +344,13 @@
     NM.server.records.remove(recordId).then(function () {
       NM.toast("Deleted: " + rec.page.title);
       location.href = tableUrl(rec.page.project.id, rec.page.type.name);
-    }).catch(function (err) { $("record-form-error").textContent = err.message; });
+    }).catch(function (err) {
+      // The records that still point here, as links, so each can be opened and changed.
+      var users = (err.details && err.details.referrers) || [];
+      $("record-form-error").innerHTML = esc(err.message || "Could not delete.") + (users.length ? '<ul class="u-my-8-12">' + users.map(function (r) {
+        return '<li><a href="' + recordUrl(r.id) + '">' + NM.title(r.title) + "</a> <span class=\"meta\">" + esc(r.type) + "</span></li>";
+      }).join("") + "</ul>" : "");
+    });
   });
 
   /* ---------------- the schema editor ---------------- */

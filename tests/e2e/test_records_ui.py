@@ -166,7 +166,7 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
     assert "Company" in out["company_error"] or "required" in out["company_error"]
     assert "Stripe" in out["picked"]
     assert out["toast"].startswith("Added Job: Platform Engineer")
-    assert "already exists" in out["clash"] and out["clash_link"] == 1
+    assert "already exists ('Platform Engineer')" in out["clash"] and out["clash_link"] == 1
     stored = await world.svc.cache.list_records(
         (await record_types.require_type(world.svc, world.project, "Job")).row["id"],
         filters=[],
@@ -197,6 +197,13 @@ def _record_page(world: World) -> dict[str, Any]:
         out["pointed_by"] = page.locator('[data-section="pointed-by"]').inner_text()
         out["links"] = page.locator('[data-section="links"] a').get_attribute("href")
         out["no_violations"] = page.locator('[data-section="violations"]').count()
+        # deleting a record others point at is refused, naming and linking them
+        page.locator("#rec-delete").click()
+        page.locator("#delete-go").click()
+        expect(page.locator("#record-form-error li")).not_to_have_count(0)
+        out["refused"] = page.locator("#record-form-error").inner_text()
+        out["refused_links"] = page.locator("#record-form-error li a").count()
+        page.locator("#record-cancel").click()
         page.locator('[data-section="pointed-by"] a', has_text="Backend Engineer").click()
         expect(page.locator("#records-title")).to_have_text("Backend Engineer")
         page.locator("#rec-archive").click()
@@ -218,6 +225,8 @@ async def test_a_record_page_shows_its_context_edits_and_archives_with_undo(worl
     assert "remote" in out["tags"] and out["has_salary_row"] == 0
     assert "Job" in out["pointed_by"] and "Contact" in out["pointed_by"]
     assert out["links"] == f"/item/{world.ids['note']}" and out["no_violations"] == 0
+    assert "Backend Engineer" in out["refused"] and world.ids["google"] not in out["refused"]
+    assert out["refused_links"] >= 2
     assert out["restored"] == "Archive"
 
 

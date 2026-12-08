@@ -207,6 +207,13 @@ async def compact_record(
     return await reader.compact(handle.definition, record, handle.definition.shown_fields())
 
 
+async def record_titles(agg: AggregatorService, record_ids: Sequence[str]) -> dict[str, str]:
+    """Each record's title (its first summary field with text, else its id), read in one query."""
+    reader = _Reader(agg, {}, {})
+    await reader.prefetch(record_ids)
+    return {i: await reader.title_of(i) for i in record_ids}
+
+
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
     """A stored record as callers see it: its id and data fields plus when it changed."""
     return {
