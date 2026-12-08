@@ -750,6 +750,7 @@
   "GET /api/v1/queries/today": {
    "params": [
     "query:bucket",
+    "query:compact",
     "query:cursor",
     "query:limit"
    ],

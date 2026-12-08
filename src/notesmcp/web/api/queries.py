@@ -13,7 +13,6 @@ from notesmcp.services.changes import activity_page
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
-    MAX_LIMIT,
     clip_limit,
 )
 from notesmcp.services.today import review_buckets, today_buckets
@@ -39,9 +38,9 @@ from notesmcp.web.serialization import (
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
-# An agent's first weekly review fits a tool-result budget on real data; `totals` and
-# `next_cursor` say what more there is.
-REVIEW_FIRST_READ_LIMIT = 20
+# An agent's first Today or weekly review read fits a tool-result budget on real data;
+# `totals` and `next_cursor` say what more there is.
+FIRST_READ_LIMIT = 20
 
 
 @router.get(
@@ -52,21 +51,23 @@ REVIEW_FIRST_READ_LIMIT = 20
         "Daily triage: overdue, due_today, snoozed_waking_today, "
         "recently_done (since the start of yesterday) and "
         "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
-        "bucket shows at most `limit` (max 500), with `truncated`, `totals` and `next_cursor` "
-        "per bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket."
+        "bucket shows at most `limit` (default 20, max 500), with `truncated`, `totals` and "
+        "`next_cursor` per bucket; pass bucket plus its next_cursor as cursor for the rest of "
+        "that bucket. Bodies are short previews unless compact=false."
     ),
 )
 async def get_today(
     svc: Agg,
-    limit: int = MAX_LIMIT,
+    limit: int = FIRST_READ_LIMIT,
     bucket: str | None = None,
     cursor: str | None = None,
+    compact: bool = True,
 ) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets, or one bucket's next page."""
     capped = await today_buckets(svc, cap=clip_limit(limit), bucket=bucket, cursor=cursor)
     rows: dict[str, list[ItemResponse]] = {
         name: [] for name in TODAY_BUCKETS
-    } | await serialize_buckets(svc, capped.shown)
+    } | await serialize_buckets(svc, capped.shown, compact)
     return TodayResponse(
         **rows, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
     )
@@ -87,7 +88,7 @@ async def get_today(
 async def get_review(
     svc: Agg,
     since: str,
-    limit: int = REVIEW_FIRST_READ_LIMIT,
+    limit: int = FIRST_READ_LIMIT,
     compact: bool = True,
     bucket: str | None = None,
     cursor: str | None = None,
