@@ -258,6 +258,16 @@ def test_identical_toasts_group_and_one_undo_runs_every_action() -> None:
     assert out == [1, "Completed ×5", 5]
 
 
+def test_an_undo_that_fails_reports_why() -> None:
+    out = run_ds(
+        "(() => { const seen = []; NM.reportError = (err) => seen.push(err.message);"
+        " NM.toast('Put under Epic: Task', () => Promise.reject(new Error('parent_id: send null to clear it')));"
+        " document.body.children[0].children[0].children[1].on_click();"
+        " return new Promise((done) => setTimeout(() => done(seen), 0)); })()"
+    )
+    assert out == ["parent_id: send null to clear it"]
+
+
 def test_different_messages_do_not_group() -> None:
     out = run_ds(
         "(() => { NM.toast('Completed'); NM.toast('Archived'); NM.toast('Completed');"

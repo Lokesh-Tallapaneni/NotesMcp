@@ -951,6 +951,13 @@
      action then runs for every one of them. Esc closes the newest. A screen reader hears it through the live
      region the moment it is added; it cannot be detected, so nothing relies on the timer alone: the close button
      and Esc are always there and the timer pauses on focus. */
+  /* An Undo that fails says why; a rejected promise from the click would otherwise vanish. */
+  function runUndo(fn) {
+    try {
+      var done = fn();
+      if (done && typeof done.then === "function") done.then(null, function (err) { NM.reportError(err, null); });
+    } catch (err) { NM.reportError(err, null); }
+  }
   NM.toast = function (msg, undo, label) {
     if (!toastStack) {
       toastStack = document.createElement("div");
@@ -986,7 +993,7 @@
       var b = document.createElement("button");
       b.className = "btn";
       b.textContent = el.nmLabel;
-      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(function (fn) { Promise.resolve().then(fn).catch(function (err) { NM.reportError(err, null); }); }); });
+      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(runUndo); });
       el.appendChild(b);
     }
     var x = document.createElement("button");
