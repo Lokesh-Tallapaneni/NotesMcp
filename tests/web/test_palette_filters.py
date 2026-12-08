@@ -97,3 +97,13 @@ def test_see_all_results_stays_beside_a_filter_search(client: TestClient) -> Non
     client.post("/api/v1/projects", json={"name": "Platform"}, headers=H)
     items = _feed(client, "project:plat")
     assert [i.get("group") for i in items].count("more") == 1 and items[-1]["group"] == "more"
+
+
+def test_a_filter_query_offers_its_search_once(client: TestClient) -> None:  # noqa: F811
+    # "Search: due:today" and "See all results" opened the same page, and the first one's
+    # subtitle read "scope=today".
+    items = _feed(client, "due:today")
+    to_search = [i for i in items if i["href"].startswith("/search?")]
+    assert len(to_search) == 1, to_search
+    assert to_search[0]["label"] == "Search: due:today" and to_search[0]["sub"] == "Search page"
+    assert items[0] == to_search[0]
