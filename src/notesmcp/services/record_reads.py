@@ -112,7 +112,7 @@ class _Reader:
     async def title(self, record: Mapping[str, Any]) -> str:
         """The first summary field of the record that has text, else its id."""
         definition = await self.definition(record["type_id"])
-        for name in definition.summary_fields if definition else ():
+        for name in definition.shown_fields() if definition else ():
             value = record["data"].get(name)
             if isinstance(value, str) and value:
                 return value if len(value) <= CLIP_CHARS else value[:CLIP_CHARS]
@@ -164,7 +164,7 @@ class _Reader:
                 target = await self.record(target_id)
                 target_def = await self.definition(target["type_id"]) if target else None
                 if target is not None and target_def is not None:
-                    rows.append(await self.compact(target_def, target, target_def.summary_fields))
+                    rows.append(await self.compact(target_def, target, target_def.shown_fields()))
             expanded[name] = rows
         if expanded:
             extra["related"] = expanded
@@ -202,7 +202,7 @@ async def compact_record(
     reader = _Reader(
         agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
     )
-    return await reader.compact(handle.definition, record, handle.definition.summary_fields)
+    return await reader.compact(handle.definition, record, handle.definition.shown_fields())
 
 
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -361,7 +361,7 @@ async def find_records(
             include_archived=include_archived,
             search=(words, text_fields) if words else None,
         )
-        names = list(fields) if fields else list(definition.summary_fields)
+        names = list(fields) if fields else list(definition.shown_fields())
         await reader.prefetch_references(definition, stored, [*names, *include])
         rows = []
         for record in stored:

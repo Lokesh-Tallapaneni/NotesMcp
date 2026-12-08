@@ -10,6 +10,7 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, PageTooLargeError, ValidationError
+from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services import record_reads, record_types, records
 from notesmcp.services.record_reads import RecordFilter
 from tests.records_shapes import book_types, job_types, meeting_type
@@ -290,3 +291,33 @@ async def _statements_for_jobs(n: int) -> int:
 
 async def test_a_page_reads_its_references_in_one_query() -> None:
     assert await _statements_for_jobs(2) == await _statements_for_jobs(12)
+
+
+CONTACT = RecordTypeDef(
+    name="Contact",
+    purpose="People",
+    fields=(
+        FieldDef("notes", FieldKind.TEXT, long=True),
+        FieldDef("name", FieldKind.TEXT, required=True),
+        FieldDef("email", FieldKind.TEXT, required=True),
+        FieldDef("age", FieldKind.NUMBER),
+    ),
+)
+
+
+async def test_a_type_without_summary_fields_lists_its_title_and_required_fields(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("People")).id)
+    await record_types.define_type(agg, project, CONTACT, author=AUTHOR)
+    made = await _write(
+        agg,
+        project,
+        "Contact",
+        {"name": "Priya", "email": "priya@example.com", "age": 3},
+        upsert=False,
+    )
+    found = await _find(agg, project, "Contact")
+    assert found["items"] == [{"id": made["id"], "name": "Priya", "email": "priya@example.com"}]
+    described = await record_types.describe_types(agg, project, "Contact")
+    assert (described["summary_fields"], described["shown_fields"]) == ([], ["name", "email"])

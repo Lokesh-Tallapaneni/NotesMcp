@@ -128,6 +128,7 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
             "archived": type_row["archived"],
             "key_fields": list(definition.key_fields),
             "summary_fields": list(definition.summary_fields),
+            "shown_fields": list(definition.shown_fields()),
             "fields": definition.to_json()["fields"],
         },
         "title": await reader.title(record),

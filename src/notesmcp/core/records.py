@@ -188,6 +188,17 @@ class FieldDef:
         return cls(**values)
 
 
+# A type without declared summary fields shows at most this many in its compact rows (REC-05a).
+MAX_SHOWN_FIELDS = 5
+
+
+def is_summary_kind(field: FieldDef) -> bool:
+    """Whether ``field`` fits in a compact row: a scalar or reference, not long text."""
+    return field.kind not in (FieldKind.LIST, FieldKind.OBJECT) and not (
+        field.kind is FieldKind.TEXT and field.long
+    )
+
+
 @dataclass(slots=True, frozen=True)
 class RecordTypeDef:
     """A named record type: its fields, summary fields, unique key and enforcement mode."""
@@ -201,6 +212,17 @@ class RecordTypeDef:
 
     def field(self, name: str) -> FieldDef | None:
         return next((f for f in self.fields if f.name == name), None)
+
+    def shown_fields(self) -> tuple[str, ...]:
+        """The fields a compact row shows: the declared summary fields, or with none declared
+        the title field (the first short text field) plus the required fields, capped at 5."""
+        if self.summary_fields:
+            return self.summary_fields
+        title = next((f.name for f in self.fields if f.kind is FieldKind.TEXT and not f.long), None)
+        names = [title] if title is not None else []
+        required = [f for f in self.fields if f.required and is_summary_kind(f)]
+        names += [f.name for f in required if f.name != title]
+        return tuple(names[:MAX_SHOWN_FIELDS])
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -347,9 +369,7 @@ def check_schema(type_def: RecordTypeDef) -> list[RecordError]:
         field = type_def.field(name)
         if field is None:
             errors.append(_error(name, "unknown_summary_field", "a field of this type", name))
-        elif field.kind in (FieldKind.LIST, FieldKind.OBJECT) or (
-            field.kind is FieldKind.TEXT and field.long
-        ):
+        elif not is_summary_kind(field):
             errors.append(_error(name, "invalid_summary_field", "a short scalar field", name))
     for name in type_def.key_fields:
         field = type_def.field(name)

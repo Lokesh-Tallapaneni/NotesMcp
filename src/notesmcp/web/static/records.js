@@ -71,10 +71,8 @@
     }
     return row.id;
   }
-  function columnsOf(def) {
-    if (def.summary_fields && def.summary_fields.length) return def.summary_fields;
-    return (def.fields || []).filter(function (f) { return ["text", "number", "date", "enum", "boolean"].indexOf(f.kind) >= 0 && !f.long; }).slice(0, 3).map(function (f) { return f.name; });
-  }
+  /* The server decides which fields a compact row carries (shown_fields), so columns and rows agree. */
+  function columnsOf(def) { return def.shown_fields || def.summary_fields || []; }
   function titleOf(def, record) {
     var cols = columnsOf(def);
     for (var i = 0; i < cols.length; i++) { if (typeof record[cols[i]] === "string" && record[cols[i]]) return record[cols[i]]; }
@@ -327,7 +325,7 @@
     }).catch(function (e) { notFound(e, "Record"); });
   }
 
-  function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields }; }
+  function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields, shown_fields: page.type.shown_fields }; }
   function archive(flag) {
     var page = rec.page;
     NM.server.records.archive(recordId, flag).then(function () {

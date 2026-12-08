@@ -374,6 +374,7 @@ async def describe_types(
             "mode": row["mode"],
             "key_fields": list(definition.key_fields),
             "summary_fields": list(definition.summary_fields),
+            "shown_fields": list(definition.shown_fields()),
             "fields": definition.to_json()["fields"],
             "records": counts.get(row["id"], 0),
         }

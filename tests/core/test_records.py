@@ -174,3 +174,29 @@ def test_record_error_as_dict_has_the_five_keys() -> None:
 def test_a_field_without_a_known_kind_names_the_kinds() -> None:
     with pytest.raises(ValueError, match="kind must be one of boolean"):
         RecordTypeDef.from_json({"name": "T", "fields": [{"name": "abc"}]})
+
+
+def _shown(*fields: FieldDef, summary: tuple[str, ...] = ()) -> tuple[str, ...]:
+    type_def = RecordTypeDef(name="T", purpose="p", fields=fields, summary_fields=summary)
+    return type_def.shown_fields()
+
+
+def test_shown_fields_are_the_declared_summary_fields() -> None:
+    fields = (FieldDef("a", FieldKind.TEXT), FieldDef("b", FieldKind.NUMBER, required=True))
+    assert _shown(*fields, summary=("b",)) == ("b",)
+
+
+def test_without_summary_fields_a_row_shows_the_title_and_the_required_fields() -> None:
+    fields = (
+        FieldDef("bio", FieldKind.TEXT, long=True, required=True),
+        FieldDef("tags", FieldKind.LIST, required=True, item=FieldDef("tag", FieldKind.TEXT)),
+        FieldDef("name", FieldKind.TEXT),
+        FieldDef("email", FieldKind.TEXT, required=True),
+        FieldDef("age", FieldKind.NUMBER),
+    )
+    assert _shown(*fields) == ("name", "email")
+
+
+def test_without_summary_fields_at_most_five_are_shown() -> None:
+    fields = tuple(FieldDef(f"f{i}", FieldKind.NUMBER, required=True) for i in range(8))
+    assert _shown(*fields) == ("f0", "f1", "f2", "f3", "f4")

@@ -37,7 +37,9 @@ class RecordTypeDetailResponse(WireModel):
     version: int
     mode: str
     key_fields: list[str]
+    # As declared; shown_fields is what compact rows carry (with none declared, REC-05a's rule).
     summary_fields: list[str]
+    shown_fields: list[str]
     # Each field: name, kind, required and the rules of its kind.
     fields: list[dict[str, Any]]
     records: int
@@ -112,6 +114,7 @@ class RecordPageTypeResponse(WireModel):
     archived: bool
     key_fields: list[str]
     summary_fields: list[str]
+    shown_fields: list[str]
     fields: list[dict[str, Any]]
 
 
