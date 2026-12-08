@@ -772,8 +772,8 @@
     <string name="archive_restore">Restore</string>
     <string name="archive_row_menu">More for %1$s</string>
     <plurals name="archive_empty_message">
-        <item quantity="one">The %1$d archived item is removed from every device. This cannot be undone.</item>
-        <item quantity="other">All %1$d archived items are removed from every device. This cannot be undone.</item>
+        <item quantity="one">Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone.</item>
+        <item quantity="other">Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone.</item>
     </plurals>
     <string name="item_move">Move to a project</string>
     <string name="item_no_project">No project</string>

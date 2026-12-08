@@ -347,7 +347,8 @@ internal fun TopLevelScreen(
             resourceModel("archive", scope, container, reads.archive()),
             catalog = catalogModel(container, scope, "catalog-admin"),
             batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
-            onOpen = openItem
+            onOpen = openItem,
+            onLoadMore = { reads.loadMoreArchive() }
         )
     }
 }

@@ -24,15 +24,16 @@ class NotesApiQueriesTest {
         override val default: CoroutineDispatcher = Dispatchers.Unconfined
     }
 
+    private fun connection() = object : Connection {
+        override fun baseUrl(): String = server.url("/").toString()
+
+        override fun apiKey(): String = "nmcp_abc.secret"
+    }
+
     @Before
     fun setUp() {
         server = MockWebServer().apply { start() }
-        val connection = object : Connection {
-            override fun baseUrl(): String = server.url("/").toString()
-
-            override fun apiKey(): String = "nmcp_abc.secret"
-        }
-        api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
+        api = NotesApi(ApiClient(OkHttpClient(), connection(), dispatchers))
     }
 
     @After
@@ -105,6 +106,32 @@ class NotesApiQueriesTest {
         server.enqueue(MockResponse().setBody("""{"items":[{"name":"b"},{"name":"c"}],"next_cursor":null}"""))
         assertEquals(listOf("a", "b", "c"), (api.tags() as AppResult.Success).value.tags.map { it.name })
     }
+
+    @Test
+    fun `the first archive page asks for the total, so emptying it names every item`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"total":0,"next_cursor":null}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
+        api.archived()
+        api.archived(cursor = "c2")
+        assertEquals("true", server.takeRequest().requestUrl?.queryParameter("with_total"))
+        assertEquals(null, server.takeRequest().requestUrl?.queryParameter("with_total"))
+    }
+
+    @Test
+    fun `archived projects past the first page are still read`() = runTest {
+        val projects = ProjectsApi(ApiClient(OkHttpClient(), connection(), dispatchers))
+        server.enqueue(MockResponse().setBody("""{"items":[${project("1")}],"next_cursor":"c1"}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[${archived("2")}],"next_cursor":null}"""))
+        val listed = (projects.withArchived() as AppResult.Success).value.projects
+        assertEquals(listOf("1", "2"), listed.map { it.id })
+        assertEquals("true", server.takeRequest().requestUrl?.queryParameter("include_archived"))
+        val second = server.takeRequest().requestUrl
+        assertEquals("c1", second?.queryParameter("cursor"))
+        assertEquals("true", second?.queryParameter("include_archived"))
+    }
+
+    private fun archived(id: String) =
+        """{"id":"$id","name":"P$id","archived":true,"created_at":"x","updated_at":"x"}"""
 
     @Test
     fun `a project repeated by overlapping pages is listed once`() = runTest {

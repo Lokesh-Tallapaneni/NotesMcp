@@ -199,7 +199,8 @@ class ReadRepositoryTest {
         routes["/api/v1/queries/find-items"] = ok(fixture("find_items_archived"))
         val archive = reads.archive()
         archive.refresh()
-        assertTrue(archive.observe().first()!!.value.all { it.archived })
+        val page = archive.observe().first()!!.value
+        assertTrue(page.notes.isNotEmpty() && page.notes.all { it.archived })
     }
 
     @Test

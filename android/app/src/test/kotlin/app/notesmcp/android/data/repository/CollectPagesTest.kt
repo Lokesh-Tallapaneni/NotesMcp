@@ -54,6 +54,17 @@ class CollectPagesTest {
     }
 
     @Test
+    fun `emptying a partly read archive names every archived item, not the loaded ones`() {
+        val four =
+            List(4) { NoteSummary("$it", "$it", "", "", "local", isTask = false, done = false, archived = true) }
+        assertEquals(12_000, NotesPage(four, total = 12_000, more = true).count)
+        // A server that gives no total: the rows shown are the best count there is.
+        assertEquals(4, NotesPage(four, total = null, more = true).count)
+        // A total older than a row added since never names fewer than are listed.
+        assertEquals(4, NotesPage(four, total = 3, more = false).count)
+    }
+
+    @Test
     fun `archived items behind 150 recent active ones are still found`() = runTest {
         val cursors = mutableListOf<String?>()
         val behind = mapOf<String?, AppResult<ItemPageDto>>(

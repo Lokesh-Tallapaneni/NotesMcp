@@ -41,6 +41,8 @@ class ArchiveDeleteTest {
     fun emptyingTheArchiveNamesHowManyGo() {
         rule.setContent { AppTheme(dark = false, reduceMotion = true) { DeleteDialog(null, 5, {}, {}) } }
         rule.onNodeWithText("Empty the archive: delete 5 items for good?").assertExists()
+        // As on the web: emptying keeps items synced from a source, and says so.
+        rule.onNodeWithText("Archived items synced from a source are kept", substring = true).assertExists()
     }
 
     @Test

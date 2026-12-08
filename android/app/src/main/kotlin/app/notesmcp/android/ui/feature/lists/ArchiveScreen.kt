@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -21,8 +23,10 @@ import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.NotesPage
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
@@ -43,26 +47,52 @@ import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
 import app.notesmcp.android.ui.feature.tasks.BatchNotice
 import app.notesmcp.android.ui.feature.tasks.BatchToast
+import kotlinx.coroutines.launch
 
 @Composable
 fun ArchiveRoute(
-    viewModel: ResourceViewModel<List<NoteSummary>>,
+    viewModel: ResourceViewModel<NotesPage>,
     catalog: CatalogActionsViewModel,
     batch: BatchActionsViewModel,
     onOpen: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLoadMore: suspend () -> Unit = {}
 ) {
     val state by catalog.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     val resource by viewModel.state.collectAsStateWithLifecycle()
-    val items = (resource as? ResourceState.Content)?.value.orEmpty()
+    val page = (resource as? ResourceState.Content)?.value
+    val items = page?.notes.orEmpty()
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
     // A restore (or its Undo) changes what is archived, so the list is read again.
     LaunchedEffect(batchState.notice?.id) { if (batchState.notice is BatchNotice.Done) viewModel.refreshNow() }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.archive_title)) { archived ->
-            archiveRows(archived, state, catalog::onEvent, onOpen, askDelete = { confirming = it }) { menuFor = it }
+            archiveRows(
+                archived.notes,
+                state,
+                catalog::onEvent,
+                onOpen,
+                askDelete = { confirming = it },
+                openMenu = { menuFor = it }
+            )
+            if (archived.left > 0) {
+                item(key = "load-more", contentType = "load-more") {
+                    LoadMoreRow(archived.left, loading) {
+                        scope.launch {
+                            loading = true
+                            try {
+                                onLoadMore()
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    }
+                }
+            }
         }
         CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
         BatchToast(batchState.notice, batch::onEvent, Modifier.align(Alignment.BottomCenter))
@@ -83,7 +113,8 @@ fun ArchiveRoute(
     }
     confirming?.let { target ->
         val title = items.firstOrNull { it.id == target }?.title
-        DeleteDialog(title, items.size, onClose = { confirming = null }) {
+        // Emptying deletes every archived item on the server, not only the loaded ones: name them all.
+        DeleteDialog(title, page?.count ?: items.size, onClose = { confirming = null }) {
             val action = when (target) {
                 ALL_ARCHIVED -> CatalogAction.EmptyArchive
                 else -> CatalogAction.DeleteForever(listOf(target))

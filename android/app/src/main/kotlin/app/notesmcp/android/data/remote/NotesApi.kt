@@ -166,13 +166,12 @@ class NotesApi(private val client: ApiClient) {
             put("order_by", "updated")
             put("order", "desc")
             put("limit", NOTES_LIST_PAGE.toString())
-            if (cursor == null) put("with_total", "true")
-            cursor?.let { put("cursor", it) }
+            firstWithTotal(cursor)
         }
         return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
 
-    /** One page of archived items. An older server ignores `archived_only` and sends every item; the caller filters. */
+    /** A page of archived items (the first with the total "Empty archive" names); the caller drops unarchived ones. */
     suspend fun archived(cursor: String? = null): AppResult<ItemPageDto> {
         val query = buildMap {
             put("include_archived", "true")
@@ -181,7 +180,7 @@ class NotesApi(private val client: ApiClient) {
             put("order_by", "updated")
             put("order", "desc")
             put("limit", ARCHIVE_PAGE.toString())
-            cursor?.let { put("cursor", it) }
+            firstWithTotal(cursor)
         }
         return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
@@ -424,3 +423,8 @@ internal fun savedViewBody(name: String, state: Map<String, String>, idempotency
         }
     )
 }.toString()
+
+/** The first page asks for the total; a later one names the cursor it continues from. */
+private fun MutableMap<String, String>.firstWithTotal(cursor: String?) {
+    if (cursor == null) put("with_total", "true") else put("cursor", cursor)
+}

@@ -7,6 +7,9 @@ import app.notesmcp.android.domain.format.MarkdownBlock
 data class NotesPage(val notes: List<NoteSummary>, val total: Int?, val more: Boolean) {
     /** Notes not read yet, for "Load more (N left)"; 0 when none or unknown. */
     val left: Int get() = if (more) ((total ?: 0) - notes.size).coerceAtLeast(0) else 0
+
+    /** How many there are in all: the server's total when it gave one, never fewer than are listed. */
+    val count: Int get() = maxOf(total ?: 0, notes.size)
 }
 
 data class NoteSummary(

@@ -9,6 +9,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Android Archive stopped after 20 pages without a word, and "Empty archive" named only the loaded rows; it now pages with "Load more (N left)" and names the server's total. Its message now says synced items are kept, as the web does (E-B1 audit).
+- Android Projects > Archived read only the first 500 projects; it now reads every page (E-B1 audit).
 - Android Notes filter with notes still unloaded said "No notes match." although a match could be on a later page; it now says "Searched the N loaded notes." and offers "Search all notes", as the web does (E-B1 audit).
 - On a real Android phone, long-pressing a Tasks row in Chrome opened the row menu as well as selecting the row, because Chrome sends its own long-press event first; it now only selects. Selected rows stay on one line with a ticked box, and the keyboard-shortcut strip is hidden on touch screens (A-B18).
 - Android switches, checkboxes and radios (such as the review rules) are reported to accessibility services as checkable and on or off (R4-AND-B2).

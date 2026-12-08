@@ -70,7 +70,7 @@ import kotlinx.serialization.json.Json
 
 /** Notes read at first: two pages of 500; each "Load more" adds a page for the rest of the session. */
 private const val FIRST_NOTE_PAGES = 2
-private const val MAX_ARCHIVE_PAGES = 20
+private const val FIRST_ARCHIVE_PAGES = 2
 
 /**
  * The saved, refreshable answers behind the read-only screens. Each function returns a [Resource] for one
@@ -145,11 +145,22 @@ class ReadRepository(
         NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
     }
 
-    /** Archived items among everything, page after page, so a hundred recent active items cannot hide them. */
-    fun archive(): Resource<List<NoteSummary>> =
+    private var archivePages = FIRST_ARCHIVE_PAGES
+
+    /** Reads one more page of the archive and keeps it on later refreshes this session. */
+    suspend fun loadMoreArchive(): AppResult<Unit> {
+        archivePages++
+        return archive().refresh()
+    }
+
+    /**
+     * Archived items, newest first, as many pages as this session has asked for; an older server's active items are
+     * dropped. The page says how many are archived in all and whether more can be read, as Notes does.
+     */
+    fun archive(): Resource<NotesPage> =
         resource("archive", ItemPageDto.serializer(), {
-            collectPages(MAX_ARCHIVE_PAGES, { api.archived(it) }) { it.archived }
-        }) { page -> page.items.map { it.toNoteSummary() } }
+            collectPages(archivePages, { api.archived(it) }) { it.archived }
+        }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) }
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
