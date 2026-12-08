@@ -19,7 +19,8 @@ sealed interface CatalogAction {
 
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
-    data class ArchiveProject(val projectId: String) : CatalogAction
+    /** [name] is for the toast. */
+    data class ArchiveProject(val projectId: String, val name: String = "") : CatalogAction
 
     /** Brings an archived project back; [name] is for the toast. */
     data class UnarchiveProject(val projectId: String, val name: String) : CatalogAction
@@ -62,7 +63,7 @@ enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
 
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {
-    is CatalogAction.UnarchiveProject -> CatalogAction.ArchiveProject(projectId)
+    is CatalogAction.UnarchiveProject -> CatalogAction.ArchiveProject(projectId, name)
     is CatalogAction.DeleteView -> query?.let { CatalogAction.SaveView(name, it) }
     else -> null
 }

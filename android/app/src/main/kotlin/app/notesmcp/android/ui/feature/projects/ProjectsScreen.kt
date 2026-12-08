@@ -347,7 +347,7 @@ private fun ProjectDialogs(
             confirmLabel = stringResource(R.string.action_archive),
             onConfirm = {
                 close()
-                onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(project.id)))
+                onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(project.id, project.name)))
             },
             onDismiss = close,
             cancelLabel = stringResource(R.string.action_cancel)

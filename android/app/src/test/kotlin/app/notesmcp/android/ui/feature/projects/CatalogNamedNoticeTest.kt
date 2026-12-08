@@ -1,0 +1,34 @@
+package app.notesmcp.android.ui.feature.projects
+
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.CatalogAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Project and tag toasts name what they changed, in the web's words (toasts name the action and the item). */
+class CatalogNamedNoticeTest {
+    private fun named(action: CatalogAction) = action.namedDone()
+
+    @Test
+    fun `creating, renaming and archiving a project name it`() {
+        assertEquals(R.string.notice_created_named to listOf("Ops"), named(CatalogAction.CreateProject("Ops")))
+        val renamed = named(CatalogAction.RenameProject("p1", "Infra"))
+        assertEquals(R.string.notice_renamed_named to listOf("Infra"), renamed)
+        val archived = named(CatalogAction.ArchiveProject("p1", "Ops"))
+        assertEquals(R.string.notice_archived_named to listOf("Ops"), archived)
+    }
+
+    @Test
+    fun `tag changes name the tags`() {
+        assertEquals(R.string.notice_created_tag to listOf("ops"), named(CatalogAction.CreateTag("ops")))
+        assertEquals(R.string.notice_renamed_tag to listOf("a", "b"), named(CatalogAction.RenameTag("a", "b")))
+        assertEquals(R.string.notice_merged_tag to listOf("a", "b"), named(CatalogAction.MergeTag("a", "b")))
+        assertEquals(R.string.notice_deleted_tag to listOf("x"), named(CatalogAction.DeleteTag("x")))
+    }
+
+    @Test
+    fun `an archive without a known name keeps the short label`() {
+        assertNull(named(CatalogAction.ArchiveProject("p1")))
+    }
+}

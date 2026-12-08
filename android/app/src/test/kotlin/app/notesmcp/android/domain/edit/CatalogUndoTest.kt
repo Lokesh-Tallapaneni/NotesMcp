@@ -17,7 +17,7 @@ class CatalogUndoTest {
 
     @Test
     fun `undoing a restore archives the project again`() {
-        assertEquals(CatalogAction.ArchiveProject("p1"), CatalogAction.UnarchiveProject("p1", "Ops").undo())
+        assertEquals(CatalogAction.ArchiveProject("p1", "Ops"), CatalogAction.UnarchiveProject("p1", "Ops").undo())
     }
 
     @Test

@@ -78,8 +78,9 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         restored != null && (notice as CatalogNotice.Done).movedToRoot ->
             stringResource(R.string.notice_restored_top, restored.name)
         restored != null -> stringResource(R.string.notice_restored, restored.name)
-        notice is CatalogNotice.Done ->
-            stringResource(if (notice.stillRunning) R.string.notice_sync_running else notice.action.doneLabel())
+        notice is CatalogNotice.Done && notice.stillRunning -> stringResource(R.string.notice_sync_running)
+        notice is CatalogNotice.Done -> notice.action.namedDone()?.let { (res, names) -> namedText(res, names) }
+            ?: stringResource(notice.action.doneLabel())
         // A name clash names the clashing project, in the server's words.
         notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
             ?: notice.error.message()
@@ -96,6 +97,25 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         modifier = modifier
     )
 }
+
+/**
+ * What a done action says when it can name what it changed, in the web's words ("Created: Ops", "Created #ops",
+ * "Renamed #a to #b"); null when the name is not known here, and the short label is used.
+ */
+internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
+    is CatalogAction.CreateProject -> R.string.notice_created_named to listOf(name)
+    is CatalogAction.CreateTag -> R.string.notice_created_tag to listOf(name)
+    is CatalogAction.RenameProject -> R.string.notice_renamed_named to listOf(name)
+    is CatalogAction.RenameTag -> R.string.notice_renamed_tag to listOf(name, newName)
+    is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, into)
+    is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
+    is CatalogAction.ArchiveProject -> (R.string.notice_archived_named to listOf(name)).takeIf { name.isNotBlank() }
+    else -> null
+}
+
+@Composable
+private fun namedText(res: Int, names: List<String>): String =
+    if (names.size == 1) stringResource(res, names[0]) else stringResource(res, names[0], names[1])
 
 private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created

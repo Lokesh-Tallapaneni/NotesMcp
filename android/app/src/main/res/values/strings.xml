@@ -625,6 +625,13 @@
     <string name="action_rename">Rename</string>
     <string name="notice_done_renamed">Renamed.</string>
     <string name="notice_restored">Restored: %1$s</string>
+    <string name="notice_created_named">Created: %1$s</string>
+    <string name="notice_created_tag">Created #%1$s</string>
+    <string name="notice_renamed_named">Renamed: %1$s</string>
+    <string name="notice_renamed_tag">Renamed #%1$s to #%2$s</string>
+    <string name="notice_merged_tag">Merged #%1$s into #%2$s</string>
+    <string name="notice_deleted_tag">Deleted tag: #%1$s</string>
+    <string name="notice_archived_named">Archived: %1$s</string>
     <string name="notice_removed_view">Removed view: %1$s</string>
     <string name="notice_restored_top">Restored at the top level: %1$s</string>
     <string name="project_name_taken">A project named %1$s already exists here</string>
