@@ -216,6 +216,8 @@
     <string name="notes_filter_placeholder">Filter notes</string>
     <string name="notes_empty">No notes yet.</string>
     <string name="notes_no_match">No notes match.</string>
+    <string name="notes_searched_loaded">Searched the %1$d loaded notes.</string>
+    <string name="notes_search_all">Search all notes</string>
     <string name="notes_group_today">Today</string>
     <string name="notes_group_week">This week</string>
     <string name="notes_group_earlier">Earlier</string>

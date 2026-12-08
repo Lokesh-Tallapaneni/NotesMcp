@@ -20,6 +20,7 @@ import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalRecentAssignees
 import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.LocalSearchFor
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
 import app.notesmcp.android.ui.common.LocalWikiLinks
@@ -63,6 +64,7 @@ internal fun ShellLocals(
         LocalQuickAdd provides openQuickAdd,
         LocalToastClearance provides remember { ToastClearance() },
         LocalOpenSearch provides openSearch,
+        LocalSearchFor provides onSearchFor,
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
         LocalSourceCount provides enabledSourceCount(sources),
