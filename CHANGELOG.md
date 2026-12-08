@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Android: row dates (Notes, Archive, Search, Activity, Inbox) show the server's calendar day, not the UTC day (E-B7).
 - Android: the Insights tiles Total, Open and Done count the same items (every item, with or without a project), so Open plus Done is the Total (E-B6).
 - Android: signing out clears the connect form (the key no longer comes back behind "Show key") and ends every screen's state, so a Tasks filter does not survive signing in again (E-B4).
 - Android: a server that does not answer within the read timeout is reported as "The server isn't responding", not "You're offline"; the connect screen says the server is taking too long (E-B3).
