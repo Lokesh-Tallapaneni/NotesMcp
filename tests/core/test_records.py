@@ -200,3 +200,18 @@ def test_without_summary_fields_a_row_shows_the_title_and_the_required_fields() 
 def test_without_summary_fields_at_most_five_are_shown() -> None:
     fields = tuple(FieldDef(f"f{i}", FieldKind.NUMBER, required=True) for i in range(8))
     assert _shown(*fields) == ("f0", "f1", "f2", "f3", "f4")
+
+
+def test_without_a_title_or_required_field_a_row_shows_the_first_short_fields() -> None:
+    # Showing none would leave the rows as bare ids, the disagreement C-B2 was about.
+    fields = (
+        FieldDef("notes", FieldKind.TEXT, long=True),
+        FieldDef("amount", FieldKind.NUMBER),
+        FieldDef("paid_on", FieldKind.DATE),
+    )
+    assert _shown(*fields) == ("amount", "paid_on")
+
+
+def test_a_type_of_lists_and_objects_only_shows_no_field() -> None:
+    fields = (FieldDef("tags", FieldKind.LIST, item=FieldDef("tag", FieldKind.TEXT)),)
+    assert _shown(*fields) == ()

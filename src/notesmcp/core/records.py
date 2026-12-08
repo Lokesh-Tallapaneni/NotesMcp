@@ -215,13 +215,16 @@ class RecordTypeDef:
 
     def shown_fields(self) -> tuple[str, ...]:
         """The fields a compact row shows: the declared summary fields, or with none declared
-        the title field (the first short text field) plus the required fields, capped at 5."""
+        the title field (the first short text field) plus the required fields, capped at 5;
+        with neither, the first short fields, so a row is never a bare id while one exists."""
         if self.summary_fields:
             return self.summary_fields
         title = next((f.name for f in self.fields if f.kind is FieldKind.TEXT and not f.long), None)
         names = [title] if title is not None else []
         required = [f for f in self.fields if f.required and is_summary_kind(f)]
         names += [f.name for f in required if f.name != title]
+        if not names:
+            names = [f.name for f in self.fields if is_summary_kind(f)]
         return tuple(names[:MAX_SHOWN_FIELDS])
 
     def to_json(self) -> dict[str, Any]:
