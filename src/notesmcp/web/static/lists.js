@@ -1,4 +1,4 @@
-/* Archive: one fetch each from the item APIs, filtered and rendered in place. */
+/* Archive: the archived items, a filter searched on the server, rendered in place. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -9,12 +9,10 @@
   var QUERY = {
     archive: "archived_only=true&compact=true&order_by=updated",
   };
-  var pager = NM.findItemsPager(QUERY[kind], 200);
-  // A filter asks the server for every archived match, not just the rows already loaded; the
-  // whole archive (pager) still names the count when it is emptied.
-  var found = null;
-  function shown() { return found || pager; }
-  NM.wireLoadMore({ more: function () { return shown().more(); } }, function () { state.items = shown().items; render(); });
+  // The whole archive names the count when it is emptied; pager is the list shown, which a filter
+  // swaps for a server search over every archived item, not just the rows already loaded.
+  var archive = NM.findItemsPager(QUERY[kind], 200), pager = archive;
+  NM.wireLoadMore({ more: function () { return pager.more(); } }, function () { state.items = pager.items; render(); });
   var EMPTY = {
     archive: "Nothing archived.",
   };
@@ -30,16 +28,16 @@
   function render() {
     var emptyButton = document.getElementById("empty-archive");
     if (emptyButton) {
-      var nothing = !pager.items.some(function (i) { return i.archived; });
+      var nothing = !archive.items.some(function (i) { return i.archived; });
       emptyButton.disabled = nothing;
       emptyButton.title = nothing ? "The archive is empty" : "";
     }
     var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; });
-    var q = found ? state.q.trim() : "", n = String(list.length) + (shown().next ? "+" : "");
+    var q = pager !== archive ? state.q.trim() : "", n = String(list.length) + (pager.next ? "+" : "");
     document.getElementById("sub").textContent = q ? n + (n === "1" ? " archived item matches “" : " archived items match “") + q + "”" : n + " archived";
-    if (!list.length) { host.innerHTML = '<div class="empty">' + (q ? "No archived items match “" + NM.esc(q) + "”." : EMPTY[kind]) + "</div>" + shown().footer(); renderBar(); return; }
+    if (!list.length) { host.innerHTML = '<div class="empty">' + (q ? "No archived items match “" + NM.esc(q) + "”." : EMPTY[kind]) + "</div>" + pager.footer(); renderBar(); return; }
     if (kind === "archive") { renderArchive(list); return; }
-    host.innerHTML = list.map(row).join("") + shown().footer();
+    host.innerHTML = list.map(row).join("") + pager.footer();
   }
 
   function pickedIds() { return Object.keys(state.picked).filter(function (k) { return state.picked[k]; }); }
@@ -58,7 +56,7 @@
     NM.reconcile(host.querySelector('table.grid tbody'), list.map(function (i) {
       return '<tr data-key="' + NM.esc(i.id) + '"><td><input type="checkbox" data-pick="' + NM.esc(i.id) + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td class="s-54c2afb"><button class="btn quiet" data-restore="' + NM.esc(i.id) + '">Restore</button></td></tr>';
     }).join(""));
-    document.getElementById('archive-foot').innerHTML = shown().footer();
+    document.getElementById('archive-foot').innerHTML = pager.footer();
     renderBar();
   }
 
@@ -73,8 +71,8 @@
     purge = { ids: ids, emptyAll: emptyAll };
     var d = document.getElementById("purge-dialog");
     // The question names how many go, so nobody empties an archive by accident.
-    var local = pager.items.filter(function (i) { return i.archived && NM.can(i, "archive"); }).length;
-    var n = emptyAll ? local + (pager.next ? "+" : "") : String(ids.length);
+    var local = archive.items.filter(function (i) { return i.archived && NM.can(i, "archive"); }).length;
+    var n = emptyAll ? local + (archive.next ? "+" : "") : String(ids.length);
     document.getElementById("pg-h").textContent = (emptyAll ? "Empty the archive: delete " : "Delete ") + n + (n === "1" ? " item" : " items") + " for good?";
     document.getElementById("pg-body").textContent = emptyAll ? "Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone." : "They are deleted with their attachments and cannot be restored. Synced items are skipped; remove those at the source.";
     document.getElementById("pg-label").textContent = emptyAll ? "Type EMPTY ARCHIVE to confirm" : "Type DELETE to confirm";
@@ -92,13 +90,13 @@
   function fetchList() {
     var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
     var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
-    return Promise.all([pager.load(), feed, rules, found ? found.load() : null]);
+    return Promise.all([archive.load(), feed, rules, pager !== archive ? pager.load() : null]);
   }
   function paint(r) {
     archivedBy = {};
     retentionDays = r[2].archive_retention_days;
     r[1].items.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
-    state.items = shown().items; render();
+    state.items = pager.items; render();
   }
   var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint });
   var load = refresh.load;
@@ -107,18 +105,18 @@
   var FILTER_PAUSE_MS = 150, filterTimer = null;
   function filterList() {
     var q = state.q.trim();
-    found = q ? NM.findItemsPager("compact=true&remote=off&q=" + encodeURIComponent("is:archived " + q), 200) : null;
-    if (!found) { state.items = pager.items; render(); return; }
-    var mine = found;
+    pager = q ? NM.findItemsPager("compact=true&remote=off&q=" + encodeURIComponent("is:archived " + q), 200) : archive;
+    if (pager === archive) { state.items = archive.items; render(); return; }
+    var mine = pager;
     host.classList.add("is-searching");
     host.setAttribute("aria-busy", "true");
-    found.load().then(function () {
-      if (mine !== found) return;
+    mine.load().then(function () {
+      if (mine !== pager) return;
       host.classList.remove("is-searching");
       host.setAttribute("aria-busy", "false");
-      state.items = found.items; render();
+      state.items = mine.items; render();
     }, function (err) {
-      if (mine !== found) return;
+      if (mine !== pager) return;
       host.classList.remove("is-searching");
       host.setAttribute("aria-busy", "false");
       NM.reportError(err, filterList);
