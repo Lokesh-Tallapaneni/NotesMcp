@@ -21,13 +21,15 @@ async def agg() -> AsyncIterator[AggregatorService]:
     await svc.cache.close()
 
 
-async def _reference(agg: AggregatorService, start: datetime, tomorrow: datetime) -> int:
+async def _reference(
+    agg: AggregatorService, start: datetime, now: datetime, tomorrow: datetime
+) -> int:
     act_now = await agg.cache.find_item_rows(
         is_task=True, done=False, due_before=tomorrow, limit=NO_LIMIT, projection="summary"
     )
     listed = {str(r["id"]) for r in act_now}
     woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow),
+        snoozed_between=(start, now),
         include_snoozed=True,
         limit=NO_LIMIT,
         projection="summary",
@@ -62,5 +64,5 @@ async def test_the_count_matches_the_row_by_row_reading(agg: AggregatorService) 
     await agg.mark_done(finished.id)
     assert due_now
     got = await nav._inbox_count(agg, start, tomorrow, 0)
-    assert got == await _reference(agg, start, tomorrow)
-    assert got == 4  # due, both, note back from snooze, asleep waking later today
+    assert got == await _reference(agg, start, agg.local_day.now(), tomorrow)
+    assert got == 3  # due, both, the note back from snooze; the task still asleep is not counted

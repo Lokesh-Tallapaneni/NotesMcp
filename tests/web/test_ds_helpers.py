@@ -1116,12 +1116,12 @@ def test_no_page_formats_a_file_size_by_itself() -> None:
 
 def test_the_clipboard_is_written_in_one_place() -> None:
     sites = [
-        f"{path.name}:{number}"
+        path.name
         for path in sorted(DS.parent.glob("*.js"))
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        for line in path.read_text(encoding="utf-8").splitlines()
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:146"], sites
+    assert sites == ["itemactions.js"], sites
 
 
 @pytest.mark.parametrize(
