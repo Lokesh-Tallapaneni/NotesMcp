@@ -682,6 +682,7 @@
     <string name="notice_done_view_saved">View saved.</string>
     <string name="tasks_view_title">Filter and display</string>
     <string name="tasks_group_by">Group by</string>
+    <string name="tasks_group_loaded">%1$d loaded</string>
     <string name="tasks_order_by">Order</string>
     <string name="tasks_group_none">None</string>
     <string name="tasks_group_project">Project</string>
