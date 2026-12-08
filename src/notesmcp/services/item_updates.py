@@ -321,7 +321,9 @@ async def update_item_fields(
         for name, value in (("title", title), ("body", body), ("is_task", is_task))
         if value is not None
     )
-    if expected is not None and (core_fields or not provider_fields):
+    # Pin, priority, plan and repeat move the version, so a later provider write cannot carry it.
+    moves_version = pinned is not None or bool(overlays)
+    if expected is not None and (core_fields or moves_version or not provider_fields):
         # Verify against the current row up front so a stale caller changes nothing at all.
         check = partial(
             svc.update_item,

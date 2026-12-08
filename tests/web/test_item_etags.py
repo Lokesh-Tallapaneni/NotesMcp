@@ -87,3 +87,53 @@ def test_without_if_match_a_stale_expected_updated_at_is_still_409(client: TestC
     )
     assert r.status_code == 409
     assert r.json()["code"] == "stale_write"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"priority": "high"},
+        {"repeat": "weekly"},
+        {"plan": "2030-01-02"},
+        {"pinned": True},
+    ],
+)
+def test_a_change_kept_beside_the_item_moves_its_version(
+    client: TestClient, change: dict[str, object]
+) -> None:
+    item_id = _new_item(client)
+    old = client.get(f"/api/v1/items/{item_id}").headers["etag"]
+    changed = client.patch(f"/api/v1/items/{item_id}", json=change, headers=H)
+    assert changed.status_code == 200, changed.text
+    assert changed.headers["etag"] != old
+    assert client.get(f"/api/v1/items/{item_id}").headers["etag"] == changed.headers["etag"]
+    # A client still holding the old version is told, instead of overwriting the change.
+    stale = client.patch(
+        f"/api/v1/items/{item_id}", json={"title": "Lost update"}, headers={**H, "If-Match": old}
+    )
+    assert stale.status_code == 412, stale.text
+
+
+def test_setting_what_is_already_set_keeps_the_version(client: TestClient) -> None:
+    item_id = _new_item(client)
+    first = client.patch(
+        f"/api/v1/items/{item_id}", json={"priority": "high", "pinned": True}, headers=H
+    )
+    again = client.patch(
+        f"/api/v1/items/{item_id}", json={"priority": "high", "pinned": True}, headers=H
+    )
+    assert again.headers["etag"] == first.headers["etag"]
+
+
+def test_a_current_if_match_covers_a_priority_and_an_assignee_in_one_edit(
+    client: TestClient,
+) -> None:
+    item_id = _new_item(client)
+    tag = client.get(f"/api/v1/items/{item_id}").headers["etag"]
+    r = client.patch(
+        f"/api/v1/items/{item_id}",
+        json={"priority": "high", "assignee": "Bob"},
+        headers={**H, "If-Match": tag},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["priority"] == "high" and r.json()["assignee"] == "Bob"

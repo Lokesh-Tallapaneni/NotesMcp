@@ -165,6 +165,12 @@ class ItemRowsMixin(CacheHost):
         return stored.item_id
 
     @writes
+    async def touch_item(self, item_id: str, at: datetime) -> None:
+        """Move an item's version (``updated_at``) after a change kept beside its row."""
+        conn = self._require_conn()
+        await conn.execute("UPDATE items SET updated_at = ? WHERE id = ?", (utc_iso(at), item_id))
+
+    @writes
     async def upsert_item_tracking(
         self,
         *,
