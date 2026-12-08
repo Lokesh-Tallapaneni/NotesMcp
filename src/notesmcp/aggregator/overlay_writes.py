@@ -43,7 +43,7 @@ class OverlayWrites(WriteGate):
             before = await read()
             await write(row)
             if is_local(str(row["source"])) and await read() != before:
-                await self._cache.touch_item(item_id, self._clock())
+                await self._cache.stamp_item_updated(item_id, self._clock())
 
         await self._gated(item_id, op, apply, local_only=local_only)
 
