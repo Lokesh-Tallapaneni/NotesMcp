@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.repository.asResource
@@ -56,22 +58,30 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
 
     val current = account
     val connectLink by container.connectLink.collectAsStateWithLifecycle()
+    val stores: RootStores = viewModel(factory = viewModelFactory { initializer { RootStores() } })
     if (current == null || signingInAgain) {
-        val connect: ConnectViewModel = viewModel(
-            key = "connect:${current?.serverUrl}",
-            factory = container.connectFactory(current?.serverUrl.orEmpty())
-        )
-        LaunchedEffect(connectLink) {
-            connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
-            container.connectLink.value = null
+        ProvideViewModels(stores.storeFor(RootView.Connect(signedIn = current != null)), "root:connect") {
+            val connect: ConnectViewModel = viewModel(
+                key = "connect:${current?.serverUrl}",
+                factory = container.connectFactory(current?.serverUrl.orEmpty())
+            )
+            LaunchedEffect(connectLink) {
+                connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
+                container.connectLink.value = null
+            }
+            ConnectRoute(connect, modifier)
         }
-        ConnectRoute(connect, modifier)
     } else {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
         LaunchedEffect(connectLink) { container.connectLink.value = null }
-        Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
+        ProvideViewModels(stores.storeFor(RootView.Shell(accountScope(current))), "root:session") {
+            Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
+        }
     }
 }
+
+/** One signed-in key on one server; its screens' view models are keyed by it. */
+internal fun accountScope(account: Account): String = "${account.serverUrl}:${account.prefix}"
 
 @Composable
 private fun Shell(
@@ -192,7 +202,7 @@ private fun Shell(
             modifier = modifier,
             onQuickAdd = openQuickAdd.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
         ) {
-            val scope = "${account.serverUrl}:${account.prefix}"
+            val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
             // A page's saved state (where its list was scrolled to, an open editor) is kept while another page is
