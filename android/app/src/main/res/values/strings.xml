@@ -359,6 +359,8 @@
     <string name="change_edited">Edited</string>
     <string name="change_edited_note">Edited the note</string>
     <string name="change_renamed">Renamed to “%1$s”</string>
+    <string name="change_ticked">Ticked “%1$s”</string>
+    <string name="change_unticked">Unticked “%1$s”</string>
     <string name="change_marked_done">Marked done</string>
     <string name="change_reopened">Reopened</string>
     <string name="change_due_changed_to">Due changed to %1$s</string>

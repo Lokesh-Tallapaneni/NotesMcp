@@ -18,6 +18,9 @@ sealed interface ChangeSentence {
 
     data class Renamed(val title: String) : ChangeSentence
 
+    /** A body edit that only flipped one checkbox: the line's text and whether it is now ticked. */
+    data class Ticked(val text: String, val checked: Boolean) : ChangeSentence
+
     data object MarkedDone : ChangeSentence
 
     data object Reopened : ChangeSentence
@@ -108,7 +111,7 @@ object ChangeSentences {
 
     private fun fieldSentences(line: DiffLine, zone: ZoneId): List<ChangeSentence> = when (line.field) {
         "title" -> listOf(ChangeSentence.Renamed(Markdown.plainTitle(line.to.orEmpty())))
-        "body" -> listOf(ChangeSentence.EditedNote)
+        "body" -> listOf(tickedLine(line.from, line.to) ?: ChangeSentence.EditedNote)
         "done" -> listOf(if (line.to == TRUE) ChangeSentence.MarkedDone else ChangeSentence.Reopened)
         "archived" -> listOf(if (line.to == TRUE) ChangeSentence.Archived else ChangeSentence.Restored)
         "is_task" -> listOf(if (line.to == TRUE) ChangeSentence.MadeTask else ChangeSentence.MadeNote)
@@ -215,4 +218,17 @@ object ChangeSentences {
         "set_remote_repeat" to ChangeSentence.RepeatChanged(null),
         "set_plan" to ChangeSentence.PlanChanged(day = null, evening = false, removed = false)
     )
+
+    private val TASK_LINE = Regex("""^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\](.*)$""")
+
+    /** The one checkbox a body edit flipped, when that is all it changed (same rule as the web's NM.diff). */
+    private fun tickedLine(before: String?, after: String?): ChangeSentence.Ticked? {
+        val old = before?.split("\n").orEmpty()
+        val new = after?.split("\n")?.takeIf { before != null && it.size == old.size }.orEmpty()
+        val changed = new.indices.singleOrNull { old[it] != new[it] } ?: return null
+        val was = TASK_LINE.find(old[changed])?.destructured
+        val (start, mark, text) = TASK_LINE.find(new[changed])?.destructured ?: return null
+        return ChangeSentence.Ticked(Markdown.plainTitle(text.trim()), mark != " ")
+            .takeIf { was != null && was.component1() == start && was.component3() == text }
+    }
 }

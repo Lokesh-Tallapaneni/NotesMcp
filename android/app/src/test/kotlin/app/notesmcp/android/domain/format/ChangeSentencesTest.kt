@@ -93,6 +93,17 @@ class ChangeSentencesTest {
     }
 
     @Test
+    fun `a tick names its line and any other body edit is an edit`() {
+        val twin = DiffLine("body", "- [ ] buy milk\n- [ ] buy milk", "- [ ] buy milk\n- [x] buy milk")
+        assertEquals(listOf(ChangeSentence.Ticked("buy milk", checked = true)), of("set_body", twin))
+        val nested = DiffLine("body", "intro\n  1. [X] **call** Sam", "intro\n  1. [ ] **call** Sam")
+        assertEquals(listOf(ChangeSentence.Ticked("call Sam", checked = false)), of("set_body", nested))
+        val two = DiffLine("body", "- [ ] a\n- [ ] b", "- [x] a\n- [x] b")
+        assertEquals(listOf(ChangeSentence.EditedNote), of("set_body", two))
+        assertEquals(listOf(ChangeSentence.EditedNote), of("set_body", DiffLine("body", "- [ ] a", "- [x] a, done")))
+    }
+
+    @Test
     fun `tags name what was added and what was removed`() {
         assertEquals(
             listOf(ChangeSentence.Tagged(listOf("backend")), ChangeSentence.Untagged(listOf("old"))),

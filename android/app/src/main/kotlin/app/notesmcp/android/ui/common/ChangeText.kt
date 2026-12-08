@@ -32,6 +32,7 @@ fun ChangeSentence.text(): String = when (this) {
     ChangeSentence.Edited -> stringResource(R.string.change_edited)
     ChangeSentence.EditedNote -> stringResource(R.string.change_edited_note)
     is ChangeSentence.Renamed -> stringResource(R.string.change_renamed, title)
+    is ChangeSentence.Ticked -> stringResource(if (checked) R.string.change_ticked else R.string.change_unticked, text)
     ChangeSentence.MarkedDone -> stringResource(R.string.change_marked_done)
     ChangeSentence.Reopened -> stringResource(R.string.change_reopened)
     is ChangeSentence.DueChanged ->
@@ -103,7 +104,8 @@ private fun ChangeSentence.plainRes(): Int = when (this) {
 /** The line for a run of the same change on many items ("6 items created"): the wording differs from the single one. */
 internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.Created -> R.string.change_group_created
-    ChangeSentence.Edited, ChangeSentence.EditedNote, is ChangeSentence.Renamed -> R.string.change_group_edited
+    ChangeSentence.Edited, ChangeSentence.EditedNote, is ChangeSentence.Renamed, is ChangeSentence.Ticked ->
+        R.string.change_group_edited
     ChangeSentence.MarkedDone -> R.string.change_group_marked_done
     ChangeSentence.Reopened -> R.string.change_group_reopened
     is ChangeSentence.DueChanged -> R.string.change_group_due_changed
