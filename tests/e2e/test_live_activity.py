@@ -475,6 +475,7 @@ def _today_table_fit(seeded: Seeded) -> dict[str, object]:
             assert box is not None
             out[f"{name}_fits"] = box["x"] + box["width"] <= width + 1
             out[f"{name}_columns"] = page.locator("#proj thead th:visible").count()
+            out[f"{name}_row"] = page.locator("#proj tbody tr").first.inner_text()
         browser.close()
     return out
 
@@ -484,12 +485,16 @@ async def test_today_project_table_fits_a_phone_and_keeps_all_columns_on_desktop
 ) -> None:
     await seeded.svc.add_item(title="A task", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today_table_fit(seeded))
+    # A phone drops the header row and names the values it keeps; a desktop keeps every column.
+    phone_row, desktop_row = str(out.pop("phone_row")), str(out.pop("desktop_row"))
     assert out == {
         "phone_fits": True,
-        "phone_columns": 4,
+        "phone_columns": 0,
         "desktop_fits": True,
         "desktop_columns": 7,
     }
+    assert all(word in phone_row for word in ("Open", "Overdue", "Waiting")), phone_row
+    assert "Open" not in desktop_row, desktop_row
 
 
 def _insights_stack(seeded: Seeded) -> dict[str, object]:

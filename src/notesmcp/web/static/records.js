@@ -121,7 +121,7 @@
       body.innerHTML = projects.map(function (p) {
         return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid stack-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
           p.types.map(function (t) {
-            return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(t.name) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + label("Records") + t.records + "</td><td>" + label("Mode") + esc(t.mode) + "</td><td>" +
+            return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(t.name) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + NM.cellLabel("Records") + t.records + "</td><td>" + NM.cellLabel("Mode") + esc(t.mode) + "</td><td>" +
               (t.violations ? '<a href="' + tableUrl(p.id, t.name) + '">' + breaking(t.violations) + "</a>" : "") + "</td></tr>";
           }).join("") + "</tbody></table></div>";
       }).join("");
