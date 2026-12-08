@@ -73,11 +73,13 @@ def _where(
     if search is not None and search[1]:
         text, names = search
         marks = ",".join("?" * len(names))
-        clauses.append(
-            "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
-            f"AND key IN ({marks}) AND instr(lower(value), lower(?)) > 0)"
-        )
-        params.extend([*names, text])
+        # Each word on its own, as item search matches them: any order, any of the text fields.
+        for word in text.split():
+            clauses.append(
+                "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
+                f"AND key IN ({marks}) AND instr(lower(value), lower(?)) > 0)"
+            )
+            params.extend([*names, word])
     return " AND ".join(clauses), params
 
 
@@ -290,8 +292,8 @@ class RecordsMixin(CacheHost):
     ) -> tuple[list[dict[str, Any]], int]:
         """Rows and the total match count; filter and sort field names are validated by callers.
 
-        ``search`` is ``(words, text field names)``: a record matches when one of those fields
-        contains the words, ignoring case.
+        ``search`` is ``(words, text field names)``: a record matches when every word is in one
+        of those fields, ignoring case and order.
         """
         conn = self._require_conn()
         where, params = _where(type_id, filters, include_archived, search)

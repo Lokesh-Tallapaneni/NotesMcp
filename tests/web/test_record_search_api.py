@@ -92,3 +92,12 @@ def test_a_record_in_a_type_with_no_text_fields_is_never_a_result(client: TestCl
         headers=H,
     )
     assert _search(client, "5")["items"] == []
+
+
+def test_each_word_may_match_anywhere_in_the_record(client: TestClient) -> None:  # noqa: F811
+    world = _world(client)
+    # Words that are not next to each other, in either order, and split over two fields.
+    for q in ("View%20Mountain", "google%20view", "Interviewed%20View", "view%20Google"):
+        found = _search(client, q)
+        assert [r["id"] for r in found["items"]] == [world["google"]], q
+    assert _search(client, "google%20dune")["total"] == 0

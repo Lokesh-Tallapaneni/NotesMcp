@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Record search (`record-search`, the search page's Records group, `find_records` with `q`, and the records table filter) matches each word on its own, in any order and across text fields, as item search does; "outage database" found nothing unless the words sat side by side (B-B18).
 - Search counts records: the result count and the Everything chip include matching records, the Records chip and heading give every match rather than the first page of 10, and Show more records loads the rest (web); the phone's Records heading gives the total and says "10 of 28 shown" (C-B9).
 - The Projects list and a project's page give a project the same health: a posted update's health wins on both, the list uses the page's On track / At risk / Off track words, and the page reads a posted health even after 20 later updates (C-B5).
 - With "Show done" on, the Tasks "All open" tab still counts open tasks; it counted done ones too (R4W-B4).
