@@ -17,12 +17,16 @@ private const val LOCAL_LIMIT = 50
 
 /** The records whose text matches; a server that has none to offer answers with a failure. */
 fun interface RecordSearch {
-    suspend fun find(text: String): AppResult<RecordMatches>
+    /** The first page, or the page after [cursor]. */
+    suspend fun find(text: String, cursor: String?): AppResult<RecordMatches>
 }
 
 interface SearchRepository {
     /** Online: the server's search and Jump entries. Offline: saved tasks and notes, marked as saved data. */
     suspend fun search(text: String): AppResult<SearchResults>
+
+    /** The next page of records matching [text], after the page [cursor] ended. */
+    suspend fun moreRecords(text: String, cursor: String): AppResult<RecordMatches>
 }
 
 class DefaultSearchRepository(
@@ -31,7 +35,7 @@ class DefaultSearchRepository(
     private val savedTitles: suspend (String, Int) -> List<ItemEntity>,
     private val notes: Resource<List<NoteSummary>>,
     private val connectivity: ConnectivityMonitor,
-    private val records: RecordSearch = RecordSearch { AppResult.Success(RecordMatches(emptyList(), 0)) }
+    private val records: RecordSearch = RecordSearch { _, _ -> AppResult.Success(RecordMatches(emptyList(), 0)) }
 ) : SearchRepository {
     override suspend fun search(text: String): AppResult<SearchResults> {
         if (!connectivity.isOnline) return AppResult.Success(local(text))
@@ -40,7 +44,7 @@ class DefaultSearchRepository(
             is AppResult.Success -> {
                 val jump = (api.palette(text) as? AppResult.Success)?.value?.items.orEmpty()
                     .map { PaletteEntry(it.kind, it.id, it.label, it.sub, it.href) }
-                val matches = (records.find(text) as? AppResult.Success)?.value
+                val matches = (records.find(text, null) as? AppResult.Success)?.value
                 AppResult.Success(
                     SearchResults(
                         found.value.items.map {
@@ -50,12 +54,16 @@ class DefaultSearchRepository(
                         fromSavedData = false,
                         records = matches?.hits.orEmpty(),
                         recordsTotal = matches?.total ?: 0,
+                        recordsCursor = matches?.nextCursor,
                         hiddenMatches = found.value.hiddenMatches ?: 0
                     )
                 )
             }
         }
     }
+
+    override suspend fun moreRecords(text: String, cursor: String): AppResult<RecordMatches> =
+        records.find(text, cursor)
 
     private suspend fun local(text: String): SearchResults {
         val tasks = savedTitles("%${escapeLike(text.trim())}%", LOCAL_LIMIT)

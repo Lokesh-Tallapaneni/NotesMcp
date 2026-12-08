@@ -77,19 +77,19 @@ class DefaultSearchRepositoryTest {
 
     @Test
     fun `online results count every matching record, not only the first page`() = runTest {
-        val result = repository(true) { AppResult.Success(RecordMatches(listOf(hit), 28)) }.search("filler")
+        val result = repository(true) { _, _ -> AppResult.Success(RecordMatches(listOf(hit), 28)) }.search("filler")
         assertEquals(28, (result as AppResult.Success).value.recordsTotal)
     }
 
     @Test
     fun `online results carry the records that match`() = runTest {
-        val result = repository(true) { AppResult.Success(RecordMatches(listOf(hit), 1)) }.search("backend")
+        val result = repository(true) { _, _ -> AppResult.Success(RecordMatches(listOf(hit), 1)) }.search("backend")
         assertEquals(listOf(hit), (result as AppResult.Success).value.records)
     }
 
     @Test
     fun `a failing record search does not take the item results with it`() = runTest {
-        val result = repository(true) { AppResult.Failure(AppError.NotFound) }.search("backend")
+        val result = repository(true) { _, _ -> AppResult.Failure(AppError.NotFound) }.search("backend")
         assertTrue(result is AppResult.Success)
         assertTrue((result as AppResult.Success).value.records.isEmpty())
         assertFalse(result.value.fromSavedData)
@@ -98,11 +98,24 @@ class DefaultSearchRepositoryTest {
     @Test
     fun `offline asks the server for no records`() = runTest {
         var asked = false
-        val offline = repository(false) {
+        val offline = repository(false) { _, _ ->
             asked = true
             AppResult.Success(RecordMatches(listOf(hit), 1))
         }
         assertTrue(offline.search("x") is AppResult.Success)
         assertFalse(asked)
+    }
+
+    @Test
+    fun `more records are asked for after the page the first one ended`() = runTest {
+        val asked = mutableListOf<String?>()
+        val repo = repository(true) { _, cursor ->
+            asked += cursor
+            AppResult.Success(RecordMatches(listOf(hit), 28, nextCursor = "c2"))
+        }
+        val first = (repo.search("filler") as AppResult.Success).value
+        assertEquals("c2", first.recordsCursor)
+        repo.moreRecords("filler", "c2")
+        assertEquals(listOf(null, "c2"), asked)
     }
 }

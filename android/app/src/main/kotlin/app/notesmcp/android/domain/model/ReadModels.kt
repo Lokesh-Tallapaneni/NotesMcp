@@ -299,6 +299,8 @@ data class SearchResults(
     val records: List<RecordHit> = emptyList(),
     // Every matching record, which can be more than the first page in [records].
     val recordsTotal: Int = records.size,
+    // Asks for the next page of records; null when every match is shown.
+    val recordsCursor: String? = null,
     // Items that match but every list hides (archived, in an archived project, snoozed); 0 when none.
     val hiddenMatches: Int = 0
 )

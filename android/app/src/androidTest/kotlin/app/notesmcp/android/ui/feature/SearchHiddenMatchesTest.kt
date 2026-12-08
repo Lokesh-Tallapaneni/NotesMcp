@@ -22,8 +22,9 @@ class SearchHiddenMatchesTest {
         AppTheme(dark = false, reduceMotion = true) {
             LazyColumn {
                 searchRows(
-                    SearchUiState.Results(SearchResults(emptyList(), emptyList(), false, hiddenMatches = hidden))
-                ) {}
+                    SearchUiState.Results(SearchResults(emptyList(), emptyList(), false, hiddenMatches = hidden)),
+                    onJump = {}
+                )
             }
         }
     }

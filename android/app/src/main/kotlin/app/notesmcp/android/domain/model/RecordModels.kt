@@ -73,5 +73,5 @@ data class RecordHit(
     val projectName: String
 )
 
-/** The first page of records a search found, and how many match in all. */
-data class RecordMatches(val hits: List<RecordHit>, val total: Int)
+/** A page of records a search found, how many match in all, and [nextCursor] for the next page (null on the last). */
+data class RecordMatches(val hits: List<RecordHit>, val total: Int, val nextCursor: String? = null)

@@ -24,17 +24,20 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
-import app.notesmcp.android.domain.model.RecordHit
 import app.notesmcp.android.ui.common.ErrorState
+import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.revealFromEnd
@@ -55,7 +58,8 @@ fun SearchRoute(viewModel: SearchViewModel, onJump: (JumpTarget) -> Unit, modifi
         modifier = modifier,
         onRetry = viewModel::retry,
         recent = recent,
-        onSearch = viewModel::rememberSearch
+        onSearch = viewModel::rememberSearch,
+        onMoreRecords = viewModel::showMoreRecords
     )
 }
 
@@ -77,7 +81,8 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
     onRetry: () -> Unit = {},
     recent: List<String> = emptyList(),
-    onSearch: () -> Unit = {}
+    onSearch: () -> Unit = {},
+    onMoreRecords: () -> Unit = {}
 ) {
     val focus = remember { FocusRequester() }
     // Search opens ready to type, as on the web.
@@ -98,7 +103,7 @@ fun SearchScreen(
                 SearchUiState.Idle -> LazyColumn(Modifier.fillMaxSize()) { idleRows(recent, onTextChanged, onJump) }
                 SearchUiState.Loading -> LoadingRows(rows = 3)
                 is SearchUiState.Error -> ErrorState(state.error, onRetry)
-                is SearchUiState.Results -> Results(state, onJump)
+                is SearchUiState.Results -> Results(state, onJump, onMoreRecords)
             }
         }
     }
@@ -128,11 +133,15 @@ internal fun LazyListScope.idleRows(recent: List<String>, onPick: (String) -> Un
 }
 
 @Composable
-private fun Results(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize()) { searchRows(state, onJump) }
+private fun Results(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit, onMoreRecords: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) { searchRows(state, onJump, onMoreRecords) }
 }
 
-internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit) {
+internal fun LazyListScope.searchRows(
+    state: SearchUiState.Results,
+    onJump: (JumpTarget) -> Unit,
+    onMoreRecords: () -> Unit = {}
+) {
     val results = state.results
     val jump = results.jump.mapNotNull { entry -> JumpTarget.from(entry)?.let { entry to it } }
     if (results.fromSavedData) {
@@ -145,7 +154,7 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
             JumpRow(entry.rowContent(results.items)) { onJump(target) }
         }
     }
-    recordRows(results.records, results.recordsTotal, onJump)
+    recordRows(state, onJump, onMoreRecords)
     // A search that found only records shows no empty Results section.
     if (results.items.isEmpty() && results.records.isNotEmpty()) return
     item(key = "results-title") {
@@ -160,7 +169,13 @@ internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (Jum
     }
 }
 
-private fun LazyListScope.recordRows(records: List<RecordHit>, total: Int, onJump: (JumpTarget) -> Unit) {
+private fun LazyListScope.recordRows(
+    state: SearchUiState.Results,
+    onJump: (JumpTarget) -> Unit,
+    onMore: () -> Unit
+) {
+    val records = state.results.records
+    val total = state.results.recordsTotal
     if (records.isEmpty()) return
     item(key = "records-title") {
         SectionHeader(stringResource(R.string.search_records), count = total.toString())
@@ -185,6 +200,15 @@ private fun LazyListScope.recordRows(records: List<RecordHit>, total: Int, onJum
                 Modifier.padding(horizontal = Spacing.md)
             )
         }
+    }
+    // As on the web's "Show more records": the next page comes in below, the rows above stay put.
+    if (state.results.recordsCursor != null) {
+        state.moreError?.let { error ->
+            item(key = "records-more-error") {
+                AppText(error.message(), Modifier.padding(horizontal = Spacing.lg), color = AppTheme.colors.signal)
+            }
+        }
+        item(key = "records-more") { LoadMoreRow(total - records.size, state.loadingMore, onMore) }
     }
 }
 

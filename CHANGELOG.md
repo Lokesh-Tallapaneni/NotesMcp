@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Android search reaches every matching record: "Load more" under Records pages through them, as "Show more records" does on the web (C-B9 audit).
 - Android shows a project's health as "On track", "At risk" or "Off track", as the web does, instead of the raw value (C-B5 audit).
 - An archived project no longer shows figures that read 0 (or a wrong 100%): the Projects Archived tab says its tasks and notes are hidden until it is restored, and its page on the web and Android is one notice with Restore (R4M-B3 audit).
 - `summarize_items` counts an overdue task that waits on a blocker as overdue only; its `waiting` column no longer counts it too (B-B4 audit).

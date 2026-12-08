@@ -41,8 +41,12 @@ class RecordsApi(private val client: ApiClient) {
     suspend fun page(id: String): AppResult<RecordPageDto> =
         client.get(Endpoints.record(id), strategy = RecordPageDto.serializer())
 
-    suspend fun search(text: String): AppResult<RecordSearchDto> =
-        client.get(Endpoints.RECORD_SEARCH, mapOf("q" to text), RecordSearchDto.serializer())
+    suspend fun search(text: String, cursor: String? = null): AppResult<RecordSearchDto> =
+        client.get(
+            Endpoints.RECORD_SEARCH,
+            mapOf("q" to text) + listOfNotNull(cursor?.let { "cursor" to it }),
+            RecordSearchDto.serializer()
+        )
 
     /** Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. */
     suspend fun write(

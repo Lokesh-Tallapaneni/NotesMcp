@@ -61,10 +61,13 @@ class RecordsRepository(
     }
 
     /** Matches are not saved: a search is asked fresh each time. */
-    override suspend fun find(text: String): AppResult<RecordMatches> = when (val result = api.search(text)) {
-        is AppResult.Success -> AppResult.Success(RecordMatches(result.value.toHits(), result.value.total))
-        is AppResult.Failure -> result
-    }
+    override suspend fun find(text: String, cursor: String?): AppResult<RecordMatches> =
+        when (val result = api.search(text, cursor)) {
+            is AppResult.Success -> AppResult.Success(
+                RecordMatches(result.value.toHits(), result.value.total, result.value.nextCursor)
+            )
+            is AppResult.Failure -> result
+        }
 
     private fun <R, D> saved(
         key: String,
