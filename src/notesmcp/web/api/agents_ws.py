@@ -36,7 +36,7 @@ from notesmcp.agents.messaging import (
     LOOPBACK_PREFIX,
 )
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
-from notesmcp.security.api_key_middleware import is_loopback_peer
+from notesmcp.security.api_key_middleware import is_loopback_peer, keyless_mcp_actor
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.middleware import network_refusal
@@ -114,7 +114,10 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.accept()
             await ws.close(code=_CLOSE_BROWSER_REFUSED, reason="browser_request_refused")
             return
-        prefix = LOOPBACK_PREFIX
+        # A keyless MCP agent is named per MCP session; with that session's id the push channel
+        # reads the same inbox as its drain_messages.
+        session = ws.headers.get("mcp-session-id")
+        prefix = keyless_mcp_actor(session).prefix if session else LOOPBACK_PREFIX
     else:
         await ws.accept()
         if not await has_any_active_key(cache):
