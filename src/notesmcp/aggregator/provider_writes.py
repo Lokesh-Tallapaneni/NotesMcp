@@ -123,19 +123,24 @@ class ProviderWrites(WriteBase):
             self._check_expected(row, expected_updated_at)
             return await self._set_local_assignee(item_id, assignee)
         self._require_provider_item(row, "set_assignee")
+        name = validate_assignee(assignee)
         now = self._clock()
         source = self._sources.get(str(row["source"]))
-        is_me = bool(assignee) and source is not None and source.identity_matches(assignee or "")
-        return await self._apply_mutation(
+        is_me = bool(name) and source is not None and source.identity_matches(name or "")
+        await self._apply_mutation(
             item_id,
             op="set_assignee",
             field_updates={
                 "assigned_to_me": 1 if is_me else 0,
                 "updated_at": now.isoformat(),
             },
-            remote_kwargs={"assignee": assignee},
+            remote_kwargs={"assignee": name},
             expected_updated_at=expected_updated_at,
         )
+        # The source took it: show it now, as labels are; the item's next sync replaces it.
+        await self._cache.set_assignee(str(item_id), name)
+        updated = await self._read_back(str(item_id), "after setting the assignee")
+        return await self._enrich(row_to_item(updated))
 
     async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
         """A local item's assignee is free text kept beside it; empty clears it."""

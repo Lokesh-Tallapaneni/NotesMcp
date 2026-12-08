@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Setting the assignee of a synced (Azure DevOps, GitHub) item answers with, and keeps showing, the new assignee, as label edits do; it showed the old one until a sync. The item's next sync puts the source's own answer back in charge (A-B12).
 - A picture in a note that names a missing attachment becomes a link once it fails to load, as a remote picture does, and a malformed `attachment:` reference reads "Image: <alt>" instead of drawing a broken picture (A-B9).
 - The Agents page's key table marks only agent keys "AI"; a person's own app key ("An app I use myself") shows the same "YO" badge as in Activity. Every key was marked AI (D-B12).
 - Date fields read "end of month", "end of next month", "end of year" and "end of next year" (the last day, at local midnight), so the `update_project` example "end of next month" works in MCP, REST and the web Set target picker; it was refused with a 422. The capture box still leaves these words in the title (C-B4).

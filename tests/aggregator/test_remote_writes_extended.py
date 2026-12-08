@@ -411,3 +411,42 @@ async def test_a_remote_item_without_a_provider_says_the_provider_is_not_connect
     with pytest.raises(ReadOnlyError) as ctx:
         await svc.add_comment("R1", "hi")  # type: ignore[arg-type]
     assert str(ctx.value) == "GitHub is not connected, so its items cannot be changed."
+
+
+@pytest.mark.asyncio
+async def test_a_provider_assignee_shows_in_the_answer_and_the_next_read(
+    cache: UnifiedCache,
+) -> None:
+    """The edit's answer and later reads show what was set, as labels do (A-B12)."""
+    gh = _Source("github", identity="octocat")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    answer = await svc.set_assignee("R1", "  alice ")  # type: ignore[arg-type]
+    assert answer.assignee == "alice"
+    assert (await svc.get_item("R1")).item.assignee == "alice"  # type: ignore[arg-type]
+    assert (await svc.set_assignee("R1", None)).assignee is None  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_the_next_sync_of_the_item_puts_upstreams_assignee_back_in_charge(
+    cache: UnifiedCache,
+) -> None:
+    """What this server set stands in only until the source reports the item again."""
+    from notesmcp.cache._provider_store import SourceStore
+
+    gh = _Source("github", identity="octocat")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.set_assignee("R1", "alice")  # type: ignore[arg-type]
+    payload = '{"assignee": {"displayName": "bob", "uniqueName": "bob"}}'
+    await SourceStore(cache, "github").upsert_item(
+        id="R1",
+        external_id="42",
+        external_url="https://example.com/github/42",
+        title="remote item",
+        body="",
+        is_task=True,
+        done=False,
+        raw_payload=payload,
+    )
+    assert (await svc.get_item("R1")).item.assignee == "bob"  # type: ignore[arg-type]

@@ -80,6 +80,8 @@ class SourceStore:
         fields.setdefault("id", str(new_item_id()))
         stored = await self._cache.upsert_item_tracking(**{**fields, "source": self._name})
         item_id = stored.item_id
+        # An assignee this server set stands in only until the source reports the item again.
+        await self._cache.set_assignee(item_id, None)
         self._own.add(item_id)
         if stored.before is None or stored.before["is_placeholder"]:
             self._changes.created(
