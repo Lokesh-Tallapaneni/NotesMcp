@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- A picture in a note that names a missing attachment becomes a link once it fails to load, as a remote picture does, and a malformed `attachment:` reference reads "Image: <alt>" instead of drawing a broken picture (A-B9).
 - The Agents page's key table marks only agent keys "AI"; a person's own app key ("An app I use myself") shows the same "YO" badge as in Activity. Every key was marked AI (D-B12).
 - Date fields read "end of month", "end of next month", "end of year" and "end of next year" (the last day, at local midnight), so the `update_project` example "end of next month" works in MCP, REST and the web Set target picker; it was refused with a 422. The capture box still leaves these words in the title (C-B4).
 - The MCP server instructions name `list_sources` (they said `sources`, which is no tool), and `find_items` marks `import_item` as "(full toolset only)"; a test now checks that every tool the instructions name is in every toolset and that core descriptions mark full-only tools (D-B4).

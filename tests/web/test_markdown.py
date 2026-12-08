@@ -269,6 +269,18 @@ def test_a_malformed_attachment_reference_is_never_rewritten(ref: str) -> None:
     assert "/api/v1/attachments/" not in out
 
 
+def test_a_malformed_attachment_image_is_a_label_not_a_broken_picture() -> None:
+    out = render_markdown("![att](attachment:NOPE)")
+    assert "<img" not in out and "Image: att" in out
+
+
+def test_an_attachment_image_that_fails_to_load_can_become_a_link() -> None:
+    """Wrapped like a remote picture, so ds.js swaps a missing file for a link (A-B9)."""
+    out = render_markdown("![shot](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)")
+    url = "/api/v1/attachments/01ABCDEFGHJKMNPQRSTVWXYZ12/file"
+    assert f'<a class="remote-image" href="{url}"' in out and f'<img src="{url}"' in out
+
+
 REF = "[[item:01ABCDEFGHIJKLMNOPQRSTUVWX]]"
 
 
