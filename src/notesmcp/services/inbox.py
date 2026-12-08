@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 from notesmcp.services.pagination import (
     PageFields,
@@ -182,9 +182,10 @@ async def activity_feed(
 ) -> ActivityFeed:
     """Every logged change (who, what, when, diff, review state), newest first."""
     limit = clip_limit(limit, MAX_FEED_ROWS)
-    window = max(1, min(days, 365))
-    since = agg.local_day.now() - timedelta(days=window)
-    query = query_fingerprint("activity_feed", window)
+    if not 1 <= days <= 365:
+        raise ValidationError(field="days", reason="must be between 1 and 365")
+    since = agg.local_day.now() - timedelta(days=days)
+    query = query_fingerprint("activity_feed", days)
     before = read_after_id(cursor, query)
     found = await agg.cache.list_changes(limit=limit + 1, before_id=before, since=since)
     rows = keyset_page(found, limit, query, lambda r: int(r["id"]))
