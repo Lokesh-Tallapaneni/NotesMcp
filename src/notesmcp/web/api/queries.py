@@ -49,7 +49,8 @@ router = APIRouter(prefix="/queries", tags=["queries"])
     summary="Today",
     mcp_description=(
         "Daily triage: overdue, due_today, snoozed_waking_today, "
-        "recently_done (since the start of yesterday) and planned_today (tasks planned for today or an earlier day, with no deadline). Each "
+        "recently_done (since the start of yesterday) and "
+        "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
         "bucket shows at most `limit` (max 500), with `truncated`, `totals` and `next_cursor` "
         "per bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket."
     ),
