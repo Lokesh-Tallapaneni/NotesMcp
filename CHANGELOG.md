@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- `tasks/view?source=` refuses a source that does not exist (404 `unknown_source`) instead of answering an empty list, like the other lists (D-B9 audit).
 - A record search ignores letter case in every script ("zürich" finds "ZÜRICH"), as item search does (B-B18 audit).
 - Android search reaches every matching record: "Load more" under Records pages through them, as "Show more records" does on the web (C-B9 audit).
 - Android shows a project's health as "On track", "At risk" or "Off track", as the web does, instead of the raw value (C-B5 audit).
