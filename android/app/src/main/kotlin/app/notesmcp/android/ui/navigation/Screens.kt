@@ -110,20 +110,28 @@ internal fun DetailScreen(
                     "item:${route.id}",
                     scope,
                     container,
-                    reads.item(route.id).withQueuedChanges(container.outbox.queuedChanges)
+                    reads.item(route.id).withQueuedChanges(container.outbox.queuedChanges),
+                    OPEN_ITEM_INTERVAL_MS
                 ),
                 actions = viewModel(
                     key = "item-actions:$scope:${route.id}",
                     factory = container.itemActionsFactory(route.id)
                 ),
-                history = resourceModel("history:${route.id}", scope, container, reads.itemHistory(route.id)),
+                history = resourceModel(
+                    "history:${route.id}",
+                    scope,
+                    container,
+                    reads.itemHistory(route.id),
+                    OPEN_ITEM_INTERVAL_MS
+                ),
                 projects = resourceModel("projects", scope, container, reads.projects()),
                 comments = resourceModel("comments:${route.id}", scope, container, reads.itemComments(route.id)),
                 attachments = resourceModel(
                     "attachments:${route.id}",
                     scope,
                     container,
-                    reads.itemAttachments(route.id)
+                    reads.itemAttachments(route.id),
+                    OPEN_ITEM_INTERVAL_MS
                 ),
                 search = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
                 clock = { container.serverClock() },
@@ -348,8 +356,15 @@ private fun <D> resourceModel(
     name: String,
     scope: String,
     container: AppContainer,
-    resource: Resource<D>
-): ResourceViewModel<D> = viewModel(key = "$name:$scope", factory = container.resourceFactory(resource))
+    resource: Resource<D>,
+    intervalMs: Long? = null
+): ResourceViewModel<D> = viewModel(
+    key = "$name:$scope",
+    factory = intervalMs?.let { container.resourceFactory(resource, it) } ?: container.resourceFactory(resource)
+)
+
+/** An open item is read again every minute, like Today, so a change made elsewhere shows while it is open. */
+private const val OPEN_ITEM_INTERVAL_MS = 60_000L
 
 /** Now, and the server's zone, for the snooze and due-date choices. */
 private fun AppContainer.serverClock() =

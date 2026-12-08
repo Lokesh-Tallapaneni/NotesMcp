@@ -115,7 +115,7 @@ class ItemEditorTest {
     }
 
     @Test
-    fun `an edit carries the version it was read at so a stale one is refused`() = runTest {
+    fun `an edit carries the version it was read at so a stale one is refused and the latest is read`() = runTest {
         reply(409, Fixtures.load("error_409_stale_edit"))
         val result = editor.perform("item1", ItemAction.Rename(" New title ", "2026-11-13T18:38:27+00:00"))
         assertTrue(result.errorOrNull() is AppError.Conflict)
@@ -125,7 +125,8 @@ class ItemEditorTest {
             """{"title":"New title","expected_updated_at":"2026-11-13T18:38:27+00:00"}""",
             request.body.readUtf8()
         )
-        assertTrue("a refused edit changes nothing, so nothing is re-read", refreshed.isEmpty())
+        // The saved copy is older than the server's, so it is read again and the page shows the latest version.
+        assertEquals(listOf("item1" to ItemAction.Rename(" New title ", "2026-11-13T18:38:27+00:00")), refreshed)
     }
 
     @Test

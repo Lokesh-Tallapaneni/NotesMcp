@@ -41,8 +41,10 @@ class DefaultItemEditor(
         if (refusal != null) return AppResult.Failure(refusal)
         if (!isOnline()) return queue(itemId, action)
         val result = send(itemId, action)
-        // A failed call changed nothing on the server, so the saved copies stay as they are.
-        if (refreshAfter && result.errorOrNull() == null) afterWrite(itemId, action)
+        // A failed call changed nothing on the server; a conflict means the saved copy is out of date, so it is re-read
+        // and the page shows the latest version, as the message says.
+        val error = result.errorOrNull()
+        if (refreshAfter && (error == null || error is AppError.Conflict)) afterWrite(itemId, action)
         return result
     }
 

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- Android item page shows the latest version after a conflicting edit, and an open item (details, history, attachments) is re-read every minute so changes made elsewhere appear (E-B24).
 - A validation refusal written as a full sentence ("A note cannot block a task ...") is shown without the wire name of the field on the web and Android; fragments such as "must not be empty" still name their field (E-B23).
 - Android item actions wrap onto a second line at a large font instead of scrolling More off the screen (E-B22).
 - Android Tasks "Load more" reads only the next page instead of every page again, and a complete open list is no longer marked as cut off because the server caps done rows (E-B21).
