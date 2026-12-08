@@ -387,11 +387,18 @@ class SqliteCacheBase(CacheHost):
                 field="backup", reason=f"the folder {dest.parent} does not exist; create it first"
             )
         conn = self._require_conn()
-        target = sqlite3.connect(str(dest))
         try:
-            await conn.backup(target)
-        finally:
-            target.close()
+            target = sqlite3.connect(str(dest))
+            try:
+                await conn.backup(target)
+            finally:
+                target.close()
+        except sqlite3.Error as exc:
+            # A half-written copy is no backup, and it would make the retry say "already exists".
+            dest.unlink(missing_ok=True)
+            raise AdapterError(
+                backend="sqlite", message=f"could not write the backup to {dest}: {exc}"
+            ) from exc
 
     async def _backup_before_migrate(self, target_version: int) -> None:
         """Copy an existing database aside before upgrading its schema; keep the newest few."""

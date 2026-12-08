@@ -286,9 +286,12 @@ def test_s10_a_backup_says_it_does_not_contain_the_master_key(
     from notesmcp.entrypoint import main
 
     _doctor_env(tmp_path, monkeypatch)
-    main(["--backup", str(tmp_path / "copy.db")])
+    monkeypatch.chdir(tmp_path)
+    main(["--backup", "copy.db"])
     out = capsys.readouterr().out
-    assert "backup written to" in out and "master.key" in out and "not in this backup" in out
+    assert "master.key" in out and "not in this backup" in out
+    # A relative name says where the file went.
+    assert f"backup written to {(tmp_path / 'copy.db').resolve()}" in out
 
 
 @pytest.mark.parametrize(

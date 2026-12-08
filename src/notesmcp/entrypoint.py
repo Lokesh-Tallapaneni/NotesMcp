@@ -140,8 +140,9 @@ def _dispatch(args: argparse.Namespace) -> None:
     if args.mint_key:
         _run_mint_key(args.mint_key, args.scope, args.expires_days, args.kind)
     elif args.backup:
-        _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
-        print(f"backup written to {args.backup}")
+        dest = Path(args.backup).expanduser().resolve()
+        _run_with_cache(lambda cache: cache.backup_to(dest))
+        print(f"backup written to {dest}")
         print(
             "master.key is not in this backup: keep a copy of it separately, or the credentials "
             "saved for sources cannot be read from a restored copy."
