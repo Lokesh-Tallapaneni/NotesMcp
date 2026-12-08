@@ -411,13 +411,15 @@ class ItemRowsMixin(CacheHost):
         if len(wanted) < MIN_MENTION_LENGTH or not words:
             return []
         phrase = 'body : "' + " ".join(words) + '"'
+        # Offered only from what the lists show (the shared visibility rule).
+        hidden, hidden_params = visible_items_sql("i.")
         conn = self._require_conn()
         async with conn.execute(
             "SELECT i.id, i.title, i.is_task FROM items_search s JOIN items i ON i.rowid = s.rowid "
-            "WHERE items_search MATCH ? AND i.archived = 0 AND i.id != ? "
+            f"WHERE items_search MATCH ? AND {' AND '.join(hidden)} AND i.id != ? "
             "AND instr(lower(i.body), ?) > 0 AND instr(lower(i.body), '[[' || ?) = 0 "
             "ORDER BY i.updated_at DESC LIMIT ?",
-            (phrase, item_id, wanted, wanted, limit),
+            (phrase, *hidden_params, item_id, wanted, wanted, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

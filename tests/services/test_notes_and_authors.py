@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -45,6 +46,23 @@ async def test_s02_short_titles_archived_notes_and_the_item_itself_are_skipped(
     gone = await agg.add_item(title="Old", body="roadmap q4", is_task=False)
     await agg.archive_item(gone.id)
     assert (await item_view(agg, str(target.id)))["mentioned_in"] == []
+
+
+async def test_s02b_notes_every_list_hides_are_not_offered_as_mentions(
+    agg: AggregatorService,
+) -> None:
+    # Same rule as lists and search: an archived project's notes and snoozed notes stay hidden.
+    target = await agg.add_item(title="Vendor contract", is_task=False)
+    shown = await agg.add_item(title="Shown", body="the vendor contract renews", is_task=False)
+    old = await agg.create_project("Old work")
+    await agg.add_item(
+        title="In old work", body="vendor contract draft", is_task=False, project_id=old.id
+    )
+    await agg.archive_project(old.id)
+    later = await agg.add_item(title="Later", body="vendor contract later", is_task=False)
+    await agg.snooze(later.id, datetime.now(UTC) + timedelta(days=3))
+    view = await item_view(agg, str(target.id))
+    assert [m["id"] for m in view["mentioned_in"]] == [str(shown.id)]
 
 
 async def test_s03_percent_and_underscore_in_a_title_are_literal(agg: AggregatorService) -> None:
