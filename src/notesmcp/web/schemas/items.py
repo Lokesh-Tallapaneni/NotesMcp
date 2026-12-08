@@ -51,10 +51,11 @@ class ItemResponse(WireModel):
     warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     # Set by a text search only: the excerpt around the match, [term] marking it.
     snippet: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    # Planning set through update_item: "high" / "medium" / "low", the repeat rule, the plan day.
+    # Read back as update_item takes them: priority, repeat rule key ("weeks:1"), plan day.
     priority: str | None = None
-    repeat: RepeatResponse | None = None
-    plan: PlanResponse | None = None
+    repeat: str | None = None
+    plan: str | None = None
+    plan_evening: bool = False
 
 
 class CommentResponse(WireModel):

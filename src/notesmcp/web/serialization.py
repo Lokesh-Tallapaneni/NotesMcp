@@ -33,13 +33,11 @@ from notesmcp.web.schemas import (
     BulkResultResponse,
     ItemResponse,
     ItemsListResponse,
-    PlanResponse,
     ProjectResponse,
     RelationChildResponse,
     RelationNodeResponse,
     RelationshipsResponse,
     RemoteHitResponse,
-    RepeatResponse,
     SearchedSourceResponse,
     SourceCardResponse,
     SourceStatusResponse,
@@ -101,8 +99,9 @@ def serialize_item(
         pinned_at=pinned_at,
         tag_names=sorted(tag_names) if tag_names is not None else None,
         priority=planned["priority"],
-        repeat=RepeatResponse.model_validate(planned["repeat"]) if planned["repeat"] else None,
-        plan=PlanResponse.model_validate(planned["plan"]) if planned["plan"] else None,
+        repeat=planned["repeat"]["rule"] if planned["repeat"] else None,
+        plan=str(planned["plan"]["day"]) if planned["plan"] else None,
+        plan_evening=bool(planned["plan"] and planned["plan"]["evening"]),
     )
 
 
