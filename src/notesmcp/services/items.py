@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -42,6 +43,32 @@ async def item_authors(svc: AggregatorService, ids: list[str]) -> dict[str, dict
     if len(ids) > MAX_AUTHOR_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_AUTHOR_IDS} items at a time")
     return await svc.cache.get_creators_by_ids(ids)
+
+
+class Planning(TypedDict):
+    """The planning an item carries beside its fields: each is null when not set."""
+
+    priority: str | None
+    repeat: dict[str, Any] | None
+    plan: dict[str, object] | None
+
+
+async def planning_among(svc: AggregatorService, ids: Iterable[str]) -> dict[str, Planning]:
+    """Priority, repeat rule and plan of each of ``ids``, read once for the whole list."""
+    wanted = list(dict.fromkeys(ids))
+    priorities = await svc.cache.get_priorities(wanted)
+    rules = await svc.cache.get_recurrences(wanted)
+    plans = await svc.cache.get_plans(wanted)
+    return {
+        item_id: {
+            "priority": priorities.get(item_id),
+            "repeat": {"rule": rules[item_id], "label": parse_rule(rules[item_id]).label()}
+            if item_id in rules
+            else None,
+            "plan": plans.get(item_id),
+        }
+        for item_id in wanted
+    }
 
 
 class LastChange(TypedDict):
@@ -133,17 +160,14 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     out["external_id"] = raw.get("external_id") or ""
     out["source"] = raw.get("source") or "local"
     out["placeholder"] = bool(raw.get("is_placeholder"))
-    out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
-    repeat = (await svc.cache.get_recurrences([item_id])).get(item_id)
-    out["plan"] = (await svc.cache.get_plans([item_id])).get(item_id)
+    out.update((await planning_among(svc, [item_id]))[item_id])
     out["mentioned_in"] = [
         {"id": str(r["id"]), "title": r["title"], "is_task": bool(r["is_task"])}
         for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
     ]
     author = (await svc.cache.get_creators_by_ids([item_id])).get(item_id)
     out["created_by"] = author
-    out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
-    if not repeat:
+    if out["repeat"] is None:
         out["repeat"] = remote_repeat(out["source"], out.get("meta") or {})
     out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["rendered_body"] = render_markdown(item.body, wikilinks)
