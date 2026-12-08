@@ -100,9 +100,11 @@ class SyncEngine(
 
     /** Reads one more page of open tasks and keeps it on later refreshes (until the app restarts). */
     suspend fun loadMoreTasks(): AppResult<Unit> {
-        openPages++
         val open = lastOpen
-        val cursor = open?.nextCursor ?: return refreshTasks()
+        val cursor = open?.nextCursor ?: return run {
+            openPages++
+            refreshTasks()
+        }
         return recorded(SyncScope.TASKS) {
             when (val result = api.tasks(includeDone = false, cursor = cursor, limit = MORE_TASKS)) {
                 is AppResult.Failure -> result
@@ -112,7 +114,8 @@ class SyncEngine(
                         tasks = (open.tasks + page.tasks).distinctBy { it.id },
                         nextCursor = page.nextCursor.takeIf { page.tasks.isNotEmpty() }
                     )
-                    storeTasks(more, lastWithDone)
+                    // Counted only once shown, so a page that failed is not read by the next refresh.
+                    storeTasks(more, lastWithDone).also { if (it is AppResult.Success) openPages++ }
                 }
             }
         }

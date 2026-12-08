@@ -236,4 +236,16 @@ class SyncEngineTest {
         assertEquals(afterRefresh + 2, server.requestCount)
         assertEquals(listOf("a", "b", "c", "d", "e", "f"), scopeIds(SyncScope.TASKS_ALL))
     }
+
+    @Test
+    fun aFailedLoadMoreDoesNotMakeTheNextRefreshReadThatPage() = runBlocking {
+        exact["/api/ui/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 4, next = "c2")
+        engine.refreshTasks()
+        // The next page is not served, so "Load more" fails.
+        assertTrue(engine.loadMoreTasks() is AppResult.Failure)
+        val before = server.requestCount
+        engine.refreshTasks()
+        assertEquals(before + 1, server.requestCount)
+        assertEquals(listOf("a", "b"), scopeIds(SyncScope.TASKS_ALL))
+    }
 }
