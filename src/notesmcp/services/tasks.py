@@ -19,6 +19,7 @@ from notesmcp.services._shared import (
     task_row,
     task_status,
 )
+from notesmcp.services.guards import require_source
 from notesmcp.services.pagination import (
     PageFields,
     clip_limit,
@@ -74,6 +75,7 @@ async def tasks_view(
     """
     if tab not in get_args(TasksTab):
         raise ValidationError(field="tab", reason=f"must be one of {', '.join(get_args(TasksTab))}")
+    require_source(agg, source)
     limit = clip_limit(limit, TASKS_PAGE_MAX)
     fingerprint = query_fingerprint("tasks_view", include_done, assignee, q, tab, source)
     after = read_item_cursor(cursor, fingerprint)

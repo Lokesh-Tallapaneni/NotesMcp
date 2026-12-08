@@ -23,3 +23,11 @@ def test_an_unknown_tab_is_a_422_naming_it(client: TestClient) -> None:  # noqa:
     r = client.get("/api/ui/tasks/view", params={"tab": "later"}, headers=H)
     assert r.status_code == 422
     assert "tab" in r.text
+
+
+def test_an_unknown_source_is_refused_like_every_other_list(client: TestClient) -> None:  # noqa: F811
+    # It answered an empty list, so a mistyped source looked like a source with no tasks.
+    r = client.get("/api/ui/tasks/view", params={"source": "bogus"}, headers=H)
+    assert r.status_code == 404 and r.json()["code"] == "unknown_source"
+    local = client.get("/api/ui/tasks/view", params={"source": "local"}, headers=H)
+    assert local.status_code == 200
