@@ -349,6 +349,7 @@ class ItemQuery:
             "item_type": self.item_type,
             "state": self.state,
             "overdue_before": self.overdue_before,
+            "not_overdue_before": self.not_overdue_before,
             "due_from": self.due_from,
             "due_until": self.due_until,
             "no_due": self.no_due,

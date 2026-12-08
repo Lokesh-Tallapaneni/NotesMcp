@@ -16,10 +16,11 @@ async def _server_with_tasks(n: int):  # type: ignore[no-untyped-def]
     return await make_server(svc)
 
 
-async def test_review_totals_count_past_the_fetch_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_review_totals_count_past_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    # get_review reads each bucket a page at a time, so the Review page's fetch cap is no limit.
     monkeypatch.setattr(views, "REVIEW_BUCKET_LIMIT", 3)
     server = await _server_with_tasks(5)
-    out = await mcp_call(server, "get_review", since="2000-01-01")
+    out = await mcp_call(server, "get_review", since="2000-01-01", limit=3)
     assert out["totals"]["created"] == 5 and out["totals"]["still_open"] == 5
     assert len(out["created"]) == 3 and out["truncated"]["created"] is True
 

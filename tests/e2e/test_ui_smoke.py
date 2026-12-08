@@ -1438,10 +1438,14 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         page.wait_for_selector(".task[data-id]")
         out["all"] = page.locator(".task[data-id]").count()
         expect(page.get_by_label("Assigned to me")).to_be_enabled()
+        rows = page.locator(".task[data-id]")
+        # The server answers "assigned to me" (assignee=me), so the rows change once it has.
         page.get_by_label("Assigned to me").check()
-        out["mine"] = page.locator(".task[data-id]").count()
+        expect(rows).not_to_have_count(int(out["all"]))
+        out["mine"] = rows.count()
         page.get_by_label("Assigned to me").uncheck()
-        out["back"] = page.locator(".task[data-id]").count()
+        expect(rows).to_have_count(int(out["all"]))
+        out["back"] = rows.count()
         browser.close()
     return out
 
