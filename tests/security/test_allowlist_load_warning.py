@@ -1,4 +1,8 @@
-"""A stored IP allowlist entry that is not an address or CIDR is reported when settings load."""
+"""Stored allowlists are read as the gate compares them; an entry that can never match is named.
+
+IPs must be an address or CIDR. Origins saved before Settings normalized them
+("https://Notes.Example.com/") are read in the browser's form, or they lock that origin out.
+"""
 
 from __future__ import annotations
 
@@ -20,12 +24,16 @@ async def cache() -> AsyncIterator[UnifiedCache]:
     await c.close()
 
 
-async def _store_ips(cache: UnifiedCache, value: str) -> None:
+async def _store(cache: UnifiedCache, key: str, value: str) -> None:
     async with cache.connect() as conn:
         await conn.execute(
-            "INSERT INTO app_settings (key, value, updated_at) VALUES ('allowed_ips', ?, 'now')",
-            (value,),
+            "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, 'now')",
+            (key, value),
         )
+
+
+async def _store_ips(cache: UnifiedCache, value: str) -> None:
+    await _store(cache, "allowed_ips", value)
 
 
 async def test_an_invalid_entry_is_logged_by_name(
@@ -47,3 +55,29 @@ async def test_valid_entries_load_quietly(
     with caplog.at_level(logging.WARNING, logger="notesmcp.security.settings_store"):
         await AppSettingsStore(cache=cache).snapshot()
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+async def test_an_origin_saved_before_normalizing_is_read_as_the_browser_sends_it(
+    cache: UnifiedCache, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _store(
+        cache,
+        "allowed_origins",
+        "https://Notes.Example.com/,http://lan:8765,https://notes.example.com",
+    )
+    with caplog.at_level(logging.WARNING, logger="notesmcp.security.settings_store"):
+        snap = await AppSettingsStore(cache=cache).snapshot()
+    assert snap.allowed_origins == ("https://notes.example.com", "http://lan:8765")
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+async def test_an_origin_that_is_no_website_is_kept_and_named(
+    cache: UnifiedCache, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Kept, so a list of only bad entries never turns into "every origin is allowed".
+    await _store(cache, "allowed_origins", "notes.example.com")
+    with caplog.at_level(logging.WARNING, logger="notesmcp.security.settings_store"):
+        snap = await AppSettingsStore(cache=cache).snapshot()
+    assert snap.allowed_origins == ("notes.example.com",)
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "notes.example.com" in warning.getMessage()

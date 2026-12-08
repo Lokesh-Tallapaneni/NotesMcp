@@ -6,6 +6,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -37,6 +38,30 @@ _SIGNED_OUT_PREFIX = "signed_out_session:"
 _PASSWORD_KEY = "sign_in_password_hash"
 # Names this server to clients (the phone keeps its outbox only for the same instance).
 _INSTANCE_KEY = "instance_id"
+
+
+def origin_of(entry: str) -> str | None:
+    """``entry`` as a browser sends it in ``Origin`` (``scheme://host[:port]``), or None."""
+    parsed = urlsplit(entry)
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    plain = parsed.hostname and not (parsed.username or parsed.password or parsed.query)
+    if parsed.scheme.lower() not in ("http", "https") or not plain or parsed.path not in ("", "/"):
+        return None
+    return f"{parsed.scheme.lower()}://{parsed.hostname}" + (f":{port}" if port else "")
+
+
+def _read_origins(entries: list[str]) -> tuple[str, ...]:
+    """Stored origins in the browser's form; one that is no website is kept, so it still blocks."""
+    read: list[str] = []
+    for entry in entries:
+        origin = origin_of(entry)
+        if origin is None:
+            logger.warning("allowed origin %r is not a website address; it matches nothing", entry)
+        read.append(origin or entry)
+    return tuple(dict.fromkeys(read))
 
 
 def _warn_invalid_ips(entries: tuple[str, ...]) -> None:
@@ -122,8 +147,8 @@ class AppSettingsStore:
         allowed_ips = tuple(s for s in values.get("allowed_ips", ("", ""))[0].split(",") if s)
         _warn_invalid_ips(allowed_ips)
         return AppSettings(
-            allowed_origins=tuple(
-                s for s in values.get("allowed_origins", ("", ""))[0].split(",") if s
+            allowed_origins=_read_origins(
+                [s for s in values.get("allowed_origins", ("", ""))[0].split(",") if s]
             ),
             allowed_ips=allowed_ips,
             require_master_key_for_dashboard=values.get(

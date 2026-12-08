@@ -7,14 +7,13 @@ import hmac
 import ipaddress
 import logging
 import weakref
-from urllib.parse import urlsplit
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.middleware import ip_allowed
-from notesmcp.security.settings_store import AppSettings
+from notesmcp.security.settings_store import AppSettings, origin_of
 
 logger = logging.getLogger(__name__)
 
@@ -136,18 +135,13 @@ async def rotate_master_key(
 
 def _origin(entry: str) -> str:
     """``entry`` as a browser sends it in ``Origin`` (``scheme://host[:port]``), or refused."""
-    parsed = urlsplit(entry)
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-    plain = parsed.hostname and not (parsed.username or parsed.password or parsed.query)
-    if parsed.scheme.lower() not in ("http", "https") or not plain or parsed.path not in ("", "/"):
+    origin = origin_of(entry)
+    if origin is None:
         raise ValidationError(
             field="allowed_origins",
             reason=f"not a website address like https://example.com: {entry}",
         )
-    return f"{parsed.scheme.lower()}://{parsed.hostname}" + (f":{port}" if port else "")
+    return origin
 
 
 def build_security_settings(
