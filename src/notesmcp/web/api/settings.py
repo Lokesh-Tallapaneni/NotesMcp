@@ -11,6 +11,7 @@ import hashlib
 import logging
 from typing import Annotated, Any
 
+from pydantic import StrictBool
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
@@ -313,8 +314,8 @@ async def settings_security_put(
     request: Request,
     allowed_origins: Annotated[list[str], Body(embed=True)],
     allowed_ips: Annotated[list[str], Body(embed=True)],
-    require_master_key_for_dashboard: Annotated[bool, Body(embed=True)],
-    trust_proxy_headers: Annotated[bool, Body(embed=True)],
+    require_master_key_for_dashboard: Annotated[StrictBool, Body(embed=True)],
+    trust_proxy_headers: Annotated[StrictBool, Body(embed=True)],
 ) -> SecuritySettingsResponse:
     from notesmcp.security.middleware import client_ip
 

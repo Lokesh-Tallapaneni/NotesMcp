@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from pydantic import StrictBool
 from veloce import APIRouter, Body
 
 from notesmcp.services import agent_rules as service
@@ -23,7 +24,7 @@ async def list_rules(agg: Agg) -> AgentRulesResponse:
 async def set_rule(
     agg: Agg,
     rule: Annotated[str, Body(embed=True)],
-    enabled: Annotated[bool, Body(embed=True)],
+    enabled: Annotated[StrictBool, Body(embed=True)],
 ) -> AgentRulesResponse:
     """Switch one rule on or off (admin only)."""
     return AgentRulesResponse.model_validate(await service.set_rule(agg, rule, enabled))

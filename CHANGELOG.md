@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- REST refuses a word for a true/false body field with a 422, as MCP does: `PATCH /items/{id}` with `{"done":"yes"}` completed the task and `"off"` re-opened it. Query strings (`?done=true`) still read words (A-B5).
 - `find_records` refuses a filter value the field can never hold with `invalid_value` and what it expects (a number, true or false, text, a date, a record id, or the enum's options); `"5"` on a number field quietly matched nothing (C-B13).
 - An unknown source name answers 404 `unknown_source` on every route, as the webhook already did; `GET /sources/{name}` said `not_found` and saving or disconnecting one in Settings said 422 (D-B9).
 - Every record route that takes a project answers 404 "project not found" for an unknown one; the failures list answered 200 with nothing, and versions, violations and find_records said "record type not found" (C-B12).

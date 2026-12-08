@@ -108,3 +108,14 @@ def test_the_conflict_check_list_has_no_stale_entries(client: TestClient) -> Non
         sorted(p for p in NO_CONFLICT_CHECK if any(h for k, h in writes.items() if k.endswith(p)))
         == []
     )
+
+
+@pytest.mark.parametrize("word", ["yes", "off", "1", "no"])
+def test_a_word_for_done_is_refused_and_the_task_is_untouched(
+    client: TestClient, word: str
+) -> None:
+    made = client.post("/api/v1/items", json={"title": "Pay rent", "is_task": True}, headers=H)
+    item_id = made.json()["id"]
+    r = client.patch(f"/api/v1/items/{item_id}", json={"done": word}, headers=H)
+    assert r.status_code == 422, r.text
+    assert client.get(f"/api/v1/items/{item_id}", headers=H).json()["done"] is False

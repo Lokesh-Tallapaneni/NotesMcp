@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
+from pydantic import StrictBool
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core import limits
@@ -134,7 +135,7 @@ async def replace_record_type(
     agg: Agg,
     type_id: str,
     definition: Annotated[dict[str, Any], Body(embed=True)],
-    confirm_breaking: Annotated[bool, Body(False, embed=True)] = False,
+    confirm_breaking: Annotated[StrictBool, Body(False, embed=True)] = False,
 ) -> RecordTypeRowResponse:
     """Replace a type's definition; a breaking edit that affects records needs confirm_breaking."""
     row = await type_service.edit_type(
@@ -188,9 +189,9 @@ async def find_records(
         int, Body(limits.RECORD_DEFAULT_LIMIT, embed=True)
     ] = limits.RECORD_DEFAULT_LIMIT,
     cursor: Annotated[str | None, Body(None, embed=True)] = None,
-    include_archived: Annotated[bool, Body(False, embed=True)] = False,
+    include_archived: Annotated[StrictBool, Body(False, embed=True)] = False,
     q: Annotated[str | None, Body(None, embed=True)] = None,
-    fit: Annotated[bool, Body(False, embed=True)] = False,
+    fit: Annotated[StrictBool, Body(False, embed=True)] = False,
 ) -> RecordFindResponse:
     """Find records of a type, as compact rows."""
     found = await record_reads.find_records(
@@ -233,7 +234,7 @@ async def write_record(
     type_name: Annotated[str, Body(embed=True)],
     values: Annotated[dict[str, Any], Body(embed=True)],
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
-    upsert: Annotated[bool, Body(False, embed=True)] = False,
+    upsert: Annotated[StrictBool, Body(False, embed=True)] = False,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> RecordWriteResponse:
     """Write a record."""

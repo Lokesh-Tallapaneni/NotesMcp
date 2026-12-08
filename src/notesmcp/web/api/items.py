@@ -6,6 +6,7 @@ import json
 import logging
 from typing import Annotated
 
+from pydantic import StrictBool
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
@@ -208,7 +209,7 @@ async def create_item(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    is_task: Annotated[bool, Body(False, embed=True)] = False,
+    is_task: Annotated[StrictBool, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
@@ -273,7 +274,7 @@ async def toggle_body_task(
     svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
-    checked: Annotated[bool, Body(embed=True)],
+    checked: Annotated[StrictBool, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Set the Markdown task checkbox on a 0-based body line.
@@ -317,20 +318,20 @@ async def update_item(
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
-    is_task: Annotated[bool | None, Body(None, embed=True)] = None,
+    is_task: Annotated[StrictBool | None, Body(None, embed=True)] = None,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    archived: Annotated[bool | None, Body(None, embed=True)] = None,
-    done: Annotated[bool | None, Body(None, embed=True)] = None,
-    force: Annotated[bool, Body(False, embed=True)] = False,
+    archived: Annotated[StrictBool | None, Body(None, embed=True)] = None,
+    done: Annotated[StrictBool | None, Body(None, embed=True)] = None,
+    force: Annotated[StrictBool, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
-    pinned: Annotated[bool | None, Body(None, embed=True)] = None,
+    pinned: Annotated[StrictBool | None, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
-    plan_evening: Annotated[bool, Body(False, embed=True)] = False,
+    plan_evening: Annotated[StrictBool, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
     assignee: Annotated[str | None, Body(None, embed=True)] = None,
     status: Annotated[str | None, Body(None, embed=True)] = None,

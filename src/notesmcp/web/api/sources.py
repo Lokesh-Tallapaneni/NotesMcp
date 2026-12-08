@@ -14,6 +14,7 @@ import logging
 from dataclasses import asdict
 from typing import Annotated, Any
 
+from pydantic import StrictBool
 from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.aggregator import AggregatorService
@@ -201,7 +202,7 @@ async def sync_sources(
     request: Request,
     agg: Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
-    wait: Annotated[bool, Body(True, embed=True)] = True,
+    wait: Annotated[StrictBool, Body(True, embed=True)] = True,
 ) -> SyncResultsMapResponse:
     """The one sync: every source or one, waiting briefly for the result unless ``wait`` is false.
 
