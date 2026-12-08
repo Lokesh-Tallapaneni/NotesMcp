@@ -9,6 +9,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Capture (web and Android) reads a repeat only for counts the server accepts (every 1 to 365 units); "every 0 days" stays in the title instead of refusing the whole task (E-B18 audit).
 - The first-run Setup page describes the sign-in choice as Settings does: pages ask for the password, programs on this computer still use the API and MCP without a key (D-B15 audit).
 - A record type may declare at most five fields shown in lists, so one record's row can never outgrow a page and stop the rows after it from loading (C-B18 audit).
 - History names the line a checkbox tick changed ("Ticked “buy milk”") instead of "Edited the note", on the web and Android (A-B11 audit).

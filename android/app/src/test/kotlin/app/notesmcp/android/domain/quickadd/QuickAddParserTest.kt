@@ -62,7 +62,15 @@ class QuickAddParserTest {
 
     @Test
     fun `words that are not a repeat stay in the title`() {
-        listOf("every one of them", "every 2 week", "every other weekday", "every").forEach { text ->
+        val notRepeats = listOf(
+            "every one of them",
+            "every 2 week",
+            "every other weekday",
+            "every",
+            "every 0 days",
+            "every 400 days"
+        )
+        notRepeats.forEach { text ->
             val result = parse(text)
             assertNull(text, result.repeat)
             assertEquals(text, result.title)

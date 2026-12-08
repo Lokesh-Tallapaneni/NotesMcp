@@ -42,6 +42,9 @@ private const val LONG_REPEAT = 3
 
 private val REPEAT_UNITS_PLURAL = setOf("days", "weeks", "months", "years")
 
+/** The counts the server repeats by (core/recurrence.py MAX_INTERVAL); another count is left in the title. */
+private val REPEAT_COUNTS = 1..365
+
 /** A word starting with a backslash is kept as plain text, which is how a recognised word is undone. */
 private const val ESCAPE = "\\"
 
@@ -150,7 +153,7 @@ private fun repeatLength(words: List<String>, index: Int): Int {
     return when {
         second in REPEAT_UNITS || second == "weekday" -> SHORT_REPEAT
         second == "other" && third in REPEAT_UNITS -> LONG_REPEAT
-        second.all(Char::isDigit) && third in REPEAT_UNITS_PLURAL -> LONG_REPEAT
+        second.toIntOrNull() in REPEAT_COUNTS && third in REPEAT_UNITS_PLURAL -> LONG_REPEAT
         else -> 0
     }
 }
