@@ -164,7 +164,12 @@ fun ItemRoute(
             ItemPickers(it, sheet, search, { next -> sheet = next }, actions::onEvent)
             ProjectAndTagSheets(it, projectList, sheet, { next -> sheet = next }, actions::onEvent)
         }
-        ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
+        ActionToast(
+            actionState.notice,
+            Markdown.plainTitle(detail?.title.orEmpty()),
+            actions::onEvent,
+            Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 

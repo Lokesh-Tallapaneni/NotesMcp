@@ -23,15 +23,13 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
-import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.Guarded
-import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.buzzes
-import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.namedDoneText
 import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -219,14 +217,6 @@ private fun doneText(notice: BatchNotice.Done): String {
         val plural = if (notice.queued) R.plurals.batch_queued else R.plurals.batch_done
         return pluralStringResource(plural, notice.count, notice.count)
     }
-    val done = when (val action = notice.action) {
-        is ItemAction.Complete -> stringResource(R.string.toast_completed, title)
-        is ItemAction.Snooze -> dueDay(action.until, LocalServerZone.current)
-            ?.let { stringResource(R.string.toast_snoozed_until, dayText(it), title) }
-            ?: stringResource(R.string.toast_snoozed, title)
-        ItemAction.Archive -> stringResource(R.string.toast_archived, title)
-        ItemAction.Restore -> stringResource(R.string.toast_restored, title)
-        else -> stringResource(R.string.toast_updated, title)
-    }
+    val done = namedDoneText(notice.action, title) ?: stringResource(R.string.toast_updated, title)
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
 }
