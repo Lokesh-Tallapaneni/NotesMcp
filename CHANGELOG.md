@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The Android app offers the web's snooze choices with their times: Later today 17:00 (only while it is more than half an hour away), Tomorrow 08:30 and Next week Monday 08:30. Its "Later today" could fall after midnight and "This weekend" on a Saturday meant the next one. A reminder's Snooze takes the first offered time (E-B11).
 - In the Android app a date typed without a time ("tomorrow" in quick add or on the Due sheet) is due at local midnight, as on the web and in MCP; it was 17:00 (E-B10).
 - The Android app shows titles as the web does: brackets and a leading "#", "-" or "1." stay ("[Ops] Deploy" read "Ops Deploy"), and `[[a|b]]` links read as their text (E-B9).
 - Setting the assignee of a synced (Azure DevOps, GitHub) item answers with, and keeps showing, the new assignee, as label edits do; it showed the old one until a sync. The item's next sync puts the source's own answer back in charge (A-B12).

@@ -32,7 +32,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 @Composable
-private fun currentLocale(): Locale =
+internal fun currentLocale(): Locale =
     ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
 
 /** "Nov 13" for a server timestamp, on the server's calendar day. Unreadable text is shown as it came. */

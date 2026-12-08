@@ -549,8 +549,8 @@
     <string name="action_save">Save</string>
     <string name="snooze_title">Snooze until</string>
     <string name="snooze_later_today">Later today</string>
-    <string name="snooze_tomorrow">Tomorrow morning</string>
-    <string name="snooze_weekend">This weekend</string>
+    <string name="snooze_tomorrow">Tomorrow</string>
+    <string name="snooze_choice">%1$s · %2$s</string>
     <string name="snooze_next_week">Next week</string>
     <string name="due_title">Change due date</string>
     <string name="due_pick">Pick a date</string>

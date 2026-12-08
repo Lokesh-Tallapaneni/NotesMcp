@@ -27,6 +27,8 @@ import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.dayText
+import app.notesmcp.android.ui.common.label
+import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -200,17 +202,18 @@ private fun ActionSheets(
     }
     BottomSheet(visible = sheet == ItemSheet.SNOOZE, onDismiss = close) {
         SheetTitle(stringResource(R.string.snooze_title))
-        SnoozeChoice.entries.forEach { choice ->
-            ChoiceButton(stringResource(choice.label())) {
+        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
+            ChoiceButton(snoozeChoiceText(choice, clock.now, clock.zone)) {
                 choose(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone)))
             }
         }
     }
     BottomSheet(visible = sheet == ItemSheet.DUE, onDismiss = close) {
         SheetTitle(stringResource(R.string.due_title))
+        // A due date is a day: at its local midnight, as a typed "tomorrow" is.
         SnoozeChoice.entries.filter { it != SnoozeChoice.LATER_TODAY }.forEach { choice ->
             ChoiceButton(stringResource(choice.label())) {
-                choose(ItemAction.SetDue(SnoozeChoices.until(choice, clock.now, clock.zone)))
+                choose(ItemAction.SetDue(PickDate.dueAt(SnoozeChoices.day(choice, clock.now, clock.zone), clock.zone)))
             }
         }
         PickADate(clock) { picked -> choose(ItemAction.SetDue(PickDate.dueAt(picked.day, clock.zone, picked.time))) }
@@ -355,11 +358,4 @@ private fun SheetTitle(text: String) {
 @Composable
 private fun ChoiceButton(label: String, onClick: () -> Unit) {
     AppButton(label, onClick, Modifier.fillMaxWidth(), style = ButtonStyle.QUIET, fillWidth = true)
-}
-
-private fun SnoozeChoice.label(): Int = when (this) {
-    SnoozeChoice.LATER_TODAY -> R.string.snooze_later_today
-    SnoozeChoice.TOMORROW -> R.string.snooze_tomorrow
-    SnoozeChoice.WEEKEND -> R.string.snooze_weekend
-    SnoozeChoice.NEXT_WEEK -> R.string.snooze_next_week
 }

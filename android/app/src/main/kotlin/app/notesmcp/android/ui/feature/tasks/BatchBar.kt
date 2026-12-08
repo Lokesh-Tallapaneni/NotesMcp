@@ -21,7 +21,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
 import app.notesmcp.android.domain.format.dueDay
@@ -33,6 +32,7 @@ import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
@@ -158,9 +158,9 @@ fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEve
     }
     BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
         AppText(stringResource(R.string.snooze_title), style = AppTheme.type.dialogTitle)
-        SnoozeChoice.entries.forEach { choice ->
+        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
             AppButton(
-                stringResource(choice.label()),
+                snoozeChoiceText(choice, clock.now, clock.zone),
                 { run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone))) },
                 Modifier.fillMaxWidth(),
                 style = ButtonStyle.QUIET,
@@ -229,11 +229,4 @@ private fun doneText(notice: BatchNotice.Done): String {
         else -> stringResource(R.string.toast_updated, title)
     }
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
-}
-
-private fun SnoozeChoice.label(): Int = when (this) {
-    SnoozeChoice.LATER_TODAY -> R.string.snooze_later_today
-    SnoozeChoice.TOMORROW -> R.string.snooze_tomorrow
-    SnoozeChoice.WEEKEND -> R.string.snooze_weekend
-    SnoozeChoice.NEXT_WEEK -> R.string.snooze_next_week
 }
