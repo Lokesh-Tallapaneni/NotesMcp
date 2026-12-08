@@ -1399,7 +1399,7 @@
   "POST /api/v1/agents/rules": {
    "params": [],
    "body": [
-    "enabled*",
+    "enabled",
     "rule*"
    ],
    "response": [
@@ -1612,7 +1612,7 @@
     "path:item_id*"
    ],
    "body": [
-    "checked*",
+    "checked",
     "expected_updated_at",
     "line*"
    ],
@@ -2086,8 +2086,8 @@
    "body": [
     "allowed_ips*",
     "allowed_origins*",
-    "require_master_key_for_dashboard*",
-    "trust_proxy_headers*"
+    "require_master_key_for_dashboard",
+    "trust_proxy_headers"
    ],
    "response": [
     "allowed_ips",

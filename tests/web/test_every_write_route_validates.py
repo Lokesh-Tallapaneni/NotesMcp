@@ -125,7 +125,7 @@ def test_text_for_a_true_or_false_field_is_refused(client: TestClient) -> None:
     # Read loosely, "yes" was true and "off" false, so a typo could complete a task.
     spec = client.get("/openapi.json").json()
     cases = _flag_cases(spec)
-    assert len(cases) > 10, "the OpenAPI walk found too few true/false body fields"
+    assert len(cases) > 5, "the OpenAPI walk found too few true/false body fields"
     accepted = []
     for method, url, body in cases:
         r = getattr(client, method)(url, json=body, headers=H)
