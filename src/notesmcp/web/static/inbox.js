@@ -58,7 +58,7 @@
 
   /* The title shown in the row a control sits in, for a toast that names the item. */
   function rowTitle(el) {
-    var row = el.closest(".row"), link = row && row.querySelector("a.title");
+    var row = el.closest(".row"), link = row && row.querySelector("a.title, a.link[href^='/item/']");
     return link ? link.textContent : "";
   }
 
@@ -132,7 +132,8 @@
       var accept = rv.hasAttribute("data-accept");
       var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
       rv.disabled = true;
-      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      var changed = rowTitle(rv);
+      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(NM.REVIEW.named(accept ? NM.REVIEW.kept : NM.REVIEW.undone, changed)); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var more = e.target.closest("[data-row-more]");

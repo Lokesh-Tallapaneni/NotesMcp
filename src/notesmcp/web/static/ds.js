@@ -329,6 +329,8 @@
     undo: "Undo",
     kept: "Kept",
     undone: "Undone",
+    /* The toast after Keep or Undo on one change: "Kept: Pay rent". */
+    named: function (word, title) { return title ? word + ": " + NM.plainTitle(title) : word; },
     pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Undo."; },
   };
 

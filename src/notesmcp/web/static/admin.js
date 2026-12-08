@@ -255,7 +255,11 @@
     var t = e.target;
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
-    if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.server.inbox.revert(a.getAttribute("data-act-revert")).then(function () { NM.toast(NM.REVIEW.undone); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
+    if ((a = t.closest("[data-act-revert]"))) {
+      var revertId = a.getAttribute("data-act-revert");
+      var undoneEntry = (state.shownFeed || []).filter(function (x) { return x.id === revertId; })[0];
+      a.disabled = true;
+      NM.server.inbox.revert(revertId).then(function () { NM.toast(NM.REVIEW.named(NM.REVIEW.undone, undoneEntry && undoneEntry.item_title)); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
     if ((a = t.closest("[data-merge]"))) { confirmMerge(a.getAttribute("data-merge").split("|")); return; }
     var md = document.getElementById("merge-dialog");
     if (md && (t.closest("[data-merge-cancel]") || t === md)) { md.close(); return; }

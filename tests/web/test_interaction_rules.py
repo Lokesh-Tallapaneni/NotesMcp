@@ -281,6 +281,8 @@ def test_scripts_set_no_literal_font_size() -> None:
         'NM.toast("Saved")',
         '"Target set")',
         "Due date set on ",
+        "NM.toast(NM.REVIEW.undone)",
+        "NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone)",
     ],
 )
 def test_toasts_name_the_item(bare: str) -> None:
