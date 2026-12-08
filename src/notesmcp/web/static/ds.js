@@ -787,16 +787,10 @@
   var TASK_LINE = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\](.*)$/;
   function tickedLine(before, after) {
     if (typeof before !== "string" || typeof after !== "string") return null;
-    var b = before.split("\n"), a = after.split("\n"), at = -1;
-    if (b.length !== a.length) return null;
-    for (var i = 0; i < b.length; i++) {
-      if (b[i] === a[i]) continue;
-      if (at !== -1) return null;
-      at = i;
-    }
-    var was = at === -1 ? null : TASK_LINE.exec(b[at]), now = was && TASK_LINE.exec(a[at]);
-    if (!now || was[1] !== now[1] || was[3] !== now[3]) return null;
-    return { text: now[3].trim(), checked: now[2] !== " " };
+    var b = before.split("\n"), a = after.split("\n");
+    var at = b.map(function (line, i) { return line === a[i] ? -1 : i; }).filter(function (i) { return i >= 0; });
+    var was = b.length === a.length && at.length === 1 && TASK_LINE.exec(b[at[0]]), now = was && TASK_LINE.exec(a[at[0]]);
+    return now && was[1] === now[1] && was[3] === now[3] ? { text: now[3].trim(), checked: now[2] !== " " } : null;
   }
 
   var DIFF = {
