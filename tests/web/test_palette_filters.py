@@ -82,3 +82,18 @@ def test_sibling_projects_with_one_name_stay_two_entries(client: TestClient) -> 
         assert found[api_data]["label"] == "Data › API"  # noqa: RUF001
         assert found[api_web]["label"] == "Web › API"  # noqa: RUF001
         assert found[api_data]["href"] == f"/projects/{api_data}"
+
+
+def test_see_all_results_stays_when_the_feed_is_full(client: TestClient) -> None:  # noqa: F811
+    for n in range(20):
+        client.post("/api/v1/items", json={"title": f"api task {n}"}, headers=H)
+        client.post("/api/v1/projects", json={"name": f"api project {n}"}, headers=H)
+    items = _feed(client, "api")
+    assert len(items) == 30
+    assert items[-1]["group"] == "more" and items[-1]["label"] == "See all results for “api”"
+
+
+def test_see_all_results_stays_beside_a_filter_search(client: TestClient) -> None:  # noqa: F811
+    client.post("/api/v1/projects", json={"name": "Platform"}, headers=H)
+    items = _feed(client, "project:plat")
+    assert [i.get("group") for i in items].count("more") == 1 and items[-1]["group"] == "more"

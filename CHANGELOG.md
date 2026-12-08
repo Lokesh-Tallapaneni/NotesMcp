@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Fixed
+- The command palette always ends with "See all results" for a query; with 30 or more matches, or beside a filter search such as `project:plat`, it was cut off or merged away (B-B5).
 - Search reads upper-case `OR`, `AND` and `NOT` as operators (`report OR review`, `report NOT draft`) and drops one with nothing to join, so `report OR` finds what `report` finds instead of nothing; "did you mean" no longer offers another spelling for a word that already finds items (B-B9).
 - An empty or blank comment is refused with `body: must not be empty` before the provider is called; REST and `create_comment` posted it (A-B13).
 - Allowed origins in Settings > Access must be website addresses (`https://host[:port]`): anything else is refused naming the entry, entries are stored as a browser sends them (lower case, no trailing slash, which never matched before), and a list that leaves out the page saving it is refused as a lock-out, like the IP list (D-B16).

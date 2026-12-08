@@ -44,10 +44,14 @@ def _commands(fragment: str) -> list[dict[str, str]]:
     ]
 
 
+_MAX_ENTRIES = 30
+
+
 async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]]:
     """Entries for a palette query (``#tag``, ``project:x``, ``source:x``, ``>cmd``, ``@who``).
 
-    Capped at 30 after de-duplicating by (kind, href); item and note entries carry the item id.
+    Capped at _MAX_ENTRIES after de-duplicating by (kind, href), "See all results" always last;
+    item and note entries carry the item id.
     """
     q = (q or "").strip()
     items: list[dict[str, str]] = []
@@ -189,19 +193,22 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                     )
 
     items.extend(_commands(q))
-    if q:
-        # The palette is for jumping and acting; browsing every match is the Search page's job.
-        items.append(
+    # The palette is for jumping and acting; browsing every match is the Search page's job, so
+    # its link is the last entry whatever comes before it (kept out of the de-dupe and the cap).
+    more = (
+        [
             {
                 "kind": "run",
                 "group": "more",
                 "label": f"See all results for “{q}”",
                 "sub": "Search page",
                 "href": "/search?" + urlencode({"q": q}),
-            },
-        )
-
-    # De-dupe by (kind, href), preserving order; cap
+            }
+        ]
+        if q
+        else []
+    )
+    room = _MAX_ENTRIES - len(more)
     seen: set[tuple[str, str]] = set()
     deduped: list[dict[str, str]] = []
     for entry in items:
@@ -210,6 +217,6 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
             continue
         seen.add(key)
         deduped.append(entry)
-        if len(deduped) >= 30:
+        if len(deduped) >= room:
             break
-    return deduped
+    return deduped + more
