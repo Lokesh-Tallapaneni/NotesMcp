@@ -1,9 +1,11 @@
-"""Every write route under /api/v1 checks the caller's key scope.
+"""Every write route under /api/v1 declares the key scope it needs.
 
-Walks the live OpenAPI description, so a route added later is covered without editing this file. A
-route passes when its decorator declares ``needs_scope`` or its handler calls ``require_scope``;
-anything else must be in ``SCOPED_ELSEWHERE`` with the place that does the check. A check that does
-not depend on the input belongs on the route, MCP tools included: it runs before the body is read.
+Walks the live OpenAPI description, so a route added later is covered without editing this file.
+A route passes only when its decorator declares ``needs_scope`` (a read sent as POST declares
+"read"): that check runs before the body is read, MCP tools included, so a key without permission
+hears "not allowed", never what the route accepts (D-B5). A ``require_scope`` in the handler runs
+too late and may cover one argument only. Anything else must be in ``SCOPED_ELSEWHERE`` with the
+place that does the check.
 """
 
 from __future__ import annotations
@@ -27,9 +29,6 @@ WRITES = {"post", "put", "patch", "delete"}
 
 _SETTINGS_GATE = "SettingsAuthMiddleware: an admin key or a signed-in settings session"
 SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
-    ("POST", "/api/v1/agents/recv"): "reads the caller's own inbox; any key may receive",
-    ("POST", "/api/v1/items/authors"): "a read: who created each item, POST for a long id list",
-    ("POST", "/api/v1/records/find"): "a read: the record query is a JSON body",
     ("POST", "/api/v1/settings/api-keys"): _SETTINGS_GATE,
     ("DELETE", "/api/v1/settings/api-keys/{prefix}"): _SETTINGS_GATE,
     ("POST", "/api/v1/settings/connect-ai"): _SETTINGS_GATE,
@@ -45,7 +44,6 @@ SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
 class Handler:
     module: str
     declares_scope: bool
-    calls_require_scope: bool
     checks_first_in_body: bool
     is_mcp_tool: bool
 
@@ -94,10 +92,6 @@ def _handlers(root: Path) -> dict[tuple[str, str], Handler]:
                 found[(deco.func.attr.upper(), path)] = Handler(
                     module=f.name,
                     declares_scope=deps is not None and "needs_scope" in ast.unparse(deps),
-                    calls_require_scope=any(
-                        isinstance(n, ast.Call) and getattr(n.func, "id", "") == "require_scope"
-                        for n in ast.walk(fn)
-                    ),
                     checks_first_in_body=any(
                         isinstance(st, ast.Expr)
                         and isinstance(st.value, ast.Call)
@@ -130,7 +124,7 @@ def _unchecked(routes: set[tuple[str, str]]) -> list[str]:
         handler = handlers.get(route)
         if route in SCOPED_ELSEWHERE:
             continue
-        if handler is None or not (handler.declares_scope or handler.calls_require_scope):
+        if handler is None or not handler.declares_scope:
             missing.append(" ".join(route))
     return missing
 
@@ -153,11 +147,7 @@ def test_the_exception_list_names_only_live_routes_without_their_own_check(
     stale = [
         " ".join(route)
         for route in SCOPED_ELSEWHERE
-        if route not in write_routes
-        or (
-            route in handlers
-            and (handlers[route].declares_scope or handlers[route].calls_require_scope)
-        )
+        if route not in write_routes or (route in handlers and handlers[route].declares_scope)
     ]
     assert stale == []
 
