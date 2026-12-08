@@ -1,9 +1,11 @@
-/* Tasks page: one fetch of the tasks view, then everything (tabs, grouping, filter, selection,
-   bulk actions, peek) happens in the browser; actions call the item APIs and re-fetch. */
+/* Tasks page: one fetch of the tasks view, then grouping, selection, bulk actions and peek happen in
+   the browser; actions call the item APIs and re-fetch. A tab is picked in the browser while every
+   task is loaded, and by the server (tasks/view?tab=) once the list is paged, so it never shows only
+   the loaded part. "Assigned to me" and the text search always run on the server. */
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { views: [], activeView: null, data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
+  var state = { views: [], activeView: null, data: null, complete: false, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -15,9 +17,9 @@
 
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
-    // The text search runs on the server (tasks/view?q=) over every task; these filters are local.
+    // A list the server already narrowed to the tab is not filtered again here.
     var rows = state.data.items.filter(function (t) {
-      if (!tab[2](t)) return false;
+      if (state.data.tab === "all" && !tab[2](t)) return false;
       if (state.source !== "all" && t.source !== state.source) return false;
       if (state.mine && !isMine(t)) return false;
       return true;
@@ -90,8 +92,8 @@
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
-      // Past the row cap the loaded rows undercount, so the server's counts (every open task) are used.
-      var n = state.data.next_cursor && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(t[2]).length;
+      // A paged or server-narrowed list undercounts, so the server's counts (every open task) are used.
+      var n = (state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(t[2]).length;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
@@ -161,9 +163,9 @@
       if (state.mine) filters.push("Assigned to me");
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
-      host.innerHTML = (!total && !state.data.next_cursor && !searched)
+      host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine)
         ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
-        : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
+        : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(localFilters());
       return;
     }
     var total = rows.length;
@@ -186,9 +188,11 @@
       return head + list.map(row).join("");
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
-      : nextPage(state.tab !== "all" || state.mine || state.source !== "all")));
+      : nextPage(localFilters())));
   }
 
+  /* Filters applied only to the loaded rows: the source, and a tab while every task is loaded. */
+  function localFilters() { return state.source !== "all" || (state.tab !== "all" && state.data.tab === "all"); }
   /* The server sends at most one page of tasks; past the loaded rows, a row offers the next page and
      says honestly that filters only look at what is loaded. */
   function nextPage(filtered) {
@@ -198,13 +202,13 @@
     return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
       '<span class="meta"> ' + (filtered ? "Filters cover the " + d.items.length + " loaded tasks of " + d.total + "." : d.items.length + " of " + d.total + " loaded") + "</span></div>";
   }
-  // The cursor is bound to the filters, so every page of one list sends the same include_done and q.
-  function pageQuery(cursor) {
-    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim() };
+  // The cursor is bound to the filters, so every page of one list sends the same ones.
+  function pageQuery(cursor, tab) {
+    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null };
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
-    return NM.server.tasks.view(pageQuery(state.data.next_cursor)).then(function (d) {
+    return NM.server.tasks.view(pageQuery(state.data.next_cursor, state.data.tab)).then(function (d) {
       var have = {};
       state.data.items.forEach(function (t) { have[t.id] = true; });
       state.data.items = state.data.items.concat(d.items.filter(function (t) { return !have[t.id]; }));
@@ -279,6 +283,12 @@
     host.classList.toggle("is-searching", on);
     host.setAttribute("aria-busy", on ? "true" : "false");
   }
+  /* Ask the server for the list under the new tab or filter; the old list dims in place meanwhile. */
+  function narrow() {
+    markSearching(true);
+    var done = function () { markSearching(false); };
+    return load(true).then(done, done);
+  }
   function applyState(st) {
     var keep = state.showDone;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
@@ -287,7 +297,7 @@
     document.getElementById("assigned-me").checked = state.mine;
     document.getElementById("show-done").checked = state.showDone;
     document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-g") === state.group)); });
-    if (keep === state.showDone && state.q === searched) { paint(); return Promise.resolve(); }
+    if (keep === state.showDone && state.q === searched && state.complete && !state.mine) { paint(); return Promise.resolve(); }
     searched = state.q;
     return load(true);
   }
@@ -297,10 +307,16 @@
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
   function fetchTasks(fresh) {
-    var want = state.data && fresh !== true ? state.data.items.length : 0;
-    return NM.server.tasks.view(pageQuery(null)).then(function (first) { return NM.readPages(want, first, function (cursor) { return NM.server.tasks.view(pageQuery(cursor)); }); });
+    var tab = state.complete ? "all" : state.tab;
+    var want = state.data && fresh !== true && state.data.tab === tab ? state.data.items.length : 0;
+    return NM.server.tasks.view(pageQuery(null, tab)).then(function (first) { return NM.readPages(want, first, function (cursor) { return NM.server.tasks.view(pageQuery(cursor, tab)); }); }).then(function (d) { d.tab = tab; return d; });
   }
   function paintTasks(d) {
+    if (d.tab === "all") {
+      state.complete = !d.next_cursor;
+      // The whole list no longer fits one page: the tab on screen asks the server for its own rows.
+      if (!state.complete && state.tab !== "all") { load(true); return; }
+    }
     state.data = d;
     state.loadedAt = Date.now();
     state.sel.forEach(function (id) { if (!d.items.some(function (t) { return t.id === id; })) state.sel.delete(id); });
@@ -340,16 +356,23 @@
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
       var hadSearch = !!state.q;
+      var wasNarrowed = state.mine || state.data.tab !== "all";
       state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
       document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
-      if (hadSearch) { searched = ""; load(true); } else paint();
+      if (hadSearch || wasNarrowed) { searched = ""; load(true); } else paint();
       return;
     }
     var tab = e.target.closest("[data-tab]");
     if (tab) {
       var next = tab.getAttribute("data-tab");
       var step = TABS.findIndex(function (t) { return t[0] === next; }) - TABS.findIndex(function (t) { return t[0] === state.tab; });
-      state.tab = next; state.activeView = null; paint();
+      state.tab = next; state.activeView = null;
+      if (!state.complete) {
+        renderTabs();
+        narrow().then(function () { if (step) NM.swapIn(document.getElementById("list"), step); });
+        return;
+      }
+      paint();
       if (step) NM.swapIn(document.getElementById("list"), step);
       if (Date.now() - (state.loadedAt || 0) > STALE_MS) load();
       return;
@@ -398,9 +421,9 @@
     }
   });
   document.addEventListener("input", function (e) {
-    if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; paint(); return; }
+    if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; narrow(); return; }
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-done")) { state.showDone = e.target.checked; document.getElementById("show-done").checked = state.showDone; load(); return; }
-    if (e.target.id === "assigned-me") { state.mine = e.target.checked; renderList(); return; }
+    if (e.target.id === "assigned-me") { state.mine = e.target.checked; narrow(); return; }
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") {
       state.q = e.target.value;

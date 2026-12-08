@@ -288,6 +288,8 @@ class ItemQuery:
     item_type: str | None = None
     state: str | None = None
     overdue_before: datetime | None = None
+    # Not overdue at this instant: no due date, or due at or after it.
+    not_overdue_before: datetime | None = None
     due_from: datetime | None = None
     due_until: datetime | None = None
     no_due: bool = False

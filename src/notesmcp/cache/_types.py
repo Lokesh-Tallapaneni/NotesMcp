@@ -135,6 +135,9 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
             f"({p}done = 0 AND {p}due_at IS NOT NULL AND {instant(p + 'due_at')} < julianday(?))"
         )
         params.append(utc_iso(filters.overdue_before))
+    if filters.not_overdue_before is not None:
+        clauses.append(f"({p}due_at IS NULL OR {instant(p + 'due_at')} >= julianday(?))")
+        params.append(utc_iso(filters.not_overdue_before))
     if filters.due_from is not None:
         clauses.append(f"{instant(p + 'due_at')} >= julianday(?)")
         params.append(utc_iso(filters.due_from))

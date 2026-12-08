@@ -241,7 +241,8 @@
     "query:cursor",
     "query:include_done",
     "query:limit",
-    "query:q"
+    "query:q",
+    "query:tab"
    ],
    "body": [],
    "response": [

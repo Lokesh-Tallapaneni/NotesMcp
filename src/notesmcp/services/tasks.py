@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, timedelta
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict, get_args
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
@@ -31,6 +31,10 @@ MAX_QUERY_LEN = 200
 # The most rows one tasks/view page returns (and its default page size).
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
+# A Tasks tab, or "upcoming" (due today or later, for the phone's Upcoming); "all" is every task.
+TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming"]
+_COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "nodue")
+
 
 class TasksView(PageFields):
     items: list[TaskRow]
@@ -54,14 +58,19 @@ async def tasks_view(
     cursor: str | None = None,
     assignee: str | None = None,
     q: str | None = None,
+    tab: TasksTab = "all",
 ) -> TasksView:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
-    ``total`` counts every matching task; ``next_cursor`` continues after the last row shown (null
-    on the last page), so a task edited between pages is neither skipped nor shown twice.
+    ``tab`` keeps the tasks of one Tasks tab, chosen in SQL with the filters its count uses, so
+    the list and the number on its tab describe the same set. ``total`` counts every matching
+    task; ``next_cursor`` continues after the last row shown (null on the last page), so a task
+    edited between pages is neither skipped nor shown twice.
     """
+    if tab not in get_args(TasksTab):
+        raise ValidationError(field="tab", reason=f"must be one of {', '.join(get_args(TasksTab))}")
     limit = clip_limit(limit, TASKS_PAGE_MAX)
-    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q)
+    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q, tab)
     after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     filters: dict[str, Any] = {
@@ -80,6 +89,7 @@ async def tasks_view(
     elif wanted:
         narrowed["assignee"] = wanted
     filters.update(narrowed)
+    filters.update(_tab_filters(agg, tab))
     fetched = await agg.cache.find_item_rows(
         **filters,
         limit=limit + 1,
@@ -126,25 +136,36 @@ async def tasks_view(
     }
 
 
-async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:
-    """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
+def _tab_filters(agg: AggregatorService, tab: TasksTab) -> dict[str, Any]:
+    """The filters that pick one tab's tasks, in the server's day.
 
-    Same filters as the list (snoozed tasks included) and the same precedence as a row's status:
-    an overdue task that also waits on a blocker is counted as overdue, not waiting. ``narrowed``
-    is the text search and assignee (if any), so the counts follow them.
+    Same precedence as a row's status: an overdue task that also waits on a blocker is overdue,
+    not waiting.
     """
     day = agg.local_day
     start = day.start_of(day.today())
     tomorrow = day.start_of(day.today() + timedelta(days=1))
-    count = agg.cache.count_item_rows
+    by_tab: dict[TasksTab, dict[str, Any]] = {
+        "all": {},
+        "overdue": {"overdue_before": start},
+        "today": {"due_from": start, "due_until": tomorrow},
+        "waiting": {"blocked": True, "not_overdue_before": start},
+        "nodue": {"no_due": True},
+        "upcoming": {"due_from": start},
+    }
+    return by_tab[tab]
+
+
+async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:
+    """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
+
+    Same filters as the list (snoozed tasks included); ``narrowed`` is the text search and
+    assignee (if any), so the counts follow them.
+    """
     base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
-    blocked = await count(**base, blocked=True)
     return {
-        "all": await count(**base),
-        "overdue": await count(**base, overdue_before=start),
-        "today": await count(**base, due_from=start, due_until=tomorrow),
-        "waiting": blocked - await count(**base, blocked=True, overdue_before=start),
-        "nodue": await count(**base, no_due=True),
+        tab: await agg.cache.count_item_rows(**base, **_tab_filters(agg, tab))
+        for tab in _COUNTED_TABS
     }
 
 

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.errors import ValidationError
 from notesmcp.services import tasks as tasks_service
 from notesmcp.services._shared import TASK_ROW_CAP, parse_time
 from tests.web.conftest import _build_aggregator
@@ -102,3 +103,63 @@ async def test_counts_cover_every_open_task_past_the_row_cap(agg: AggregatorServ
     assert view["tab_counts"]["all"] == total
     assert view["tab_counts"]["overdue"] == total // 10
     assert view["tab_counts"]["nodue"] == total - total // 10
+
+
+async def _seed_every_tab(agg: AggregatorService) -> None:
+    now = datetime.now(UTC)
+    blocker = await agg.add_item(title="blocker", is_task=True)
+    waiting = await agg.add_item(title="waits", is_task=True)
+    await agg.add_dependency(blocker.id, waiting.id)
+    late_and_blocked = await agg.add_item(title="late, blocked", is_task=True)
+    await agg.add_dependency(blocker.id, late_and_blocked.id)
+    await agg.add_item(title="due now", is_task=True, due_at=now + timedelta(seconds=40))
+    await agg.add_item(title="next week", is_task=True, due_at=now + timedelta(days=7))
+    for n in range(4):
+        await agg.add_item(title=f"undated {n}", is_task=True)
+    await agg.cache._require_conn().execute(
+        "UPDATE items SET due_at = ? WHERE id = ?",
+        ((now - timedelta(days=2)).isoformat(), str(late_and_blocked.id)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("tab", "titles"),
+    [
+        ("overdue", ["late, blocked"]),
+        ("today", ["due now"]),
+        ("waiting", ["waits"]),
+        ("upcoming", ["due now", "next week"]),
+    ],
+)
+async def test_a_tab_lists_its_own_tasks_however_many_undated_tasks_come_first(
+    agg: AggregatorService, tab: str, titles: list[str]
+) -> None:
+    await _seed_every_tab(agg)
+    first_page = await tasks_service.tasks_view(agg, limit=3)
+    assert all(t["due_at"] is None for t in first_page["items"])  # undated tasks sort first
+    view = await tasks_service.tasks_view(agg, limit=3, tab=tab)  # type: ignore[arg-type]
+    assert sorted(t["title"] for t in view["items"]) == titles
+    assert view["total"] == len(titles)
+    if tab != "upcoming":
+        assert view["tab_counts"][tab] == view["total"]
+
+
+async def test_the_no_due_tab_pages_through_every_undated_task(agg: AggregatorService) -> None:
+    await _seed_every_tab(agg)
+    first = await tasks_service.tasks_view(agg, limit=3, tab="nodue")
+    rest = await tasks_service.tasks_view(agg, limit=3, tab="nodue", cursor=first["next_cursor"])
+    rows = first["items"] + rest["items"]
+    assert first["total"] == first["tab_counts"]["nodue"] == len(rows) == 6
+    assert all(t["due_at"] is None for t in rows)
+
+
+async def test_a_cursor_from_another_tab_is_refused(agg: AggregatorService) -> None:
+    await _seed_every_tab(agg)
+    page = await tasks_service.tasks_view(agg, limit=3)
+    with pytest.raises(ValidationError):
+        await tasks_service.tasks_view(agg, limit=3, tab="nodue", cursor=page["next_cursor"])
+
+
+async def test_an_unknown_tab_is_refused(agg: AggregatorService) -> None:
+    with pytest.raises(ValidationError):
+        await tasks_service.tasks_view(agg, tab="later")  # type: ignore[arg-type]
