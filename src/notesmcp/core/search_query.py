@@ -20,10 +20,10 @@ __all__ = ["ParsedQuery", "choices_hint", "parse_search_query"]
 
 _TOKEN = re.compile(r'\w+:"[^"]*"|\w+:\S*|"[^"]*"|\S+')
 _TAG = re.compile(r"^#([\w-]+)$")
-# doing/snoozed/stale are the console scopes; done:yes|no and assigned:me are the palette's older
-# spellings of is:done|open and assignee:me.
+# doing/snoozed/stale are the console scopes and archived the Archive page's rows; done:yes|no
+# and assigned:me are the palette's older spellings of is:done|open and assignee:me.
 _FLAGS = frozenset(
-    {"open", "done", "overdue", "blocked", "task", "note", "doing", "snoozed", "stale"}
+    {"open", "done", "overdue", "blocked", "task", "note", "doing", "snoozed", "stale", "archived"}
 )
 _YES = frozenset({"yes", "true", "1"})
 _NO = frozenset({"no", "false", "0"})
@@ -83,6 +83,7 @@ class ParsedQuery:
             ),
             no_due=due == "none",
             snoozed_after=now if "snoozed" in flags else None,
+            archived_only="archived" in flags,
         )
         if "stale" in flags:
             filters = filters.merge(

@@ -1,0 +1,72 @@
+# ruff: noqa: F811
+"""The Archive filter searches every archived item on the server, not just the loaded 200."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+HDR = {"X-Requested-With": "NotesMCP"}
+
+
+def _archive(page: Any, base: str, ids: list[str]) -> None:
+    r = page.request.post(
+        f"{base}/api/v1/bulk/apply", data={"action": "archive", "ids": ids}, headers=HDR
+    )
+    assert r.ok, r.text()
+
+
+def _filter(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        # Archived first, so it sorts after the 205 fillers and is not on the first page.
+        target = page.request.post(
+            f"{base}/api/v1/items", data={"title": "Quarterly invoice"}, headers=HDR
+        ).json()["id"]
+        _archive(page, base, [target])
+        fillers = [
+            page.request.post(
+                f"{base}/api/v1/items", data={"title": f"filler {n:03}"}, headers=HDR
+            ).json()["id"]
+            for n in range(205)
+        ]
+        _archive(page, base, fillers)
+        page.goto(f"{base}/archive")
+        expect(page.locator(".more-bar")).to_be_visible()
+        out["first_page_has_it"] = page.locator("a.title", has_text="Quarterly invoice").count()
+        page.locator("#filter").fill("quarterly")
+        expect(page.locator("a.title", has_text="Quarterly invoice")).to_be_visible()
+        out["rows"] = page.locator("#list table.grid tbody tr").count()
+        out["sub"] = page.locator("#sub").inner_text()
+        # Emptying the archive still names the whole archive, not the filtered rows.
+        page.locator("#empty-archive").click()
+        out["purge_heading"] = page.locator("#pg-h").inner_text()
+        page.locator("#pg-cancel").click()
+        page.locator("#filter").fill("no such words at all")
+        expect(page.locator(".empty", has_text="No archived items match")).to_be_visible()
+        out["empty"] = page.locator(".empty").inner_text()
+        page.locator("#filter").fill("")
+        expect(page.locator(".more-bar")).to_be_visible()
+        out["sub_cleared"] = page.locator("#sub").inner_text()
+        browser.close()
+    return out
+
+
+async def test_the_filter_finds_an_item_beyond_the_first_page(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _filter(seeded))
+    assert out["first_page_has_it"] == 0, out
+    assert out["rows"] == 1 and out["sub"] == "1 archived item matches “quarterly”", out
+    assert out["purge_heading"].startswith("Empty the archive: delete 200+"), out
+    assert out["empty"] == "No archived items match “no such words at all”.", out
+    assert out["sub_cleared"].endswith("+ archived"), out

@@ -66,3 +66,19 @@ def test_is_snoozed_still_finds_snoozed_items(client: TestClient) -> None:  # no
     ids = _seed(client)
     assert _found(client, "is:snoozed") == {ids["snoozed"]}
     assert _found(client, "ledger is:snoozed") == {ids["snoozed"]}
+
+
+def test_is_archived_finds_what_the_archive_lists(client: TestClient) -> None:  # noqa: F811
+    # The Archive filter searches through it; "archived" was not a search word, so it filtered
+    # only the rows the page had loaded.
+    ids = _seed(client)
+    gone = _item(client, "Ledger archived", is_task=True)
+    archived = client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=H)
+    assert archived.status_code == 200, archived.text
+    r = client.get("/api/v1/queries/find-items?archived_only=true&limit=50", headers=H)
+    archive = {i["id"] for i in r.json()["items"]}
+    assert gone in archive and ids["plain"] not in archive
+    # Ranked words, the substring path and the filter alone all keep to the Archive's rows.
+    assert _found(client, "is:archived") == archive
+    assert _found(client, "ledger is:archived") == archive & _found(client, "is:archived")
+    assert gone in _found(client, "ledg is:archived") <= archive
