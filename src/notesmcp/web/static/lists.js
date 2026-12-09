@@ -1,4 +1,4 @@
-/* Archive: one fetch each from the item APIs, filtered and rendered in place. */
+/* Archive: the archived items, a filter searched on the server, rendered in place. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -9,16 +9,13 @@
   var QUERY = {
     archive: "archived_only=true&compact=true&order_by=updated",
   };
-  var pager = NM.findItemsPager(QUERY[kind], 200);
-  NM.wireLoadMore(pager, function () { state.items = pager.items; render(); });
+  // The whole archive names the count when it is emptied; pager is the list shown, which a filter
+  // swaps for a server search over every archived item, not just the rows already loaded.
+  var archive = NM.findItemsPager(QUERY[kind], 200), pager = archive;
+  NM.wireLoadMore({ more: function () { return pager.more(); } }, function () { state.items = pager.items; render(); });
   var EMPTY = {
     archive: "Nothing archived.",
   };
-
-  function matches(i) {
-    var q = state.q.toLowerCase();
-    return !q || (i.title + " " + i.tag_ids.join(" ")).toLowerCase().indexOf(q) !== -1;
-  }
 
   function row(i) {
     var right = "";
@@ -31,13 +28,14 @@
   function render() {
     var emptyButton = document.getElementById("empty-archive");
     if (emptyButton) {
-      var nothing = !state.items.some(function (i) { return i.archived; });
+      var nothing = !archive.items.some(function (i) { return i.archived; });
       emptyButton.disabled = nothing;
       emptyButton.title = nothing ? "The archive is empty" : "";
     }
-    var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; }).filter(matches);
-    document.getElementById("sub").textContent = list.length + (pager.next ? "+" : "") + " archived";
-    if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>" + pager.footer(); renderBar(); return; }
+    var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; });
+    var q = pager !== archive ? state.q.trim() : "", n = String(list.length) + (pager.next ? "+" : "");
+    document.getElementById("sub").textContent = q ? n + (n === "1" ? " archived item matches “" : " archived items match “") + q + "”" : n + " archived";
+    if (!list.length) { host.innerHTML = '<div class="empty">' + (q ? "No archived items match “" + NM.esc(q) + "”." : EMPTY[kind]) + "</div>" + pager.footer(); renderBar(); return; }
     if (kind === "archive") { renderArchive(list); return; }
     host.innerHTML = list.map(row).join("") + pager.footer();
   }
@@ -73,8 +71,8 @@
     purge = { ids: ids, emptyAll: emptyAll };
     var d = document.getElementById("purge-dialog");
     // The question names how many go, so nobody empties an archive by accident.
-    var local = state.items.filter(function (i) { return i.archived && NM.can(i, "archive"); }).length;
-    var n = emptyAll ? local + (pager.next ? "+" : "") : String(ids.length);
+    var local = archive.items.filter(function (i) { return i.archived && NM.can(i, "archive"); }).length;
+    var n = emptyAll ? local + (archive.next ? "+" : "") : String(ids.length);
     document.getElementById("pg-h").textContent = (emptyAll ? "Empty the archive: delete " : "Delete ") + n + (n === "1" ? " item" : " items") + " for good?";
     document.getElementById("pg-body").textContent = emptyAll ? "Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone." : "They are deleted with their attachments and cannot be restored. Synced items are skipped; remove those at the source.";
     document.getElementById("pg-label").textContent = emptyAll ? "Type EMPTY ARCHIVE to confirm" : "Type DELETE to confirm";
@@ -92,18 +90,44 @@
   function fetchList() {
     var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
     var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
-    return Promise.all([pager.load(), feed, rules]);
+    return Promise.all([archive.load(), feed, rules, pager !== archive ? pager.load() : null]);
   }
   function paint(r) {
     archivedBy = {};
     retentionDays = r[2].archive_retention_days;
     r[1].items.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
-    state.items = r[0].items; render();
+    state.items = pager.items; render();
   }
   var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint });
   var load = refresh.load;
 
-  document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; render(); } });
+  // Like the Tasks and Tags searches: wait for a pause in typing, then ask; the old list dims in place.
+  var FILTER_PAUSE_MS = 150, filterTimer = null;
+  function filterList() {
+    var q = state.q.trim();
+    pager = q ? NM.findItemsPager("compact=true&remote=off&q=" + encodeURIComponent("is:archived " + q), 200) : archive;
+    if (pager === archive) { state.items = archive.items; render(); return; }
+    var mine = pager;
+    host.classList.add("is-searching");
+    host.setAttribute("aria-busy", "true");
+    mine.load().then(function () {
+      if (mine !== pager) return;
+      host.classList.remove("is-searching");
+      host.setAttribute("aria-busy", "false");
+      state.items = mine.items; render();
+    }, function (err) {
+      if (mine !== pager) return;
+      host.classList.remove("is-searching");
+      host.setAttribute("aria-busy", "false");
+      NM.reportError(err, filterList);
+    });
+  }
+  document.addEventListener("input", function (e) {
+    if (e.target.id !== "filter") return;
+    state.q = e.target.value;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(filterList, FILTER_PAUSE_MS);
+  });
   document.addEventListener("change", function (e) {
     var id = e.target.getAttribute && e.target.getAttribute("data-pick");
     if (id) { state.picked[id] = e.target.checked; renderBar(); }

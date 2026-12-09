@@ -201,6 +201,10 @@ class AggregatorService:
         """How often each hook and scheduled job has failed since start, for ``/metrics``."""
         return {"hooks": dict(self._hooks.failures), "jobs": dict(self._jobs.failures)}
 
+    def follow_up_failures(self) -> int:
+        """Completed repeating tasks whose next copy could not be made since start."""
+        return self._writes.follow_up_failures
+
     async def run_due_jobs(self, now: datetime) -> list[str]:
         """Run the scheduled jobs due at ``now`` (the background loop calls this every tick)."""
         return await self._jobs.run_due(now)
@@ -345,6 +349,7 @@ class AggregatorService:
     today = Delegate("_views", ViewsCollaborator.today)
 
     inbox = Delegate("_views", ViewsCollaborator.inbox)
+    inbox_query = Delegate("_views", ViewsCollaborator.inbox_query)
 
     stale_open_tasks = Delegate("_views", ViewsCollaborator.stale_open_tasks)
 

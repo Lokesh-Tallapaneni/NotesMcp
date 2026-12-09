@@ -13,7 +13,7 @@ from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_ro
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.middleware import ip_allowed
-from notesmcp.security.settings_store import AppSettings
+from notesmcp.security.settings_store import AppSettings, origin_of
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +133,17 @@ async def rotate_master_key(
     return MasterKey(value=cleaned, source="file", path=path)
 
 
+def _origin(entry: str) -> str:
+    """``entry`` as a browser sends it in ``Origin`` (``scheme://host[:port]``), or refused."""
+    origin = origin_of(entry)
+    if origin is None:
+        raise ValidationError(
+            field="allowed_origins",
+            reason=f"not a website address like https://example.com: {entry}",
+        )
+    return origin
+
+
 def build_security_settings(
     *,
     allowed_origins: list[str],
@@ -140,8 +151,9 @@ def build_security_settings(
     require_master_key_for_dashboard: bool,
     trust_proxy_headers: bool,
     client_ip: str,
+    client_origin: str | None,
 ) -> AppSettings:
-    """Validate the access-control form; refuse an IP list that would lock the caller out."""
+    """Validate the access-control form; refuse a list that would lock the caller out."""
     ips = tuple(i.strip() for i in allowed_ips if i.strip())
     for entry in ips:
         try:
@@ -158,8 +170,17 @@ def build_security_settings(
                 f"({client_ip or 'unknown'}) is not in it. Add it first."
             ),
         )
+    origins = tuple(dict.fromkeys(_origin(o.strip()) for o in allowed_origins if o.strip()))
+    if origins and client_origin is not None and client_origin not in origins:
+        raise ValidationError(
+            field="allowed_origins",
+            reason=(
+                f"This list would lock you out: this page's address ({client_origin}) "
+                "is not in it. Add it first."
+            ),
+        )
     return AppSettings(
-        allowed_origins=tuple(o.strip() for o in allowed_origins if o.strip()),
+        allowed_origins=origins,
         allowed_ips=ips,
         require_master_key_for_dashboard=require_master_key_for_dashboard,
         trust_proxy_headers=trust_proxy_headers,

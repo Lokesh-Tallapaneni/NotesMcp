@@ -51,6 +51,7 @@ import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.components.label
+import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -111,7 +112,8 @@ fun SettingsScreen(
                 .widthIn(max = Sizes.contentMaxWidth)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(Spacing.lg),
+                .padding(Spacing.lg)
+                .padding(bottom = listBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
             AppText(stringResource(R.string.settings_title), style = AppTheme.type.pageTitleCompact)

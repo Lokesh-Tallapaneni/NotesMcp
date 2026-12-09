@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import AdapterError, ValidationError
 
 
 async def _open(path: Path) -> UnifiedCache:
@@ -53,9 +55,30 @@ async def test_p9_backup_refuses_to_overwrite_an_existing_file(tmp_path: Path) -
     target = tmp_path / "taken.db"
     target.write_text("precious")
     try:
-        with pytest.raises(FileExistsError):
+        with pytest.raises(ValidationError, match="already exists"):
             await live.backup_to(target)
         assert target.read_text() == "precious"
+    finally:
+        await live.close()
+
+
+async def test_p9_a_backup_that_fails_midway_says_so_and_leaves_no_half_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A raw sqlite3 error leaked as a traceback, and the half-written file made a retry
+    # answer "already exists".
+    live = await _open(tmp_path / "live.db")
+    target = tmp_path / "copy.db"
+
+    async def disk_full(self: object, target_conn: sqlite3.Connection, **_: object) -> None:
+        target_conn.execute("CREATE TABLE half (x)")
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(type(live._require_conn()), "backup", disk_full)
+    try:
+        with pytest.raises(AdapterError, match=r"could not write the backup.*disk is full"):
+            await live.backup_to(target)
+        assert not target.exists()
     finally:
         await live.close()
 

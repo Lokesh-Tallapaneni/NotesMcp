@@ -27,6 +27,7 @@ internal class WriteRefresh(
             add { taskRepository.refresh() }
             add { todayRepository.refresh() }
             add { countsRepository.refresh() }
+            add { readRepository.inboxTasks().refresh() }
             if (action.touchesNotes()) add { readRepository.notes().refresh() }
         }
     )
@@ -36,7 +37,8 @@ internal class WriteRefresh(
             { taskRepository.refresh() },
             { todayRepository.refresh() },
             { countsRepository.refresh() },
-            { readRepository.notes().refresh() }
+            { readRepository.notes().refresh() },
+            { readRepository.inboxTasks().refresh() }
         )
     )
 
@@ -45,6 +47,7 @@ internal class WriteRefresh(
         listOf(
             { taskRepository.refresh() },
             { readRepository.notes().refresh() },
+            { readRepository.inboxTasks().refresh() },
             { countsRepository.refresh() }
         )
     )

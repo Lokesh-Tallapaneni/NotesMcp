@@ -15,6 +15,8 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.storedTagName
+import app.notesmcp.android.domain.edit.undo
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -68,14 +70,18 @@ fun NameDialog(
 /** The message after a rename, archive or merge: what happened, or why it did not. */
 @Composable
 fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifier: Modifier = Modifier) {
-    val restored = (notice as? CatalogNotice.Done)?.action as? CatalogAction.UnarchiveProject
+    val done = (notice as? CatalogNotice.Done)?.action
+    val restored = done as? CatalogAction.UnarchiveProject
+    val removedView = done as? CatalogAction.DeleteView
     val text = when {
         notice == null -> ""
+        removedView != null -> stringResource(R.string.notice_removed_view, removedView.name)
         restored != null && (notice as CatalogNotice.Done).movedToRoot ->
             stringResource(R.string.notice_restored_top, restored.name)
         restored != null -> stringResource(R.string.notice_restored, restored.name)
-        notice is CatalogNotice.Done ->
-            stringResource(if (notice.stillRunning) R.string.notice_sync_running else notice.action.doneLabel())
+        notice is CatalogNotice.Done && notice.stillRunning -> stringResource(R.string.notice_sync_running)
+        notice is CatalogNotice.Done -> notice.action.namedDone()?.let { (res, names) -> namedText(res, names) }
+            ?: stringResource(notice.action.doneLabel())
         // A name clash names the clashing project, in the server's words.
         notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
             ?: notice.error.message()
@@ -84,14 +90,41 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
         else -> ""
     }
-    // Undo of a restore archives the project again.
-    val undo = restored?.let { { onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(it.projectId))) } }
+    // Undo of a restore archives the project again; Undo of a removed view saves it again.
+    val undo = done?.undo()?.let { back -> { onEvent(CatalogEvent.Run(back)) } }
     ToastHost(
         message = notice?.let { ToastMessage(it.id, text, undo) },
         onDismiss = { id -> onEvent(CatalogEvent.DismissNotice(id)) },
         modifier = modifier
     )
 }
+
+/**
+ * What a done action says when it can name what it changed, in the web's words ("Created: Ops", "Created #ops",
+ * "Renamed #a to #b"); null when the name is not known here, and the short label is used.
+ */
+internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
+    is CatalogAction.CreateProject -> R.string.notice_created_named to listOf(name)
+    is CatalogAction.CreateTag -> R.string.notice_created_tag to listOf(storedTagName(name))
+    is CatalogAction.RenameProject -> R.string.notice_renamed_named to listOf(name)
+    is CatalogAction.RenameTag -> renamedTag(name, storedTagName(newName))
+    is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, storedTagName(into))
+    is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
+    is CatalogAction.ArchiveProject -> (R.string.notice_archived_named to listOf(name)).takeIf { name.isNotBlank() }
+    else -> null
+}
+
+/** A rename that only changes capitals keeps the tag, and says so, as on the web. */
+private fun renamedTag(name: String, stored: String): Pair<Int, List<String>> =
+    if (stored == name) {
+        R.string.notice_tag_stays to listOf(name)
+    } else {
+        R.string.notice_renamed_tag to listOf(name, stored)
+    }
+
+@Composable
+private fun namedText(res: Int, names: List<String>): String =
+    if (names.size == 1) stringResource(res, names[0]) else stringResource(res, names[0], names[1])
 
 private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created

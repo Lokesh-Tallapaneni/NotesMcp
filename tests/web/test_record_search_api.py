@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
+import pytest
 from veloce import TestClient
 
 from tests.records_shapes import book_types, job_types
@@ -92,3 +94,51 @@ def test_a_record_in_a_type_with_no_text_fields_is_never_a_result(client: TestCl
         headers=H,
     )
     assert _search(client, "5")["items"] == []
+
+
+def test_each_word_may_match_anywhere_in_the_record(client: TestClient) -> None:  # noqa: F811
+    world = _world(client)
+    # Words that are not next to each other, in either order, and split over two fields.
+    for q in ("View%20Mountain", "google%20view", "Interviewed%20View", "view%20Google"):
+        found = _search(client, q)
+        assert [r["id"] for r in found["items"]] == [world["google"]], q
+    assert _search(client, "google%20dune")["total"] == 0
+
+
+def test_a_word_matches_whatever_its_case_in_any_script(client: TestClient) -> None:  # noqa: F811
+    # SQLite's lower() folds ASCII only, so "zürich" missed "ZÜRICH"; item search folds all.
+    world = _world(client)
+    office = _write(client, world["jobs"], "Company", {"name": "ZÜRICH Ölwerke"})
+    for q in ("zürich", "ölwerke", "Zürich ÖLWERKE"):
+        assert [r["id"] for r in _search(client, quote(q))["items"]] == [office], q
+
+
+NOPE = "01NOPROJECT0000000000000000"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("get", f"/api/v1/record-history/versions?project_id={NOPE}&type_name=Job", None),
+        ("get", f"/api/v1/record-history/violations?project_id={NOPE}&type_name=Job", None),
+        ("get", f"/api/v1/record-history/failures?project_id={NOPE}", None),
+        ("get", f"/api/v1/record-types?project_id={NOPE}", None),
+        ("get", f"/api/v1/projects/{NOPE}/record-types/Job", None),
+        ("post", "/api/v1/records/find", {"project_id": NOPE, "type_name": "Job"}),
+        ("post", "/api/v1/records", {"project_id": NOPE, "type_name": "Job", "values": {}}),
+        (
+            "post",
+            "/api/v1/record-types",
+            {"project_id": NOPE, "definition": book_types("enforce")["Author"].to_json()},
+        ),
+    ],
+)
+def test_every_record_route_says_an_unknown_project_is_not_found(
+    client: TestClient,  # noqa: F811
+    method: str,
+    path: str,
+    body: dict[str, Any] | None,
+) -> None:
+    answer = client.request(method.upper(), path, json=body, headers=H)
+    assert answer.status_code == 404, answer.text
+    assert f"project not found: {NOPE}" in answer.text

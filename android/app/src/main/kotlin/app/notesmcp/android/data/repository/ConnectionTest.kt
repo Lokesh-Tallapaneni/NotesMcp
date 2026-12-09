@@ -16,6 +16,9 @@ sealed interface ConnectFailure {
 
     data object Unreachable : ConnectFailure
 
+    /** The address answered the connection but not the request in time. */
+    data object NotAnswering : ConnectFailure
+
     data object NotNotesMcp : ConnectFailure
 
     data object KeyRejected : ConnectFailure
@@ -120,6 +123,7 @@ class ConnectionTest(private val api: NotesApi) {
 
 private fun AppError.toConnectFailure(): ConnectFailure = when (this) {
     AppError.Offline -> ConnectFailure.Unreachable
+    AppError.ServerNotAnswering -> ConnectFailure.NotAnswering
     AppError.Unauthorized -> ConnectFailure.KeyRejected
     is AppError.RateLimited -> ConnectFailure.RateLimited(retryAfterSeconds)
     is AppError.ServerTrouble -> ConnectFailure.ServerTrouble

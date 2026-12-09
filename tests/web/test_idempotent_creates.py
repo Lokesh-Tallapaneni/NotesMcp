@@ -103,3 +103,26 @@ def test_invalid_keys_are_validation_errors(
     assert r.status_code == 422, r.text
     assert "idempotency_key" in r.text
     assert _project_count(client) == 0
+
+
+def _history_ops(client: TestClient, item_id: str) -> list[str]:  # noqa: F811
+    rows = client.get(f"/api/v1/items/{item_id}/history", headers=H).json()["items"]
+    return [str(r["op"]) for r in rows]
+
+
+def test_an_item_retry_logs_the_creation_once(client: TestClient) -> None:  # noqa: F811
+    body = {"title": "milk", "is_task": True, "idempotency_key": "phone-2"}
+    item_id = _post(client, "/api/v1/items", body).json()["id"]
+    _post(client, "/api/v1/items", body)
+    _post(client, "/api/v1/items", body)
+    assert _history_ops(client, item_id) == ["add_item"]
+
+
+def test_a_write_after_a_retry_is_still_logged(client: TestClient) -> None:  # noqa: F811
+    body = {"title": "milk", "idempotency_key": "phone-3"}
+    item_id = _post(client, "/api/v1/items", body).json()["id"]
+    _post(client, "/api/v1/items", body)
+    other = _post(client, "/api/v1/items", {"title": "bread"}).json()["id"]
+    client.patch(f"/api/v1/items/{item_id}", json={"title": "oat milk"}, headers=H)
+    assert _history_ops(client, other) == ["add_item"]
+    assert sorted(_history_ops(client, item_id)) == ["add_item", "update_item"]

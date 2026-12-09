@@ -141,7 +141,8 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     links = links.outgoing.map { it.toLink() },
     backlinks = links.incoming.map { it.toLink() },
     assignee = item.assignee?.trim()?.ifBlank { null },
-    pinned = item.pinned
+    pinned = item.pinned,
+    repeatLabel = repeat?.label?.ifBlank { null }
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =
@@ -268,7 +269,8 @@ fun AgentKeysDto.toKeys(): List<AgentKey> = keys.map {
         it.changesToday,
         it.changesWeek,
         it.lastUsedAt,
-        it.expiresAt
+        it.expiresAt,
+        ActorKind.parse(it.kind)
     )
 }
 
@@ -321,8 +323,11 @@ fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
     val days = (stats.createdPerDay.keys + stats.donePerDay.keys).toSortedSet().map {
         DayCount(it, stats.createdPerDay[it] ?: 0, stats.donePerDay[it] ?: 0)
     }
+    val sources = stats.bySource.values
     return Insights(
-        total = stats.total,
+        total = sources.sumOf { it.total },
+        open = sources.sumOf { it.openAll },
+        done = sources.sumOf { it.done },
         byProject = stats.byProject.map { (id, counts) ->
             ProjectStat(names[id] ?: id.takeLast(SHORT_ID), counts.openAll, counts.done, counts.total)
         }.sortedByDescending { it.total },

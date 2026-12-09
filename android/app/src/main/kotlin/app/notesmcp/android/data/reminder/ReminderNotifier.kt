@@ -39,6 +39,11 @@ class ReminderNotifier(private val context: Context) {
         return true
     }
 
+    /** Takes every shown reminder off the screen (sign-out: they are the old server's tasks). */
+    fun clearAll() {
+        NotificationManagerCompat.from(context).cancelAll()
+    }
+
     private fun ensureChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,

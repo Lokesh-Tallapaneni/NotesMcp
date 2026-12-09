@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from veloce import TestClient
@@ -58,3 +59,12 @@ def test_other_pages_link_to_records_without_marking_it_current(
 def test_the_records_script_is_only_loaded_by_the_record_pages(client: TestClient) -> None:  # noqa: F811
     assert "/static/records.js" not in client.get("/today", headers=H).text
     assert "/static/records.js" in client.get("/record/REC1", headers=H).text
+
+
+def test_every_record_list_the_pages_read_asks_for_a_page_that_fits() -> None:
+    # Long summary fields would otherwise leave the table empty with "the page would be over ...".
+    script = (Path(__file__).resolve().parents[2] / "src/notesmcp/web/static/records.js").read_text(
+        encoding="utf-8"
+    )
+    calls = script.split("NM.server.records.find(")[1:]
+    assert calls and all("fit: true" in call.split(".then(")[0] for call in calls)

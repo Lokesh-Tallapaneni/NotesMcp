@@ -86,6 +86,38 @@ class ConnectivityMonitorTest {
     }
 
     @Test
+    fun `a server that does not answer in time shows the banner at once and is probed`() = runTest {
+        val h = Harness(this)
+        h.monitor.onNoAnswer()
+        assertEquals(ConnectionState.SERVER_ERROR, h.monitor.state.value)
+        advanceTimeBy(5_001)
+        assertEquals(1, h.probes)
+    }
+
+    @Test
+    fun `an unreachable server while the phone has a network is the server, not offline`() = runTest {
+        val h = Harness(this)
+        runCurrent()
+        h.watcher.flow.emit(true)
+        runCurrent()
+        h.monitor.onUnreachable()
+        assertEquals(ConnectionState.SERVER_ERROR, h.monitor.state.value)
+        advanceTimeBy(5_001)
+        h.monitor.onAnswered()
+        assertEquals(ConnectionState.ONLINE, h.monitor.state.value)
+    }
+
+    @Test
+    fun `no answer while the network is gone stays offline`() = runTest {
+        val h = Harness(this)
+        runCurrent()
+        h.watcher.flow.emit(false)
+        runCurrent()
+        h.monitor.onNoAnswer()
+        assertEquals(ConnectionState.OFFLINE, h.monitor.state.value)
+    }
+
+    @Test
     fun `an answer between server errors resets the count`() = runTest {
         val h = Harness(this)
         h.monitor.onServerTrouble()

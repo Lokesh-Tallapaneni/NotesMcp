@@ -35,6 +35,21 @@ class ArchitectureTest {
         assertNoImports("ui.designsystem", listOf("ui.feature", "data", "domain"))
 
     @Test
+    fun `every scrolling screen in the shell keeps its last row clear of the + button and the offline chip`() {
+        val scroll = Regex("""LazyColumn\(|\.verticalScroll\(""")
+        val offenders = files
+            .filter { it.packagee?.name?.startsWith("app.notesmcp.android.ui.feature") == true }
+            .filterNot { it.packagee?.name?.endsWith(".connect") == true } // shown before the shell exists
+            .flatMap { file ->
+                scroll.findAll(file.text).filterNot { match ->
+                    val head = file.text.substring(match.range.first).substringBefore("{")
+                    head.contains("listBottomPadding()") || head.contains("listContentPadding()")
+                }.map { "${file.name}:${file.text.take(it.range.first).lines().size}" }
+            }
+        assertTrue("use listBottomPadding(): $offenders", offenders.isEmpty())
+    }
+
+    @Test
     fun `no println or android log outside AppLog`() {
         val offenders = files.filter { it.name != "AppLog" && it.text.contains("Log.d(") }
         assertTrue("use AppLog: ${offenders.map { it.name }}", offenders.isEmpty())

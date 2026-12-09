@@ -196,6 +196,13 @@ def warm_templates(templates: Jinja2Templates) -> int:
     return compiled
 
 
+async def restore_palette(app: Veloce) -> None:
+    """Render pages in the saved palette from the first request after a restart."""
+    from notesmcp.services.appearance import get_palette
+
+    app_state.set_palette(app, (await get_palette(app_state.service(app)))["palette"])
+
+
 class _AppStateTemplates(Jinja2Templates):
     """Jinja2Templates that auto-injects master_key context from ``app.state``.
 
@@ -230,6 +237,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
+        context.setdefault("palette", app_state.palette(self._app))
         context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
         if request is not None and "csrf_token" not in context:
@@ -386,6 +394,11 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
                 ["job"],
                 registry=registry,
             ),
+            "follow_ups": Gauge(
+                "notesmcp_repeat_follow_up_failures",
+                "Repeating tasks completed without their next copy since the server started",
+                registry=registry,
+            ),
         }
         setattr(app.state, _GAUGES_ATTR, gauges)
     return gauges
@@ -401,6 +414,7 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
         gauges["hooks"].labels(name).set(count)
     for name, count in failures["jobs"].items():
         gauges["jobs"].labels(name).set(count)
+    gauges["follow_ups"].set(service.follow_up_failures())
     for card in await service.list_sources():
         if card.unconfigured:
             continue
@@ -544,6 +558,7 @@ def create_app(
         templates = app.state.get("templates")
         if templates is not None:
             await asyncio.to_thread(warm_templates, templates)
+        await restore_palette(app)
         try:
             yield
         finally:
@@ -582,6 +597,9 @@ def create_app(
         app.config["EVENT_LOOP_WATCHDOG"] = True
     app.state.master_key = master_key
     app.state.setup_token = secrets.token_urlsafe(18)  # printed in the console; guards /setup
+    from notesmcp.services.appearance import DEFAULT_PALETTE
+
+    app_state.set_palette(app, DEFAULT_PALETTE)  # replaced by the saved one at startup
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
     # `safe_url` filter — for any URL derived from upstream provider payloads
     # (external_url on items, comment attachments, etc). Only http/https/mailto

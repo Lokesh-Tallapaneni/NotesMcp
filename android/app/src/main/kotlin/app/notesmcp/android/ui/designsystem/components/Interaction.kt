@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -25,7 +26,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -89,14 +89,28 @@ fun TouchTarget(
             .heightIn(min = Sizes.touchTarget)
             .widthIn(min = Sizes.touchTarget)
             .then(if (showFocusRing) Modifier.focusRing(interactionSource, Radii.control) else Modifier)
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = usable,
-                role = role,
-                onClick = onClick,
-                onLongClick = onLongClick,
-                onLongClickLabel = onLongClickLabel
+            .then(
+                // A switch, checkbox or radio is toggleable, so accessibility reports it checkable and on or off.
+                if (toggleState != null) {
+                    Modifier.triStateToggleable(
+                        state = toggleState,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = usable,
+                        role = role,
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = usable,
+                        role = role,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                        onLongClickLabel = onLongClickLabel
+                    )
+                }
             )
             .semantics {
                 if (!usable) disabled()
@@ -107,7 +121,6 @@ fun TouchTarget(
                         true
                     }
                 }
-                toggleState?.let { toggleableState = it }
                 selected?.let { this.selected = it }
                 description?.let { contentDescription = it }
             },

@@ -21,8 +21,37 @@ class MarkdownImagesTest {
     }
 
     @Test
-    fun `a picture inside a sentence stays a link in the text`() {
-        val blocks = Markdown.blocks("See ![x](https://example.com/a.png) here")
+    fun `a picture inside a sentence is drawn as a picture between its text, as on the web`() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Paragraph("Embedded:"),
+                MarkdownBlock.Image("red", "attachment:01ABCDEFGHJKMNPQRSTVWXYZ12"),
+                MarkdownBlock.Paragraph("and more")
+            ),
+            Markdown.blocks("Embedded: ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12) and more")
+        )
+    }
+
+    @Test
+    fun `a picture in a list item, task or quote is drawn after the line's text, as the web shows it`() {
+        val red = MarkdownBlock.Image("red", "attachment:01ABCDEFGHJKMNPQRSTVWXYZ12")
+        assertEquals(
+            listOf(MarkdownBlock.Bullet("Chart:", 0), red),
+            Markdown.blocks("- Chart: ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)")
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Task("Check this", false, 0, 0), red),
+            Markdown.blocks("- [ ] Check ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12) this")
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Quote("Seen"), red),
+            Markdown.blocks("> Seen ![red](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)")
+        )
+    }
+
+    @Test
+    fun `a picture inside a link stays a link`() {
+        val blocks = Markdown.blocks("See [![x](https://example.com/a.png)](https://example.com) here")
         assertEquals(1, blocks.size)
         assertEquals(true, blocks[0] is MarkdownBlock.Paragraph)
     }

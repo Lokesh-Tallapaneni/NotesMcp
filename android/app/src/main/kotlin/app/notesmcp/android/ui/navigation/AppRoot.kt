@@ -21,15 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.errorOrNull
-import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.domain.model.Account
-import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.JumpTarget
-import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
@@ -56,22 +55,30 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
 
     val current = account
     val connectLink by container.connectLink.collectAsStateWithLifecycle()
+    val stores: RootStores = viewModel(factory = viewModelFactory { initializer { RootStores() } })
     if (current == null || signingInAgain) {
-        val connect: ConnectViewModel = viewModel(
-            key = "connect:${current?.serverUrl}",
-            factory = container.connectFactory(current?.serverUrl.orEmpty())
-        )
-        LaunchedEffect(connectLink) {
-            connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
-            container.connectLink.value = null
+        ProvideViewModels(stores.storeFor(RootView.Connect(signedIn = current != null)), "root:connect") {
+            val connect: ConnectViewModel = viewModel(
+                key = "connect:${current?.serverUrl}",
+                factory = container.connectFactory(current?.serverUrl.orEmpty())
+            )
+            LaunchedEffect(connectLink) {
+                connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
+                container.connectLink.value = null
+            }
+            ConnectRoute(connect, modifier)
         }
-        ConnectRoute(connect, modifier)
     } else {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
         LaunchedEffect(connectLink) { container.connectLink.value = null }
-        Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
+        ProvideViewModels(stores.storeFor(RootView.Shell(accountScope(current))), "root:session") {
+            Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
+        }
     }
 }
+
+/** One signed-in key on one server; its screens' view models are keyed by it. */
+internal fun accountScope(account: Account): String = "${account.serverUrl}:${account.prefix}"
 
 @Composable
 private fun Shell(
@@ -117,12 +124,11 @@ private fun Shell(
     val stack = BackStack.decode(stackText)
     var twoPaneShown by remember { mutableStateOf(false) }
     val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
-    val inbox = remember(container) { container.readRepository.inboxContent(container.sync.today.asResource()) }
-    val inboxList by inbox.observe().collectAsStateWithLifecycle(initialValue = null)
-    // The server's count moving means the list is behind: read it again, so the badge (from the list) follows.
-    var seenCounts by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    LaunchedEffect(counts?.inbox, counts?.sourcesAttention) {
-        val now = counts?.let { it.inbox to it.sourcesAttention } ?: return@LaunchedEffect
+    val inbox = remember(container) { container.readRepository.inboxTasks() }
+    // The server's count moving means the Inbox list is behind: read it again, so list and badge agree.
+    var seenCounts by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(counts?.inbox) {
+        val now = counts?.inbox ?: return@LaunchedEffect
         // The first figures at launch are not a change; the screens read their own data when shown.
         if (seenCounts != null && seenCounts != now) inbox.refresh()
         seenCounts = now
@@ -183,16 +189,17 @@ private fun Shell(
         AppShell(
             state = ShellState(
                 destination,
-                inboxBadge(counts, inboxList?.value),
+                counts,
                 connection,
-                keyRejected
+                keyRejected,
+                account.canAdmin
             ),
             onSelect = ::select,
             onSignIn = onSignIn,
             modifier = modifier,
             onQuickAdd = openQuickAdd.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
         ) {
-            val scope = "${account.serverUrl}:${account.prefix}"
+            val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
             // A page's saved state (where its list was scrolled to, an open editor) is kept while another page is
@@ -283,13 +290,6 @@ private fun Shell(
         }
     }
 }
-
-/**
- * The Inbox badge counts the rows the Inbox list shows, so the two always agree. Until the list has been read
- * once there is nothing to count, and the server's figure stands in.
- */
-internal fun inboxBadge(counts: NavCounts?, list: InboxContent?): NavCounts? =
-    if (counts == null || list == null) counts else counts.copy(inbox = list.total)
 
 /** Text shared into the app opens quick add only when the key may create things. */
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite

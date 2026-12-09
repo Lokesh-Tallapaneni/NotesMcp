@@ -2,10 +2,10 @@
 {% block title %}Set up · NotesMCP{% endblock %}
 {% block content %}
 {% if blocked %}
-<h1 class="h2" style="margin:0 0 4px;font-size:var(--fs-heading,20px)">Setup is only on this computer</h1>
+<h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">Setup is only on this computer</h1>
 <p class="meta">Open the address printed in the terminal where NotesMCP started, on that computer. It carries a one-time code. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
 {% else %}
-<h1 class="h2" style="margin:0 0 4px;font-size:var(--fs-heading,20px)">Choose a sign-in password</h1>
+<h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">Choose a sign-in password</h1>
 <p class="meta" style="margin:0 0 16px">You will type this to open Settings. Your master key stays on this computer and keeps encrypting your source credentials.</p>
 <form method="post" action="/setup">
   <input type="hidden" name="token" value="{{ token }}">
@@ -14,7 +14,7 @@
   <label class="meta" for="confirm">Repeat the password</label>
   <input class="field" id="confirm" type="password" name="confirm" autocomplete="new-password" required>
   <fieldset style="border:0;padding:0;margin:12px 0 0;display:grid;gap:6px"><legend class="meta" style="padding:0">Who can open NotesMCP?</legend>
-    <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="gate" value="signed-in" checked style="margin-top:3px"><span><b>Only me, with this password</b> (recommended)<br><span class="meta">Every page asks you to sign in, also on this computer.</span></span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="gate" value="signed-in" checked style="margin-top:3px"><span><b>Only people who are signed in</b> (recommended)<br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>
     <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="gate" value="this-computer" style="margin-top:3px"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here; Settings still ask. You can change this later in Settings.</span></span></label>
   </fieldset>
   {% if error %}<p class="due-over" role="alert" style="margin:6px 0 0">{{ error }}</p>{% endif %}

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -11,6 +13,7 @@ from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.clock import LocalDay
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import export as export_service
 
@@ -58,3 +61,10 @@ async def test_an_abandoned_export_releases_its_snapshot(tmp_path: Path) -> None
     body = await export_service.build_export(agg)
     assert [i["id"] for i in body["items"]] == ["w"]
     await agg.cache.close()
+
+
+def test_the_export_file_is_named_by_the_local_day_and_time() -> None:
+    evening_in_utc = LocalDay(
+        zone=ZoneInfo("Asia/Kolkata"), clock=lambda: datetime(2026, 12, 7, 20, 13, 2, tzinfo=UTC)
+    )
+    assert export_service.export_filename(evening_in_utc) == "notesmcp-export-20261208-014302.json"

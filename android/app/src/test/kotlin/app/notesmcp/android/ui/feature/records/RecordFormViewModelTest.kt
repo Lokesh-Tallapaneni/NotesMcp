@@ -4,6 +4,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.RecordRuleError
 import app.notesmcp.android.data.repository.RecordEditor
+import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
@@ -33,7 +34,7 @@ class RecordFormViewModelTest {
             RecordFieldDef("title", RecordFieldKind.TEXT, required = true),
             RecordFieldDef("company", RecordFieldKind.REFERENCE, targetType = "Company")
         ),
-        summaryFields = listOf("title")
+        shownFields = listOf("title")
     )
 
     private class FakeEditor(private val definition: AppResult<RecordTypeDefinition>) : RecordEditor {
@@ -133,6 +134,17 @@ class RecordFormViewModelTest {
     }
 
     @Test
+    fun `empty required fields are pointed out once, and a second save sends the record as it is`() {
+        val model = model()
+        model.submit()
+        assertTrue(editor.sent.isEmpty())
+        assertEquals("Title is required.", model.state.value.fieldErrors["title"])
+        assertEquals(RecordSentences.MISSING_REQUIRED, model.state.value.formMessage)
+        model.submit()
+        assertEquals(1, editor.sent.size)
+    }
+
+    @Test
     fun `an edit is sent with the record being changed`() {
         val model = model("r1")
         model.submit()
@@ -142,6 +154,7 @@ class RecordFormViewModelTest {
     @Test
     fun `rejections go under their field and the rest reads as one form message`() {
         val model = model()
+        model.edit(listOf("title"), FieldInput.Text("a"))
         editor.saveResult = AppResult.Failure(
             AppError.RecordRejected(
                 listOf(
@@ -160,6 +173,7 @@ class RecordFormViewModelTest {
     @Test
     fun `an error that is not about a rule is kept for the form to explain`() {
         val model = model()
+        model.edit(listOf("title"), FieldInput.Text("a"))
         editor.saveResult = AppResult.Failure(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE))
         model.submit()
         assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE), model.state.value.error)

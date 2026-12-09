@@ -9,7 +9,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.trial import trial_health_check
 from notesmcp.providers.contract import HealthCheck
 from notesmcp.security import api_keys as ak
-from notesmcp.security.scope import KINDS
+from notesmcp.security.scope import KINDS, require_person
 
 
 async def list_keys(agg: AggregatorService) -> list[ak.APIKey]:
@@ -34,7 +34,13 @@ async def mint(
 
 
 async def revoke(agg: AggregatorService, *, prefix: str) -> bool:
-    """Revoke a key by prefix; False when no such key exists."""
+    """Revoke a key by prefix; False when no such key exists.
+
+    An agent key may revoke agent keys only: a person's key (the phone's, say) is the owner's.
+    """
+    target = next((k for k in await ak.list_keys(agg.cache) if k.prefix == prefix), None)
+    if target is not None and target.kind == "person":
+        require_person("revoke a person's key")
     return await ak.revoke(agg.cache, prefix=prefix)
 
 

@@ -6,20 +6,20 @@ import app.notesmcp.android.domain.model.TaskSummary
 data class MergedRows(val rows: List<TaskSummary>, val fromServer: Int)
 
 /**
- * Hybrid task filter. The phone filters the rows it holds at once ([local]); the server's answer for the same text
- * ([found]) only adds the matches the phone does not hold, after them, so rows already on screen never move. An
- * answer for an older text is ignored (the latest query wins), and without text or an answer the local rows stand.
+ * Hybrid task filter. The phone filters the rows it holds at once ([local]); the server's answer to the same
+ * question ([found] for [asked]) only adds the matches the phone does not hold, after them, so rows already on
+ * screen never move. An answer to an older question is ignored (the latest query wins), and with nothing asked the
+ * local rows stand.
  */
 object TaskSearchMerge {
     fun merge(
         local: List<TaskSummary>,
         loadedIds: Set<String>,
         found: TaskSearchPage?,
-        text: String,
+        asked: TaskServerQuery?,
         keep: (TaskSummary) -> Boolean
     ): MergedRows {
-        val current = text.trim()
-        if (current.isEmpty() || found == null || found.text != current) return MergedRows(local, 0)
+        if (asked == null || found == null || found.asked != asked) return MergedRows(local, 0)
         // Only tasks the phone has not loaded: one it holds but did not match stays as the phone decided.
         val extra = found.rows.filter { it.id !in loadedIds && keep(it) }
         return if (extra.isEmpty()) MergedRows(local, 0) else MergedRows(local + extra, extra.size)

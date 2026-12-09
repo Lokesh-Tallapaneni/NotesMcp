@@ -71,7 +71,7 @@ class DtoParsingTest {
 
     @Test
     fun `nav counts projects tags and sources parse`() {
-        assertEquals(10, parse("nav_counts", NavCountsDto.serializer()).inbox)
+        assertEquals(10, parse("nav_counts", NavCountsDto.serializer()).unsorted)
         assertEquals(3, parse("projects_list", ProjectListDto.serializer()).projects.size)
         assertEquals("backend", parse("tags_list", TagListDto.serializer()).tags.first().name)
         assertEquals("local", parse("sources", SourceListDto.serializer()).sources.first().name)

@@ -21,6 +21,27 @@ class ChangeSentencesTest {
     }
 
     @Test
+    fun `a repeat change says whether it now repeats, and the operation alone says it changed`() {
+        val set = DiffLine("repeat", null, "{\"rule\":\"weeks:1\",\"label\":\"Weekly\"}")
+        assertEquals(listOf(ChangeSentence.RepeatChanged(true)), of("set_repeat", set))
+        assertEquals(listOf(ChangeSentence.RepeatChanged(false)), of("set_repeat", DiffLine("repeat", "x", null)))
+        assertEquals(ChangeSentence.RepeatChanged(null), ChangeSentences.ofOp("set_repeat"))
+    }
+
+    @Test
+    fun `a plan names its day and evening, and clearing it reads as removed`() {
+        val evening = DiffLine("plan", null, "{\"day\": \"2026-12-09\", \"evening\": true}")
+        assertEquals(
+            listOf(ChangeSentence.PlanChanged(LocalDate.of(2026, 12, 9), evening = true, removed = false)),
+            of("set_plan", evening)
+        )
+        assertEquals(
+            listOf(ChangeSentence.PlanChanged(null, evening = false, removed = true)),
+            of("set_plan", DiffLine("plan", "x", null))
+        )
+    }
+
+    @Test
     fun `a due change names the day in the server zone`() {
         val sentence = of("set_due", DiffLine("due_at", null, "2026-11-27T17:00:00+05:30")).single()
         assertEquals(ChangeSentence.DueChanged(LocalDate.of(2026, 11, 27)), sentence)
@@ -66,6 +87,20 @@ class ChangeSentencesTest {
         assertEquals(listOf(ChangeSentence.PriorityRemoved), of("set_priority", DiffLine("priority", "high", null)))
         assertEquals(listOf(ChangeSentence.MovedToProject), of("set_project", DiffLine("project_id", null, "p1")))
         assertEquals(listOf(ChangeSentence.RemovedFromProject), of("set_project", DiffLine("project_id", "p1", null)))
+        assertEquals(listOf(ChangeSentence.MovedUnder), of("set_parent", DiffLine("parent_id", null, "i1")))
+        // Taking an item out from under its parent is not "moved under" (same words as the web, A-B10).
+        assertEquals(listOf(ChangeSentence.NoLongerUnder), of("set_parent", DiffLine("parent_id", "i1", null)))
+    }
+
+    @Test
+    fun `a tick names its line and any other body edit is an edit`() {
+        val twin = DiffLine("body", "- [ ] buy milk\n- [ ] buy milk", "- [ ] buy milk\n- [x] buy milk")
+        assertEquals(listOf(ChangeSentence.Ticked("buy milk", checked = true)), of("set_body", twin))
+        val nested = DiffLine("body", "intro\n  1. [X] **call** Sam", "intro\n  1. [ ] **call** Sam")
+        assertEquals(listOf(ChangeSentence.Ticked("call Sam", checked = false)), of("set_body", nested))
+        val two = DiffLine("body", "- [ ] a\n- [ ] b", "- [x] a\n- [x] b")
+        assertEquals(listOf(ChangeSentence.EditedNote), of("set_body", two))
+        assertEquals(listOf(ChangeSentence.EditedNote), of("set_body", DiffLine("body", "- [ ] a", "- [x] a, done")))
     }
 
     @Test

@@ -8,7 +8,6 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.model.ItemAttachment
-import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
@@ -98,8 +97,7 @@ fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory
     initializer {
         QuickAddViewModel(
             outbox = outbox.repository,
-            today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
-            zone = { ZoneId.systemDefault() },
+            clock = { serverClock() },
             savedState = createSavedStateHandle(),
             online = connectivity.state.map { it == ConnectionState.ONLINE }
         )

@@ -163,7 +163,7 @@
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
       return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
-    return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta u-mt-12">The graph view needs a wider screen.</p>' : "");
+    return '<div class="panel"><table class="grid stack-grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta u-mt-12">The graph view needs a wider screen.</p>' : "");
   }
 
   function renderMap() {

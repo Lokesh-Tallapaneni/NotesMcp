@@ -11,6 +11,14 @@ from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.tasks import PlanResponse
 
 
+class RepeatResponse(WireModel):
+    """How a task repeats; ``managed_by`` is set when the source (Todoist) owns the repeat."""
+
+    rule: str | None
+    label: str
+    managed_by: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class ItemResponse(WireModel):
     """Wire shape for a single Item (matches the retired serialize_item dict)."""
 
@@ -43,6 +51,11 @@ class ItemResponse(WireModel):
     warnings: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     # Set by a text search only: the excerpt around the match, [term] marking it.
     snippet: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Read back as update_item takes them: priority, repeat rule key ("weeks:1"), plan day.
+    priority: str | None = None
+    repeat: str | None = None
+    plan: str | None = None
+    plan_evening: bool = False
 
 
 class CommentResponse(WireModel):
@@ -148,14 +161,6 @@ class ItemLinkResponse(WireModel):
 class ItemViewLinksResponse(WireModel):
     outgoing: list[ItemLinkResponse]
     incoming: list[ItemLinkResponse]
-
-
-class RepeatResponse(WireModel):
-    """How a task repeats; ``managed_by`` is set when the source (Todoist) owns the repeat."""
-
-    rule: str | None
-    label: str
-    managed_by: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedByResponse(WireModel):

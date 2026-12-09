@@ -66,7 +66,7 @@ class CredentialSchema:
         for f in self.required_fields():
             if not creds.get(f.key):
                 raise CredentialValidationError(
-                    f"missing required credential: {f.key}",
+                    f"{f.label} is required",
                     source=self.source,
                     field=f.key,
                 )

@@ -76,6 +76,7 @@ class WritesCollaborator(
         self._review_lock = asyncio.Lock()
         # Checking for a follow-up and creating it must not interleave with another completion.
         self._spawn_locks = KeyedLocks()
+        self.follow_up_failures = 0
 
 
 __all__ = ["WritesCollaborator"]

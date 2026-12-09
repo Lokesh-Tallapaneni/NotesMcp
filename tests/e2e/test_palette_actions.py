@@ -215,3 +215,76 @@ async def test_an_item_page_sets_its_project_parent_and_what_it_waits_on(seeded:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _place_flow(seeded, str(item.id)))
     assert "Project\nNone" in out["project_field"] and "Source" not in out["project_field"]
     assert out["parent_button"] == "Change parent"
+
+
+def _parent_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    errors: list[str] = []
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("Loose task")
+        page.get_by_role("button", name="Put under another item").click()
+        page.locator("#palette-input").fill("Launch epic")
+        page.locator("#palette-list .pal-row", has_text="Launch epic").first.click()
+        toast = page.locator(".toast.show", has_text="Put under Launch epic: Loose task")
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator(".toast.show", has_text="parent_id")).to_have_count(0)
+        page.wait_for_timeout(300)
+        out["after_undo"] = page.evaluate(
+            f"NM.server.items.get('{item_id}').then(function (d) {{ return d.item.parent_id; }})"
+        )
+        page.get_by_role("button", name="Put under another item").click()
+        page.locator("#palette-input").fill("Launch epic")
+        page.locator("#palette-list .pal-row", has_text="Launch epic").first.click()
+        expect(page.locator("#crumbs")).to_contain_text("Launch epic")
+        page.get_by_role("button", name="Change parent").click()
+        page.locator("#palette-list .pal-row", has_text="No parent").first.click()
+        expect(
+            page.locator(".toast.show", has_text="No longer under another item: Loose task")
+        ).to_be_visible()
+        out["after_clear"] = page.evaluate(
+            f"NM.server.items.get('{item_id}').then(function (d) {{ return d.item.parent_id; }})"
+        )
+        browser.close()
+    out["errors"] = errors
+    return out
+
+
+async def test_no_parent_and_undo_of_a_first_parent_take_the_item_out(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Loose task", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _parent_flow(seeded, str(item.id)))
+    assert out == {"after_undo": None, "after_clear": None, "errors": []}
+
+
+def _tick_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    read = f"NM.server.items.get('{item_id}').then(function (d) {{ return d.item.body; }})"
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        box = page.locator(".body input[type=checkbox]").first
+        box.click()
+        expect(box).to_be_checked()
+        out["item_ticked"] = page.evaluate(read)
+        page.goto(f"{seeded.base_url}/notes?note={item_id}")
+        box = page.locator("#note-pane .body input[type=checkbox]").first
+        expect(box).to_be_checked()
+        box.click()
+        expect(box).not_to_be_checked()
+        expect(box).to_be_enabled()
+        out["notes_unticked"] = page.evaluate(read)
+        browser.close()
+    return out
+
+
+async def test_a_body_checkbox_ticks_its_line_on_the_item_page_and_in_notes(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Packing list", body="- [ ] one\n- [ ] two\n")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tick_flow(seeded, str(item.id)))
+    assert out == {
+        "item_ticked": "- [x] one\n- [ ] two\n",
+        "notes_unticked": "- [ ] one\n- [ ] two\n",
+    }

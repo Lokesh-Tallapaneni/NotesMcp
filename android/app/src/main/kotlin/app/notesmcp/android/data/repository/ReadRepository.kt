@@ -19,6 +19,7 @@ import app.notesmcp.android.data.mapper.toInbox
 import app.notesmcp.android.data.mapper.toNoteSummary
 import app.notesmcp.android.data.mapper.toSummaries
 import app.notesmcp.android.data.mapper.toSummary
+import app.notesmcp.android.data.mapper.toTaskSummary
 import app.notesmcp.android.data.mapper.toViews
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
@@ -40,12 +41,14 @@ import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
+import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.InboxTasks
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -58,6 +61,7 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.model.dueEntries
+import app.notesmcp.android.domain.task.DatedTasks
 import app.notesmcp.android.domain.task.SavedView
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.KSerializer
@@ -66,7 +70,7 @@ import kotlinx.serialization.json.Json
 
 /** Notes read at first: two pages of 500; each "Load more" adds a page for the rest of the session. */
 private const val FIRST_NOTE_PAGES = 2
-private const val MAX_ARCHIVE_PAGES = 20
+private const val FIRST_ARCHIVE_PAGES = 2
 
 /**
  * The saved, refreshable answers behind the read-only screens. Each function returns a [Resource] for one
@@ -141,11 +145,22 @@ class ReadRepository(
         NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
     }
 
-    /** Archived items among everything, page after page, so a hundred recent active items cannot hide them. */
-    fun archive(): Resource<List<NoteSummary>> =
+    private var archivePages = FIRST_ARCHIVE_PAGES
+
+    /** Reads one more page of the archive and keeps it on later refreshes this session. */
+    suspend fun loadMoreArchive(): AppResult<Unit> {
+        archivePages++
+        return archive().refresh()
+    }
+
+    /**
+     * Archived items, newest first, as many pages as this session has asked for; an older server's active items are
+     * dropped. The page says how many are archived in all and whether more can be read, as Notes does.
+     */
+    fun archive(): Resource<NotesPage> =
         resource("archive", ItemPageDto.serializer(), {
-            collectPages(MAX_ARCHIVE_PAGES, { api.archived(it) }) { it.archived }
-        }) { page -> page.items.map { it.toNoteSummary() } }
+            collectPages(archivePages, { api.archived(it) }) { it.archived }
+        }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) }
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
@@ -208,6 +223,24 @@ class ReadRepository(
         }
     ) { overview(it.keys, it.rules) }
 
+    /** Upcoming's tasks: the server's overdue ones and those due today or later, however many undated tasks exist. */
+    fun datedTasks(): Resource<DatedTasks> = resource(
+        "upcoming",
+        DatedTasksRaw.serializer(),
+        {
+            api.tasks(tab = "overdue", limit = NotesApi.UPCOMING_PAGE).flatMap { overdue ->
+                api.tasks(tab = "upcoming", limit = NotesApi.UPCOMING_PAGE).map { coming ->
+                    DatedTasksRaw(overdue, coming)
+                }
+            }
+        }
+    ) { raw ->
+        DatedTasks(
+            (raw.overdue.tasks + raw.coming.tasks).map { it.toTaskSummary() },
+            overdueMore = raw.overdue.nextCursor != null
+        )
+    }
+
     fun graph(): Resource<Graph> = resource("graph", GraphDto.serializer(), { api.wholeGraph() }, GraphDto::toGraph)
 
     fun insights(): Resource<Insights> = resource(
@@ -217,6 +250,22 @@ class ReadRepository(
     ) { insights(it.stats, it.projects) }
 
     /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
+    private var inboxPages = 1
+
+    /** The Inbox's tasks (no project, no date), as many pages as this session has asked for. */
+    fun inboxTasks(): Resource<InboxTasks> = resource("inbox-tasks", TaskListDto.serializer(), {
+        collectTaskPages(inboxPages) { api.tasks(cursor = it, limit = NotesApi.INBOX_TASK_PAGE, tab = "inbox") }
+    }) { page ->
+        InboxTasks(page.tasks.map { it.toTaskSummary() }, page.total ?: page.tasks.size, more = page.nextCursor != null)
+    }
+
+    /** Reads one more page of the Inbox and keeps it on later refreshes this session. */
+    suspend fun loadMoreInbox(): AppResult<Unit> {
+        inboxPages++
+        return inboxTasks().refresh()
+    }
+
+    /** Review: agent changes, sources needing attention, and due or woken tasks. */
     fun inboxContent(today: Resource<TodayContent>): Resource<InboxContent> =
         combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
             InboxContent(
@@ -228,10 +277,15 @@ class ReadRepository(
                         it.health == "amber" ||
                         it.health == "grey"
                 },
-                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
+                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze),
+                changesWaiting = maxOf(inbox.count, inbox.changes.size)
             )
         }
 }
+
+/** Upcoming's two task pages saved together. */
+@Serializable
+data class DatedTasksRaw(val overdue: TaskListDto, val coming: TaskListDto)
 
 /** The two agent answers saved together. */
 @Serializable
@@ -241,6 +295,28 @@ data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
  * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with
  * more to read marks the result truncated.
  */
+/** Up to [maxPages] task pages joined, keeping the first page's total and the last page's cursor. */
+internal suspend fun collectTaskPages(
+    maxPages: Int,
+    fetch: suspend (cursor: String?) -> AppResult<TaskListDto>
+): AppResult<TaskListDto> {
+    var joined = when (val first = fetch(null)) {
+        is AppResult.Failure -> return first
+        is AppResult.Success -> first.value
+    }
+    repeat(maxPages - 1) {
+        val cursor = joined.nextCursor ?: return AppResult.Success(joined)
+        when (val result = fetch(cursor)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> joined = joined.copy(
+                tasks = (joined.tasks + result.value.tasks).distinctBy { it.id },
+                nextCursor = result.value.nextCursor
+            )
+        }
+    }
+    return AppResult.Success(joined)
+}
+
 internal suspend fun collectPages(
     maxPages: Int,
     fetch: suspend (cursor: String?) -> AppResult<ItemPageDto>,

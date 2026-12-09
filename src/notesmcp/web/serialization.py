@@ -24,6 +24,7 @@ from notesmcp.providers.contract import SyncResult
 from notesmcp.services.agent_context import AgentContext
 from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
+from notesmcp.services.items import Planning
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
     AgentContextResponse,
@@ -66,6 +67,7 @@ def serialize_item(
     compact: bool = False,
     tag_names: Sequence[str] | None = None,
     pinned_at: str | None = None,
+    planning: Planning | None = None,
 ) -> ItemResponse:
     """Wire shape of an item; ``compact`` cuts the body to a short preview for list results.
 
@@ -74,6 +76,7 @@ def serialize_item(
     from one lookup per response (``services.pins.pinned_among``), not from the item.
     """
     cut = compact and len(item.body) > COMPACT_BODY_CHARS
+    planned = planning or Planning(priority=None, repeat=None, plan=None)
     return ItemResponse(
         id=str(item.id),
         title=item.title,
@@ -95,6 +98,10 @@ def serialize_item(
         pinned=pinned_at is not None,
         pinned_at=pinned_at,
         tag_names=sorted(tag_names) if tag_names is not None else None,
+        priority=planned["priority"],
+        repeat=planned["repeat"]["rule"] if planned["repeat"] else None,
+        plan=str(planned["plan"]["day"]) if planned["plan"] else None,
+        plan_evening=bool(planned["plan"] and planned["plan"]["evening"]),
     )
 
 
@@ -102,14 +109,20 @@ async def serialize_rows(
     svc: AggregatorService, items: Sequence[Item], compact: bool = False
 ) -> list[ItemResponse]:
     """Item rows with their tag names and pins, read once for the whole list."""
+    from notesmcp.services.items import planning_among
     from notesmcp.services.pins import pinned_among, tag_names_among
 
     ids = [str(i.id) for i in items]
     names = await tag_names_among(svc, ids)
     pinned = await pinned_among(svc, ids)
+    planning = await planning_among(svc, ids)
     return [
         serialize_item(
-            i, compact=compact, tag_names=names.get(str(i.id), []), pinned_at=pinned.get(str(i.id))
+            i,
+            compact=compact,
+            tag_names=names.get(str(i.id), []),
+            pinned_at=pinned.get(str(i.id)),
+            planning=planning.get(str(i.id)),
         )
         for i in items
     ]
@@ -154,6 +167,7 @@ async def serialize_item_rows(
         remote_status=rows.remote_status,
         did_you_mean=rows.did_you_mean,
         did_you_mean_count=rows.did_you_mean_count,
+        hidden_matches=rows.hidden_matches,
     )
 
 
@@ -239,6 +253,7 @@ def serialize_bulk_result(result: BulkResult) -> BulkResultResponse:
                 if r.error is not None
                 else None,
                 previous=r.previous,
+                next_due=r.next_due,
             )
             for r in result.results
         ],

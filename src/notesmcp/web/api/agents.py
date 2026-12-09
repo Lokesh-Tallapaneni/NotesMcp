@@ -92,6 +92,7 @@ MAX_WELCOME_PEERS = 50
 
 @router.post(
     "/register",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Register agent",
     mcp_description=(
@@ -134,6 +135,7 @@ async def register_agent(
 
 @router.post(
     "/send",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Send message",
     mcp_description=(
@@ -226,7 +228,7 @@ async def broadcast_message(
 ) -> AgentBroadcastResponse:
     """Fan one message out to every peer."""
     if not require_text(body, "body").strip():
-        raise ValidationError(field="body", reason="message body must be non-empty")
+        raise ValidationError(field="body", reason="must not be empty")
     cache, wake = get_cache_and_wake(request)
     me = get_identity(request)
 
@@ -249,6 +251,7 @@ async def broadcast_message(
 
 @router.post(
     "/recv",
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Receive messages",
     mcp_description=(
@@ -285,6 +288,7 @@ async def receive_messages(
 
 @router.post(
     "/ack",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Acknowledge messages",
     mcp_description=(
@@ -369,10 +373,11 @@ async def list_messages(
 
 @router.post(
     "/drain",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(
-        "Fetch and ack your unacked messages in one atomic call (max_messages up to 500), "
+        "Fetch and ack your unacked messages in one atomic call (max_messages 1 to 500), "
         "for a push handler on the /api/v1/agents/ws WebSocket. No cursor, no wait. "
         "Not idempotent: each message is returned once, by the call that acks it. "
         "truncated=true means more remain: call again."
@@ -385,9 +390,10 @@ async def drain_messages(
     """Fetch + ack unacked messages for the caller (bounded per call)."""
     cache, _ = get_cache_and_wake(request)
     prefix = get_identity(request)
-    cap = max(1, min(max_messages, 500))
+    # Above 500 is read as 500; under 1 is refused, as a drain acks what it returns.
+    cap = min(max_messages, 500)
     # Ack only what is returned; anything left stays unacked for the next call.
-    msgs = await msg_drain_inbox(cache, prefix=prefix, limit=cap)
+    msgs = await msg_drain_inbox(cache, prefix=prefix, max_messages=cap)
     truncated = len(msgs) == cap and await msg_has_unacked(cache, prefix=prefix)
     return AgentDrainResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],

@@ -414,3 +414,17 @@ async def test_a_remote_only_write_tells_live_clients(
     assert gh.calls[0][0] == op
     announced = [(e["type"], e.get("item_id"), e.get("op")) for e in events]
     assert ("item_changed", "R1", op) in announced
+
+
+@pytest.mark.parametrize("body", ["", "   \n\t"])
+async def test_a_blank_comment_is_refused_before_the_provider_is_called(
+    cache: UnifiedCache, body: str
+) -> None:
+    gh = _CommentingSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R1", source="github", external_id="42", title="gh issue", body="", is_task=True
+    )
+    with pytest.raises(ValidationError, match="body: must not be empty"):
+        await svc.add_comment("R1", body)
+    assert gh.calls == []

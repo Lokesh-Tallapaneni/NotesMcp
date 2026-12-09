@@ -72,3 +72,30 @@ def test_a_value_with_no_close_match_gets_no_hint() -> None:
 def test_the_api_reports_the_bad_query_as_a_validation_error(client: TestClient) -> None:  # noqa: F811
     r = client.get("/api/v1/queries/find-items?q=is:overdu&remote=off", headers=H)
     assert r.status_code == 422 and "did you mean 'overdue'" in r.json()["message"]
+
+
+def test_an_empty_search_counts_the_matches_the_lists_hide(client: TestClient) -> None:  # noqa: F811
+    # Hidden items stay out of the results (B-B1); an empty answer says they exist.
+    made = [
+        client.post("/api/v1/items", json={"title": f"Kestrel {n}"}, headers=H).json()["id"]
+        for n in range(3)
+    ]
+    for action, ids in (("snooze", made[:1]), ("archive", made[1:2])):
+        body = {
+            "action": action,
+            "ids": ids,
+            **({"until": "tomorrow 9am"} if action == "snooze" else {}),
+        }
+        assert client.post("/api/v1/bulk/apply", json=body, headers=H).status_code == 200
+    assert _search(client, "kestrel")["items"] and "hidden_matches" not in _search(
+        client, "kestrel"
+    )
+    client.post("/api/v1/bulk/apply", json={"action": "archive", "ids": made[2:]}, headers=H)
+    data = _search(client, "kestrel")
+    assert data["items"] == []
+    assert data["hidden_matches"] == 3
+
+
+def test_an_empty_search_with_nothing_hidden_says_nothing_more(client: TestClient) -> None:  # noqa: F811
+    _seed(client)
+    assert "hidden_matches" not in _search(client, "qqqzzzxx")

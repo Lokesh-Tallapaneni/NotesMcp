@@ -243,3 +243,43 @@ async def test_p07_projects_desktop_row_does_not_repeat_the_columns(with_open_wo
         _in_browser_thread, lambda: _project_figures(with_open_work, 1280)
     )
     assert "overdue" not in out["Data"]
+
+
+VISIBLE_HEADERS = """() => [...document.querySelectorAll('#main thead')]
+  .filter(t => t.getBoundingClientRect().height > 0).map(t => t.innerText.trim())"""
+
+# A page, the fold to open first (if any), the table, and the words a row shows without a header.
+STACKED_TABLES = [
+    ("/sources", None, "#list", "State"),
+    ("/insights", None, "#pivot", "Overdue"),
+    ("/map", None, "#view", "waits on"),
+    ("/today", "#more-today > summary", "#proj", "Overdue"),
+]
+
+
+def _stacked(base: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser, page = _page(pw, base, "/today")
+        for path, fold, table, _words in STACKED_TABLES:
+            page.goto(f"{base}{path}")
+            if fold:
+                page.locator(fold).click()
+            expect(page.locator(f"{table} tbody tr").first).to_be_visible()
+            out[path] = {
+                "headers": page.evaluate(VISIBLE_HEADERS),
+                "row": page.locator(f"{table} tbody tr").first.inner_text(),
+                "wide": page.evaluate("document.documentElement.scrollWidth") > PHONE["width"],
+            }
+        browser.close()
+    return out
+
+
+async def test_s01_tables_on_a_phone_name_each_value_instead_of_a_header_row(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _stacked(seeded.base_url))
+    for path, _fold, _table, words in STACKED_TABLES:
+        assert out[path]["headers"] == [], (path, out[path])
+        assert words in out[path]["row"], (path, out[path])
+        assert not out[path]["wide"], (path, out[path])

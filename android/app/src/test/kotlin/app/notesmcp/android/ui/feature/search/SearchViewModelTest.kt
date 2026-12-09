@@ -6,6 +6,8 @@ import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
+import app.notesmcp.android.domain.model.RecordHit
+import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.SearchResults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +37,14 @@ class SearchViewModelTest {
         override suspend fun search(text: String): AppResult<SearchResults> {
             queries += text
             return result
+        }
+
+        val pages = mutableListOf<Pair<String, String>>()
+        var nextPage: AppResult<RecordMatches> = AppResult.Success(RecordMatches(emptyList(), 0))
+
+        override suspend fun moreRecords(text: String, cursor: String): AppResult<RecordMatches> {
+            pages += text to cursor
+            return nextPage
         }
     }
 
@@ -77,6 +87,33 @@ class SearchViewModelTest {
         advanceTimeBy(2)
         runCurrent()
         assertEquals(listOf(note), (state() as SearchUiState.Results).results.items)
+    }
+
+    @Test
+    fun `coming back to the results asks again and swaps them without a loading state`() = runTest {
+        search.result = AppResult.Success(SearchResults(listOf(note), emptyList(), false))
+        val seen = mutableListOf<SearchUiState>()
+        viewModel.state.onEach { seen += it }.launchIn(backgroundScope)
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(400)
+        runCurrent()
+        // The item was renamed on its own page; the search answer is the server's, not saved here.
+        val renamed = note.copy(title = "Payments due")
+        search.result = AppResult.Success(SearchResults(listOf(renamed), emptyList(), false))
+        seen.clear()
+        viewModel.refreshShown()
+        runCurrent()
+        assertEquals(listOf("pay", "pay"), search.queries)
+        assertEquals(listOf(renamed), (viewModel.state.value as SearchUiState.Results).results.items)
+        assertTrue(seen.none { it is SearchUiState.Loading })
+    }
+
+    @Test
+    fun `nothing is asked again when no results are shown`() = runTest {
+        observe()
+        viewModel.refreshShown()
+        runCurrent()
+        assertTrue(search.queries.isEmpty())
     }
 
     @Test
@@ -179,5 +216,63 @@ class SearchViewModelTest {
         val model = SearchViewModel(search, MutableStateFlow(emptyList())) { saves++ }
         model.rememberSearch()
         assertEquals(0, saves)
+    }
+
+    private fun record(n: Int) = RecordHit("r$n", "Engineer $n", "Job", "p1", "Job hunt")
+
+    private fun TestScope.searchedRecords(): () -> SearchUiState {
+        val found = SearchResults(
+            emptyList(),
+            emptyList(),
+            false,
+            records = listOf(record(1)),
+            recordsTotal = 3,
+            recordsCursor = "c1"
+        )
+        search.result = AppResult.Success(found)
+        val state = observe()
+        viewModel.onTextChanged("engineer")
+        advanceTimeBy(301)
+        runCurrent()
+        return state
+    }
+
+    @Test
+    fun `more records come in below the ones shown`() = runTest {
+        val state = searchedRecords()
+        search.nextPage = AppResult.Success(RecordMatches(listOf(record(2), record(3)), 3, nextCursor = null))
+        viewModel.showMoreRecords()
+        runCurrent()
+        val shown = state() as SearchUiState.Results
+        assertEquals(listOf("r1", "r2", "r3"), shown.results.records.map { it.id })
+        assertNull(shown.results.recordsCursor)
+        assertEquals(listOf("engineer" to "c1"), search.pages)
+    }
+
+    @Test
+    fun `a page that fails keeps the rows and says why`() = runTest {
+        val state = searchedRecords()
+        search.nextPage = AppResult.Failure(AppError.ServerNotAnswering)
+        viewModel.showMoreRecords()
+        runCurrent()
+        val shown = state() as SearchUiState.Results
+        assertEquals(listOf("r1"), shown.results.records.map { it.id })
+        assertEquals(AppError.ServerNotAnswering, shown.moreError)
+        assertEquals("c1", shown.results.recordsCursor)
+    }
+
+    @Test
+    fun `a new search drops the pages added to the last one`() = runTest {
+        val state = searchedRecords()
+        search.nextPage = AppResult.Success(RecordMatches(listOf(record(2)), 3, nextCursor = "c2"))
+        viewModel.showMoreRecords()
+        runCurrent()
+        search.result = AppResult.Success(SearchResults(listOf(note), emptyList(), false))
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(301)
+        runCurrent()
+        val shown = state() as SearchUiState.Results
+        assertEquals(listOf(note), shown.results.items)
+        assertTrue(shown.results.records.isEmpty())
     }
 }

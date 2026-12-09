@@ -3,12 +3,13 @@ package app.notesmcp.android.data.remote.dto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** A record type's full definition, as the record page sends it under `type`. */
+/** A record type's full definition, as the record page sends it under `type`.
+ *  `shown_fields` are the fields a compact row carries, decided by the server. */
 @Serializable
 data class RecordTypeDefinitionDto(
     val name: String,
     val fields: List<RecordFieldDefDto> = emptyList(),
-    @SerialName("summary_fields") val summaryFields: List<String> = emptyList()
+    @SerialName("shown_fields") val shownFields: List<String> = emptyList()
 )
 
 @Serializable

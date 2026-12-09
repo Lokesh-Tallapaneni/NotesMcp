@@ -12,8 +12,8 @@ data class PickedDue(val day: LocalDate, val time: LocalTime?)
 
 /** "Pick a date" on the Due sheet: the same date words as quick add ("fri", "dec 4", "next week", 2026-12-04). */
 object PickDate {
-    /** A day typed without a time is due late afternoon, as quick add does. */
-    val DEFAULT_DUE_TIME: LocalTime = LocalTime.of(17, 0)
+    /** A day typed without a time is due at its local midnight, as the server and the web read "tomorrow". */
+    val DEFAULT_DUE_TIME: LocalTime = LocalTime.MIDNIGHT
 
     /** The day [text] names, or null when it is not only a date (anything left over means it was not understood). */
     fun dayOf(text: String, today: LocalDate): LocalDate? = whenOf(text, today)?.day

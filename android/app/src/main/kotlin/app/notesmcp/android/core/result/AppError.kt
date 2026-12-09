@@ -5,6 +5,9 @@ sealed interface AppError {
     /** No network, or the server could not be reached. */
     data object Offline : AppError
 
+    /** The server was asked but did not answer in time (a read or call timeout): slow or stuck, not offline. */
+    data object ServerNotAnswering : AppError
+
     /** The server answered with 5xx. */
     data class ServerTrouble(val status: Int) : AppError
 
@@ -42,7 +45,13 @@ sealed interface AppError {
     data class SyncFailed(val outcome: String, val reason: String?) : AppError
 
     /** 400/422: the server rejected a field. */
-    data class Validation(val field: String?, val reason: String) : AppError
+    data class Validation(val field: String?, val reason: String) : AppError {
+        /** A fragment ("must not be empty") needs its field; a full sentence is shown as is, as the server sends it. */
+        val namesField: Boolean get() = this.field?.isNotBlank() == true && !isSentence(reason)
+
+        private fun isSentence(text: String): Boolean =
+            text.firstOrNull()?.isUpperCase() == true && text.trimEnd().endsWith('.')
+    }
 
     /** 422: a record write broke the type's rules; the server lists every break, so the form shows them all. */
     data class RecordRejected(val errors: List<RecordRuleError>) : AppError
@@ -64,3 +73,9 @@ sealed interface AppError {
     /** An unexpected failure; [cause] is kept for logs only and never shown. */
     data class Unknown(val cause: Throwable) : AppError
 }
+
+/**
+ * The server refused because the copy here is out of date: changed there (409) or gone (404). Nothing was written,
+ * but what this phone shows should be read again.
+ */
+val AppError.meansStaleCopy: Boolean get() = this is AppError.Conflict || this == AppError.NotFound

@@ -169,6 +169,26 @@ def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
     return position[0], position[1]
 
 
+def record_cursor(sort_value: str, record_id: str, query: str) -> str:
+    """A keyset cursor over records: the next page starts after ``(sort_value, record_id)``;
+    ``sort_value`` is the row's sort key as JSON text, so a number or a missing value survives."""
+    return _pack("r", [sort_value, record_id], query)
+
+
+def read_record_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
+    """The ``(sort_value, record_id)`` a record cursor resumes after (None without one)."""
+    if cursor is None:
+        return None
+    position = _unpack(cursor, "r", query)
+    if not (
+        isinstance(position, list)
+        and len(position) == 2
+        and all(isinstance(part, str) for part in position)
+    ):
+        raise ValidationError(field="cursor", reason="not a valid cursor")
+    return position[0], position[1]
+
+
 _Row = TypeVar("_Row")
 
 
@@ -190,15 +210,15 @@ def bucket_query(query: str, bucket: str) -> str:
 
 def read_bucket_cursor(
     cursor: str | None, bucket: str | None, names: Sequence[str], query: str
-) -> int:
-    """Where a bucket page starts: 0 without a cursor; a cursor needs the bucket it came from."""
+) -> tuple[str, str] | None:
+    """The ``(sort_value, item_id)`` a bucket page resumes after; a cursor needs its bucket."""
     if bucket is not None and bucket not in names:
         raise ValidationError(field="bucket", reason=f"must be one of {', '.join(names)}")
     if cursor is None:
-        return 0
+        return None
     if bucket is None:
         raise ValidationError(field="bucket", reason="name the bucket the cursor came from")
-    return read_offset_cursor(cursor, bucket_query(query, bucket))
+    return read_item_cursor(cursor, bucket_query(query, bucket))
 
 
 def cap_buckets(
@@ -206,26 +226,24 @@ def cap_buckets(
     cap: int,
     *,
     query: str,
-    totals: Mapping[str, int] | None = None,
-    offset: int = 0,
+    totals: Mapping[str, int],
+    position: Callable[[str, _Row], tuple[str, str]],
 ) -> CappedBuckets[_Row]:
-    """Show at most ``cap`` rows per bucket, each bucket's rows starting at ``offset``.
+    """Show at most ``cap`` rows per bucket.
 
-    ``totals`` when a bucket was already cut upstream; otherwise a bucket holds every row from
-    ``offset`` on. A cut bucket gets a cursor that resumes after its last shown row.
+    Each bucket holds its rows from where the page starts, at least ``cap + 1`` when more
+    follow; ``position`` is a row's ``(sort_value, item_id)`` in its bucket, so a cut bucket's
+    cursor resumes after its last shown row even when rows are added or edited between pages.
     """
-    counts = (
-        dict(totals) if totals else {name: offset + len(rows) for name, rows in buckets.items()}
-    )
     shown = {name: list(rows[:cap]) for name, rows in buckets.items()}
-    ends = {name: offset + len(shown[name]) for name in buckets}
+    truncated = {name: len(rows) > cap for name, rows in buckets.items()}
     return CappedBuckets(
         shown=shown,
-        truncated={name: counts[name] > ends[name] for name in buckets},
-        totals=counts,
+        truncated=truncated,
+        totals={name: totals[name] for name in buckets},
         next_cursor={
-            name: offset_cursor(ends[name], bucket_query(query, name))
-            if counts[name] > ends[name]
+            name: item_cursor(*position(name, shown[name][-1]), bucket_query(query, name))
+            if truncated[name] and shown[name]
             else None
             for name in buckets
         },

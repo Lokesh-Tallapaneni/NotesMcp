@@ -72,7 +72,13 @@ private fun LazyListScope.recentSection(extras: TodayExtras, onOpenItem: (String
     ) {
         val change = extras.recent[it]
         ListRow(
-            RowContent(change.title, ItemStatus.NOTE, listOf(opLabel(change.kind), dateTime(change.at))),
+            RowContent(
+                change.title,
+                ItemStatus.NOTE,
+                listOf(opLabel(change.kind), dateTime(change.at)),
+                // A change can be to a task or a note; the glyph only marks the line, as the web's event mark.
+                statusSaid = false
+            ),
             { onOpenItem(change.itemId) },
             Modifier.padding(horizontal = Spacing.md)
         )

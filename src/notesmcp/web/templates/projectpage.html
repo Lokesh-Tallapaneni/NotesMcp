@@ -3,10 +3,11 @@
 {% block content %}
 {% set crumbs %}<nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>{% endset %}
 {% call page_head("Project", title_id="title", before=crumbs) %}
-  <div class="hstack wrap"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
+  <div class="hstack wrap" id="project-actions"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
 {% endcall %}
 <div id="error" class="due-over" role="alert" hidden></div>
 <div class="panel s-b7dc019" id="tiles"></div>
+<div id="project-missing" hidden></div>
 <dialog id="update-dialog" class="panel dialog-box" aria-labelledby="ud-h" style="--dialog-w:520px">
   <form id="update-form" method="dialog">
     <h2 class="h2 u-text-18" id="ud-h">Post an update</h2>
@@ -18,7 +19,7 @@
     <div class="dialog-actions"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
   </form>
 </dialog>
-<div class="cols">
+<div class="cols" id="project-body">
   <div>
     <section aria-labelledby="h-burn">
       <div class="section-head u-mt-0"><h2 class="h2" id="h-burn">Burn-up</h2><span class="meta">Weekly · last 4 weeks</span></div>

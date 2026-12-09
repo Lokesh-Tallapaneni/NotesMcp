@@ -7,7 +7,7 @@ import copy
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self
 
 import aiosqlite
 
@@ -19,6 +19,7 @@ class SnapshotMixin:
         _path: Path
         _conn: aiosqlite.Connection | None
         _writer: aiosqlite.Connection | None
+        _readers: Any  # the base's reader pool; a snapshot view has none
         _tx_lock: asyncio.Lock
 
         async def _open_connection(self) -> aiosqlite.Connection: ...
@@ -44,6 +45,7 @@ class SnapshotMixin:
             view = copy.copy(self)
             view._conn = conn
             view._writer = None
+            view._readers = None
             view._tx_lock = asyncio.Lock()
             yield view
         finally:

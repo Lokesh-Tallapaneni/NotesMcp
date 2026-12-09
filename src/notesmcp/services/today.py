@@ -11,7 +11,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.models import Item
 from notesmcp.core.relationships import longest_waiting_chain
-from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
+from notesmcp.core.views import BUCKET_ORDER, REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
     TaskRow,
@@ -20,6 +20,7 @@ from notesmcp.services._shared import (
     tag_names,
     task_row,
 )
+from notesmcp.services.item_queries import rows_after, sort_value
 from notesmcp.services.pagination import (
     CappedBuckets,
     cap_buckets,
@@ -72,15 +73,21 @@ class TodayView(TypedDict):
     pinned_notes: list[dict[str, Any]]
 
 
+def _position(bucket: str, item: Item) -> tuple[str, str]:
+    """Where ``item`` sits in ``bucket``'s order: what its cursor resumes after."""
+    return sort_value(item, BUCKET_ORDER[bucket][0]), str(item.id)
+
+
 async def today_buckets(
     agg: AggregatorService, *, cap: int, bucket: str | None = None, cursor: str | None = None
 ) -> CappedBuckets[Item]:
     """Today's triage for agents: the buckets the Today page starts from, at most ``cap`` each.
 
-    With ``bucket`` only that bucket is answered, from where ``cursor`` left it.
+    With ``bucket`` only that bucket is answered, after the row ``cursor`` left it at, so rows
+    added or edited between pages are neither repeated nor make others skipped.
     """
     query = query_fingerprint("today", agg.local_day.today())
-    offset = read_bucket_cursor(cursor, bucket, TODAY_BUCKETS, query)
+    after = read_bucket_cursor(cursor, bucket, TODAY_BUCKETS, query)
     found = await agg.today()
     buckets: dict[str, Sequence[Item]] = {
         "overdue": found.overdue,
@@ -90,8 +97,10 @@ async def today_buckets(
         "planned_today": found.planned_today,
     }
     if bucket is not None:
-        buckets = {bucket: buckets[bucket][offset:]}
-    return cap_buckets(buckets, cap, query=query, offset=offset)
+        buckets = {bucket: buckets[bucket]}
+    totals = {name: len(rows) for name, rows in buckets.items()}
+    pages = {name: rows_after(rows, after, *BUCKET_ORDER[name]) for name, rows in buckets.items()}
+    return cap_buckets(pages, cap, query=query, totals=totals, position=_position)
 
 
 async def review_buckets(
@@ -104,25 +113,16 @@ async def review_buckets(
 ) -> CappedBuckets[Item]:
     """The weekly review since ``since``: created, completed, still open and stale.
 
-    With ``bucket`` only that bucket is answered, from where ``cursor`` left it.
+    With ``bucket`` only that bucket is answered, after the row ``cursor`` left it at.
     """
     query = query_fingerprint("review", since.isoformat())
-    offset = read_bucket_cursor(cursor, bucket, REVIEW_BUCKETS, query)
-    if bucket is not None:
-        rows, total = await agg.review_bucket(since, bucket, offset=offset, limit=cap)
-        return cap_buckets({bucket: rows}, cap, query=query, totals={bucket: total}, offset=offset)
-    found = await agg.review(since=since)
-    return cap_buckets(
-        {
-            "created": found.created,
-            "completed": found.completed,
-            "still_open": found.still_open,
-            "stale": found.stale,
-        },
-        cap,
-        query=query,
-        totals=found.totals,
-    )
+    after = read_bucket_cursor(cursor, bucket, REVIEW_BUCKETS, query)
+    pages: dict[str, Sequence[Item]] = {}
+    totals: dict[str, int] = {}
+    for name in REVIEW_BUCKETS if bucket is None else (bucket,):
+        # One row past the cap says whether the bucket goes on.
+        pages[name], totals[name] = await agg.review_bucket(since, name, after=after, limit=cap + 1)
+    return cap_buckets(pages, cap, query=query, totals=totals, position=_position)
 
 
 async def close_the_day(agg: AggregatorService) -> DayClose:
@@ -289,8 +289,9 @@ async def today_view(agg: AggregatorService) -> TodayView:
 
     recent = await agg.recent_activity(limit=6)
     listed = {str(r["id"]) for r in act_now}
+    # Woke today and already awake: a snooze that ends later today is still asleep (D14).
     woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow),
+        snoozed_between=(start, now),
         include_snoozed=True,
         limit=NO_LIMIT,
         projection="summary",

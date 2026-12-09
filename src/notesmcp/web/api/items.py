@@ -33,7 +33,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ItemAuthorsResponse,
     ItemChangeResponse,
@@ -190,6 +190,7 @@ async def get_item_relationships(
 
 @router.post(
     "",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Create item",
     mcp_description=(
@@ -207,7 +208,7 @@ async def create_item(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    is_task: Annotated[bool, Body(False, embed=True)] = False,
+    is_task: Annotated[Flag, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
@@ -219,7 +220,7 @@ async def create_item(
         body=body,
         project_id=as_project_id(project_id),
         tags=list(tags or ()),
-        is_task=is_task,
+        is_task=read_flag(is_task, "is_task", False),
         due_at=due_at,
         idempotency_key=request_idempotency_key(request, idempotency_key),
         priority=priority,
@@ -230,6 +231,7 @@ async def create_item(
 
 @router.post(
     "/{item_id}/duplicate",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Duplicate item",
     mcp_description=(
@@ -266,12 +268,12 @@ async def duplicate_item(
 
 
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
-@router.post("/{item_id}/body/task")
+@router.post("/{item_id}/body/task", dependencies=[needs_scope("write")])
 async def toggle_body_task(
     svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
-    checked: Annotated[bool, Body(embed=True)],
+    checked: Annotated[Flag, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Set the Markdown task checkbox on a 0-based body line.
@@ -283,7 +285,7 @@ async def toggle_body_task(
 
     expected = parse_expected(expected_updated_at)
     current = (await svc.get_item(as_item_id(item_id))).item
-    updated = toggle_task_line(current.body, line, checked)
+    updated = toggle_task_line(current.body, line, read_flag(checked, "checked"))
     saved = await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
     [row] = await serialize_rows(svc, [saved])
     return row
@@ -315,20 +317,20 @@ async def update_item(
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
-    is_task: Annotated[bool | None, Body(None, embed=True)] = None,
+    is_task: Annotated[Flag, Body(None, embed=True)] = None,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    archived: Annotated[bool | None, Body(None, embed=True)] = None,
-    done: Annotated[bool | None, Body(None, embed=True)] = None,
-    force: Annotated[bool, Body(False, embed=True)] = False,
+    archived: Annotated[Flag, Body(None, embed=True)] = None,
+    done: Annotated[Flag, Body(None, embed=True)] = None,
+    force: Annotated[Flag, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
-    pinned: Annotated[bool | None, Body(None, embed=True)] = None,
+    pinned: Annotated[Flag, Body(None, embed=True)] = None,
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
-    plan_evening: Annotated[bool, Body(False, embed=True)] = False,
+    plan_evening: Annotated[Flag, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
     assignee: Annotated[str | None, Body(None, embed=True)] = None,
     status: Annotated[str | None, Body(None, embed=True)] = None,
@@ -380,12 +382,12 @@ async def update_item(
             expected_updated_at=expected_updated_at,
             archived=archived,
             done=done,
-            force=force,
+            force=read_flag(force, "force", False),
             snoozed_until=snoozed_until,
             pinned=pinned,
             priority=priority,
             plan=plan,
-            plan_evening=plan_evening,
+            plan_evening=read_flag(plan_evening, "plan_evening", False),
             repeat=repeat,
             assignee=assignee,
             status=status,
@@ -409,7 +411,7 @@ async def api_item_view(item_id: str, svc: Agg) -> ItemViewResponse:
     )
 
 
-@router.post("/authors")
+@router.post("/authors", dependencies=[needs_scope("read")])
 async def api_item_authors(
     svc: Agg,
     ids: Annotated[list[str], Body(embed=True)],

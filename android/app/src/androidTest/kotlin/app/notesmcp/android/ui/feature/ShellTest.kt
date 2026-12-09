@@ -3,6 +3,9 @@ package app.notesmcp.android.ui.feature
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
@@ -197,7 +200,7 @@ class ShellTest {
     fun badgesSayWhatTheyCount() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithContentDescription("4 need action").assertExists()
-        rule.onNodeWithContentDescription("1 unread").assertExists()
+        rule.onNodeWithContentDescription("1 to sort").assertExists()
     }
 
     @Test
@@ -224,6 +227,28 @@ class ShellTest {
     fun offlineShowsTheBanner() {
         shell(WindowSize.COMPACT, connection = ConnectionState.OFFLINE)
         rule.onNodeWithText("You're offline. Showing what was saved.").assertIsDisplayed()
+    }
+
+    @Test
+    fun goingOfflineDoesNotMoveThePage() {
+        var connection by mutableStateOf(ConnectionState.ONLINE)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AppShell(
+                    state = ShellState(Destination.TODAY, null, connection, false),
+                    onSelect = {},
+                    onSignIn = {},
+                    windowSize = WindowSize.COMPACT,
+                    onQuickAdd = {},
+                    sideInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
+                ) { AppText("content") }
+            }
+        }
+        val online = rule.onNodeWithText("content").getUnclippedBoundsInRoot().top
+        connection = ConnectionState.OFFLINE
+        rule.waitForIdle()
+        rule.onNodeWithText("You're offline. Showing what was saved.").assertIsDisplayed()
+        assertEquals(online, rule.onNodeWithText("content").getUnclippedBoundsInRoot().top)
     }
 
     @Test

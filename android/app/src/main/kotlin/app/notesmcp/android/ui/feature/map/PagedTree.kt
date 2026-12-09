@@ -36,6 +36,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -73,7 +74,7 @@ fun PagedTreeRoute(
             LoadingRows()
         }
         is TreeUiState.Paged -> PullToRefreshBox(refreshing, viewModel::refresh, modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
                 item(key = "title", contentType = "title") { TreeTitle(refreshing, viewModel::refresh) }
                 current.error?.let { error ->
                     item(key = "error", contentType = "banner") {
@@ -150,8 +151,9 @@ private fun NodeLine(line: TreeLine.Node, loading: Boolean, onToggle: () -> Unit
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (node.children > 0) {
-            val label = stringResource(
-                if (line.expanded) R.string.tree_hide_children else R.string.tree_show_children,
+            val label = pluralStringResource(
+                if (line.expanded) R.plurals.tree_hide_children else R.plurals.tree_show_children,
+                node.children,
                 node.children
             )
             TouchTarget(onToggle, Modifier.semantics { contentDescription = label }) {

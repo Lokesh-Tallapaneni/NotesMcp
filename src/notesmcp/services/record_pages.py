@@ -128,6 +128,7 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
             "archived": type_row["archived"],
             "key_fields": list(definition.key_fields),
             "summary_fields": list(definition.summary_fields),
+            "shown_fields": list(definition.shown_fields()),
             "fields": definition.to_json()["fields"],
         },
         "title": await reader.title(record),
@@ -141,8 +142,8 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
 
 async def _references(
     agg: AggregatorService, reader: _Reader, definition: RecordTypeDef, record: dict[str, Any]
-) -> dict[str, list[dict[str, str]]]:
-    found: dict[str, list[dict[str, str]]] = {}
+) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = {}
     for field in definition.fields:
         if not _is_reference(field):
             continue
@@ -159,6 +160,7 @@ async def _references(
                     "id": target_id,
                     "title": await reader.title(target),
                     "type": reader.type_names.get(target["type_id"], ""),
+                    "archived": bool(target["archived"]),
                 }
             )
         found[field.name] = entries

@@ -93,9 +93,10 @@ def test_a_blank_field_without_clear_keeps_the_stored_value(client: TestClient) 
 @pytest.mark.parametrize(
     ("values", "clear", "reason"),
     [
-        ({}, ["token"], "required"),
-        ({}, ["nope"], "unknown field"),
-        ({"webhook_secret": "new"}, ["webhook_secret"], "also cleared"),
+        # Named as a save names a field: the source's title, else the field's label.
+        ({}, ["token"], "Personal Access Token is required and cannot be cleared"),
+        ({}, ["nope"], "GitHub has no field 'nope'"),
+        ({"webhook_secret": "new"}, ["webhook_secret"], "Webhook secret has a value and is also"),
     ],
 )
 def test_clearing_is_refused_for_bad_fields_and_nothing_changes(
@@ -164,7 +165,12 @@ def test_disconnect_reports_a_source_still_configured_from_the_environment(
 
 def test_disconnect_refuses_an_unknown_source(client: TestClient) -> None:
     r = client.delete("/api/v1/settings/sources/nope", headers=_XRW)
-    assert r.status_code == 422
+    assert r.status_code == 404 and r.json()["code"] == "unknown_source"
+
+
+def test_saving_refuses_an_unknown_source(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/nope", json={"values": {}}, headers=_XRW)
+    assert r.status_code == 404 and r.json()["code"] == "unknown_source"
 
 
 def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
@@ -238,3 +244,28 @@ def test_without_warnings_the_lists_are_empty(client: TestClient) -> None:
     assert r.json()["warnings"] == []
     cards = client.get("/api/v1/sources").json()["sources"]
     assert all(c["warnings"] == [] for c in cards)
+
+
+def test_a_missing_required_field_is_named_before_the_provider_is_asked(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    async def record(name: str, creds: dict, *, cache: object, settings: object) -> HealthCheck:
+        asked.append(name)
+        return HealthCheck(healthy=False, latency_ms=1, exc_class="AuthError")
+
+    monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", record)
+    r = client.post(
+        "/api/v1/settings/sources/github", json={"values": {"token": "ghp_x", "owners": "me"}}
+    )
+    assert r.status_code == 422, r.text
+    assert "GitHub username is required" in r.json()["message"]
+    assert asked == [] and _stored(client) == {}
+
+
+def test_an_unknown_field_is_refused_and_nothing_is_stored(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/github", json={"values": {**_GITHUB, "nope": "x"}})
+    assert r.status_code == 422, r.text
+    assert "nope" in r.json()["message"]
+    assert _stored(client) == {}

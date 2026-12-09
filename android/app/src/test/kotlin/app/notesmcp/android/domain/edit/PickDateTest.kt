@@ -27,9 +27,9 @@ class PickDateTest {
     }
 
     @Test
-    fun `the due time is late afternoon in the given zone`() {
+    fun `a day without a time is due at its local midnight, as on the web`() {
         assertEquals(
-            "2026-11-27T17:00:00+05:30",
+            "2026-11-27T00:00:00+05:30",
             PickDate.dueAt(LocalDate.of(2026, 11, 27), ZoneId.of("Asia/Kolkata"))
         )
     }

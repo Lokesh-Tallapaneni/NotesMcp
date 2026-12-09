@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.getOrNull
 import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.domain.model.SearchResults
 import app.notesmcp.android.domain.search.RecentSearches
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 private const val DEBOUNCE_MS = 300L
 private const val STOP_TIMEOUT_MS = 5_000L
@@ -30,7 +32,9 @@ sealed interface SearchUiState {
 
     data object Loading : SearchUiState
 
-    data class Results(val results: SearchResults) : SearchUiState
+    /** [loadingMore] while the next page of records is asked for; [moreError] when that failed. */
+    data class Results(val results: SearchResults, val loadingMore: Boolean = false, val moreError: AppError? = null) :
+        SearchUiState
 
     data class Error(val error: AppError) : SearchUiState
 }
@@ -48,7 +52,20 @@ class SearchViewModel(
 
     private val retries = MutableStateFlow(0)
 
-    val state: StateFlow<SearchUiState> = combine(
+    /** Records paged in after a search, kept for the search they extend; a new search drops them. */
+    private data class MoreRecords(
+        val origin: SearchResults,
+        val shown: SearchResults,
+        val loading: Boolean = false,
+        val error: AppError? = null
+    )
+
+    private val more = MutableStateFlow<MoreRecords?>(null)
+
+    /** A fresh answer for the results on screen (origin to answer), asked for on coming back. */
+    private val refreshed = MutableStateFlow<Pair<SearchResults, SearchResults>?>(null)
+
+    private val found: StateFlow<SearchUiState> = combine(
         mutableText.debounce(DEBOUNCE_MS).map { it.trim() }.distinctUntilChanged(),
         retries
     ) { query, _ -> query }
@@ -68,6 +85,59 @@ class SearchViewModel(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SearchUiState.Idle)
+
+    val state: StateFlow<SearchUiState> = combine(found, more, refreshed) { base, extra, fresh ->
+        val shown = (base as? SearchUiState.Results)?.results?.let { if (fresh?.first === it) fresh.second else it }
+        when {
+            shown == null -> base
+            extra != null && extra.origin === shown -> SearchUiState.Results(extra.shown, extra.loading, extra.error)
+            else -> SearchUiState.Results(shown)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SearchUiState.Idle)
+
+    /** The answer on screen before any "Load more": the first one, or its refresh. */
+    private fun shownResults(): SearchResults? {
+        val base = (found.value as? SearchUiState.Results)?.results ?: return null
+        return refreshed.value?.takeIf { it.first === base }?.second ?: base
+    }
+
+    /**
+     * Asks again for the results on screen, as when coming back from an item that was changed: they
+     * are the server's answer, not saved here. The rows stay until the new answer replaces them.
+     */
+    fun refreshShown() {
+        val origin = (found.value as? SearchUiState.Results)?.results ?: return
+        val text = mutableText.value.trim()
+        viewModelScope.launch {
+            val again = repository.search(text).getOrNull() ?: return@launch
+            if ((found.value as? SearchUiState.Results)?.results !== origin) return@launch
+            more.value = null
+            refreshed.value = origin to again
+        }
+    }
+
+    /** The next page of matching records, added below the ones shown ("Load more" under Records). */
+    fun showMoreRecords() {
+        val origin = shownResults() ?: return
+        val current = more.value?.takeIf { it.origin === origin } ?: MoreRecords(origin, origin)
+        val cursor = current.shown.recordsCursor
+        if (cursor == null || current.loading) return
+        more.value = current.copy(loading = true, error = null)
+        viewModelScope.launch {
+            val page = repository.moreRecords(mutableText.value.trim(), cursor)
+            if (more.value?.origin !== origin) return@launch
+            more.value = when (page) {
+                is AppResult.Success -> current.copy(
+                    shown = current.shown.copy(
+                        records = (current.shown.records + page.value.hits).distinctBy { it.id },
+                        recordsTotal = page.value.total,
+                        recordsCursor = page.value.nextCursor
+                    )
+                )
+                is AppResult.Failure -> current.copy(error = page.error)
+            }
+        }
+    }
 
     fun onTextChanged(value: String) {
         mutableText.value = value

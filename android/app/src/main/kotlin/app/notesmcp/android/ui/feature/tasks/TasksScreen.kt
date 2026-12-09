@@ -104,6 +104,9 @@ fun TasksRoute(
         }
     }
     val batchState by batch.state.collectAsStateWithLifecycle()
+    LaunchedEffect(batchState.notice?.id) {
+        if (batchState.notice is BatchNotice.Done) viewModel.onEvent(TasksUiEvent.TasksChanged)
+    }
     ClearSelectionWhenRowsChange((state as? TasksUiState.Content)?.query, batch::onEvent)
     val viewsState by views.state.collectAsStateWithLifecycle()
     val catalogState by catalog.state.collectAsStateWithLifecycle()
@@ -241,10 +244,11 @@ private fun ContentBody(
                         )
                     }
                 }
-                if (state.rows.isEmpty()) {
+                // While the server is still answering, "No tasks here" would be a guess.
+                if (state.rows.isEmpty() && !searchingAll()) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
                 }
-                taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit)
+                taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit, partial = state.truncated)
                 if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
                     item(key = "load-more", contentType = "load-more") {
                         LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
@@ -271,7 +275,9 @@ internal fun LazyListScope.taskSections(
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
     onOpenItem: (String) -> Unit,
-    limit: Int = Int.MAX_VALUE
+    limit: Int = Int.MAX_VALUE,
+    // The server held back some tasks, so a header can only count the ones this phone has.
+    partial: Boolean = false
 ) {
     var left = limit
     sections.forEach { section ->
@@ -281,7 +287,11 @@ internal fun LazyListScope.taskSections(
         left -= rows.size
         if (heading != SectionKey.Everything) {
             item(key = "section-$heading", contentType = "section") {
-                SectionHeader(heading.title(), count = section.rows.size.toString())
+                val size = section.rows.size
+                SectionHeader(
+                    heading.title(),
+                    count = if (partial) stringResource(R.string.tasks_group_loaded, size) else size.toString()
+                )
             }
         }
         items(rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->

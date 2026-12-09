@@ -32,6 +32,7 @@ fun ChangeSentence.text(): String = when (this) {
     ChangeSentence.Edited -> stringResource(R.string.change_edited)
     ChangeSentence.EditedNote -> stringResource(R.string.change_edited_note)
     is ChangeSentence.Renamed -> stringResource(R.string.change_renamed, title)
+    is ChangeSentence.Ticked -> stringResource(if (checked) R.string.change_ticked else R.string.change_unticked, text)
     ChangeSentence.MarkedDone -> stringResource(R.string.change_marked_done)
     ChangeSentence.Reopened -> stringResource(R.string.change_reopened)
     is ChangeSentence.DueChanged ->
@@ -58,13 +59,33 @@ fun ChangeSentence.text(): String = when (this) {
         } else {
             stringResource(R.string.change_untagged_with, tags(names))
         }
+    is ChangeSentence.RepeatChanged -> stringResource(repeatRes(repeats))
+    is ChangeSentence.PlanChanged -> planText(this)
     else -> stringResource(plainRes())
+}
+
+private fun repeatRes(repeats: Boolean?): Int = when (repeats) {
+    true -> R.string.change_repeat_set
+    false -> R.string.change_repeat_removed
+    null -> R.string.change_repeat_changed
+}
+
+@Composable
+private fun planText(plan: ChangeSentence.PlanChanged): String {
+    val day = plan.day
+    return when {
+        plan.removed -> stringResource(R.string.change_plan_removed)
+        day == null -> stringResource(R.string.change_plan_changed)
+        plan.evening -> stringResource(R.string.change_planned_for_evening, dayText(day))
+        else -> stringResource(R.string.change_planned_for, dayText(day))
+    }
 }
 
 private fun ChangeSentence.plainRes(): Int = when (this) {
     ChangeSentence.MovedToProject -> R.string.change_moved_to_project
     ChangeSentence.RemovedFromProject -> R.string.change_removed_from_project
     ChangeSentence.MovedUnder -> R.string.change_moved_under
+    ChangeSentence.NoLongerUnder -> R.string.change_no_longer_under
     ChangeSentence.Archived -> R.string.change_archived
     ChangeSentence.Restored -> R.string.change_restored
     ChangeSentence.MadeTask -> R.string.change_made_task
@@ -83,7 +104,8 @@ private fun ChangeSentence.plainRes(): Int = when (this) {
 /** The line for a run of the same change on many items ("6 items created"): the wording differs from the single one. */
 internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.Created -> R.string.change_group_created
-    ChangeSentence.Edited, ChangeSentence.EditedNote, is ChangeSentence.Renamed -> R.string.change_group_edited
+    ChangeSentence.Edited, ChangeSentence.EditedNote, is ChangeSentence.Renamed, is ChangeSentence.Ticked ->
+        R.string.change_group_edited
     ChangeSentence.MarkedDone -> R.string.change_group_marked_done
     ChangeSentence.Reopened -> R.string.change_group_reopened
     is ChangeSentence.DueChanged -> R.string.change_group_due_changed
@@ -97,6 +119,7 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.MovedToProject -> R.string.change_group_moved_to_project
     ChangeSentence.RemovedFromProject -> R.string.change_group_removed_from_project
     ChangeSentence.MovedUnder -> R.string.change_group_moved_under
+    ChangeSentence.NoLongerUnder -> R.string.change_group_no_longer_under
     ChangeSentence.Archived -> R.string.change_group_archived
     ChangeSentence.Restored -> R.string.change_group_restored
     ChangeSentence.MadeTask -> R.string.change_group_made_task
@@ -109,6 +132,8 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.Commented -> R.string.change_group_commented
     ChangeSentence.Pinned -> R.string.change_group_pinned
     ChangeSentence.Unpinned -> R.string.change_group_unpinned
+    is ChangeSentence.RepeatChanged -> R.string.change_group_repeat
+    is ChangeSentence.PlanChanged -> R.string.change_group_plan
 }
 
 private fun tags(names: List<String>): String = names.joinToString(" ") { "#$it" }

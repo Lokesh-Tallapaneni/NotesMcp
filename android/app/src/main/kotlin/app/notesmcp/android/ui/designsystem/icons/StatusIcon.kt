@@ -39,7 +39,13 @@ private val DASH = floatArrayOf(2.5f, 2.5f)
  * [markColor] is the cut-out mark inside filled shapes; it is the surface colour so it keeps contrast in dark mode.
  */
 @Composable
-fun StatusIcon(status: ItemStatus, modifier: Modifier = Modifier, size: Dp = Sizes.statusIcon) {
+fun StatusIcon(
+    status: ItemStatus,
+    modifier: Modifier = Modifier,
+    size: Dp = Sizes.statusIcon,
+    /** What a screen reader says: the item status, another meaning (a connect step), or null for decoration. */
+    description: String? = status.label
+) {
     val colors = AppTheme.colors
     val color = when (status) {
         ItemStatus.OPEN -> colors.ink3
@@ -48,7 +54,7 @@ fun StatusIcon(status: ItemStatus, modifier: Modifier = Modifier, size: Dp = Siz
         ItemStatus.DONE -> colors.positive
         ItemStatus.PLACEHOLDER, ItemStatus.NOTE -> colors.ink3
     }
-    Canvas(modifier.size(size).semantics { contentDescription = status.label }) {
+    Canvas(modifier.size(size).semantics { description?.let { contentDescription = it } }) {
         statusGlyph(status, color, colors.surface)
     }
 }

@@ -94,7 +94,7 @@ private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<Item
 }
 
 fun NavCountsDto.toEntity() = NavCountsEntity(
-    inbox = inbox,
+    inbox = unsorted,
     tasks = tasks,
     notes = notes,
     today = today,

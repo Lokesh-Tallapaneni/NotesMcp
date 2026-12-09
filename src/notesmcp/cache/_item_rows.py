@@ -16,6 +16,7 @@ from notesmcp.cache._types import (
     instant,
     search_filters_sql,
     utc_iso,
+    visible_items_sql,
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
@@ -164,6 +165,12 @@ class ItemRowsMixin(CacheHost):
         return stored.item_id
 
     @writes
+    async def stamp_item_updated(self, item_id: str, at: datetime) -> None:
+        """Move an item's version (``updated_at``) after a change kept beside its row."""
+        conn = self._require_conn()
+        await conn.execute("UPDATE items SET updated_at = ? WHERE id = ?", (utc_iso(at), item_id))
+
+    @writes
     async def upsert_item_tracking(
         self,
         *,
@@ -265,6 +272,7 @@ class ItemRowsMixin(CacheHost):
         item_type: str | None = None,
         state: str | None = None,
         overdue_before: datetime | None = None,
+        not_overdue_before: datetime | None = None,
         due_from: datetime | None = None,
         due_until: datetime | None = None,
         no_due: bool = False,
@@ -285,17 +293,13 @@ class ItemRowsMixin(CacheHost):
             params.append(source)
         if pinned is not None:
             wheres.append(f"id {'' if pinned else 'NOT '}IN (SELECT item_id FROM pinned_items)")
-        if archived_only:
-            wheres.append("archived = 1")
-        elif not include_archived:
-            wheres.append("archived = 0")
-            wheres.append(
-                "(project_id IS NULL OR project_id NOT IN "
-                "(SELECT id FROM projects WHERE archived = 1))"
-            )
-        if not include_snoozed:
-            wheres.append(f"(snoozed_until IS NULL OR {instant('snoozed_until')} <= julianday(?))")
-            params.append(utc_iso(datetime.now(UTC)))
+        hidden, hidden_params = visible_items_sql(
+            include_archived=include_archived,
+            include_snoozed=include_snoozed,
+            archived_only=archived_only,
+        )
+        wheres.extend(hidden)
+        params.extend(hidden_params)
         if project_id is not None:
             wheres.append("project_id = ?")
             params.append(project_id)
@@ -343,6 +347,7 @@ class ItemRowsMixin(CacheHost):
             item_type=item_type,
             state=state,
             overdue_before=overdue_before,
+            not_overdue_before=not_overdue_before,
             due_from=due_from,
             due_until=due_until,
             no_due=no_due,
@@ -406,13 +411,15 @@ class ItemRowsMixin(CacheHost):
         if len(wanted) < MIN_MENTION_LENGTH or not words:
             return []
         phrase = 'body : "' + " ".join(words) + '"'
+        # Offered only from what the lists show (the shared visibility rule).
+        hidden, hidden_params = visible_items_sql("i.")
         conn = self._require_conn()
         async with conn.execute(
             "SELECT i.id, i.title, i.is_task FROM items_search s JOIN items i ON i.rowid = s.rowid "
-            "WHERE items_search MATCH ? AND i.archived = 0 AND i.id != ? "
+            f"WHERE items_search MATCH ? AND {' AND '.join(hidden)} AND i.id != ? "
             "AND instr(lower(i.body), ?) > 0 AND instr(lower(i.body), '[[' || ?) = 0 "
             "ORDER BY i.updated_at DESC LIMIT ?",
-            (phrase, item_id, wanted, wanted, limit),
+            (phrase, *hidden_params, item_id, wanted, wanted, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 
@@ -430,17 +437,3 @@ class ItemRowsMixin(CacheHost):
         """Titles of the most recently updated visible items, without loading whole rows."""
         rows = await self.find_item_rows(projection="title", limit=limit)
         return [str(r["title"]) for r in rows]
-
-    async def is_self_or_ancestor(self, *, candidate_id: str, item_id: str) -> bool:
-        """Whether ``candidate_id`` is ``item_id`` or one of its parents, in one query."""
-        conn = self._require_conn()
-        # UNION (not UNION ALL) ends the walk on a cycle already in the data.
-        async with conn.execute(
-            "WITH RECURSIVE chain(id) AS ("
-            " SELECT ? UNION"
-            " SELECT i.parent_item_id FROM items i JOIN chain c ON i.id = c.id"
-            " WHERE i.parent_item_id IS NOT NULL"
-            ") SELECT 1 FROM chain WHERE id = ? LIMIT 1",
-            (item_id, candidate_id),
-        ) as cur:
-            return await cur.fetchone() is not None

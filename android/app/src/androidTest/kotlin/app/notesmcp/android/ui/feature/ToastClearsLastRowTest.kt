@@ -10,10 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.freshness.Freshness
@@ -84,8 +84,9 @@ class ToastClearsLastRowTest {
         }
     }
 
+    // One semantics scroll, not a run of flings: flings settle on the test clock and can outlast the toast.
     private fun scrollToTheEnd() {
-        rule.onNode(hasScrollAction()).performTouchInput { repeat(SWIPES) { swipeUp() } }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(LAST_NOTE))
         rule.waitForIdle()
     }
 
@@ -96,13 +97,12 @@ class ToastClearsLastRowTest {
         rule.waitForIdle()
         scrollToTheEnd()
         val toastTop = rule.onNodeWithText("Added to Inbox: Buy milk").getUnclippedBoundsInRoot().top
-        val lastRowBottom = rule.onNodeWithText("Note ${(NOTES - 1).toString().padStart(2, '0')}")
-            .getUnclippedBoundsInRoot().bottom
+        val lastRowBottom = rule.onNodeWithText(LAST_NOTE).getUnclippedBoundsInRoot().bottom
         assertTrue("the last row ends at $lastRowBottom, below the toast's top at $toastTop", lastRowBottom <= toastTop)
     }
 
     private companion object {
         const val NOTES = 60
-        const val SWIPES = 14
+        val LAST_NOTE = "Note ${(NOTES - 1).toString().padStart(2, '0')}"
     }
 }

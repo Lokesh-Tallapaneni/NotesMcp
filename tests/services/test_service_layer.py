@@ -367,16 +367,18 @@ async def test_export_omits_payloads_and_names_the_file(agg: AggregatorService) 
     await _item(agg)
     payload = await export.build_export(agg)
     assert all("raw_payload" not in row for row in payload["items"])
-    assert export.export_filename().startswith("notesmcp-export-")
+    assert export.export_filename(agg.local_day).startswith("notesmcp-export-")
     assert export.export_bytes(payload).startswith(b"{")
 
 
-async def test_inbox_feed_clamps_its_window_and_accept_all_is_zero_when_empty(
+async def test_inbox_feed_checks_its_window_and_accept_all_is_zero_when_empty(
     agg: AggregatorService,
 ) -> None:
     await _item(agg)
-    feed = await inbox.activity_feed(agg, limit=10_000, days=10_000)
+    feed = await inbox.activity_feed(agg, limit=10_000, days=365)
     assert isinstance(feed["items"], list) and feed["next_cursor"] is None
+    with pytest.raises(ValidationError):
+        await inbox.activity_feed(agg, limit=10, days=10_000)
     assert await inbox.accept_all(agg) == 0
     assert (await inbox.unreviewed_changes(agg, 10_000))["total"] == 0
     with pytest.raises(ValidationError):

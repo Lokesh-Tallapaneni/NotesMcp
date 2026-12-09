@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
 
 from notesmcp.agents.mcp_instructions import INSTRUCTIONS
+from notesmcp.mcp_surface import CORE_TOOLS
 from tests.mcp_server._helpers import make_server, make_service
 
 MUST_MENTION: dict[str, tuple[str, ...]] = {
@@ -28,6 +30,10 @@ MUST_MENTION: dict[str, tuple[str, ...]] = {
     "receive_messages": ("blocks", "max 60", "next_cursor"),
     "drain_messages": ("ack", "truncated=true"),
     "get_current_agent": ("review",),
+    # The done window is calendar days in the server's zone, not a rolling 24 h.
+    "get_today": ("recently_done (since the start of yesterday)",),
+    # still_open is every open task, not only the ones from the window.
+    "get_review": ("still_open (every open task)", "stale (open tasks not changed since"),
 }
 
 INSTRUCTIONS_MUST_MENTION = (
@@ -58,3 +64,25 @@ async def test_description_keeps_the_facts_that_matter(tool: str) -> None:
 def test_instructions_keep_the_shared_rules() -> None:
     missing = [p for p in INSTRUCTIONS_MUST_MENTION if p not in INSTRUCTIONS]
     assert not missing, f"serverInfo.instructions lost {missing}"
+
+
+def test_every_tool_the_instructions_name_is_in_every_toolset() -> None:
+    """The instructions go to every toolset, so each tool they name must be a core tool (D25)."""
+    named = {
+        re.match(r"[a-z_]+", token).group(0)  # type: ignore[union-attr]
+        for token in re.findall(r"`([a-z_][^`]*)`", INSTRUCTIONS)
+    }
+    assert sorted(named - CORE_TOOLS) == []
+
+
+async def test_a_core_description_marks_a_tool_core_lacks() -> None:
+    """A core tool may name a full-only tool only as '(full toolset only)' (D25)."""
+    descriptions = await _descriptions()
+    unmarked = [
+        (tool, other)
+        for tool in sorted(CORE_TOOLS)
+        for other in sorted(set(descriptions) - CORE_TOOLS)
+        for found in re.finditer(rf"\b{other}\b", descriptions[tool])
+        if "(full toolset only)" not in descriptions[tool][found.end() : found.end() + 40]
+    ]
+    assert unmarked == []

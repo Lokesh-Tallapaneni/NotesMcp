@@ -178,3 +178,25 @@ def test_every_android_path_is_a_server_route(spec: dict[str, Any]) -> None:
         if not any(r[1].match(server_path) for r in routes):
             problems.append(f"{name}: /{path} is not a server route")
     assert not problems, "\n".join(problems)
+
+
+SEED_SCRIPT = ROOT / "scripts" / "seed_realistic.py"
+SEED_CALL = re.compile(
+    r'self\.(?:post|send)\(\s*f?"(/api/v1/[^"]+)"(?:[^\n]*"(GET|PATCH|PUT|DELETE)"\))?'
+)
+
+
+def test_every_route_the_realistic_seed_calls_is_a_server_route(spec: dict[str, Any]) -> None:
+    # The seed went on posting to retired /manage routes and stopped at the first 405 (COORD-T1).
+    routes = _routes(spec)
+    calls = [
+        (re.sub(r"\{[^}]*\}", "x", path), method)
+        for path, method in SEED_CALL.findall(SEED_SCRIPT.read_text(encoding="utf-8"))
+    ]
+    assert len(calls) >= 5
+    missing = [
+        f"{method or 'POST'} {path}"
+        for path, method in calls
+        if not any(r[1].match(path) and (method or "POST").lower() in r[2] for r in routes)
+    ]
+    assert not missing, missing

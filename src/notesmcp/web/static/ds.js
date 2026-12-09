@@ -329,6 +329,8 @@
     undo: "Undo",
     kept: "Kept",
     undone: "Undone",
+    /* The toast after Keep or Undo on one change: "Kept: Pay rent". */
+    named: function (word, title) { return title ? word + ": " + NM.plainTitle(title) : word; },
     pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Undo."; },
   };
 
@@ -519,6 +521,9 @@
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5"/>',
   };
   var LABELS = { open: "Open", waiting: "Waiting", overdue: "Overdue", done: "Done", placeholder: "Not visible" };
+  /* A project's health word, its colour class and the status dot it shares; the list and the project page use the same three. */
+  NM.HEALTH = { off_track: ["Off track", "due-over", "overdue"], at_risk: ["At risk", "due-wait", "waiting"], on_track: ["On track", "", "done"] };
+
   NM.status = function (s) {
     s = SHAPES[s] ? s : "open";
     return (
@@ -633,8 +638,9 @@
   var MONTHS = (NM.MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
   var DAYS = (NM.DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
   NM.day = function (iso) {
-    if (!iso) return "";
-    var key = NM.dayKey(new Date(iso));
+    var when = typeof iso === "string" ? new Date(iso) : null;
+    if (!when || isNaN(when.getTime())) return "";
+    var key = NM.dayKey(when);
     var diff = NM.daysBetween(NM.todayKey(), key);
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
@@ -656,27 +662,6 @@
     if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return NM.day(text);
     return NM.clip(text, 80);
   };
-  var fitted = [];
-  NM.fitChart = function (host, draw) {
-    host.__draw = draw;
-    if (fitted.indexOf(host) === -1) fitted.push(host);
-    paintChart(host);
-  };
-  function paintChart(host) {
-    var probe = 600;
-    host.innerHTML = host.__draw(probe);
-    var svg = host.querySelector("svg");
-    var width = svg ? Math.round(svg.getBoundingClientRect().width) : 0;
-    if (width > 0 && Math.abs(width - probe) > 2) host.innerHTML = host.__draw(Math.max(240, width));
-  }
-  var chartTimer = null;
-  window.addEventListener("resize", function () {
-    clearTimeout(chartTimer);
-    chartTimer = setTimeout(function () {
-      fitted = fitted.filter(function (h) { return document.contains(h); });
-      fitted.forEach(paintChart);
-    }, 120);
-  });
   /* How long ago, from an age in seconds: "12 min ago", "3 h ago"; ``bare`` drops " ago". */
   NM.agoSecs = function (secs, bare) {
     var s = Math.max(0, secs), tail = bare ? "" : " ago";
@@ -684,7 +669,7 @@
     if (s < 3600) return Math.floor(s / 60) + " min" + tail;
     return (s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " d") + tail;
   };
-  NM.ago = function (iso) { return iso ? NM.agoSecs((Date.now() - new Date(iso).getTime()) / 1000) : ""; };
+  NM.ago = function (iso) { var at = iso ? new Date(iso).getTime() : NaN; return isNaN(at) ? "" : NM.agoSecs((Date.now() - at) / 1000); };
   /* The time until a moment, for an expiry: "in 29 days", or "expired". */
   NM.until = function (iso) {
     if (!iso) return "";
@@ -798,14 +783,31 @@
   }
   function listOf(v) { return Array.isArray(v) ? v : v ? [v] : []; }
   var empty = NM.isEmpty = function (v) { return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length); };
+  /* The one checkbox a body edit flipped, when that is all it changed: { text, checked }, else null. */
+  var TASK_LINE = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\](.*)$/;
+  function tickedLine(before, after) {
+    if (typeof before !== "string" || typeof after !== "string") return null;
+    var b = before.split("\n"), a = after.split("\n");
+    var at = b.map(function (line, i) { return line === a[i] ? -1 : i; }).filter(function (i) { return i >= 0; });
+    var was = b.length === a.length && at.length === 1 && TASK_LINE.exec(b[at[0]]), now = was && TASK_LINE.exec(a[at[0]]);
+    return now && was[1] === now[1] && was[3] === now[3] ? { text: now[3].trim(), checked: now[2] !== " " } : null;
+  }
+
   var DIFF = {
     __created__: function () { return ["Created"]; },
-    due_at: function (b, a) { return [empty(a) ? "Due date removed" : (empty(b) ? "Due set to " : "Due changed to ") + dayWords(a)]; },
-    snoozed_until: function (b, a) { return [empty(a) ? "Woken from snooze" : "Snoozed until " + dayWords(a)]; },
+    due_at: function (b, a) {
+      if (empty(a)) return ["Due date removed"];
+      var day = dayWords(a);
+      return [day ? (empty(b) ? "Due set to " : "Due changed to ") + day : "Due date changed"];
+    },
+    snoozed_until: function (b, a) { var day = dayWords(a); return [empty(a) ? "Woken from snooze" : day ? "Snoozed until " + day : "Snoozed"]; },
     done: function (b, a) { return [a ? "Marked done" : "Reopened"]; },
     done_at: function (b, a) { return [empty(a) ? "Reopened" : "Marked done"]; },
     archived: function (b, a) { return [a ? "Archived" : "Restored"]; },
-    body: function () { return ["Edited the note"]; },
+    body: function (b, a) {
+      var tick = tickedLine(b, a);
+      return [tick ? (tick.checked ? "Ticked “" : "Unticked “") + NM.clip(NM.plainTitle(tick.text), 80) + "”" : "Edited the note"];
+    },
     title: function (b, a) { return ["Renamed to “" + NM.clip(NM.plainTitle(a), 80) + "”"]; },
     priority: function (b, a) { return [empty(a) ? "Priority removed" : "Priority set to " + String(a).charAt(0).toUpperCase() + String(a).slice(1)]; },
     is_task: function (b, a) { return [a ? "Turned into a task" : "Turned into a note"]; },
@@ -840,7 +842,7 @@
   };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
-  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["due today", "due today"] };
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"] };
   NM.countLabel = function (key, n) {
     if (!(n > 0)) return "";
     var w = COUNT_WORDS[key] || ["", ""];
@@ -903,6 +905,13 @@
      action then runs for every one of them. Esc closes the newest. A screen reader hears it through the live
      region the moment it is added; it cannot be detected, so nothing relies on the timer alone: the close button
      and Esc are always there and the timer pauses on focus. */
+  /* An Undo that fails says why; a rejected promise from the click would otherwise vanish. */
+  function runUndo(fn) {
+    try {
+      var done = fn();
+      if (done && typeof done.then === "function") done.then(null, function (err) { NM.reportError(err, null); });
+    } catch (err) { NM.reportError(err, null); }
+  }
   NM.toast = function (msg, undo, label) {
     if (!toastStack) {
       toastStack = document.createElement("div");
@@ -938,7 +947,7 @@
       var b = document.createElement("button");
       b.className = "btn";
       b.textContent = el.nmLabel;
-      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(function (fn) { fn(); }); });
+      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(runUndo); });
       el.appendChild(b);
     }
     var x = document.createElement("button");

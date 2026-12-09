@@ -36,6 +36,11 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
             "Only people who are signed in" in form.inner_text()
             and "Anyone on this computer" in form.inner_text()
         )
+        # The gate covers pages; keyless API and MCP calls from this computer stay open (D-B15).
+        signed_in = form.locator("label", has=page.locator("input[value=signed-in]")).inner_text()
+        out["promises_only_pages"] = (
+            "Every page asks" in signed_in and "without a key" in signed_in
+        ) and "Everything asks" not in signed_in
         out["jargon_collapsed"] = page.locator("#access-form details").get_attribute("open") is None
         form.get_by_label("Only people who are signed in").check()
         form.get_by_role("button", name="Save").click()
@@ -62,6 +67,7 @@ async def test_s01_access_reads_in_plain_words_and_the_key_form_is_readable(
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _access_and_keys(unlocked))
     assert out["lead_is_plain"] and out["jargon_collapsed"] and out["choice_kept"]
+    assert out["promises_only_pages"]
     assert (
         out["expiry_options"] == ["Never", "In 30 days", "In 90 days", "In a year"]
         and out["cards"] == 2

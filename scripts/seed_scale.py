@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from _sample_files import SPEC_PAGES, jpeg_rotated, pdf, png
 
@@ -232,6 +233,22 @@ _OPS_WITH_DIFF = [
     ("add_tags", "tags"),
     ("archive_item", "archived"),
 ]
+
+
+def _seed_diff(rng: random.Random, op: str, field: str, at: datetime) -> list[Any]:
+    """A before/after pair shaped like the change log's: ISO or null dates, real bools, lists for tags."""
+    if field in ("due_at", "snoozed_until"):
+        before = rng.choice([None, _iso(at - timedelta(days=rng.randint(1, 9)))])
+        return [before, _iso(at + timedelta(days=rng.randint(1, 30)))]
+    if field == "done":
+        return [op == "mark_undone", op != "mark_undone"]
+    if field == "archived":
+        return [False, True]
+    if field == "tags":
+        return [["work"], ["work", rng.choice(["urgent", "later", "review"])]]
+    return [f"old {field}", f"new {field}"]
+
+
 _ACTORS = [
     ("local", "dashboard", 0),
     ("ak_cl4u", "Claude Code", 1),
@@ -321,8 +338,12 @@ async def seed(db: Path, profile: Profile, seed_value: int, anchor: date) -> dic
     triggers = await _drop_triggers(conn)
     await conn.execute("BEGIN")
 
+    # Noon keeps due days the same in every zone; past events count back from the day's start, so a
+    # seed made on the anchor day never stamps a change later than the moment it runs.
+    day_start = now - timedelta(hours=12)
+
     def stamp(days_ago: float) -> datetime:
-        return now - timedelta(days=days_ago)
+        return day_start - timedelta(days=days_ago)
 
     # Projects: 4 levels, roughly 1:3:9:27 of the total.
     projects: list[tuple[str, str | None, str, int]] = []
@@ -477,7 +498,7 @@ async def seed(db: Path, profile: Profile, seed_value: int, anchor: date) -> dic
         op, field = rng.choice(_OPS_WITH_DIFF)
         actor, label, agent = rng.choices(_ACTORS, weights=[50, 20, 8, 10, 12])[0]
         at = stamp(rng.uniform(0, 85))
-        diff = {field: [rng.choice([None, "old", False]), rng.choice(["new", True, "2026-12-01"])]}
+        diff = {field: _seed_diff(rng, op, field, at)}
         reviewed = None if (agent and unreviewed_budget > 0 and rng.random() < 0.2) else _iso(at)
         if reviewed is None:
             unreviewed_budget -= 1

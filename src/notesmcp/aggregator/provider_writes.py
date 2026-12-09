@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator._change_log import mark_replayed
 from notesmcp.aggregator._idempotency import (
     _fingerprint,
     validate_idempotency_key,
@@ -27,6 +28,7 @@ from notesmcp.core.models import (
     is_local,
     normalize_tag_name,
     validate_assignee,
+    validate_comment_body,
 )
 from notesmcp.providers.contract import Comment, searchable
 
@@ -81,6 +83,7 @@ class ProviderWrites(WriteBase):
         the first call created. At least once, not exactly once: the provider has no key of its
         own, so a crash between its answer and saving the key lets a retry post the comment again.
         """
+        body = validate_comment_body(body)
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "add_comment")
         await self._guard_row(row, "add_comment")
@@ -90,6 +93,7 @@ class ProviderWrites(WriteBase):
             if key is not None:
                 record = await self._replayed_record("comment", key, request_hash)
                 if record is not None:
+                    mark_replayed()
                     return _stored_comment(record.response, body)
             row = await self._current_row(item_id, expected_updated_at)
             posted: Comment = await self._remote_write(row, op="add_comment", body=body)
@@ -121,23 +125,31 @@ class ProviderWrites(WriteBase):
             self._check_expected(row, expected_updated_at)
             return await self._set_local_assignee(item_id, assignee)
         self._require_provider_item(row, "set_assignee")
+        name = validate_assignee(assignee)
         now = self._clock()
         source = self._sources.get(str(row["source"]))
-        is_me = bool(assignee) and source is not None and source.identity_matches(assignee or "")
-        return await self._apply_mutation(
+        is_me = bool(name) and source is not None and source.identity_matches(name or "")
+        await self._apply_mutation(
             item_id,
             op="set_assignee",
             field_updates={
                 "assigned_to_me": 1 if is_me else 0,
                 "updated_at": now.isoformat(),
             },
-            remote_kwargs={"assignee": assignee},
+            remote_kwargs={"assignee": name},
             expected_updated_at=expected_updated_at,
         )
+        # The source took it: show it now, as labels are; the item's next sync replaces it.
+        await self._cache.set_assignee(str(item_id), name)
+        updated = await self._read_back(str(item_id), "after setting the assignee")
+        return await self._enrich(row_to_item(updated))
 
     async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
         """A local item's assignee is free text kept beside it; empty clears it."""
         name = validate_assignee(assignee)
+        if (await self._cache.get_assignees([str(item_id)])).get(str(item_id)) == name:
+            # Unchanged: the version stays, so another client's If-Match still holds.
+            return await self._enrich(row_to_item(await self._read_back(str(item_id), "assignee")))
         await self._cache.set_assignee(str(item_id), name)
         return await self._apply_mutation(
             item_id,

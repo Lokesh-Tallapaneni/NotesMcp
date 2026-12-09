@@ -5,14 +5,14 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import FtsStatus, search_filters_sql
+from notesmcp.cache._types import FtsStatus, search_filters_sql, search_visibility_sql
 from notesmcp.core.models import ItemQuery
 
 if TYPE_CHECKING:
@@ -34,16 +34,63 @@ def _mark_title(title: str, text: str) -> str:
     return f"{title[:at]}[{title[at:end]}]{title[end:]}"
 
 
-def _fts_query(text: str) -> str:
-    """Build a safe FTS5 query: each user word becomes a quoted prefix term.
+_MAX_WORDS = 12
+_OPERATORS = frozenset({"OR", "AND", "NOT"})
 
-    ``"veloce audi"`` → ``"veloce"* "audi"*`` — implicit AND, prefix match on
-    every word, and no way for user input to inject FTS syntax (quotes inside
-    a quoted token aren't possible because tokens contain no quote chars).
-    Returns "" when the text has no indexable word characters.
+
+def _group(parts: list[str], joiner: str) -> str:
+    return parts[0] if len(parts) == 1 else "(" + f" {joiner} ".join(parts) + ")"
+
+
+SearchClause = tuple[bool, list[list[str]]]  # (left out, alternatives, each a list of words)
+
+
+def parse_search(text: str, words_of: Callable[[str], list[str]]) -> list[SearchClause]:
+    """The clauses of a search: upper-case ``OR`` joins alternatives, ``NOT`` leaves one out.
+
+    ``AND`` is the default; an operator with nothing to join is dropped, except a leading
+    ``NOT``, which stays a word. ``words_of`` splits one chunk into the words it requires.
     """
-    words = _FTS_TOKEN.findall(text)[:12]
-    return " ".join(f'"{w}"*' for w in words)
+    clauses: list[SearchClause] = []
+    pending: str | None = None
+    budget = _MAX_WORDS
+    for chunk in text.split():
+        if chunk in _OPERATORS and (clauses or chunk != "NOT"):
+            pending = chunk if clauses else None
+            continue
+        words = words_of(chunk)[:budget]
+        if not words:
+            continue
+        budget -= len(words)
+        if pending == "OR":
+            clauses[-1][1].append(words)
+        else:
+            clauses.append((pending == "NOT", [words]))
+        pending = None
+        if not budget:
+            break
+    return clauses
+
+
+def _fts_query(text: str) -> str:
+    """Build a safe FTS5 query: each user word becomes a quoted prefix term, all of them required.
+
+    ``"veloce audi"`` → ``"veloce"* AND "audi"*``. Upper-case ``OR`` makes its neighbours
+    alternatives, ``NOT word`` leaves out items with that word and ``AND`` is the default. An
+    operator with nothing to join is dropped, except a leading ``NOT``, which stays a word so the
+    search never turns into its opposite. User input cannot inject FTS syntax: tokens hold no
+    quotes. Returns "" when the text has no indexable word characters.
+    """
+    clauses = parse_search(text, _FTS_TOKEN.findall)
+    rendered = [
+        (left_out, _group([_group([f'"{w}"*' for w in alt], "AND") for alt in alts], "OR"))
+        for left_out, alts in clauses
+    ]
+    kept = [part for left_out, part in rendered if not left_out]
+    if not kept:
+        return ""
+    query = _group(kept, "AND") if len(kept) < len(rendered) else " AND ".join(kept)
+    return query + "".join(f" NOT {part}" for left_out, part in rendered if left_out)
 
 
 # Same projection the items_search triggers maintain; used to rebuild the index from scratch.
@@ -197,9 +244,13 @@ class SearchMixin(CacheHost):
         sql = (
             "SELECT items.*, snippet(items_search, -1, char(2), char(3), ' ', 12) AS _snippet "
             "FROM items_search JOIN items ON items.rowid = items_search.rowid "
-            "WHERE items_search MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
+            "WHERE items_search MATCH ? AND items.is_placeholder = 0"
         )
         params: list[Any] = [sanitized]
+        hidden, hidden_params = search_visibility_sql(filters, "items.")
+        for clause in hidden:
+            sql += f" AND {clause}"
+        params.extend(hidden_params)
         if source is not None:
             sql += " AND items.source = ?"
             params.append(source)
@@ -251,8 +302,10 @@ class SearchMixin(CacheHost):
     ) -> list[dict[str, Any]]:
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         conn = self._require_conn()
-        sql = "SELECT * FROM items WHERE archived = 0 AND is_placeholder = 0"
-        params: list[Any] = []
+        sql = "SELECT * FROM items WHERE is_placeholder = 0"
+        hidden, params = search_visibility_sql(filters)
+        for clause in hidden:
+            sql += f" AND {clause}"
         if text.strip():
             escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             like = f"%{escaped}%"

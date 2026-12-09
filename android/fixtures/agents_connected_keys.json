@@ -8,7 +8,8 @@
       "scope": "admin",
       "last_used_at": null,
       "expires_at": null,
-      "last_change": null
+      "last_change": null,
+      "kind": "person"
     },
     {
       "changes_today": 0,
@@ -18,7 +19,8 @@
       "scope": "read",
       "last_used_at": "2026-11-13T18:38:42.018444+00:00",
       "expires_at": null,
-      "last_change": null
+      "last_change": null,
+      "kind": "person"
     },
     {
       "changes_today": 6,
@@ -39,7 +41,8 @@
         "diff": "{\"body\": [\"- Compose performance\\n- Room FTS\\n- WorkManager chains\", \"- Compose performance\\n- Room FTS\\n- WorkManager chains\\n- Ktor docs\"]}",
         "reviewed_at": null,
         "review_state": null
-      }
+      },
+      "kind": "agent"
     },
     {
       "changes_today": 67,
@@ -60,7 +63,8 @@
         "diff": "{\"archived\": [false, true]}",
         "reviewed_at": "2026-11-13T18:38:28.880449+00:00",
         "review_state": "accepted"
-      }
+      },
+      "kind": "person"
     }
   ],
   "toolset": "full",

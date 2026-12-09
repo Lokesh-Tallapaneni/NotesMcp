@@ -24,7 +24,16 @@ data class ItemViewDto(
     @SerialName("days_overdue") val daysOverdue: Int = 0,
     val placeholder: Boolean = false,
     val priority: String? = null,
-    val status: String? = null
+    val status: String? = null,
+    val repeat: RepeatDto? = null
+)
+
+/** How a task repeats: [label] is the server's phrase ("Weekly"); [managedBy] names a source that repeats it. */
+@Serializable
+data class RepeatDto(
+    val rule: String? = null,
+    val label: String = "",
+    @SerialName("managed_by") val managedBy: String? = null
 )
 
 @Serializable
@@ -250,7 +259,9 @@ data class AgentKeyDto(
     @SerialName("changes_today") val changesToday: Int = 0,
     @SerialName("changes_week") val changesWeek: Int = 0,
     @SerialName("last_used_at") val lastUsedAt: String? = null,
-    @SerialName("expires_at") val expiresAt: String? = null
+    @SerialName("expires_at") val expiresAt: String? = null,
+    /** "agent" (an AI tool, its changes can be held for review) or "person". */
+    val kind: String? = null
 )
 
 @Serializable

@@ -18,6 +18,12 @@ async def test_an_ambiguous_title_is_a_warning() -> None:
     note = await mcp_call(server, "create_item", title="n")
     out = await mcp_call(server, "update_item", item_id=note["id"], body="see [[Plan]]")
     assert len(out["warnings"]) == 1 and "2 items have that title" in out["warnings"][0]
+    # The way out names a tool the agent has (create_link), not an internal method.
+    assert "link by id with create_link" in out["warnings"][0]
+    tools = await server.handle_message(
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    )
+    assert "create_link" in {t["name"] for t in tools["result"]["tools"]}
 
 
 async def test_a_unique_title_links_without_a_warning() -> None:

@@ -368,13 +368,17 @@ class WriteBase(WriteGate):
         """Edit one local item through the write gate and return the row as stored afterwards.
 
         ``build`` gets the latest row (already checked against ``expected_updated_at``) and
-        returns the fields to change, or ``None`` to change nothing. ``updated_at`` is set here.
+        returns the fields to change, ``{}`` when it changed a table beside the row (tags), or
+        ``None`` to change nothing. ``updated_at`` moves only on a real change, so repeating an
+        edit keeps the version another client's ``If-Match`` holds.
         """
         iid = str(item_id)
         await self._require_local(iid)
 
         async def apply(row: dict[str, Any]) -> None:
             changes = await build(row)
+            if changes and all(row.get(key) == value for key, value in changes.items()):
+                changes = None
             if changes is not None:
                 merged = {**row, **changes, "updated_at": self._clock().isoformat()}
                 await self._write_local_row(merged)
@@ -389,6 +393,9 @@ class WriteBase(WriteGate):
         # A concurrent writer may have created it first; the id that is stored wins.
         tag_id = await self._cache.upsert_tag(id=str(new_tag_id()), name=name)
         return row_to_tag({"id": tag_id, "name": name})
+
+    async def _tag_set(self, item_id: ItemId | str) -> frozenset[str]:
+        return frozenset(await self._cache.get_item_tag_ids(str(item_id)))
 
     async def _enrich(self, item: Item) -> Item:
         """Attach tag_ids from item_tags to the freshly-loaded item."""

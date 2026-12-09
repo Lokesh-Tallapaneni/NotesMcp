@@ -33,7 +33,7 @@ import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.DefaultSearchRepository
 import app.notesmcp.android.data.repository.DefaultSessionRepository
-import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.DeviceDataWiper
 import app.notesmcp.android.data.repository.MapRepository
 import app.notesmcp.android.data.repository.PeopleRepository
 import app.notesmcp.android.data.repository.ReadRepository
@@ -44,6 +44,8 @@ import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.data.repository.TreeRepository
 import app.notesmcp.android.domain.link.DeepLink
+import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.widget.TodayWidget
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -121,15 +123,18 @@ class AppContainer(context: Context) {
         AttachmentFiles(FileApi(apiClient), connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
     }
 
-    private val wiper = LocalDataWiper {
-        withContext(dispatchers.io) {
-            database.clearAllTables()
-            attachmentFiles.clear()
-            // What the last person searched for must not greet the next one.
+    private val wiper = DeviceDataWiper(
+        clearDatabase = { withContext(dispatchers.io) { database.clearAllTables() } },
+        clearAttachments = { withContext(dispatchers.io) { attachmentFiles.clear() } },
+        clearRecents = {
             settings.setRecentSearches(emptyList())
             settings.setRecentProjects(emptyList())
+        },
+        clearReminders = {
+            reminderNotifier.clearAll()
+            settings.forgetNotified()
         }
-    }
+    )
 
     /** Reads the stored session on creation, so touch it only after [ready]. */
     val sessionRepository: SessionRepository by lazy {
@@ -254,3 +259,7 @@ class AppContainer(context: Context) {
 
 /** Folder under the cache directory for downloaded attachments (also named in res/xml/attachment_paths.xml). */
 const val ATTACHMENT_CACHE = "attachments"
+
+/** Now, and the server's zone, for the snooze and due-date choices and the quick-add line. */
+fun AppContainer.serverClock() =
+    ClockContext(clock.now(), ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone))

@@ -15,11 +15,15 @@ def _type(*fields: FieldDef, **extra: Any) -> RecordTypeDef:
 
 @pytest.mark.parametrize(
     "name",
-    ["id", "archived", "created_at", "updated_at", "text_clipped", "related", "referenced_by"],
+    [
+        *("id", "archived", "created_at", "updated_at", "text_clipped", "related"),
+        *("referenced_by", "model_config", "json"),
+    ],
 )
 def test_names_the_record_view_uses_cannot_be_field_names(name: str) -> None:
-    errors = check_schema(_type(FieldDef(name, FieldKind.TEXT)))
-    assert "invalid_field_name" in {e.rule for e in errors}
+    # They fit the name pattern, so the error says they are reserved, not malformed.
+    (error,) = check_schema(_type(FieldDef(name, FieldKind.TEXT)))
+    assert (error.rule, error.received) == ("reserved_name", name)
 
 
 def _definition(**field_changes: Any) -> dict[str, Any]:

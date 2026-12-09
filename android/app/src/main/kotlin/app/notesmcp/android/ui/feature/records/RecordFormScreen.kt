@@ -34,6 +34,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
@@ -83,7 +84,8 @@ private fun RecordFormBody(
 ) {
     val form = FormHandle(state.matches, viewModel::edit, viewModel::search)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg)
+            .padding(bottom = listBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
         fields.forEach { field ->

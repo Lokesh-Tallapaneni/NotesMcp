@@ -39,9 +39,9 @@ import uvicorn
 from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import ConfigError, NotesMCPError
 from notesmcp.logging_setup import configure_logging
-from notesmcp.mcp_surface import mcp_mount_options, stdio_identity
+from notesmcp.mcp_surface import http_mcp_options, mcp_mount_options, stdio_identity
 from notesmcp.registry import lookup
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
@@ -131,7 +131,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         # First, so a provider plugin that fails to load is reported like any config error.
         lookup.load()
         _dispatch(args)
-    except ConfigError as exc:
+    except NotesMCPError as exc:
+        # A typed error is an ordinary mistake (a config, a path): one line, no traceback.
         raise SystemExit(f"error: {exc}") from exc
 
 
@@ -139,8 +140,9 @@ def _dispatch(args: argparse.Namespace) -> None:
     if args.mint_key:
         _run_mint_key(args.mint_key, args.scope, args.expires_days, args.kind)
     elif args.backup:
-        _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
-        print(f"backup written to {args.backup}")
+        dest = Path(args.backup).expanduser().resolve()
+        _run_with_cache(lambda cache: cache.backup_to(dest))
+        print(f"backup written to {dest}")
         print(
             "master.key is not in this backup: keep a copy of it separately, or the credentials "
             "saved for sources cannot be read from a restored copy."
@@ -288,7 +290,7 @@ def _run_web() -> None:
             app = create_app(service=service, settings=settings, master_key=master_key)
             # Same create_app() as stdio; only the transport differs: HTTP here (so remote
             # MCP clients can hit /mcp over the network).
-            app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
+            app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(settings))
             # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
             # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
             # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).

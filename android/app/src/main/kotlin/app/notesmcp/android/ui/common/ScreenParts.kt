@@ -26,18 +26,21 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 /** What a refresh is doing right now, shared by the list screens' view models. */
 data class RefreshState(val refreshing: Boolean = false, val error: AppError? = null)
 
+private val BANNER_ERRORS = setOf(AppError.Offline, AppError.ServerNotAnswering, AppError.Unauthorized)
+
 /**
  * The error to show as an inline notice on a screen that still has saved data. Offline, server trouble and a
  * rejected key already have the banner at the top of the app, so they are not repeated.
  */
 fun AppError.inlineNoticeOrNull(): AppError? = takeUnless {
-    it == AppError.Offline || it is AppError.ServerTrouble || it == AppError.Unauthorized
+    it is AppError.ServerTrouble || it in BANNER_ERRORS
 }
 
 /** Plain-words text for an error, from strings.xml (never a raw exception message). */
 @Composable
 fun AppError.message(): String = when (this) {
     AppError.Offline -> stringResource(R.string.error_offline_no_data)
+    AppError.ServerNotAnswering -> stringResource(R.string.error_server_not_answering)
     is AppError.ServerTrouble -> stringResource(R.string.error_server)
     AppError.Unauthorized -> stringResource(R.string.error_unauthorized)
     is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)
@@ -59,9 +62,9 @@ fun AppError.message(): String = when (this) {
     is AppError.Refused -> message.ifBlank { stringResource(R.string.error_refused) }
     is AppError.Validation -> when {
         reason.isBlank() -> stringResource(R.string.error_validation)
-        field.isNullOrBlank() -> reason
-        // The server names the field ("title", "tags"), so the person knows which input to change.
-        else -> stringResource(R.string.error_validation_field, field, reason)
+        // A fragment names the field ("title", "tags"), so the person knows which input to change.
+        namesField -> stringResource(R.string.error_validation_field, field.orEmpty(), reason)
+        else -> reason
     }
     is AppError.RecordRejected -> errors.joinToString(" ") { RecordSentences.say(it) }
     is AppError.NotAllowed -> stringResource(
@@ -75,16 +78,24 @@ fun AppError.message(): String = when (this) {
     is AppError.Unknown -> stringResource(R.string.error_unknown)
 }
 
-/** A screen that could not load at all: the reason and one Try again button. */
+/** A screen that could not load at all: the reason, and Try again when trying again can help. */
 @Composable
 fun ErrorState(error: AppError, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val retry = retryCanHelp(error)
     EmptyState(
         title = stringResource(R.string.error_load_title),
         body = error.message(),
-        actionLabel = stringResource(R.string.action_try_again),
-        onAction = onRetry,
+        actionLabel = if (retry) stringResource(R.string.action_try_again) else null,
+        onAction = if (retry) onRetry else null,
         modifier = modifier
     )
+}
+
+/** A key's own limits do not change by asking again; everything else (network, server, rate limit) may. */
+internal fun retryCanHelp(error: AppError): Boolean = when (error) {
+    is AppError.Forbidden, AppError.Unauthorized -> false
+    is AppError.NotAllowed -> error.reason == AppError.NotAllowed.Reason.OFFLINE
+    else -> true
 }
 
 /** Grey rows standing in for a list while it loads. Announced as one "Loading" region. */

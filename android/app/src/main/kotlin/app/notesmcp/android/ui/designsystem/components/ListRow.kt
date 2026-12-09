@@ -49,7 +49,9 @@ data class RowContent(
     val done: Boolean = false,
     val speakable: String = title,
     /** Drawn instead of the status glyph for rows that are not items (a project's folder). */
-    val iconRes: Int? = null
+    val iconRes: Int? = null,
+    /** False where the glyph is decoration and not the row's kind or state (records, tags, recent changes). */
+    val statusSaid: Boolean = true
 )
 
 /**
@@ -101,7 +103,11 @@ fun ListRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val icon = content.iconRes
-            if (icon != null) AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon) else StatusIcon(content.status)
+            if (icon != null) {
+                AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
+            } else {
+                StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
+            }
             Column(Modifier.weight(1f)) {
                 val titleColor by animateColorAsState(
                     if (content.done) colors.ink3 else colors.ink,

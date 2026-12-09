@@ -50,8 +50,9 @@ def _patch(client: TestClient, item: str, **body: object):
 
 
 def _view(client: TestClient, item: str) -> dict:
+    # The page's planning fields ({rule, label}, {day, evening}) win over the item's flat ones.
     body = client.get(f"/api/ui/items/{item}/view", headers=H).json()
-    return {**body, **body["item"]}
+    return {**body["item"], **body}
 
 
 @pytest.mark.parametrize(("method", "url"), REMOVED_ON_ITEM + REMOVED_LISTS, ids=lambda v: str(v))

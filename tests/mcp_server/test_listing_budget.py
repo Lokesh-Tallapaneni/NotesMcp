@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 91_500
+LISTING_MAX_CHARS = 93_850
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -31,15 +31,20 @@ NEW_TOOL_MAX_CHARS = 3_000
 # get_today and get_review re-measured for the bucket, cursor and per-bucket next_cursor fields.
 # Veloce 0.24's closed input schemas add `"additionalProperties":false` (29 chars) to every tool:
 # +1,508 in all; the cap and the three ceilings it crossed were raised by that much.
+# Item answers gained priority, repeat, plan and plan_evening (A-B3): about +260 on each of
+# the nine tools that return items, +2,350 in all; those ceilings and the cap re-measured.
+# get_record_type answers shown_fields, the fields a compact row carries (C-B2): 1,363.
+# A bulk result names a repeating task's next due day (next_due, A-B2) and an empty search
+# counts its hidden matches (hidden_matches, B-B1): bulk_update_items 4,289, find_items 7,157.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
     "broadcast_message": 950,
-    "bulk_update_items": 4_250,
+    "bulk_update_items": 4_550,
     "check_source_health": 900,
     "create_comment": 1_100,
     "create_dependency": 1_100,
-    "create_item": 2_900,
+    "create_item": 3_200,
     "create_link": 1_050,
     "create_project": 1_300,
     "create_tag": 700,
@@ -47,21 +52,22 @@ TOOL_MAX_CHARS = {
     "delete_link": 550,
     "delete_tag": 500,
     "drain_messages": 1_400,
-    "duplicate_item": 2_350,
-    "find_items": 7_100,
-    "find_records": 2_050,
-    "get_agent_context": 4_750,
+    "duplicate_item": 2_650,
+    "find_items": 7_550,
+    # fit: the rows that fit the size cap instead of an error (C-B18).
+    "find_records": 2_250,
+    "get_agent_context": 5_200,
     "get_current_agent": 900,
     "get_health": 1_100,
-    "get_item": 5_250,
+    "get_item": 5_550,
     "get_item_relationships": 2_700,
     "get_project": 1_050,
-    "get_record_type": 1_350,
-    "get_review": 3_250,
+    "get_record_type": 1_450,
+    "get_review": 3_550,
     "get_source": 1_300,
     "get_stats": 1_350,
-    "get_today": 3_350,
-    "import_item": 2_200,
+    "get_today": 3_650,
+    "import_item": 2_500,
     "link_record": 1_000,
     "list_activity": 1_300,
     "list_agents": 1_400,
@@ -81,7 +87,7 @@ TOOL_MAX_CHARS = {
     "summarize_items": 1_550,
     "sync_sources": 1_450,
     "unlink_record": 500,
-    "update_item": 4_550,
+    "update_item": 4_850,
     "update_project": 1_650,
     "write_record": 1_850,
 }

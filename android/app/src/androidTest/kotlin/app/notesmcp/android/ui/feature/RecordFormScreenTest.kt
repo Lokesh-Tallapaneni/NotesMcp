@@ -41,7 +41,7 @@ class RecordFormScreenTest {
             RecordFieldDef("tags", RecordFieldKind.LIST, item = RecordFieldDef("i", RecordFieldKind.TEXT)),
             RecordFieldDef("applied_on", RecordFieldKind.DATE)
         ),
-        summaryFields = listOf("title")
+        shownFields = listOf("title")
     )
 
     private class FakeEditor(private val definition: RecordTypeDefinition) : RecordEditor {

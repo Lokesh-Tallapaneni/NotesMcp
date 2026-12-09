@@ -17,13 +17,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -81,6 +81,9 @@ val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 /** True while the shell draws the + button over the content's bottom-right corner; toasts then sit above it. */
 val LocalAddButtonShown = compositionLocalOf { false }
 
+/** The offline chip floats in the + button's band; a toast then sits above that band, as it does over the +. */
+val LocalStatusChipShown = compositionLocalOf { false }
+
 /** The height the toast on screen takes above the list's bottom, so a list can scroll its last row clear of it. */
 class ToastClearance {
     var height by mutableStateOf(0.dp)
@@ -92,6 +95,10 @@ val LocalToastClearance = compositionLocalOf<ToastClearance?> { null }
 /** The bottom padding a list keeps: room for the + button, plus the toast while one shows. */
 @Composable
 fun listBottomPadding(): Dp = Sizes.fabClearance + (LocalToastClearance.current?.height ?: 0.dp)
+
+/** [listBottomPadding] as a lazy list's content padding. */
+@Composable
+fun listContentPadding(): PaddingValues = PaddingValues(bottom = listBottomPadding())
 
 /** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
@@ -138,13 +145,16 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     }
     @Suppress("UNUSED_EXPRESSION")
     version
-    // Above the + button when it is there, so the button never covers the message or its Undo.
-    val bottom = if (LocalAddButtonShown.current) Sizes.fabClearance else Spacing.lg
+    // Above the + button when it is there, so the button never covers the message or its Undo; above the keyboard too.
+    val bottom = if (LocalAddButtonShown.current || LocalStatusChipShown.current) Sizes.fabClearance else Spacing.lg
     val clearance = LocalToastClearance.current
     val density = LocalDensity.current
     DisposableEffect(clearance) { onDispose { clearance?.height = 0.dp } }
     Box(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(

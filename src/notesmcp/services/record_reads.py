@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -15,12 +15,13 @@ from notesmcp.core.errors import (
     RecordValidationError,
     ValidationError,
 )
+from notesmcp.core.record_model import is_iso_day
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services.pagination import (
     clip_limit,
-    offset_cursor,
     query_fingerprint,
-    read_offset_cursor,
+    read_record_cursor,
+    record_cursor,
 )
 from notesmcp.services.record_types import TypeHandle, require_type
 
@@ -39,6 +40,8 @@ _FILTERABLE = frozenset(
     }
 )
 _OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains"})
+# What a filter value must be for the fields stored as text.
+_TEXT_LIKE = {FieldKind.DATE: "a date", FieldKind.REFERENCE: "a record id"}
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains"]
 
 
@@ -112,7 +115,7 @@ class _Reader:
     async def title(self, record: Mapping[str, Any]) -> str:
         """The first summary field of the record that has text, else its id."""
         definition = await self.definition(record["type_id"])
-        for name in definition.summary_fields if definition else ():
+        for name in definition.shown_fields() if definition else ():
             value = record["data"].get(name)
             if isinstance(value, str) and value:
                 return value if len(value) <= CLIP_CHARS else value[:CLIP_CHARS]
@@ -122,11 +125,19 @@ class _Reader:
         record = await self.record(record_id)
         return record_id if record is None else await self.title(record)
 
+    async def reference_label(self, record_id: str) -> str:
+        """A referenced record's title, marked when archived so it does not read as live."""
+        record = await self.record(record_id)
+        if record is None:
+            return record_id
+        title = await self.title(record)
+        return f"{title} (archived)" if record["archived"] else title
+
     async def reference(self, field: FieldDef, value: Any) -> Any:
         if isinstance(value, list):
-            titles = [await self.title_of(i) for i in value[:PREVIEW_ITEMS] if isinstance(i, str)]
-            return {"count": len(value), "preview": titles}
-        return await self.title_of(value) if isinstance(value, str) else value
+            shown = [i for i in value[:PREVIEW_ITEMS] if isinstance(i, str)]
+            return {"count": len(value), "preview": [await self.reference_label(i) for i in shown]}
+        return await self.reference_label(value) if isinstance(value, str) else value
 
     async def compact(
         self, definition: RecordTypeDef, record: Mapping[str, Any], names: Sequence[str]
@@ -164,7 +175,10 @@ class _Reader:
                 target = await self.record(target_id)
                 target_def = await self.definition(target["type_id"]) if target else None
                 if target is not None and target_def is not None:
-                    rows.append(await self.compact(target_def, target, target_def.summary_fields))
+                    row = await self.compact(target_def, target, target_def.shown_fields())
+                    if target["archived"]:
+                        row["archived"] = True
+                    rows.append(row)
             expanded[name] = rows
         if expanded:
             extra["related"] = expanded
@@ -202,7 +216,14 @@ async def compact_record(
     reader = _Reader(
         agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
     )
-    return await reader.compact(handle.definition, record, handle.definition.summary_fields)
+    return await reader.compact(handle.definition, record, handle.definition.shown_fields())
+
+
+async def record_titles(agg: AggregatorService, record_ids: Sequence[str]) -> dict[str, str]:
+    """Each record's title (its first summary field with text, else its id), read in one query."""
+    reader = _Reader(agg, {}, {})
+    await reader.prefetch(record_ids)
+    return {i: await reader.title_of(i) for i in record_ids}
 
 
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -216,17 +237,18 @@ def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _page_start(cursor: str | None, query: str, limit: int) -> tuple[int, int]:
-    """Where a page starts and its size, refused in the record error shape (rule + expected)."""
+def _page_start(cursor: str | None, query: str, limit: int) -> tuple[tuple[Any, str] | None, int]:
+    """The keyset a page starts after and its size, refused in the record error shape."""
     if limit < 1:
         raise RecordValidationError.single("limit", "invalid_limit", "at least 1", limit)
     try:
-        offset = read_offset_cursor(cursor, query)
-    except ValidationError as exc:
+        position = read_record_cursor(cursor, query)
+        after = None if position is None else (json.loads(position[0]), position[1])
+    except (ValidationError, ValueError) as exc:
         raise RecordValidationError.single(
             "cursor", "invalid_cursor", "the next cursor of an earlier read of the same query"
         ) from exc
-    return offset, clip_limit(limit, limits.RECORD_MAX_LIMIT)
+    return after, clip_limit(limit, limits.RECORD_MAX_LIMIT)
 
 
 def _names(definition: RecordTypeDef) -> list[str]:
@@ -265,8 +287,30 @@ def _check_filters(
                 "one text, number or true/false value",
                 _short(condition.value),
             )
+        expected = _wrong_kind(field, condition.value)
+        if expected is not None:
+            # A value the field can never hold would quietly match nothing.
+            raise RecordValidationError.single(
+                f"{where}.value", "invalid_value", expected, condition.value, list(field.options)
+            )
         checked.append((condition.field, condition.op, condition.value))
     return checked
+
+
+def _wrong_kind(field: FieldDef, value: str | int | float | bool) -> str | None:
+    """What the field's values look like, when ``value`` cannot be one of them."""
+    if field.kind is FieldKind.NUMBER:
+        is_number = isinstance(value, int | float) and not isinstance(value, bool)
+        return None if is_number else "a number"
+    if field.kind is FieldKind.BOOLEAN:
+        return None if isinstance(value, bool) else "true or false"
+    if not isinstance(value, str):
+        return _TEXT_LIKE.get(field.kind, "text")
+    if field.kind is FieldKind.DATE and not is_iso_day(value):
+        return "a date"
+    if field.kind is FieldKind.ENUM and value not in field.options:
+        return f"one of: {', '.join(field.options)}"
+    return None
 
 
 def _short(value: Any) -> Any:
@@ -306,6 +350,19 @@ async def _one(
     return {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
 
 
+def _rows_that_fit(page: Callable[[int], dict[str, Any]], count: int, cap: int) -> int:
+    """The most leading rows whose page stays under ``cap``; at least one, so a lone row too big is
+    still refused by the caller's check."""
+    low, high = 1, count
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(_text(page(middle))) <= cap:
+            low = middle
+        else:
+            high = middle - 1
+    return min(low, count)
+
+
 async def find_records(
     agg: AggregatorService,
     project_id: str,
@@ -321,11 +378,15 @@ async def find_records(
     cursor: str | None = None,
     include_archived: bool = False,
     q: str | None = None,
+    fit: bool = False,
 ) -> dict[str, Any]:
     """Read records of one type as small rows; ``record_id`` returns one full record instead.
 
-    ``q`` keeps the records whose text fields contain those words (any case).
+    ``q`` keeps the records whose text fields contain those words (any case). A page over the
+    response size cap is refused, unless ``fit`` asks for the leading rows that fit instead (with
+    ``next_cursor`` at the first row left out); a single row over the cap is refused either way.
     """
+    cap = agg.settings.records_max_response_chars
     handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _check_include(definition, include)
@@ -351,30 +412,43 @@ async def find_records(
             words,
         )
 
-        offset, size = _page_start(cursor, query, limit)
-        stored, total = await agg.cache.list_records(
+        after, size = _page_start(cursor, query, limit)
+        # One row past the page only says whether there is more.
+        fetched, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
             sort=(order_by, descending) if order_by else None,
-            limit=size,
-            offset=offset,
+            limit=size + 1,
             include_archived=include_archived,
             search=(words, text_fields) if words else None,
+            after=after,
         )
-        names = list(fields) if fields else list(definition.summary_fields)
+        stored, more = fetched[:size], len(fetched) > size
+        names = list(fields) if fields else list(definition.shown_fields())
         await reader.prefetch_references(definition, stored, [*names, *include])
         rows = []
         for record in stored:
             row = await reader.compact(definition, record, names)
             rows.append({**row, **await reader.related(definition, record, include)})
-        more = offset + len(stored) < total
-        response = {
-            "total": total,
-            "limit": size,
-            "next_cursor": offset_cursor(offset + len(stored), query) if more else None,
-            "items": rows,
-        }
-    cap = agg.settings.records_max_response_chars
+
+        def page(count: int) -> dict[str, Any]:
+            # A keyset, not an offset: a record archived or re-sorted meanwhile shifts nothing.
+            last = stored[count - 1] if count else None
+            follows = count < len(stored) or more
+            return {
+                "total": total,
+                "limit": size,
+                "next_cursor": (
+                    record_cursor(json.dumps(last["sort_value"]), str(last["id"]), query)
+                    if last is not None and follows
+                    else None
+                ),
+                "items": rows[:count],
+            }
+
+        response = page(len(rows))
+        if fit:
+            response = page(_rows_that_fit(page, len(rows), cap))
     # A record read by id is already bounded by the record size limit, so only pages are capped.
     if record_id is None and len(_text(response)) > cap:
         raise PageTooLargeError(total=int(response["total"]), cap=cap)

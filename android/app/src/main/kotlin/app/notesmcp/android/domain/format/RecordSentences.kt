@@ -8,6 +8,12 @@ object RecordSentences {
     private const val RECORD = "record"
     private const val VOWELS = "aeiou"
 
+    /** Said once before a record with empty required fields is sent; a second Save sends it as it is. */
+    const val MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is."
+
+    /** A required field left empty, in the same words the server's rejection gets. */
+    fun required(field: String): String = say(RecordRuleError(field, "required", null, null, emptyList()))
+
     /** What each rule says, with the field's name and the rule's expected value filled in. */
     private val templates: Map<String, (who: String, error: RecordRuleError) -> String> = mapOf(
         "required" to { who, _ -> "$who is required." },
@@ -15,11 +21,11 @@ object RecordSentences {
         "one_of" to { who, e -> "$who must be one of: ${e.options.joinToString(", ")}." },
         "minimum" to { who, e -> "$who must be at least ${e.expected}." },
         "maximum" to { who, e -> "$who must be at most ${e.expected}." },
-        "min_length" to { who, e -> "$who needs at least ${e.expected} characters." },
-        "max_length" to { who, e -> "$who can have at most ${e.expected} characters." },
+        "min_length" to { who, e -> "$who needs at least ${count(e.expected, "character")}." },
+        "max_length" to { who, e -> "$who can have at most ${count(e.expected, "character")}." },
         "pattern" to { who, _ -> "$who is not in the expected format." },
-        "min_items" to { who, e -> "$who needs at least ${e.expected} items." },
-        "max_items" to { who, e -> "$who can have at most ${e.expected} items." },
+        "min_items" to { who, e -> "$who needs at least ${count(e.expected, "item")}." },
+        "max_items" to { who, e -> "$who can have at most ${count(e.expected, "item")}." },
         "unknown_field" to { who, _ -> "$who is not a field of this type." },
         "reference_not_found" to { who, _ -> "$who points at a record that does not exist." },
         "reference_wrong_type" to { who, e -> "$who must point at a ${e.expected} record." },
@@ -44,4 +50,8 @@ object RecordSentences {
         type.firstOrNull()?.let { it in VOWELS } == true -> "an $type"
         else -> "a $type"
     }
+
+    /** "1 character", "3 characters": a rule's limit with its noun in the right number. */
+    private fun count(limit: String?, noun: String): String =
+        "$limit $noun" + if (limit?.toDoubleOrNull() == 1.0) "" else "s"
 }

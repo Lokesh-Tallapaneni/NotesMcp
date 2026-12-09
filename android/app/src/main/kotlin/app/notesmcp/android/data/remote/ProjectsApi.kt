@@ -28,11 +28,19 @@ class ProjectsApi(private val client: ApiClient) {
     suspend fun unarchive(projectId: String): AppResult<UnarchivedProjectDto> =
         client.post(Endpoints.projectRestore(projectId), strategy = UnarchivedProjectDto.serializer())
 
-    /** Every project, archived ones included (one page of [ARCHIVED_PAGE]); the caller keeps the archived. */
-    suspend fun withArchived(): AppResult<ProjectListDto> = client.get(
-        Endpoints.PROJECTS,
-        mapOf("limit" to ARCHIVED_PAGE.toString(), "include_archived" to "true"),
-        ProjectListDto.serializer()
+    /** Every project, archived ones included, page after page as the web reads it; the caller keeps the archived. */
+    suspend fun withArchived(): AppResult<ProjectListDto> = readAllPages(
+        fetch = { cursor ->
+            client.get(
+                Endpoints.PROJECTS,
+                pageQuery(ARCHIVED_PAGE, cursor) + ("include_archived" to "true"),
+                ProjectListDto.serializer()
+            )
+        },
+        nextCursor = { it.nextCursor },
+        join = { all, page ->
+            all.copy(projects = (all.projects + page.projects).distinctBy { it.id }, nextCursor = page.nextCursor)
+        }
     )
 
     private companion object {

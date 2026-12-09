@@ -61,6 +61,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
+import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -158,8 +159,10 @@ private fun Preview(
         } else {
             Card(kind, unreadable = false)
         }
-        is AttachmentPreview.Text -> LazyColumn(Modifier.fillMaxSize()) { textRows(preview) }
-        is AttachmentPreview.Markdown -> LazyColumn(Modifier.fillMaxSize()) {
+        is AttachmentPreview.Text -> LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
+            textRows(preview)
+        }
+        is AttachmentPreview.Markdown -> LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
             if (preview.truncated) item(key = "cut") { MutedText(stringResource(R.string.attachment_text_cut)) }
             items(preview.blocks.size, key = { "block:$it" }) { MarkdownBlockView(preview.blocks[it], null) }
         }
@@ -238,7 +241,12 @@ private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState)
     }
     val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp * density }.toInt()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = list,
+            contentPadding = listContentPadding(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
             items(pdf.pageCount, key = { "page:$it" }) { index ->
                 // Keyed on the width too: after a rotation each page is drawn again at the new width, not stretched.
                 var page by remember(pdf, index, widthPx) { mutableStateOf<Bitmap?>(null) }

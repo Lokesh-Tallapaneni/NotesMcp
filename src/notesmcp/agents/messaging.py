@@ -192,8 +192,8 @@ async def send(
         raise ValidationError(field="to_prefix", reason="recipient prefix must be non-empty")
     if from_prefix == to_prefix:
         raise ValidationError(field="to_prefix", reason="cannot send to self")
-    if not body:
-        raise ValidationError(field="body", reason="empty_body")
+    if not body.strip():
+        raise ValidationError(field="body", reason="must not be empty")
     body_bytes = body.encode("utf-8")
     if len(body_bytes) > MAX_BODY_BYTES:
         raise ValidationError(
@@ -204,12 +204,9 @@ async def send(
     if await is_key_dead(cache, to_prefix):
         raise NotFoundError(f"agent {to_prefix!r} is gone: its API key was revoked or expired")
     if not await _agent_exists(cache, to_prefix):
-        raise ValidationError(
-            field="to_prefix",
-            reason=(
-                f"unknown_recipient: no agent with the prefix {to_prefix!r} has registered yet, "
-                "so the message cannot be delivered."
-            ),
+        raise NotFoundError(
+            f"agent {to_prefix!r} not found: no agent with that prefix has registered, "
+            "so the message cannot be delivered"
         )
 
     pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
@@ -383,7 +380,7 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
 
 @requires_scope("read")
 async def drain_inbox(
-    cache: UnifiedCache, *, prefix: str, limit: int | None = None
+    cache: UnifiedCache, *, prefix: str, max_messages: int | None = None
 ) -> list[Message]:
     """Fetch unacked messages addressed to ``prefix`` AND ack them atomically.
 
@@ -395,17 +392,17 @@ async def drain_inbox(
     an empty list. The ack is what frees the sender's per-pair backpressure
     budget, so push handlers should call this instead of ``recv``.
 
-    ``limit`` caps how many rows are acked+returned in one call. When set,
+    ``max_messages`` caps how many rows are acked+returned in one call. When set,
     the oldest unacked messages ship first (id ASC); the remainder stay
     unacked so a follow-up call can drain them without losing delivery.
     """
     if not prefix:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
-    if limit is not None and limit < 1:
-        raise ValidationError(field="limit", reason="limit must be >= 1")
+    if max_messages is not None and max_messages < 1:
+        raise ValidationError(field="max_messages", reason="max_messages must be >= 1")
     now = _now_iso()
     await _touch_last_seen(cache, prefix)
-    rows = await cache.mark_inbox_drained(prefix, at=now, limit=limit)
+    rows = await cache.mark_inbox_drained(prefix, at=now, limit=max_messages)
     return [_message(r, acked_at=now) for r in rows]
 
 

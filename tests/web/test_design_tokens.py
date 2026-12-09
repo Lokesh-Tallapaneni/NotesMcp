@@ -20,24 +20,39 @@ def _block(selector: str) -> dict[str, str]:
 
 LIGHT = _block(':root,\n:root[data-theme="light"]')
 DARK = _block(':root[data-theme="dark"]')
+PAPER_LIGHT = {**LIGHT, **_block(':root[data-palette="paper"]:not([data-theme="dark"])')}
+PAPER_DARK = {**LIGHT, **DARK, **_block(':root[data-palette="paper"][data-theme="dark"]')}
+CONSOLE_BASE = _block(':root[data-palette="console"] ')
+CONSOLE_LIGHT = {
+    **LIGHT,
+    **CONSOLE_BASE,
+    **_block(':root[data-palette="console"]:not([data-theme="dark"])'),
+}
+CONSOLE_DARK = {
+    **LIGHT,
+    **DARK,
+    **CONSOLE_BASE,
+    **_block(':root[data-palette="console"][data-theme="dark"]'),
+}
 
 
 @pytest.mark.parametrize(
     ("token", "value"),
     [
-        ("--bg", "#f4f3ef"),
-        ("--surface", "#fbfaf8"),
-        ("--sidebar", "#eeede8"),
-        ("--selected", "#e1ded6"),
-        ("--ink", "#16140f"),
-        ("--ink-2", "#56524a"),
-        ("--ink-3", "#625e55"),
-        ("--line-ctl", "#8c877e"),
-        ("--line-strong", "#8f8a80"),
-        ("--signal", "#a62b22"),
-        ("--wait", "#7d540a"),
-        ("--positive", "#356a40"),
-        ("--agent", "#3c5a80"),
+        ("--bg", "#fafafa"),
+        ("--surface", "#ffffff"),
+        ("--sidebar", "#f4f4f5"),
+        ("--selected", "#dfdfe3"),
+        ("--ink", "#171717"),
+        ("--ink-2", "#525252"),
+        ("--ink-3", "#636368"),
+        ("--line-ctl", "#8b8b92"),
+        ("--line-strong", "#a1a1a8"),
+        ("--accent", "#2f5bd3"),
+        ("--signal", "#c0362c"),
+        ("--wait", "#8a5a00"),
+        ("--positive", "#2c7a45"),
+        ("--agent", "#3d6b73"),
     ],
 )
 def test_light_colours_match_the_board(token: str, value: str) -> None:
@@ -47,12 +62,13 @@ def test_light_colours_match_the_board(token: str, value: str) -> None:
 @pytest.mark.parametrize(
     ("token", "value"),
     [
-        ("--bg", "#141311"),
-        ("--ink", "#ece8df"),
-        ("--signal", "#f26b5d"),
-        ("--wait", "#d6a447"),
-        ("--positive", "#7fb08a"),
-        ("--agent", "#8da8ce"),
+        ("--bg", "#141415"),
+        ("--ink", "#ededed"),
+        ("--accent", "#7a9cf0"),
+        ("--signal", "#f0736a"),
+        ("--wait", "#e0b25a"),
+        ("--positive", "#5cc28a"),
+        ("--agent", "#7fb5bd"),
     ],
 )
 def test_dark_colours_match_the_board(token: str, value: str) -> None:
@@ -65,14 +81,19 @@ def test_every_light_colour_has_a_dark_pair() -> None:
 
 
 def test_radii_and_motion_match_the_board() -> None:
-    assert LIGHT["--r-ctl"] == "6px" and LIGHT["--r-panel"] == "10px"
+    assert (LIGHT["--r-sm"], LIGHT["--r-ctl"], LIGHT["--r-panel"], LIGHT["--r-dialog"]) == (
+        "4px",
+        "8px",
+        "12px",
+        "16px",
+    )
     assert (LIGHT["--t-fast"], LIGHT["--t-base"], LIGHT["--t-slow"], LIGHT["--t-hold"]) == (
-        "120ms",
+        "150ms",
         "180ms",
-        "240ms",
+        "200ms",
         "600ms",
     )
-    assert LIGHT["--ease"] == "cubic-bezier(0.2, 0.8, 0.2, 1)"
+    assert LIGHT["--ease"] == LIGHT["--ease-out"] == "cubic-bezier(0.22, 1, 0.36, 1)"
 
 
 def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
@@ -88,19 +109,56 @@ def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
 
 
 @pytest.mark.parametrize(
-    ("selector", "size", "line"),
-    [(".page-title {", "28px", "36px"), (".meta {", "12px", "16px"), ("h2.h2 {", "16px", "24px")],
+    ("selector", "role", "definition"),
+    [
+        (
+            ".page-title {",
+            "--type-title",
+            "var(--fw-medium) var(--fs-title) / 36px var(--font-display)",
+        ),
+        (
+            ".meta {",
+            "--type-caption",
+            "var(--fw-regular) var(--fs-caption) / 16px var(--font-meta)",
+        ),
+        ("h2.h2 {", "--type-h2", "var(--fw-medium) var(--fs-read) / 24px var(--font-display)"),
+    ],
 )
-def test_type_scale_matches_the_board(selector: str, size: str, line: str) -> None:
+def test_type_roles_match_the_board(selector: str, role: str, definition: str) -> None:
     body = CSS[CSS.index(selector) : CSS.index("}", CSS.index(selector))]
-    token = {"28px": "--fs-title", "12px": "--fs-caption", "16px": "--fs-read"}[size]
-    assert f"font-size: {size}" in body or f"font-size: var({token})" in body
-    assert f"{token}: {size}" in CSS and f"line-height: {line}" in body
+    assert LIGHT[role] == definition
+    assert f"font: var({role})" in body
 
 
 def test_body_text_is_13_over_20_in_the_ui_font() -> None:
     body = CSS[CSS.index("body.v3 {") : CSS.index("}", CSS.index("body.v3 {"))]
-    assert "font: 400 13px/20px var(--font-ui)" in body
+    assert "font: var(--type-ui)" in body
+    assert LIGHT["--type-ui"] == "var(--fw-regular) var(--fs-small) / 20px var(--font-ui)"
+
+
+_TEMPLATES = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "templates"
+_LITERAL_TYPE = re.compile(r"font-size\s*:|font-weight\s*:\s*\d|(?<![-\w])font\s*:\s*\d")
+
+
+def test_type_is_defined_once_in_the_root_tokens() -> None:
+    """Rules use a --type-* role or a --fw-* weight; sizes and weights are written only in :root."""
+    root_end = CSS.index("}", CSS.index(':root[data-theme="dark"] {'))
+    rules = re.sub(r"@font-face\s*\{[^}]*\}", "", CSS[root_end:])
+    sheets = {"ds.css": rules}
+    for path in [*_TEMPLATES.glob("*.html"), *_TEMPLATES.glob("*/*.html")]:
+        sheets[path.name] = path.read_text(encoding="utf-8")
+    offenders = [
+        f"{name}: {m.group(0)}"
+        for name, text in sheets.items()
+        for m in _LITERAL_TYPE.finditer(text)
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(("theme", "tokens"), [("light", LIGHT), ("dark", DARK)])
+def test_text_on_the_accent_is_readable(theme: str, tokens: dict[str, str]) -> None:
+    assert _contrast(tokens["--on-accent"], tokens["--accent"]) >= 4.5
+    assert _contrast(tokens["--accent"], tokens["--bg"]) >= 4.5, "the accent is also link text"
 
 
 def _luminance(hex_colour: str) -> float:
@@ -125,3 +183,79 @@ def test_every_soft_background_keeps_body_text_readable(theme: str, tokens: dict
     for name, value in tokens.items():
         if name.endswith("-soft") and value.startswith("#"):
             assert _contrast(tokens["--ink"], value) >= 4.5, f"{name} in {theme}"
+
+
+def _colour_tokens(tokens: dict[str, str]) -> set[str]:
+    return {k for k, v in tokens.items() if v.startswith("#")}
+
+
+PALETTE_BLOCKS = [
+    ':root[data-palette="paper"]:not([data-theme="dark"])',
+    ':root[data-palette="paper"][data-theme="dark"]',
+    ':root[data-palette="console"]:not([data-theme="dark"])',
+    ':root[data-palette="console"][data-theme="dark"]',
+]
+READABLE = [
+    ("paper light", PAPER_LIGHT),
+    ("paper dark", PAPER_DARK),
+    ("console light", CONSOLE_LIGHT),
+    ("console dark", CONSOLE_DARK),
+]
+
+
+@pytest.mark.parametrize("selector", PALETTE_BLOCKS)
+def test_each_palette_sets_every_colour_itself(selector: str) -> None:
+    """A palette overrides each graphite colour, so no grey or cobalt leaks into it."""
+    assert _colour_tokens(LIGHT) - set(_block(selector)) == set()
+
+
+def test_paper_keeps_the_board_it_shipped_with() -> None:
+    assert (PAPER_LIGHT["--bg"], PAPER_LIGHT["--ink"], PAPER_LIGHT["--accent"]) == (
+        "#f4f3ef",
+        "#16140f",
+        "#16140f",
+    )
+    assert (PAPER_DARK["--bg"], PAPER_DARK["--ink"], PAPER_DARK["--accent"]) == (
+        "#141311",
+        "#ece8df",
+        "#ece8df",
+    )
+    assert (PAPER_LIGHT["--r-ctl"], PAPER_LIGHT["--r-panel"]) == ("6px", "10px")
+
+
+def test_console_brings_back_its_ledger_type_and_rose_accent() -> None:
+    assert (CONSOLE_LIGHT["--bg"], CONSOLE_DARK["--bg"]) == ("#f6f3ec", "#12100e")
+    assert (CONSOLE_LIGHT["--accent"], CONSOLE_DARK["--accent"]) == ("#b8324a", "#e8677a")
+    assert CONSOLE_BASE["--font-display"].startswith('"Fraunces"')
+    assert CONSOLE_BASE["--font-meta"].startswith('"IBM Plex Mono"')
+    assert CONSOLE_BASE["--font-ui"].startswith('"Inter Tight"')
+
+
+def test_titles_labels_and_figures_take_the_palette_families() -> None:
+    assert LIGHT["--type-title"].endswith("var(--font-display)")
+    assert LIGHT["--type-heading"].endswith("var(--font-display)")
+    assert LIGHT["--type-caption"].endswith("var(--font-meta)")
+    assert LIGHT["--type-figure"].endswith("var(--font-num)")
+    assert (
+        LIGHT["--font-display"] == LIGHT["--font-meta"] == LIGHT["--font-num"] == "var(--font-ui)"
+    )
+
+
+@pytest.mark.parametrize(("theme", "tokens"), READABLE)
+def test_every_palette_stays_readable(theme: str, tokens: dict[str, str]) -> None:
+    assert _contrast(tokens["--on-accent"], tokens["--accent"]) >= 4.5, theme
+    assert _contrast(tokens["--accent"], tokens["--bg"]) >= 4.5, theme
+    assert _contrast(tokens["--hover"], tokens["--surface"]) >= 1.3, theme
+    assert _contrast(tokens["--hover"], tokens["--bg"]) >= 1.3, theme
+    for name in ("--ink-2", "--ink-3", "--signal", "--wait", "--positive"):
+        assert _contrast(tokens[name], tokens["--bg"]) >= 4.5, (theme, name)
+        assert _contrast(tokens[name], tokens["--surface"]) >= 4.5, (theme, name)
+
+
+def test_the_server_renders_the_saved_palette_on_every_page() -> None:
+    for name in ("shell.html", "authbase.html"):
+        head = (_TEMPLATES / name).read_text(encoding="utf-8")
+        assert 'data-palette="{{ palette }}"' in head.splitlines()[1], name
+        assert "nm-palette" not in head, (
+            f"{name}: the palette lives on the server, not in the browser"
+        )

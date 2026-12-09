@@ -148,4 +148,5 @@ def test_a_referenced_record_is_not_deleted(client: TestClient) -> None:  # noqa
         headers=H,
     ).json()["record"]["id"]
     blocked = client.delete(f"/api/v1/records/{company}", headers=H)
-    assert blocked.status_code == 409 and job in blocked.json()["message"]
+    assert blocked.status_code == 409 and "Job 't'" in blocked.json()["message"]
+    assert [r["id"] for r in blocked.json()["details"]["referrers"]] == [job]

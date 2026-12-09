@@ -46,6 +46,9 @@ sealed interface TasksUiEvent {
 
     data object LoadMore : TasksUiEvent
 
+    /** Tasks were changed from this list (completed, snoozed, archived): the server's matches are read again. */
+    data object TasksChanged : TasksUiEvent
+
     data class SelectTab(val tab: TaskTab) : TasksUiEvent
 
     data class FilterChanged(val text: String) : TasksUiEvent

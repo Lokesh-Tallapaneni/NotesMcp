@@ -129,6 +129,8 @@ class ItemsListResponse(PageFields):
     # When nothing matched: a close spelling that does match, and how many results it has.
     did_you_mean: str | None = Field(default=None, exclude_if=lambda value: value is None)
     did_you_mean_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    # When nothing matched: how many items match but are archived or snoozed (at most 100).
+    hidden_matches: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ItemQueryRequest(BaseModel):
@@ -137,7 +139,8 @@ class ItemQueryRequest(BaseModel):
     # Same fields as find_items' list filters, read by the same build_item_query (guarded by
     # tests/web/test_bulk_filter_matches_find_items.py); a misspelt filter would otherwise be
     # dropped and the bulk action would run on every item.
-    model_config = ConfigDict(extra="forbid", json_schema_extra=drop_generated_titles)
+    # Strict: a JSON body carries real types, so "yes" is not read as true (A-B5).
+    model_config = ConfigDict(extra="forbid", strict=True, json_schema_extra=drop_generated_titles)
 
     project_id: str | None = None
     tag_ids: list[str] = Field(default=[])

@@ -68,8 +68,9 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
             ).json()["item"]["due_at"]
             is not None
         )
-        # nothing left: Inbox zero
+        # nothing left: Inbox zero, said once by the empty state, not again in the subtitle
         expect(page.locator("#list")).to_contain_text("Inbox zero")
+        expect(page.locator("#sub")).to_have_text("")
         browser.close()
     return out
 
@@ -156,3 +157,37 @@ async def test_s03_s06_review_lists_only_agent_changes_with_a_counted_keep_all(
     out = await asyncio.to_thread(_in_browser_thread, lambda: _review(seeded))
     assert out["rows"] == 2 and out["button"] == "Keep 2 changes" and out["has_tabs"] == 0
     assert out["sidebar_review"] == "2" and out["inbox_has_agent_rows"] is False
+
+
+def _pages_with_a_bad_change(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        for path in ("review", "activity"):
+            page.goto(f"{seeded.base_url}/{path}")
+            row = page.locator("#list .row", has_text="Due date changed")
+            expect(row.first).to_be_visible()
+            out[path] = page.locator("#list .row").count()
+        out["errors"] = errors
+        browser.close()
+    return out
+
+
+async def test_one_change_whose_date_is_not_a_date_does_not_blank_review_or_activity(
+    seeded: Seeded,
+) -> None:
+    # The old scale seed's values ("new", false) stopped both pages at "Invalid time value".
+    with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
+        await seeded.svc.add_item(title="Fine change", is_task=True)
+        odd = await seeded.svc.add_item(title="Odd change", is_task=True)
+    conn = seeded.svc.cache._require_conn()
+    bad = '{"due_at": [null, "new"]}'
+    await conn.execute(
+        "UPDATE item_changes SET op = 'set_due', diff = ? WHERE item_id = ?", (bad, str(odd.id))
+    )
+    await conn.commit()
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _pages_with_a_bad_change(seeded))
+    assert out["review"] >= 2 and out["activity"] >= 2 and out["errors"] == []

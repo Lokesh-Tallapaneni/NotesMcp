@@ -16,12 +16,13 @@ data class ItemPayload(
 @Serializable
 data class NamePayload(val name: String)
 
-/** A call that belongs to a create but is a separate request: setting the due date or the priority. */
+/** A call that belongs to a create but is a separate request: setting the due date, the priority or the repeat. */
 @Serializable
 data class FollowUp(val kind: String, val value: String, val done: Boolean = false) {
     companion object {
         const val DUE = "due"
         const val PRIORITY = "priority"
+        const val REPEAT = "repeat"
     }
 }
 

@@ -7,6 +7,9 @@ import app.notesmcp.android.domain.format.MarkdownBlock
 data class NotesPage(val notes: List<NoteSummary>, val total: Int?, val more: Boolean) {
     /** Notes not read yet, for "Load more (N left)"; 0 when none or unknown. */
     val left: Int get() = if (more) ((total ?: 0) - notes.size).coerceAtLeast(0) else 0
+
+    /** How many there are in all: the server's total when it gave one, never fewer than are listed. */
+    val count: Int get() = maxOf(total ?: 0, notes.size)
 }
 
 data class NoteSummary(
@@ -107,7 +110,9 @@ data class ItemDetail(
     val blocks: List<MarkdownBlock> = Markdown.blocks(body),
     /** Local free text or the synced source's name; null when nobody. */
     val assignee: String? = null,
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    /** The server's phrase for how the task repeats ("Weekly"); null when it does not. */
+    val repeatLabel: String? = null
 )
 
 data class ProjectSummary(
@@ -195,7 +200,8 @@ data class AgentKey(
     val changesToday: Int,
     val changesWeek: Int,
     val lastUsedAt: String?,
-    val expiresAt: String?
+    val expiresAt: String?,
+    val kind: ActorKind = ActorKind.UNKNOWN
 )
 
 data class AgentRule(val rule: String, val label: String, val enabled: Boolean)
@@ -250,7 +256,14 @@ data class ProjectStat(val projectName: String, val open: Int, val done: Int, va
 
 data class DayCount(val day: String, val created: Int, val done: Int)
 
-data class Insights(val total: Int, val byProject: List<ProjectStat>, val days: List<DayCount>)
+/** [total], [open] and [done] count every item (with or without a project), so open plus done is the total. */
+data class Insights(
+    val total: Int,
+    val open: Int,
+    val done: Int,
+    val byProject: List<ProjectStat>,
+    val days: List<DayCount>
+)
 
 data class PaletteEntry(val kind: String, val id: String?, val label: String, val sub: String, val href: String)
 
@@ -283,11 +296,29 @@ data class SearchResults(
     val items: List<NoteSummary>,
     val jump: List<PaletteEntry>,
     val fromSavedData: Boolean,
-    val records: List<RecordHit> = emptyList()
+    val records: List<RecordHit> = emptyList(),
+    // Every matching record, which can be more than the first page in [records].
+    val recordsTotal: Int = records.size,
+    // Asks for the next page of records; null when every match is shown.
+    val recordsCursor: String? = null,
+    // Items that match but every list hides (archived, in an archived project, snoozed); 0 when none.
+    val hiddenMatches: Int = 0
 )
 
-/** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */
-data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>) {
+/** The Inbox: open tasks with no project and no date, newest capture first, as on the web. */
+data class InboxTasks(val tasks: List<TaskSummary>, val total: Int, val more: Boolean) {
+    /** Tasks not read yet, for "Load more (N left)"; 0 when none. */
+    val left: Int get() = if (more) (total - tasks.size).coerceAtLeast(0) else 0
+}
+
+/** What Review merges: agent changes to review, sources needing attention, and due or woken tasks. */
+data class InboxContent(
+    val changes: List<ChangeEntry>,
+    val sources: List<SourceSummary>,
+    val due: List<TaskSummary>,
+    /** Every change still waiting on the server, which Keep all keeps; the list holds only the first page. */
+    val changesWaiting: Int = changes.size
+) {
     /** Every row of the list: the "All" tab and the Inbox badge both show this one number. */
     val total: Int get() = changes.size + sources.size + due.size
 }

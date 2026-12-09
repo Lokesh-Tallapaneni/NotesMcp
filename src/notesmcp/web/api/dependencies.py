@@ -10,7 +10,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import as_item_id
 from notesmcp.services.item_updates import with_expected
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import DependencyResponse
 
 router = APIRouter(prefix="/dependencies", tags=["dependencies"])
@@ -18,6 +18,7 @@ router = APIRouter(prefix="/dependencies", tags=["dependencies"])
 
 @router.post(
     "",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Create dependency",
     mcp_description=(
@@ -41,6 +42,7 @@ async def create_dependency(
 
 @router.delete(
     "/{blocker_id}/{blocked_id}",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Delete dependency",
     mcp_annotations={"destructiveHint": True},

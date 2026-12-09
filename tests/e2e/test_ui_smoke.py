@@ -933,6 +933,38 @@ async def test_search_suggests_a_spelling_and_explains_a_bad_query(seeded: Seede
     assert out["cleared"] is None
 
 
+def _hidden_search(seeded: Seeded) -> str:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = [
+            page.request.post(
+                f"{base}/api/v1/items", data={"title": f"Osprey {n}"}, headers=hdr
+            ).json()["id"]
+            for n in range(3)
+        ]
+        page.request.post(
+            f"{base}/api/v1/bulk/apply", data={"action": "archive", "ids": made[:1]}, headers=hdr
+        )
+        page.request.post(
+            f"{base}/api/v1/bulk/apply",
+            data={"action": "snooze", "ids": made[1:], "until": "tomorrow 9am"},
+            headers=hdr,
+        )
+        page.goto(f"{base}/search?q=osprey")
+        page.get_by_text("matches are hidden").wait_for()
+        text = page.locator("#list .empty").inner_text()
+        browser.close()
+    return text
+
+
+async def test_an_empty_search_says_matches_are_hidden_and_why(seeded: Seeded) -> None:
+    text = await asyncio.to_thread(_in_browser_thread, lambda: _hidden_search(seeded))
+    assert "3 matches are hidden: they are archived, in an archived project, or snoozed." in text
+
+
 def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
     out: dict[str, object] = {}
     hdr = {"X-Requested-With": "NotesMCP"}
@@ -1438,10 +1470,14 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         page.wait_for_selector(".task[data-id]")
         out["all"] = page.locator(".task[data-id]").count()
         expect(page.get_by_label("Assigned to me")).to_be_enabled()
+        rows = page.locator(".task[data-id]")
+        # The server answers "assigned to me" (assignee=me), so the rows change once it has.
         page.get_by_label("Assigned to me").check()
-        out["mine"] = page.locator(".task[data-id]").count()
+        expect(rows).not_to_have_count(int(out["all"]))
+        out["mine"] = rows.count()
         page.get_by_label("Assigned to me").uncheck()
-        out["back"] = page.locator(".task[data-id]").count()
+        expect(rows).to_have_count(int(out["all"]))
+        out["back"] = rows.count()
         browser.close()
     return out
 
@@ -1564,8 +1600,10 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         out["tiles"] = page.locator("#tiles").inner_text()
         out["tasks"] = page.locator("#tasks .row").count()
         page.goto(f"{base}/projects/01NOSUCHPROJECT0000000000")
-        page.locator("#error").wait_for(state="visible")
-        out["error"] = page.locator("#error").inner_text()
+        # An unknown project is one empty state, without the project's controls (R4W-B3).
+        missing = page.locator("#project-missing .empty")
+        missing.wait_for(state="visible")
+        out["error"] = missing.inner_text()
         browser.close()
     return out
 
@@ -1574,7 +1612,7 @@ async def test_a_project_page_opens_from_the_list_and_shows_its_work(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _project_page(seeded))
     assert out["url"] is True and out["tasks"] == 2
     assert "Waiting" in str(out["tiles"]) and "of 2" in str(out["tiles"])
-    assert "not found" in str(out["error"])
+    assert "does not exist" in str(out["error"])
 
 
 def _projects_grouping(seeded: Seeded) -> dict[str, object]:
@@ -2227,6 +2265,13 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
         out["backdrop"] = page.evaluate(
             "getComputedStyle(document.getElementById('palette'), '::backdrop').backgroundColor"
         )
+        # The theme's own scrim, resolved the same way, so a palette can retune it.
+        out["scrim"] = page.evaluate(
+            """() => { const probe = document.createElement('div');
+              probe.style.background = 'var(--scrim)'; document.body.append(probe);
+              const colour = getComputedStyle(probe).backgroundColor;
+              probe.remove(); return colour; }"""
+        )
         out["scope"] = page.locator("#palette-scope").inner_text()
         box = page.locator("#palette").bounding_box()
         assert box is not None
@@ -2239,10 +2284,10 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
 
 async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog_backdrop(seeded))
-    assert (
-        str(out["backdrop"]).startswith(("rgba(12, 11, 9", "rgba(0, 0, 0"))
-        and out["scope"] == "Everything"
-    )
+    red, green, blue, alpha = (float(v) for v in str(out["backdrop"])[5:-1].split(","))
+    assert out["backdrop"] == out["scrim"], out
+    assert max(red, green, blue) < 40 and alpha >= 0.4, out  # dark and dimming, in every palette
+    assert out["scope"] == "Everything"
     assert out["centred"] is True
 
 
@@ -2400,7 +2445,8 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
         keep_all.click()
         page.locator(".toast.show", has_text="Kept").wait_for()
         keep_all.wait_for(state="hidden")
-        out["after"] = page.locator("#sub").inner_text()
+        out["after"] = page.locator(".empty", has_text="Nothing to review").count()
+        out["sub"] = page.locator("#sub").inner_text()
         browser.close()
     return out
 
@@ -2416,7 +2462,8 @@ async def test_mark_all_read_keeps_every_pending_agent_change(seeded: Seeded) ->
     assert pending >= 2
     out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_mark_all(seeded))
     assert out["button"] == f"Keep {pending} changes"
-    assert "Nothing to review" in str(out["after"])
+    # One empty state, not a subtitle repeating it (B-B7).
+    assert out["after"] == 1 and out["sub"] == ""
     assert await seeded.svc.cache.count_unreviewed_changes() == 0
 
 
@@ -2753,3 +2800,27 @@ async def test_mobile_tasks_moves_the_extra_controls_into_the_sheet(seeded: Seed
         "desktop_inline": True,
         "desktop_checkbox": True,
     }
+
+
+def _complete_repeating(seeded: Seeded, item_id: str) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.locator('[data-do="done"]').first.click()
+        toast = page.locator(".toast.show", has_text="Completed").last
+        expect(toast).to_be_visible()
+        text = toast.inner_text()
+        browser.close()
+    return text
+
+
+async def test_completing_a_repeating_task_names_the_day_its_next_copy_is_due(
+    seeded: Seeded,
+) -> None:
+    task = await seeded.svc.add_item(title="Water plants", is_task=True)
+    await seeded.svc.set_repeat(str(task.id), "daily")
+    text = await asyncio.to_thread(
+        _in_browser_thread, lambda: _complete_repeating(seeded, str(task.id))
+    )
+    assert "Completed: Water plants. Next one due tomorrow." in text, text

@@ -108,7 +108,9 @@ class ValidationError(NotesMCPError):
     def __init__(self, *, field: str, reason: str) -> None:
         self.field = field
         self.reason = reason
-        super().__init__(f"{field}: {reason}")
+        # A sentence is shown as is; a fragment ("must not be empty") needs its field.
+        is_sentence = reason[:1].isupper() and reason.rstrip().endswith(".")
+        super().__init__(reason if is_sentence else f"{field}: {reason}")
 
     def details(self) -> dict[str, Any]:
         return {"field": self.field, "reason": self.reason}

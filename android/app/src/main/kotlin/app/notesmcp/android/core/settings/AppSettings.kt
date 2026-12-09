@@ -54,6 +54,9 @@ interface AppSettings {
     fun notified(): Set<String>
 
     fun markNotified(keys: Collection<String>)
+
+    /** Drops the shown-reminder keys (sign-out: they name the old server's tasks). */
+    fun forgetNotified()
 }
 
 class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
@@ -133,5 +136,9 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
         // Keep the newest keys only; a set that grows forever would be a slow leak.
         val merged = (notified() + keys).toList().takeLast(MAX_NOTIFIED).toSet()
         prefs.edit().putStringSet(KEY_NOTIFIED, merged).apply()
+    }
+
+    override fun forgetNotified() {
+        prefs.edit().remove(KEY_NOTIFIED).apply()
     }
 }

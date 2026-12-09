@@ -12,7 +12,7 @@ from notesmcp.core.ids import as_project_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
-from notesmcp.web.deps import Agg
+from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     BulkResultResponse,
     ItemQueryRequest,
@@ -23,6 +23,12 @@ router = APIRouter(prefix="/bulk", tags=["bulk"])
 
 # MCP tool bodies stay flat `Body(embed=True)` params: a BaseModel body would nest the
 # arguments under `body: {...}` on the wire.
+
+
+def _refuse_blank(field: str, value: str | None) -> None:
+    """Null clears, as on the single edit; a blank value is refused rather than read as null."""
+    if value is not None and not value.strip():
+        raise ValidationError(field=field, reason="send null to clear it")
 
 
 _Action = Literal[
@@ -39,6 +45,7 @@ class _Pick(TypedDict):
 
 @router.post(
     "/apply",
+    dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Bulk update items",
     mcp_annotations={"destructiveHint": True},
@@ -93,8 +100,10 @@ async def bulk_update_items(
     elif action == "reopen":
         result = await svc.bulk_reopen(**pick)
     elif action == "move":
+        _refuse_blank("project_id", project_id)
         result = await svc.bulk_move(project_id=as_project_id(project_id), **pick)
     elif action == "set_due":
+        _refuse_blank("until", until)
         result = await svc.bulk_set_due(
             due=require_when("until", until, day=svc.local_day) if until else None, **pick
         )

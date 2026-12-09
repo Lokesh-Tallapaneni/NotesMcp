@@ -299,7 +299,13 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 if peer not in warned_peers and len(warned_peers) < _WARNED_PEERS_MAX:
                     warned_peers.add(peer)
                     logger.warning("unauthenticated_api_caller", extra={"peer": peer})
-                return await _call_as(ANONYMOUS_ACTOR, request, call_next)
+                # An MCP caller is named per session here too, so open dev mode never merges agents.
+                actor = (
+                    ANONYMOUS_ACTOR
+                    if path.startswith(_API_PREFIX)
+                    else keyless_mcp_actor(request.headers.get("mcp-session-id"))
+                )
+                return await _call_as(actor, request, call_next)
             return error_response(
                 "no_api_keys",
                 "No API keys minted. Visit /settings/security/api-keys to create one, or set "

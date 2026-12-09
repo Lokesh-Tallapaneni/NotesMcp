@@ -187,6 +187,13 @@ def validate_title(title: str) -> str:
     return stripped
 
 
+def validate_comment_body(body: str) -> str:
+    """A comment's text as written; one with nothing but spaces is refused."""
+    if not require_text(body, "body").strip():
+        raise ValidationError(field="body", reason="must not be empty")
+    return body
+
+
 @dataclass(slots=True, frozen=True)
 class Dependency:
     """Directed blocker → blocked relationship between two tasks."""
@@ -288,6 +295,8 @@ class ItemQuery:
     item_type: str | None = None
     state: str | None = None
     overdue_before: datetime | None = None
+    # Not overdue at this instant: no due date, or due at or after it.
+    not_overdue_before: datetime | None = None
     due_from: datetime | None = None
     due_until: datetime | None = None
     no_due: bool = False
@@ -347,6 +356,7 @@ class ItemQuery:
             "item_type": self.item_type,
             "state": self.state,
             "overdue_before": self.overdue_before,
+            "not_overdue_before": self.not_overdue_before,
             "due_from": self.due_from,
             "due_until": self.due_until,
             "no_due": self.no_due,

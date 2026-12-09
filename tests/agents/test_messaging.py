@@ -179,20 +179,22 @@ async def test_two_waiters_both_wake_on_single_send(
 @pytest.mark.asyncio
 async def test_send_to_unknown_recipient_raises(cache: UnifiedCache, wake: WakeRegistry) -> None:
     await register(cache, prefix="a", display_name="A")
-    with pytest.raises(ValidationError) as ei:
+    # not_found, as the send tool promises, like a revoked or expired recipient.
+    with pytest.raises(NotFoundError, match="ghost"):
         await send(cache, wake, from_prefix="a", to_prefix="ghost", body="hi")
-    assert "unknown_recipient" in str(ei.value)
 
 
 # 9 ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_empty_body_rejected(cache: UnifiedCache, wake: WakeRegistry) -> None:
+@pytest.mark.parametrize("body", ["", " \t "])
+async def test_empty_body_rejected(cache: UnifiedCache, wake: WakeRegistry, body: str) -> None:
+    # A message of only spaces was delivered; the refusal read "body: empty_body".
     await register(cache, prefix="a", display_name="A")
     await register(cache, prefix="b", display_name="B")
-    with pytest.raises(ValidationError):
-        await send(cache, wake, from_prefix="a", to_prefix="b", body="")
+    with pytest.raises(ValidationError, match="body: must not be empty"):
+        await send(cache, wake, from_prefix="a", to_prefix="b", body=body)
 
 
 # 10 --------------------------------------------------------------------------

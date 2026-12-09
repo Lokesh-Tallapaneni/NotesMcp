@@ -18,8 +18,9 @@ from pydantic import SecretStr
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import NotConfiguredError, NotFoundError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.services.guards import UnknownSourceError
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
@@ -174,5 +175,5 @@ async def test_no_source_is_named_blob(cache: UnifiedCache) -> None:
     with pytest.raises(NotConfiguredError) as raised:
         await svc.sync_source("blob")
     assert raised.value.source == "blob"
-    with pytest.raises(NotFoundError):
+    with pytest.raises(UnknownSourceError):
         await get_source(svc, "blob")

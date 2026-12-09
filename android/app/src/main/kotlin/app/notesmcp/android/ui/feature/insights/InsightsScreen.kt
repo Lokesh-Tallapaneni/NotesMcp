@@ -35,8 +35,8 @@ internal fun LazyListScope.insightsRows(insights: Insights) {
             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             Tile(stringResource(R.string.insights_total), insights.total, Modifier.weight(1f))
-            Tile(stringResource(R.string.insights_open), insights.byProject.sumOf { it.open }, Modifier.weight(1f))
-            Tile(stringResource(R.string.insights_done), insights.byProject.sumOf { it.done }, Modifier.weight(1f))
+            Tile(stringResource(R.string.insights_open), insights.open, Modifier.weight(1f))
+            Tile(stringResource(R.string.insights_done), insights.done, Modifier.weight(1f))
         }
     }
     if (insights.days.isNotEmpty()) {

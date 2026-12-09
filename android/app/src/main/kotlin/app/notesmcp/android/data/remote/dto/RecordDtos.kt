@@ -51,7 +51,7 @@ data class RecordTypeInfoDto(
     val name: String,
     val mode: String = "enforce",
     val fields: List<RecordFieldDefDto>,
-    @SerialName("summary_fields") val summaryFields: List<String> = emptyList()
+    @SerialName("shown_fields") val shownFields: List<String> = emptyList()
 )
 
 /** What a record write answers: the stored record and whether it was newly made. */
@@ -59,7 +59,7 @@ data class RecordTypeInfoDto(
 data class RecordWriteDto(val record: JsonObject, val created: Boolean = false)
 
 @Serializable
-data class RecordRefDto(val id: String, val title: String, val type: String = "")
+data class RecordRefDto(val id: String, val title: String, val type: String = "", val archived: Boolean = false)
 
 @Serializable
 data class RecordReferrersDto(

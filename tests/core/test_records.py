@@ -9,6 +9,7 @@ import pytest
 
 from notesmcp.core import limits
 from notesmcp.core.records import (
+    MAX_SHOWN_FIELDS,
     MISSING,
     FieldDef,
     FieldKind,
@@ -117,6 +118,17 @@ def test_check_schema_rejects_a_type_with_no_fields() -> None:
     assert "fields_required" in _rules(_type())
 
 
+def test_a_row_summary_is_at_most_as_many_fields_as_a_row_shows() -> None:
+    # A row of many long summary fields could alone pass the page cap, and then no page could
+    # step over it.
+    fields = [FieldDef(f"f{i}", FieldKind.TEXT) for i in range(MAX_SHOWN_FIELDS + 1)]
+    names = tuple(f.name for f in fields)
+    assert "too_many_summary_fields" in _rules(_type(*fields, summary_fields=names))
+    assert "too_many_summary_fields" not in _rules(
+        _type(*fields, summary_fields=names[:MAX_SHOWN_FIELDS])
+    )
+
+
 def test_check_schema_rejects_too_many_fields() -> None:
     many = [FieldDef(f"f{i}", FieldKind.TEXT) for i in range(limits.MAX_FIELDS_PER_TYPE + 1)]
     assert "too_many_fields" in _rules(_type(*many))
@@ -124,7 +136,7 @@ def test_check_schema_rejects_too_many_fields() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["a.b", "x y", "A", "1x", "model_config", "json", "", "n" * 65, "abc\n"],
+    ["a.b", "x y", "A", "1x", "", "n" * 65, "abc\n"],
 )
 def test_check_schema_rejects_unsafe_field_names(name: str) -> None:
     assert "invalid_field_name" in _rules(_type(FieldDef(name, FieldKind.TEXT)))
@@ -174,3 +186,44 @@ def test_record_error_as_dict_has_the_five_keys() -> None:
 def test_a_field_without_a_known_kind_names_the_kinds() -> None:
     with pytest.raises(ValueError, match="kind must be one of boolean"):
         RecordTypeDef.from_json({"name": "T", "fields": [{"name": "abc"}]})
+
+
+def _shown(*fields: FieldDef, summary: tuple[str, ...] = ()) -> tuple[str, ...]:
+    type_def = RecordTypeDef(name="T", purpose="p", fields=fields, summary_fields=summary)
+    return type_def.shown_fields()
+
+
+def test_shown_fields_are_the_declared_summary_fields() -> None:
+    fields = (FieldDef("a", FieldKind.TEXT), FieldDef("b", FieldKind.NUMBER, required=True))
+    assert _shown(*fields, summary=("b",)) == ("b",)
+
+
+def test_without_summary_fields_a_row_shows_the_title_and_the_required_fields() -> None:
+    fields = (
+        FieldDef("bio", FieldKind.TEXT, long=True, required=True),
+        FieldDef("tags", FieldKind.LIST, required=True, item=FieldDef("tag", FieldKind.TEXT)),
+        FieldDef("name", FieldKind.TEXT),
+        FieldDef("email", FieldKind.TEXT, required=True),
+        FieldDef("age", FieldKind.NUMBER),
+    )
+    assert _shown(*fields) == ("name", "email")
+
+
+def test_without_summary_fields_at_most_five_are_shown() -> None:
+    fields = tuple(FieldDef(f"f{i}", FieldKind.NUMBER, required=True) for i in range(8))
+    assert _shown(*fields) == ("f0", "f1", "f2", "f3", "f4")
+
+
+def test_without_a_title_or_required_field_a_row_shows_the_first_short_fields() -> None:
+    # Showing none would leave the rows as bare ids, the disagreement C-B2 was about.
+    fields = (
+        FieldDef("notes", FieldKind.TEXT, long=True),
+        FieldDef("amount", FieldKind.NUMBER),
+        FieldDef("paid_on", FieldKind.DATE),
+    )
+    assert _shown(*fields) == ("amount", "paid_on")
+
+
+def test_a_type_of_lists_and_objects_only_shows_no_field() -> None:
+    fields = (FieldDef("tags", FieldKind.LIST, item=FieldDef("tag", FieldKind.TEXT)),)
+    assert _shown(*fields) == ()

@@ -102,7 +102,9 @@ def test_the_pill_style_is_shared_and_its_remove_target_is_big_enough() -> None:
 
 
 def test_buttons_and_links_with_the_btn_class_weigh_the_same() -> None:
-    assert re.search(r"body\.v3 button\.btn\s*\{\s*font-weight:\s*500", _text(STATIC / "ds.css"))
+    assert re.search(
+        r"body\.v3 button\.btn\s*\{\s*font-weight:\s*var\(--fw-medium\)", _text(STATIC / "ds.css")
+    )
 
 
 def test_forced_colours_are_handled() -> None:
@@ -175,10 +177,10 @@ def test_the_today_capture_box_has_no_copy_of_the_create_pipeline() -> None:
 
 
 def test_ticking_a_checkbox_sends_the_version_it_was_read_at() -> None:
-    item = _text(STATIC / "item.js")
-    tick = item[item.index("NM.server.items.checkTaskLine(") :][:400]
-    assert "expected_updated_at: v.item.updated_at" in tick
-    assert "err.status !== 409" in item[item.index("NM.server.items.checkTaskLine(") :][:700]
+    item, notes = _text(STATIC / "item.js"), _text(STATIC / "notes.js")
+    assert "NM.itemActions.tickLine(id, cb, v.item.updated_at)" in item
+    assert "NM.itemActions.tickLine(state.view.item.id, box, state.view.item.updated_at)" in notes
+    assert "err.status !== 409" in item and "err.status !== 409" in notes
 
 
 def test_activity_never_links_a_tag_change_to_an_item_page() -> None:

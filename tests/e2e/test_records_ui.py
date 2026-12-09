@@ -135,6 +135,7 @@ def _create_and_error(world: World) -> dict[str, Any]:
         page.locator("#record-save").click()
         expect(page.locator('[data-error-for="title"]')).to_contain_text("required")
         out["company_error"] = page.locator('[data-error-for="company"]').inner_text()
+        out["missing_note"] = page.locator("#record-form-error").inner_text()
         page.locator('#record-form [name="title"]').fill("Platform Engineer")
         page.locator('[data-ref="company"]').fill("Stri")
         page.locator("[data-ref-option]").first.click()
@@ -164,9 +165,11 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
 ) -> None:
     out = await asyncio.to_thread(_create_and_error, world)
     assert "Company" in out["company_error"] or "required" in out["company_error"]
+    # E-B17: empty required fields are pointed out before anything is sent, in the phone's words.
+    assert out["missing_note"].startswith("Some required fields are empty."), out
     assert "Stripe" in out["picked"]
     assert out["toast"].startswith("Added Job: Platform Engineer")
-    assert "already exists" in out["clash"] and out["clash_link"] == 1
+    assert "already exists ('Platform Engineer')" in out["clash"] and out["clash_link"] == 1
     stored = await world.svc.cache.list_records(
         (await record_types.require_type(world.svc, world.project, "Job")).row["id"],
         filters=[],
@@ -197,6 +200,13 @@ def _record_page(world: World) -> dict[str, Any]:
         out["pointed_by"] = page.locator('[data-section="pointed-by"]').inner_text()
         out["links"] = page.locator('[data-section="links"] a').get_attribute("href")
         out["no_violations"] = page.locator('[data-section="violations"]').count()
+        # deleting a record others point at is refused, naming and linking them
+        page.locator("#rec-delete").click()
+        page.locator("#delete-go").click()
+        expect(page.locator("#record-form-error li")).not_to_have_count(0)
+        out["refused"] = page.locator("#record-form-error").inner_text()
+        out["refused_links"] = page.locator("#record-form-error li a").count()
+        page.locator("#record-cancel").click()
         page.locator('[data-section="pointed-by"] a', has_text="Backend Engineer").click()
         expect(page.locator("#records-title")).to_have_text("Backend Engineer")
         page.locator("#rec-archive").click()
@@ -218,6 +228,8 @@ async def test_a_record_page_shows_its_context_edits_and_archives_with_undo(worl
     assert "remote" in out["tags"] and out["has_salary_row"] == 0
     assert "Job" in out["pointed_by"] and "Contact" in out["pointed_by"]
     assert out["links"] == f"/item/{world.ids['note']}" and out["no_violations"] == 0
+    assert "Backend Engineer" in out["refused"] and world.ids["google"] not in out["refused"]
+    assert out["refused_links"] >= 2
     assert out["restored"] == "Archive"
 
 
@@ -241,6 +253,10 @@ def _schema_editor(world: World) -> dict[str, Any]:
         page.locator("#schema-save").click()
         expect(page.locator("#schema-msg")).to_contain_text("name")
         out["bad_name"] = page.locator("#schema-msg").inner_text()
+        page.locator("[data-field-row]").last.locator('[name="name"]').fill("id")
+        page.locator("#schema-save").click()
+        expect(page.locator("#schema-msg")).to_contain_text("already uses")
+        out["reserved"] = page.locator("#schema-msg").inner_text()
         page.reload()
         out["rows_after"] = page.locator("[data-field-row]").count()
         return out
@@ -253,9 +269,9 @@ async def test_the_schema_editor_adds_a_field_records_history_and_explains_a_bad
 ) -> None:
     out = await asyncio.to_thread(_schema_editor, world)
     assert out["mode"] == "enforce" and out["rows"] == 3
-    assert (out["versions"] == 2 and "invalid_field_name" in out["bad_name"]) or "name" in out[
-        "bad_name"
-    ]
+    assert out["versions"] == 2 and "is not a usable field name" in out["bad_name"]
+    assert "“id” is a name every record already uses" in out["reserved"]
+    assert "_" not in out["reserved"]  # a sentence, not a rule code
     assert out["rows_after"] == 4
 
 
@@ -287,15 +303,84 @@ async def test_a_new_type_is_created_from_the_editor_and_starts_in_report_mode(
     assert out == {"created": "Idea", "mode": "report"}
 
 
+def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
+    def details(row: Any) -> list[str]:
+        names = row.locator("[data-details] [name]").evaluate_all("els => els.map(e => e.name)")
+        return [str(n) for n in names]
+
+    def add(page: Any, name: str, kind: str) -> Any:
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill(name)
+        row.locator('[name="kind"]').select_option(kind)
+        return row
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Lead")
+        add(page, "title", "text")
+        stage = add(page, "stage", "enum")
+        out["enum_details"] = details(stage)
+        stage.locator('[name="options"]').fill("new, won")
+        company = add(page, "company", "reference")
+        out["reference_details"] = details(company)
+        company.locator('[name="target_type"]').select_option("Company")
+        company.locator('[name="many"]').check()
+        parent = add(page, "parent", "reference")
+        # A new type can point at itself: its own name is offered once typed.
+        parent.locator('[name="target_type"]').select_option("Lead")
+        tags = add(page, "tags", "list")
+        out["list_details"] = details(tags)
+        # Back to text redraws the text details.
+        flip = add(page, "flip", "enum")
+        flip.locator('[name="kind"]').select_option("text")
+        out["back_to_text"] = details(flip)
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Lead")
+        page.goto(f"{world.base_url}/records/{world.project}/Lead/schema")
+        rows = page.locator("[data-field-row]")
+        expect(rows).to_have_count(6)
+        out["saved"] = rows.evaluate_all(
+            """rows => rows.map(r => {
+                const v = n => { const e = r.querySelector('[name="' + n + '"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; };
+                return [v('name'), v('kind'), v('options'), v('target_type'), v('many'), v('item_kind')];
+            })"""
+        )
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_editor_adds_enum_reference_and_list_fields(world: World) -> None:
+    out = await asyncio.to_thread(_every_kind_from_the_editor, world)
+    assert out["enum_details"] == ["options"]
+    assert out["reference_details"] == ["target_type", "many"]
+    assert out["list_details"] == ["item_kind"]
+    assert out["back_to_text"] == ["max_length", "long"]
+    assert out["saved"] == [
+        ["title", "text", None, None, None, None],
+        ["stage", "enum", "new, won", None, None, None],
+        ["company", "reference", None, "Company", True, None],
+        ["parent", "reference", None, "Lead", False, None],
+        ["tags", "list", None, None, None, "text"],
+        ["flip", "text", None, None, None, None],
+    ]
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
         page.goto(f"{world.base_url}/records/{world.project}/Loose")
         expect(page.locator("#records-title")).to_have_text("Loose")
         expect(page.locator("#rec-violations")).to_contain_text("1 record")
+        out["button"] = page.locator("#rec-violations").inner_text()
         page.locator("#rec-violations").click()
         expect(page.locator("#rec-violations-panel")).to_contain_text("-3")
         out["panel"] = page.locator("#rec-violations-panel").inner_text()
+        page.goto(f"{world.base_url}/records")
+        out["overview"] = page.locator("tr[data-type=Loose]").inner_text()
         page.goto(f"{world.base_url}/records/{world.project}/Loose/schema")
         page.locator("#schema-mode").select_option("enforce")
         page.locator("#schema-save").click()
@@ -323,3 +408,102 @@ async def test_records_that_break_a_type_are_listed_and_enforce_is_refused_until
     out = await asyncio.to_thread(_violations_and_refusal, world)
     assert "minimum" in out["panel"] or "at least" in out["panel"] or "-3" in out["panel"]
     assert "1 record" in out["refused"]
+    # The same words as the Android app, with the verb agreeing with the count (C-B8).
+    assert out["button"] == "1 record breaks a rule" and "1 record breaks a rule" in out["overview"]
+
+
+def _archived_reference(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/record/{world.ids['job']}")
+        expect(page.locator('[data-field="company"] a')).to_have_text("Google")
+        return {"company": page.locator('[data-field="company"]').inner_text()}
+
+    return _browse(world, go)
+
+
+async def test_a_reference_to_an_archived_record_says_archived(world: World) -> None:
+    await records.archive_record(world.svc, world.ids["google"], True)
+    out = await asyncio.to_thread(_archived_reference, world)
+    assert out["company"].rstrip().endswith("Google (archived)"), out
+
+
+def _phone_tables(world: World) -> dict[str, Any]:
+    def run() -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        with sync_api.sync_playwright() as pw:
+            browser = _launch(pw)
+            page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+            page.goto(f"{world.base_url}/records")
+            expect(page.locator("[data-type-link=Job]")).to_be_visible()
+            out["overview_head"] = page.locator("#records-body thead").first.is_visible()
+            out["overview_row"] = page.locator("tr[data-type=Job]").inner_text()
+            page.goto(f"{world.base_url}/records/{world.project}/Job")
+            first = page.locator("#records-body tbody tr").first
+            expect(first).to_be_visible()
+            out["table_head"] = page.locator("#records-body thead").is_visible()
+            out["table_row"] = first.inner_text()
+            out["row_top"] = first.bounding_box()["y"]
+            out["scrolls_sideways"] = page.evaluate(
+                "() => document.documentElement.scrollWidth > window.innerWidth"
+            )
+            browser.close()
+        return out
+
+    return _in_browser_thread(run)
+
+
+async def test_records_tables_on_a_phone_have_no_header_and_label_their_values(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_phone_tables, world)
+    assert not out["overview_head"] and not out["table_head"], out
+    assert "Records 1" in out["overview_row"] and "Mode enforce" in out["overview_row"], out
+    assert out["table_row"].startswith("Backend Engineer") and "Status applied" in out["table_row"]
+    assert out["row_top"] < 844 / 3, out
+    assert not out["scrolls_sideways"], out
+
+
+def _rejected_then_saved_once(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        posts: list[Any] = []
+        hold = {"on": False}
+
+        def count(route: Any) -> None:
+            posts.append(route)
+            if not hold["on"]:
+                route.continue_()
+
+        page.route("**/api/v1/record-types", count)
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Deal")
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill("stage")
+        row.locator('[name="kind"]').select_option("enum")
+        page.locator("#schema-save").click()
+        # A rejected save says why, in words, and the editor stays open.
+        expect(page.locator("#schema-msg")).to_have_text("Stage needs at least one option.")
+        out["enabled_after_error"] = page.locator("#schema-save").is_enabled()
+        row.locator('[name="options"]').fill("open, won")
+        posts.clear()
+        hold["on"] = True
+        page.locator("#schema-save").click()
+        page.wait_for_timeout(200)
+        # Pressed again while the first save is still waiting on the server.
+        page.locator("#schema-save").click(force=True)
+        page.wait_for_timeout(200)
+        out["posts"] = len(posts)
+        hold["on"] = False
+        for route in posts:
+            route.continue_()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_rejected_type_save_says_why_and_a_double_click_saves_once(world: World) -> None:
+    out = await asyncio.to_thread(_rejected_then_saved_once, world)
+    assert out == {"enabled_after_error": True, "posts": 1}

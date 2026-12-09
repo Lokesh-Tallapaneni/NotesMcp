@@ -26,34 +26,38 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.DateTimeException
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
 @Composable
-private fun currentLocale(): Locale =
+internal fun currentLocale(): Locale =
     ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
 
-/** "Nov 13" for a server timestamp, in the offset the server wrote. Unreadable text is shown as it came. */
+/** "Nov 13" for a server timestamp, on the server's calendar day. Unreadable text is shown as it came. */
 @Composable
-fun shortDate(iso: String?): String {
+fun shortDate(iso: String?): String = shortDay(iso, LocalServerZone.current ?: ZoneId.systemDefault(), currentLocale())
+
+/** "Nov 13" for [iso] as a day in [zone]; the server decides days in its own zone, whatever offset it wrote. */
+internal fun shortDay(iso: String?, zone: ZoneId, locale: Locale): String {
     if (iso.isNullOrBlank()) return ""
-    val locale = currentLocale()
     return try {
-        DateTimeFormatter.ofPattern("MMM d", locale).format(OffsetDateTime.parse(iso))
+        DateTimeFormatter.ofPattern("MMM d", locale).format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
     } catch (_: DateTimeException) {
         iso
     }
 }
 
-/** "13 Nov 2026, 18:38" for a server timestamp. */
+/** "13 Nov 2026, 18:38" for a server timestamp, in the server's zone like the row dates. */
 @Composable
 fun dateTime(iso: String?): String {
     if (iso.isNullOrBlank()) return ""
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
     val locale = currentLocale()
     return try {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
-            .format(OffsetDateTime.parse(iso).toZonedDateTime().withZoneSameInstant(java.time.ZoneId.systemDefault()))
+            .format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
     } catch (_: DateTimeException) {
         iso
     }

@@ -34,8 +34,10 @@ def test_invalid_raises() -> None:
 
 
 def test_require_when_reports_the_field() -> None:
-    with pytest.raises(ValidationError, match="until"):
+    with pytest.raises(ValidationError, match="Use a date such as") as caught:
         require_when("until", "clearly not a date string", day=UTC_DAY)
+    # The help is a sentence, shown as is; the field travels in details.
+    assert caught.value.details()["field"] == "until"
 
 
 def test_plain_date_in_utc_is_utc_midnight_as_before() -> None:
@@ -173,3 +175,24 @@ def test_an_offset_outside_iso_form_is_refused(value: str) -> None:
 def test_an_iso_offset_is_kept() -> None:
     out = parse_when("2026-11-24T10:00+05:30", day=UTC_DAY)
     assert out == datetime(2026, 11, 24, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+
+
+@pytest.mark.parametrize(
+    ("words", "day"),
+    [
+        ("end of month", (2026, 5, 31)),
+        ("end of this month", (2026, 5, 31)),
+        ("End of next month", (2026, 6, 30)),
+        ("end of the month", (2026, 5, 31)),
+        ("end of year", (2026, 12, 31)),
+        ("end of next year", (2027, 12, 31)),
+    ],
+)
+def test_the_end_of_a_month_or_year_is_its_last_day(words: str, day: tuple[int, int, int]) -> None:
+    """The update_project example ("end of next month") reads as the last day, at local midnight."""
+    assert parse_when(words, day=UTC_DAY) == datetime(*day, tzinfo=UTC_DAY.zone)
+
+
+def test_the_end_of_next_month_crosses_into_the_new_year() -> None:
+    december = LocalDay(zone=IST, clock=lambda: datetime(2026, 12, 7, 20, 0, tzinfo=UTC))
+    assert parse_when("end of next month", day=december) == datetime(2027, 1, 31, tzinfo=IST)

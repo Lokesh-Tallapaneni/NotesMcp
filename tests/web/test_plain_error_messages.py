@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from veloce import TestClient
 
 from tests.web.conftest import client  # noqa: F401
@@ -43,3 +44,26 @@ def test_a_good_request_is_unaffected_by_the_wording_changes(client: TestClient)
         client.post("/api/v1/items", json={"title": "t", "is_task": True}, headers=H).json()["id"]
     )
     assert client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H).status_code == 200
+
+
+BAD_FILTERS = [
+    "is:nope",
+    "is:waitng",
+    "due:someday",
+    "done:maybe",
+    "is:open is:done",
+    "source:nope",
+]
+
+
+@pytest.mark.parametrize("q", BAD_FILTERS)
+def test_a_bad_search_filter_reads_as_a_sentence_without_the_field_name(
+    client: TestClient,  # noqa: F811
+    q: str,
+) -> None:
+    # The search box shows this message under the query, so "query: ..." would be jargon there.
+    response = client.get("/api/v1/queries/find-items", params={"q": q}, headers=H)
+    assert response.status_code == 422
+    message = response.json()["message"]
+    assert not message.startswith("query:"), message
+    assert message[0].isupper() and message.endswith("."), message

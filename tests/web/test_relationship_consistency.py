@@ -114,7 +114,7 @@ def test_move_to_a_parent_that_does_not_exist_is_still_not_found(client: TestCli
     assert r.status_code == 404
 
 
-def test_bulk_move_with_an_empty_project_matches_null(client: TestClient) -> None:  # noqa: F811
+def test_bulk_move_clears_the_project_with_null_only(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Tagged")
     added = client.patch(f"{P}/items/{item}", json={"add_tags": ["bulk-root"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
@@ -128,7 +128,8 @@ def test_bulk_move_with_an_empty_project_matches_null(client: TestClient) -> Non
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": ""},
         headers=H,
     )
-    assert null.status_code == empty.status_code == 200
+    assert null.status_code == 200
+    assert empty.status_code == 422 and "send null to clear it" in empty.text
 
 
 # --- tag changes leave one Activity entry --------------------------------------------------

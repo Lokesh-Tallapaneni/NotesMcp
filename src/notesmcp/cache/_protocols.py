@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Protocol, TypeVar
 
 import aiosqlite
 
+from notesmcp.adapters._sqlite_cache import RUNS_IN_TRANSACTION
+
 if TYPE_CHECKING:
     from notesmcp.adapters._sqlite_cache import TransactionBlock
 
@@ -51,6 +53,7 @@ def writes(
         async with self.transaction():
             return await method(self, *args, **kwargs)
 
+    setattr(run, RUNS_IN_TRANSACTION, True)
     return run
 
 

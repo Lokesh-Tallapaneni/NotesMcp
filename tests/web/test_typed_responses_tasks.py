@@ -73,7 +73,7 @@ def test_tasks_view_names_its_fields(spec: dict[str, Any]) -> None:
 
 def test_tasks_by_project_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/v1/tasks/by-project", "get")
-    assert set(fields(spec, schema)) == {"open_tasks", "projects"}
+    assert set(fields(spec, schema)) == {"open_tasks", "projects", "health"}
     figures = map_value(spec, fields(spec, schema)["projects"])
     assert set(fields(spec, figures)) >= {
         "open",

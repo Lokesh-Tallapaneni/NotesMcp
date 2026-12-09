@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if palette and palette != "graphite" %} data-palette="{{ palette }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -22,7 +22,7 @@
 {% block head %}{% endblock %}
 </head>
 {#- The + button only where adding is the natural action; a page without a nav is a settings result. #}
-{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'agents', 'activity', 'archive', 'notes') %}
+{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'review', 'agents', 'activity', 'archive', 'notes', 'records') %}
 <body class="v3{% if show_fab %} has-fab{% endif %}" data-sources="{{ (source_names or [])|join(',') }}">
 {% macro icon(name) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -107,7 +107,7 @@
   <main class="main" id="main" tabindex="-1">
     <a class="phone-search" href="/search" aria-label="Search">{{ icon('search') }}</a>
     <div id="whats-new" class="note-banner" role="status" hidden><span><b>Updated.</b> <span data-whats-release></span> <button type="button" class="link" data-whats-toggle aria-expanded="false">What's new</button><ul class="s-623b208" data-whats-list hidden></ul></span><button type="button" class="btn" data-whats-dismiss>Got it</button></div>
-    <div id="live-note" class="note-banner" role="status" hidden><span data-live-text></span><button type="button" class="btn" data-live-show>Show</button></div>
+    <div id="live-note" class="status-chip live-chip" role="status" hidden><span data-live-text></span><button type="button" class="btn quiet" data-live-show>Show</button></div>
     <div id="offline" class="status-chip" role="status" hidden><span><b>You're offline.</b> <span id="offline-since"></span>Editing is paused.</span><button type="button" class="btn quiet" id="offline-retry">Retry</button></div>
     {% include "_auto_key_banner.html" %}
     {% block content %}{% endblock %}
@@ -138,7 +138,7 @@
     <input class="field s-cf26da4" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search items, jump to a page, #tag, project:name" autocomplete="off">
     <div class="meta s-ada43a2"><span class="pill" id="palette-scope">Everything</span></div>
     <ul class="s-36cec89" id="palette-list" role="listbox"></ul>
-    <div class="meta s-bbf7d8a"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open · <kbd data-mod="↵">Ctrl ↵</kbd> new tab · <kbd>Esc</kbd> close</div>
+    <div class="meta pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd data-mod="↵">Ctrl ↵</kbd> new tab</span><span><kbd>Esc</kbd> close</span></div>
   </div>
   <aside class="pal-preview" id="palette-preview" aria-label="Preview" hidden></aside>
 </dialog>

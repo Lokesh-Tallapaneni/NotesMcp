@@ -254,6 +254,16 @@
     "status": 303,
     "location": "/settings/login?next=/settings"
   },
+  "notesmcp.security.scope.PersonKeyRequiredError": {
+    "status": 403,
+    "body": {
+      "code": "person_key_required",
+      "message": "an agent key cannot mint a person key; use a person admin key",
+      "details": {
+        "action": "mint a person key"
+      }
+    }
+  },
   "notesmcp.security.scope.ScopeError": {
     "status": 403,
     "body": {

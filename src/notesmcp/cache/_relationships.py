@@ -27,6 +27,20 @@ class RelationshipsMixin(CacheHost):
             self, *, source: str, external_id: str
         ) -> dict[str, Any] | None: ...
 
+    async def is_self_or_ancestor(self, *, candidate_id: str, item_id: str) -> bool:
+        """Whether ``candidate_id`` is ``item_id`` or one of its parents, in one query."""
+        conn = self._require_conn()
+        # UNION (not UNION ALL) ends the walk on a cycle already in the data.
+        async with conn.execute(
+            "WITH RECURSIVE chain(id) AS ("
+            " SELECT ? UNION"
+            " SELECT i.parent_item_id FROM items i JOIN chain c ON i.id = c.id"
+            " WHERE i.parent_item_id IS NOT NULL"
+            ") SELECT 1 FROM chain WHERE id = ? LIMIT 1",
+            (item_id, candidate_id),
+        ) as cur:
+            return await cur.fetchone() is not None
+
     @writes
     async def add_dependency(
         self, *, blocker_id: str, blocked_id: str, origin: str = "user"

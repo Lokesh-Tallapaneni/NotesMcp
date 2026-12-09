@@ -62,26 +62,3 @@ def test_reopening_and_completing_again_records_both(client: TestClient) -> None
     client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
     ops = _history_ops(client, item)
     assert ops.count("mark_done") == 2 and ops.count("mark_undone") == 1
-
-
-def test_a_done_task_that_woke_from_a_snooze_is_listed_as_done(client: TestClient) -> None:  # noqa: F811
-    from datetime import UTC, datetime, timedelta
-
-    item = _task(client)
-    until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
-    client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
-    client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=H)
-    back = client.get("/api/ui/today/view", headers=H).json()["back_from_snooze"]
-    row = next((r for r in back if r["id"] == item), None)
-    assert row is not None and row["done"] is True
-
-
-def test_an_open_task_that_woke_from_a_snooze_is_listed_as_not_done(client: TestClient) -> None:  # noqa: F811
-    from datetime import UTC, datetime, timedelta
-
-    item = _task(client)
-    until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
-    client.patch(f"/api/v1/items/{item}", json={"snoozed_until": until}, headers=H)
-    back = client.get("/api/ui/today/view", headers=H).json()["back_from_snooze"]
-    row = next((r for r in back if r["id"] == item), None)
-    assert row is not None and row["done"] is False

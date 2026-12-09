@@ -36,13 +36,13 @@ async def activity_feed(
     )
 
 
-@router.post("/changes/{change_id}/accept")
+@router.post("/changes/{change_id}/accept", dependencies=[needs_scope("write")])
 async def accept_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
     """Keep an agent's change; answers the change as it now stands."""
     return ReviewedChangeResponse.model_validate(await service.accept_change(agg, change_id))
 
 
-@router.post("/changes/{change_id}/revert")
+@router.post("/changes/{change_id}/revert", dependencies=[needs_scope("write")])
 async def revert_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
     """Restore the values the change replaced (refused if the item changed again since)."""
     return ReviewedChangeResponse.model_validate(await service.revert_change(agg, change_id))

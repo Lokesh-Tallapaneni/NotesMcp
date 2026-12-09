@@ -39,7 +39,8 @@
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
-      var has = !!(it && it.id);
+      // Only items and notes have an item preview; a project entry's id is not an item id.
+      var has = !!(it && it.id && (it.kind === "item" || it.kind === "note"));
       dlg.classList.toggle("has-preview", has);
       preview.hidden = !has;
       if (!has) return;
@@ -65,8 +66,11 @@
         var grp = it.group || it.kind;
         if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
         var icon = it.kind === "item" ? NM.status(infos[it.id] ? infos[it.id].status : "open") : it.kind === "note" ? NM.noteIcon() : "";
-        var sub = it.kind === "item" || it.kind === "note" ? NM.srcName(it.sub || "") : it.sub || "";
-        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span class="s-09ab059">' + (it.kind === "item" || it.kind === "note" ? NM.title(it.label) : NM.esc(it.label)) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
+        // A page row borrows the sidebar's icon for that page, so the two read as one map.
+        var nav = !icon && it.href && it.href.charAt(0) === "/" ? document.querySelector('.side .nav-link[href="' + CSS.escape(it.href) + '"] svg') : null;
+        if (nav) icon = nav.outerHTML;
+        var sub = it.kind === "item" || it.kind === "note" ? (NM.sourceNames && NM.sourceNames.length > 1 ? NM.srcName(it.sub || "") : "") : it.sub || "";
+        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '"><span class="pal-ico" aria-hidden="true">' + icon + '</span><span class="s-09ab059">' + (it.kind === "item" || it.kind === "note" ? NM.title(it.label) : NM.esc(it.label)) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
       }).join("");
       var cur = list.querySelector('[aria-selected="true"]');
       if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });

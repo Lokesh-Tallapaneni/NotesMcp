@@ -52,7 +52,7 @@ def _create_edit_archive(client: TestClient, headers: dict[str, str]) -> str:  #
 def test_person_key_changes_are_not_queued_and_show_as_you(client: TestClient) -> None:  # noqa: F811
     item = _create_edit_archive(client, _key(client, "person", label="my-phone"))
     assert _changes(client) == []
-    assert client.get("/api/ui/nav/counts").json()["inbox"] == 0
+    assert client.get("/api/ui/nav/counts").json()["review"] == 0
     events = [
         e for e in client.get("/api/v1/activity/feed").json()["items"] if e["item_id"] == item
     ]
@@ -64,7 +64,7 @@ def test_person_key_changes_are_not_queued_and_show_as_you(client: TestClient) -
 def test_agent_key_changes_are_still_queued_and_show_as_ai(client: TestClient) -> None:  # noqa: F811
     item = _create_edit_archive(client, _key(client, "agent", label="claude-laptop"))
     assert len(_changes(client)) == 3
-    assert client.get("/api/ui/nav/counts").json()["inbox"] == 3
+    assert client.get("/api/ui/nav/counts").json()["review"] == 3
     events = [
         e for e in client.get("/api/v1/activity/feed").json()["items"] if e["item_id"] == item
     ]

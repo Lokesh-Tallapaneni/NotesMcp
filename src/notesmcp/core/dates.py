@@ -9,6 +9,7 @@ unaffected.
 
 from __future__ import annotations
 
+import calendar
 import re
 from datetime import date, datetime
 
@@ -131,6 +132,28 @@ def _month_day(value: str, day: LocalDay) -> datetime | None:
     return datetime(when.year, when.month, when.day, tzinfo=day.zone)
 
 
+# Typed in a date field ("end of next month"), never lifted out of a capture title.
+_END_OF = re.compile(
+    r"^end\s+of\s+(?:the\s+)?(?:(?P<which>this|next)\s+)?(?P<unit>month|year)$", re.IGNORECASE
+)
+
+
+def _end_of(value: str, day: LocalDay) -> datetime | None:
+    """The last day of this or next month or year, at local midnight; None for other words."""
+    m = _END_OF.match(value)
+    if m is None:
+        return None
+    today = day.today()
+    ahead = 1 if (m.group("which") or "").lower() == "next" else 0
+    if m.group("unit").lower() == "year":
+        last = date(today.year + ahead, 12, 31)
+    else:
+        months = today.year * 12 + today.month - 1 + ahead
+        year, month = divmod(months, 12)
+        last = date(year, month + 1, calendar.monthrange(year, month + 1)[1])
+    return datetime(last.year, last.month, last.day, tzinfo=day.zone)
+
+
 # dateparser reads a bare weekday ("friday") but not "next friday" or "this friday".
 _NEXT_WEEKDAY = re.compile(
     r"^(?:next|this)\s+(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|"
@@ -164,7 +187,7 @@ def _read_when(value: str, day: LocalDay) -> datetime:
         raise ValueError(f"a UTC offset needs an ISO 8601 date and time: {value!r}")
     keeps_time = bool(_HAS_TIME.search(value))
     if not keeps_time:
-        exact = _month_day(value.strip(), day)
+        exact = _month_day(value.strip(), day) or _end_of(value.strip(), day)
         if exact is not None:
             return exact
     value = _NEXT_WEEKDAY.sub(r"\1", value.strip())  # the upcoming such day, as a bare name reads

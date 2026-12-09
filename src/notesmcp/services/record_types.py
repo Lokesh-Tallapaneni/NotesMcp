@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 from pydantic import BaseModel
 
@@ -16,7 +16,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     RecordValidationError,
 )
-from notesmcp.core.record_model import compile_record_model, validate_record
+from notesmcp.core.record_model import compile_record_model, validate_record, with_defaults
 from notesmcp.core.records import (
     MISSING,
     FieldDef,
@@ -191,21 +191,33 @@ async def _all_records(agg: AggregatorService, type_id: str) -> list[dict[str, A
             return found
 
 
-def _new_keys(records: list[dict[str, Any]], type_def: RecordTypeDef) -> dict[str, str | None]:
+async def _new_keys(
+    agg: AggregatorService, records: list[dict[str, Any]], type_def: RecordTypeDef
+) -> dict[str, str | None]:
     """The key every record would have under ``type_def``; two records may not share one."""
     keys: dict[str, str | None] = {}
     owner: dict[str, str] = {}
     for record in records:
         key = normalize_key(type_def, record["data"])
         if key is not None and key in owner:
-            raise ConflictError(
-                f"the new key would give records {owner[key]} and {record['id']} the same key; "
-                "change or remove one of them first"
-            )
+            await _refuse_key_clash(agg, [owner[key], str(record["id"])])
         if key is not None:
             owner[key] = record["id"]
         keys[record["id"]] = key
     return keys
+
+
+async def _refuse_key_clash(agg: AggregatorService, record_ids: list[str]) -> NoReturn:
+    # record_reads imports this module, so its title reader is imported when needed.
+    from notesmcp.services.record_reads import record_titles
+
+    titles = await record_titles(agg, record_ids)
+    first, second = (titles[i] for i in record_ids)
+    raise ConflictError(
+        f"the new key would give {first!r} and {second!r} the same key; "
+        "change or remove one of them first",
+        details={"record_ids": record_ids},
+    )
 
 
 def _validate_all(
@@ -273,12 +285,20 @@ async def edit_type(
         changes = _diff(old, type_def)
         breaking = [sentence for is_breaking, sentence in changes if is_breaking]
         summary = "; ".join(sentence for _, sentence in changes) or "No changes"
-        records = await _all_records(agg, type_id)
+        # A field added with a default is given to the records already stored, so reads and
+        # filters see it as they would on a record written now.
+        stored = await _all_records(agg, type_id)
+        records = [{**r, "data": with_defaults(type_def.fields, r["data"])} for r in stored]
+        filled = {
+            r["id"]: json.dumps(r["data"])
+            for r, before in zip(records, stored, strict=True)
+            if r["data"] != before["data"]
+        }
         broken = _validate_all(records, type_def)
         _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
         rekey = None
         if old.key_fields != type_def.key_fields:
-            rekey = _new_keys(records, type_def)
+            rekey = await _new_keys(agg, records, type_def)
         updated = await agg.cache.update_record_type(
             type_id,
             schema_json=json.dumps(type_def.to_json()),
@@ -288,6 +308,8 @@ async def edit_type(
             summary=summary,
             author=author,
         )
+        if filled:
+            await agg.cache.update_record_data(filled)
         if rekey is not None:
             await agg.cache.rekey_records(type_id, rekey)
         version = int(updated["version"])
@@ -339,8 +361,26 @@ async def set_mode(
 
 
 async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
-    """Hide a type and its records from default reads; answers the archived type."""
-    await _require_row(agg, type_id)
+    """Hide a type and its records from default reads; answers the archived type.
+
+    Refused while another type has a reference field pointing at it: those references would
+    then resolve to nothing, or to a new type that takes the name.
+    """
+    target = await _require_row(agg, type_id)
+    pointing = [
+        {"type": other["name"], "field": path}
+        for other in await agg.cache.list_record_types(target["project_id"])
+        if other["id"] != type_id
+        for path, name in _references(RecordTypeDef.from_json(other["schema"]).fields)
+        if name.lower() == target["name"].lower()
+    ]
+    if pointing:
+        where = ", ".join(f"{p['type']}.{p['field']}" for p in pointing)
+        raise ConflictError(
+            f"{where} point{'s' if len(pointing) == 1 else ''} at {target['name']}; "
+            "change or remove those fields first, then archive it",
+            details={"referrers": pointing},
+        )
     await agg.cache.set_record_type_archived(type_id, True)
     row = await agg.cache.get_record_type(type_id)
     if row is None:
@@ -349,9 +389,13 @@ async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
 
 
 async def require_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeHandle:
-    """The active type with this name (case-insensitive), or ``NotFoundError``."""
+    """The active type with this name (case-insensitive), or ``NotFoundError``.
+
+    An unknown project is named as such, not as a missing type, on every route that takes one.
+    """
     row = await agg.cache.find_record_type(project_id, type_name)
     if row is None:
+        await require_project(agg, project_id)
         raise NotFoundError(f"record type not found: {type_name}")
     return _handle(row)
 
@@ -374,6 +418,7 @@ async def describe_types(
             "mode": row["mode"],
             "key_fields": list(definition.key_fields),
             "summary_fields": list(definition.summary_fields),
+            "shown_fields": list(definition.shown_fields()),
             "fields": definition.to_json()["fields"],
             "records": counts.get(row["id"], 0),
         }

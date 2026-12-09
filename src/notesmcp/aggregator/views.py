@@ -28,8 +28,9 @@ from notesmcp.core.relationships import (
     Progress,
     item_relationships,
 )
-from notesmcp.core.search_query import choices_hint, parse_search_query
+from notesmcp.core.search_query import parse_search_query, unknown_filter_reason
 from notesmcp.core.views import (
+    BUCKET_ORDER,
     ActivityEvent,
     ItemView,
     ReviewBuckets,
@@ -47,10 +48,11 @@ logger = logging.getLogger(__name__)
 
 
 REVIEW_BUCKET_LIMIT = 1000
-_REVIEW_ORDER: dict[str, dict[str, Any]] = {
-    "created": {"order_by": "created"},
-    "stale": {"order_by": "updated", "order": "asc"},
-}
+
+
+def _review_order(bucket: str) -> dict[str, Any]:
+    order_by, order = BUCKET_ORDER[bucket]
+    return {"order_by": order_by, "order": order}
 
 
 def _review_filters(since: datetime) -> dict[str, dict[str, Any]]:
@@ -139,10 +141,13 @@ class ViewsCollaborator:
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         """Counts by source and project plus created/done per day, all computed in SQL."""
         since = self._clock() - timedelta(days=days)
-        by_source = await self._cache.count_by("source", source=source)
-        by_project = await self._cache.count_by("project_id", source=source)
+        # Counted like find_items and Today: snoozed items and archived projects left out.
+        by_source = await self._cache.count_by("source", source=source, visible_only=True)
+        by_project = await self._cache.count_by("project_id", source=source, visible_only=True)
         return {
-            "total": await self._cache.count_items(source=source, include_archived=False),
+            "total": await self._cache.count_items(
+                source=source, include_archived=False, visible_only=True
+            ),
             "by_source": {k: asdict(v) for k, v in by_source.items()},
             "by_project": {k: asdict(v) for k, v in by_project.items()},
             "created_per_day": await self._cache.count_by_day(
@@ -276,7 +281,7 @@ class ViewsCollaborator:
         if name not in known:
             raise ValidationError(
                 field="query",
-                reason=f"source:{name} is not an enabled source. {choices_hint(name, known)}",
+                reason=unknown_filter_reason("source", name, "an enabled source", known),
             )
 
     def _resolve_search(
@@ -336,7 +341,7 @@ class ViewsCollaborator:
         filters = _review_filters(since)
         rows = {
             name: await self._cache.find_item_rows(
-                **f, **_REVIEW_ORDER.get(name, {}), limit=REVIEW_BUCKET_LIMIT
+                **f, **_review_order(name), limit=REVIEW_BUCKET_LIMIT
             )
             for name, f in filters.items()
         }
@@ -350,12 +355,13 @@ class ViewsCollaborator:
         )
 
     async def review_bucket(
-        self, since: datetime, bucket: str, *, offset: int, limit: int
+        self, since: datetime, bucket: str, *, after: tuple[str, str] | None, limit: int
     ) -> tuple[list[Item], int]:
-        """One review bucket from ``offset`` (in the order ``review`` shows it), and its size."""
+        """One review bucket after the ``(sort_value, item_id)`` keyset ``after`` (in the order
+        ``review`` shows it), and its size."""
         found = _review_filters(since)[bucket]
         rows = await self._cache.find_item_rows(
-            **found, **_REVIEW_ORDER.get(bucket, {}), limit=limit, offset=offset
+            **found, **_review_order(bucket), limit=limit, after=after
         )
         return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
 
@@ -441,8 +447,20 @@ class ViewsCollaborator:
             and not ((until := iso_to_dt(r["snoozed_until"])) and until > now)
         ]
 
+    def inbox_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
+        """The owner's Inbox: open tasks with no project and no date, newest capture first."""
+        return ItemQuery(
+            is_task=True,
+            done=False,
+            no_project=True,
+            has_due=False,
+            order_by="created",
+            order="desc",
+            limit=limit,
+        )
+
     async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
-        return await self.find_items(ItemQuery(no_project=True, limit=limit), source=source)
+        return await self.find_items(self.inbox_query(limit=limit), source=source)
 
     async def stale_open_tasks(
         self, min_age_days: int, limit: int = 50, *, source: str | None = None
@@ -465,23 +483,44 @@ class ViewsCollaborator:
         )
 
     async def recent_activity(
-        self, limit: int = 10, *, source: str | None = None
+        self,
+        limit: int = 10,
+        *,
+        source: str | None = None,
+        before: tuple[datetime, str] | None = None,
     ) -> list[ActivityEvent]:
-        rows = await self.find_items(
-            ItemQuery(
-                order_by="updated",
-                order="desc",
-                limit=max(limit * 3, 30),
-                include_archived=True,
-                include_snoozed=True,
-            ),
-            source=source,
-        )
+        """Each item's latest event, newest first (ties by id); with ``before``, only events
+        older than that ``(occurred_at, item_id)`` keyset, so a write meanwhile shifts nothing.
+
+        An event is never later than its item's ``updated_at``, so items are read newest-updated
+        first until no unread item can beat the oldest event kept.
+        """
+        batch, offset = max(limit * 3, 30), 0
         events: list[ActivityEvent] = []
-        for it in rows:
-            kind, when = classify_activity(it)
-            events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
-        events.sort(key=lambda e: e.occurred_at, reverse=True)
+        while True:
+            rows = await self.find_items(
+                ItemQuery(
+                    order_by="updated",
+                    order="desc",
+                    limit=batch,
+                    offset=offset,
+                    include_archived=True,
+                    include_snoozed=True,
+                ),
+                source=source,
+            )
+            for it in rows:
+                kind, when = classify_activity(it)
+                if before is None or (when, str(it.id)) < before:
+                    events.append(
+                        ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when)
+                    )
+            events.sort(key=lambda e: (e.occurred_at, str(e.item_id)), reverse=True)
+            if len(rows) < batch:
+                break
+            if len(events) >= limit and rows[-1].updated_at < events[limit - 1].occurred_at:
+                break
+            offset += batch
         events = events[:limit]
         latest = await self._cache.get_latest_changes_by_ids([str(e.item_id) for e in events])
         return [
@@ -497,7 +536,7 @@ class ViewsCollaborator:
         return {
             "overdue": await self._cache.count_item_rows(**self._overdue_query().row_filters()),
             "due_today": await self._cache.count_item_rows(**self._due_today_query().row_filters()),
-            "inbox": await self._cache.count_item_rows(**ItemQuery(no_project=True).row_filters()),
+            "inbox": await self._cache.count_item_rows(**self.inbox_query().row_filters()),
             "assigned_to_me": await self._cache.count_item_rows(assigned_to_me=True),
             "stale": await self._cache.count_item_rows(
                 **ItemQuery(is_task=True, done=False, updated_before=cutoff).row_filters()

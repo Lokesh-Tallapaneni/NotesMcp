@@ -17,7 +17,7 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import Item, ItemQuery
+from notesmcp.core.models import Item, ItemQuery, normalize_tag_names
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
@@ -49,6 +49,8 @@ class BulkItemResult:
     message: str | None = None
     # The changed field's value before the change, so a caller can put it back.
     previous: dict[str, Any] | None = None
+    # Completing a repeating task: when the copy it made is due (ISO).
+    next_due: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,12 +145,20 @@ class BulkCollaborator:
         source: str | None = None,
         limit: int | None = None,
     ) -> BulkResult:
-        """Mark every picked task done; notes and tasks with open blockers are not changed."""
+        """Mark every picked task done; notes and tasks with open blockers are not changed.
+
+        A repeating task's result says when the copy its completion made is due.
+        """
+        next_due: dict[str, str] = {}
 
         async def op(item_id: ItemId) -> object:
-            return await self._writes.mark_done(item_id, force=force)
+            done = await self._writes.mark_done(item_id, force=force)
+            due = await self._writes.next_copy_due(item_id)
+            if due is not None:
+                next_due[str(item_id)] = due
+            return done
 
-        return await self._run_bulk(
+        result = await self._run_bulk(
             op,
             lambda item: {"done": item.done},
             query=query,
@@ -156,6 +166,12 @@ class BulkCollaborator:
             source=source,
             limit=limit,
             ineligible=_only_tasks,
+        )
+        return replace(
+            result,
+            results=tuple(
+                replace(r, next_due=next_due.get(r.item_id)) if r.ok else r for r in result.results
+            ),
         )
 
     async def bulk_reopen(
@@ -187,6 +203,9 @@ class BulkCollaborator:
         limit: int | None = None,
     ) -> BulkResult:
         """Move every picked item to ``project_id`` (``None`` returns them to the inbox)."""
+        # Checked once: a missing project would fail every item alike.
+        if project_id is not None:
+            await self._writes.get_project(project_id)
 
         async def op(item_id: ItemId) -> object:
             return await self._writes.set_project(item_id, project_id)
@@ -272,6 +291,8 @@ class BulkCollaborator:
         """Add and remove tag names on every picked item; ``previous`` is its tag names before."""
         if not add and not remove:
             raise ValidationError(field="tags", reason="must specify add or remove")
+        # Checked once: a bad name would fail every item alike.
+        normalize_tag_names([*add, *remove])
         names = {str(t.id): t.name for t in await self._views.list_tags()}
 
         async def op(item_id: ItemId) -> object:

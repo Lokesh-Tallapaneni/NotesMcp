@@ -28,6 +28,21 @@
     return e;
   }
 
+  actions.STALE_TICK = "This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to.";
+
+  /* A task box in a rendered body was clicked: tick or untick its line on the version shown (`version`
+     is that version's updated_at). Called from the click handler, where the box has already flipped,
+     so the box's own state is the one asked for. Returns null for a box that names no line, else a
+     promise that rejects like the server (409: the body changed since it was shown). */
+  actions.tickLine = function (itemId, box, version) {
+    var line = parseInt(box.getAttribute("data-task-line"), 10);
+    if (isNaN(line) || line < 0) return null;
+    box.disabled = true;
+    var release = function () { box.disabled = false; };
+    return NM.server.items.checkTaskLine(itemId, { line: line, checked: box.checked, expected_updated_at: version })
+      .then(function (out) { release(); return out; }, function (err) { release(); throw err; });
+  };
+
   /* POST /bulk/apply for `ids`. Resolves { ok: [ids], failed: [{id, error}], results } and never
      rejects: when the whole request fails, every id fails with that error. */
   actions.bulk = function (body, ids) {
@@ -111,13 +126,20 @@
   actions.run = function (kind, ids, button) {
     var spec = KINDS[kind];
     return NM.withBusy(button, actions.bulk({ action: spec.action }, ids)).then(function (res) {
-      var back = KINDS[spec.back], source = {};
-      res.results.forEach(function (r) { source[r.id] = r.source; });
+      var back = KINDS[spec.back], source = {}, nextDue = {};
+      res.results.forEach(function (r) { source[r.id] = r.source; if (r.next_due) nextDue[r.id] = r.next_due; });
       var undoable = res.ok.filter(function (id) { return NM.can({ source: source[id] }, back.can); });
       var undo = undoable.length ? function () { return actions.bulk({ action: back.action }, undoable); } : null;
-      return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
+      return { kind: kind, ok: res.ok, failed: res.failed, undo: undo, nextDue: nextDue };
     });
   };
+
+  /* ". Next one due tomorrow." when completing ``id`` made the next copy of a repeating task. */
+  function nextOne(res, id) {
+    var due = res.nextDue && res.nextDue[id], day = due ? NM.day(due) : "";
+    if (!day) return "";
+    return ". Next one due " + (/^(Today|Tomorrow)$/.test(day) ? day.toLowerCase() : day) + ".";
+  }
 
   /* The toast for a run() result: "Completed: Call Sam" for one task with opts.title, else "Completed" or
      "Completed 3 tasks" (countLabel); failures named, Undo only for what changed, Retry when nothing went
@@ -131,7 +153,7 @@
       return;
     }
     if (!n) { if (bad) NM.reportError(res.failed[0].error, opts.retry); return; }
-    var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) : past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
+    var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) + nextOne(res, res.ok[0]) : past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
       (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")." + (opts.keepSelectedNote ? " They are still selected." : "") : "");
     NM.toast(text, res.undo ? function () {
       res.undo().then(function (u) {

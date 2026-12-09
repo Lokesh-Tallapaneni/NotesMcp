@@ -5,11 +5,13 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
+import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.edit.storedTagName
 import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.task.SavedViews
 
@@ -30,7 +32,9 @@ class DefaultCatalogEditor(
         val refusal = refusal(action) ?: invalid(action)
         if (refusal != null) return AppResult.Failure(refusal)
         val result = send(action)
-        if (result.errorOrNull() == null) afterWrite(action)
+        // A refusal changed nothing, but a stale one means the list here is out of date, so it is read again too.
+        val error = result.errorOrNull()
+        if (error == null || error.meansStaleCopy) afterWrite(action)
         return result
     }
 
@@ -81,12 +85,12 @@ class DefaultCatalogEditor(
         is CatalogAction.CreateProject ->
             api.createProject(action.name.trim(), action.idempotencyKey, action.parentId).map { }
         is CatalogAction.MoveProject -> projects.move(action.projectId, action.parentId)
-        is CatalogAction.CreateTag -> api.createTag(action.name.trim().removePrefix("#")).map { }
+        is CatalogAction.CreateTag -> api.createTag(storedTagName(action.name)).map { }
         is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())
         is CatalogAction.ArchiveProject -> projects.archive(action.projectId)
         is CatalogAction.UnarchiveProject -> error("a restore is read by send")
-        is CatalogAction.RenameTag -> api.tagEdits.renameTag(action.name, action.newName.trim().removePrefix("#"))
-        is CatalogAction.MergeTag -> api.tagEdits.mergeTag(action.name, action.into.trim().removePrefix("#"))
+        is CatalogAction.RenameTag -> api.tagEdits.renameTag(action.name, storedTagName(action.newName))
+        is CatalogAction.MergeTag -> api.tagEdits.mergeTag(action.name, storedTagName(action.into))
         is CatalogAction.DeleteTag -> api.tagEdits.deleteTag(action.name)
         is CatalogAction.SaveView ->
             api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query), action.idempotencyKey)

@@ -51,7 +51,7 @@ def test_dashboard_edits_are_not_queued_but_agent_edits_are(client: TestClient) 
     (change,) = _changes(client)
     assert change["actor"] == "claude-laptop" and change["op"] == "update_item"
     assert change["diff"] == {"title": ["mine", "agent edit"]}
-    assert client.get("/api/ui/nav/counts").json()["inbox"] == 1
+    assert client.get("/api/ui/nav/counts").json()["review"] == 1
 
 
 def test_revert_restores_title_and_body(client: TestClient) -> None:  # noqa: F811
@@ -276,8 +276,9 @@ def test_activity_feed_pages_and_validates_bounds(client: TestClient) -> None:  
     rest = client.get(f"/api/v1/activity/feed?limit=3&cursor={first['next_cursor']}").json()
     assert len(rest["items"]) == 2 and rest["next_cursor"] is None
     assert not {e["id"] for e in first["items"]} & {e["id"] for e in rest["items"]}
-    clamped = client.get("/api/v1/activity/feed?limit=9999&days=0").json()
+    clamped = client.get("/api/v1/activity/feed?limit=9999&days=1").json()
     assert len(clamped["items"]) == 5 and clamped["limit"] < 9999
+    assert client.get("/api/v1/activity/feed?days=0").status_code == 422
     assert client.get("/api/v1/activity/feed?cursor=junk").status_code == 422
 
 

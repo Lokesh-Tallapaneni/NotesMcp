@@ -16,6 +16,7 @@ import app.notesmcp.android.data.sync.decodeLimits
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskSearchPage
+import app.notesmcp.android.domain.task.TaskServerQuery
 import app.notesmcp.android.domain.task.TaskTab
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -37,10 +38,14 @@ interface TaskRepository {
     suspend fun loadMore(): AppResult<Unit>
 
     /**
-     * Every task matching [text] on the server, from [offset] (`tasks/view?q=`), with [previous] rows kept in front.
-     * Not saved: a search is read again when it is typed again.
+     * The server's answer to [asked] (`tasks/view?q=&tab=&assignee=`), the page after [previous] with its rows kept in
+     * front. Not saved: it is read again when it is asked again.
      */
-    suspend fun search(text: String, includeDone: Boolean, previous: TaskSearchPage? = null): AppResult<TaskSearchPage>
+    suspend fun search(
+        asked: TaskServerQuery,
+        includeDone: Boolean,
+        previous: TaskSearchPage? = null
+    ): AppResult<TaskSearchPage>
 }
 
 class DefaultTaskRepository(
@@ -70,14 +75,23 @@ class DefaultTaskRepository(
     override suspend fun loadMore(): AppResult<Unit> = sync.loadMoreTasks()
 
     override suspend fun search(
-        text: String,
+        asked: TaskServerQuery,
         includeDone: Boolean,
         previous: TaskSearchPage?
-    ): AppResult<TaskSearchPage> =
-        api.tasks(includeDone = includeDone, cursor = previous?.nextCursor, limit = SEARCH_PAGE, q = text)
-            .flatMap { page -> searchPage(text, page, previous) }
+    ): AppResult<TaskSearchPage> = api.tasks(
+        includeDone = includeDone,
+        cursor = previous?.nextCursor,
+        limit = SEARCH_PAGE,
+        q = asked.text.ifBlank { null },
+        tab = asked.tab.takeIf { it != TaskTab.ALL_OPEN }?.wire,
+        assignee = if (asked.mine) "me" else null
+    ).flatMap { page -> searchPage(asked, page, previous) }
 
-    private fun searchPage(text: String, page: TaskListDto, previous: TaskSearchPage?): AppResult<TaskSearchPage> {
+    private fun searchPage(
+        asked: TaskServerQuery,
+        page: TaskListDto,
+        previous: TaskSearchPage?
+    ): AppResult<TaskSearchPage> {
         val rows = page.tasks.map { it.toSyncedItem(0L) }
         rows.firstNotNullOfOrNull { it as? AppResult.Failure }?.let { return it }
         val summaries = rows.map { (it as AppResult.Success).value.toTaskSummary() }
@@ -85,7 +99,9 @@ class DefaultTaskRepository(
             TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to n }
         }.toMap()
         val all = (previous?.rows.orEmpty() + summaries).distinctBy { it.id }
-        return AppResult.Success(TaskSearchPage(text, all, page.total ?: all.size, tabs, page.nextCursor))
+        return AppResult.Success(
+            TaskSearchPage(asked.text, all, page.total ?: all.size, tabs, page.nextCursor, asked.tab, asked.mine)
+        )
     }
 
     private companion object {

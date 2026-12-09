@@ -9,15 +9,11 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services import items as item_service
 from notesmcp.services.agent_context import agent_context
-from notesmcp.services.changes import latest_changes
+from notesmcp.services.changes import activity_page
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
-    MAX_LIMIT,
     clip_limit,
-    offset_page,
-    query_fingerprint,
-    read_offset_cursor,
 )
 from notesmcp.services.today import review_buckets, today_buckets
 from notesmcp.web.deps import Agg
@@ -42,29 +38,36 @@ from notesmcp.web.serialization import (
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
+# An agent's first Today or weekly review read fits a tool-result budget on real data;
+# `totals` and `next_cursor` say what more there is.
+FIRST_READ_LIMIT = 20
+
 
 @router.get(
     "/today",
     expose_as_mcp_tool=True,
     summary="Today",
     mcp_description=(
-        "Daily triage: overdue, due_today, snoozed_waking_today, recently_done (24h) and "
+        "Daily triage: overdue, due_today, snoozed_waking_today, "
+        "recently_done (since the start of yesterday) and "
         "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
-        "bucket shows at most `limit` (max 500), with `truncated`, `totals` and `next_cursor` "
-        "per bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket."
+        "bucket shows at most `limit` (default 20, max 500), with `truncated`, `totals` and "
+        "`next_cursor` per bucket; pass bucket plus its next_cursor as cursor for the rest of "
+        "that bucket. Bodies are short previews unless compact=false."
     ),
 )
 async def get_today(
     svc: Agg,
-    limit: int = MAX_LIMIT,
+    limit: int = FIRST_READ_LIMIT,
     bucket: str | None = None,
     cursor: str | None = None,
+    compact: bool = True,
 ) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets, or one bucket's next page."""
     capped = await today_buckets(svc, cap=clip_limit(limit), bucket=bucket, cursor=cursor)
     rows: dict[str, list[ItemResponse]] = {
         name: [] for name in TODAY_BUCKETS
-    } | await serialize_buckets(svc, capped.shown)
+    } | await serialize_buckets(svc, capped.shown, compact)
     return TodayResponse(
         **rows, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
     )
@@ -75,17 +78,18 @@ async def get_today(
     expose_as_mcp_tool=True,
     summary="Review queue",
     mcp_description=(
-        "Weekly review since a date: created, completed, still_open and stale, each at most "
-        "`limit` items (max 500), with `truncated`, `totals` and `next_cursor` per bucket; "
-        "pass bucket plus its next_cursor as cursor for the rest of that bucket. "
-        "compact=true returns short body previews."
+        "Weekly review since a date: created and completed since it, still_open (every open "
+        "task) and stale (open tasks not changed since it), each at most "
+        "`limit` items (default 20, max 500), with `truncated`, `totals` and `next_cursor` per "
+        "bucket; pass bucket plus its next_cursor as cursor for the rest of that bucket. "
+        "Bodies are short previews unless compact=false."
     ),
 )
 async def get_review(
     svc: Agg,
     since: str,
-    limit: int = MAX_LIMIT,
-    compact: bool = False,
+    limit: int = FIRST_READ_LIMIT,
+    compact: bool = True,
     bucket: str | None = None,
     cursor: str | None = None,
 ) -> ReviewResponse:
@@ -116,12 +120,7 @@ async def list_activity(
     cursor: str | None = None,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
-    limit = clip_limit(limit)
-    query = query_fingerprint("list_activity")
-    events = await svc.recent_activity(limit=read_offset_cursor(cursor, query) + limit + 1)
-    page = offset_page(events, cursor, limit, query)
-    window = page.window
-    latest = await latest_changes(svc, [str(e.item_id) for e in window])
+    page = await activity_page(svc, limit, cursor)
     return RecentActivityResponse(
         items=[
             ActivityEventResponse(
@@ -129,11 +128,9 @@ async def list_activity(
                 item_id=str(e.item_id),
                 item_title=e.title,
                 at=e.occurred_at.isoformat(),
-                actor=str(latest[str(e.item_id)]["actor_label"])
-                if str(e.item_id) in latest
-                else None,
+                actor=e.actor,
             )
-            for e in window
+            for e in page.window
         ],
         next_cursor=page.next_cursor,
         limit=page.limit,
@@ -156,9 +153,10 @@ async def list_activity(
         "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
         "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
         "empty when not synced\n"
-        "- q: full-text search, best match first, with a `snippet` per item, "
+        "- q: full-text search (every word; `a OR b`, `NOT c`), best match first, with a "
+        "`snippet` per item, "
         "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
-        "bring one in with import_item). remote=off|auto|always. No `total`."
+        "bring one in with import_item (full toolset only)). remote=off|auto|always. No `total`."
     ),
 )
 async def find_items(
@@ -205,7 +203,8 @@ async def find_items(
     summary="Summarize items",
     mcp_description=(
         "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
-        "created_month, done_week. Each row: count, open, done, overdue, waiting. "
+        "created_month, done_week (status: done, overdue, waiting, open, note). "
+        "Each row: count, open, done, overdue, waiting. "
         "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )
@@ -234,8 +233,8 @@ async def assignees(
     expose_as_mcp_tool=True,
     summary="Statistics",
     mcp_description=(
-        "Workspace overview: counts by source and project, and items created and completed "
-        "per day for the last `days` days (1 to 365)."
+        "Workspace overview: counts by source and project (as find_items counts: no snoozed or "
+        "archived items), and items created and completed per day for the last `days` days."
     ),
 )
 async def get_stats(
@@ -259,14 +258,14 @@ async def get_stats(
     mcp_description=(
         "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
         "stale, snoozed_waking_today, recently_done, source health and `counts` (full sizes). "
-        "Each item appears in one bucket only. limit (1-500) per bucket; compact=true for "
-        "short previews."
+        "Each item appears in one bucket only. limit per bucket (default 10, max 500); bodies "
+        "are short previews unless compact=false."
     ),
 )
 async def get_agent_context(
     svc: Agg,
     limit: int | None = None,
-    compact: bool = False,
+    compact: bool = True,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
     ctx = await agent_context(svc, limit=None if limit is None else clip_limit(limit))

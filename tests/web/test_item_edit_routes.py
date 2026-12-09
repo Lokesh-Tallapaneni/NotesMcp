@@ -108,3 +108,74 @@ def test_the_conflict_check_list_has_no_stale_entries(client: TestClient) -> Non
         sorted(p for p in NO_CONFLICT_CHECK if any(h for k, h in writes.items() if k.endswith(p)))
         == []
     )
+
+
+@pytest.mark.parametrize("word", ["yes", "off", "1", "no"])
+def test_a_word_for_done_is_refused_and_the_task_is_untouched(
+    client: TestClient, word: str
+) -> None:
+    made = client.post("/api/v1/items", json={"title": "Pay rent", "is_task": True}, headers=H)
+    item_id = made.json()["id"]
+    r = client.patch(f"/api/v1/items/{item_id}", json={"done": word}, headers=H)
+    assert r.status_code == 422, r.text
+    assert client.get(f"/api/v1/items/{item_id}", headers=H).json()["item"]["done"] is False
+
+
+def test_null_for_a_flag_with_a_default_reads_as_the_default(client: TestClient) -> None:
+    made = client.post("/api/v1/items", json={"title": "Note", "is_task": None}, headers=H)
+    assert made.status_code in (200, 201) and made.json()["is_task"] is False
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_a_note_can_be_neither_completed_nor_reopened(client: TestClient, done: bool) -> None:
+    # One rule with bulk, which skips a note as not_a_task for both actions.
+    note = client.post("/api/v1/items", json={"title": "Plain note"}, headers=H).json()["id"]
+    r = client.patch(f"/api/v1/items/{note}", json={"done": done}, headers=H)
+    assert r.status_code == 422, r.text
+    assert "note" in r.json()["message"]
+    bulk = client.post(
+        "/api/v1/bulk/apply",
+        json={"action": "complete" if done else "reopen", "ids": [note]},
+        headers=H,
+    ).json()
+    assert bulk["applied"] == 0
+
+
+def test_a_note_turned_into_a_task_can_be_completed_in_the_same_edit(client: TestClient) -> None:
+    # done was applied before is_task, so this was refused as "turn it into a task first".
+    note = client.post("/api/v1/items", json={"title": "Plain note"}, headers=H).json()["id"]
+    r = client.patch(f"/api/v1/items/{note}", json={"is_task": True, "done": True}, headers=H)
+    assert r.status_code == 200, r.text
+    item = client.get(f"/api/v1/items/{note}", headers=H).json()["item"]
+    assert item["is_task"] is True and item["done"] is True
+
+
+def test_a_task_cannot_become_a_done_note(client: TestClient) -> None:
+    # It became a note marked done, a state no other write can make.
+    task = client.post("/api/v1/items", json={"title": "Task", "is_task": True}, headers=H)
+    tid = task.json()["id"]
+    r = client.patch(f"/api/v1/items/{tid}", json={"is_task": False, "done": True}, headers=H)
+    assert r.status_code == 422 and "note" in r.json()["message"], r.text
+    item = client.get(f"/api/v1/items/{tid}", headers=H).json()["item"]
+    assert item["is_task"] is True and item["done"] is False
+
+
+@pytest.mark.parametrize(
+    ("args", "status", "words"),
+    [
+        ({"action": "tag", "add": [""]}, 422, "tag name must not be empty"),
+        ({"action": "tag", "remove": ["   "]}, 422, "tag name must not be empty"),
+        ({"action": "move", "project_id": "01NOPROJECT0000000000000000"}, 404, "project not found"),
+        # A blank value clears nothing on the single edit; null is the one way to clear.
+        ({"action": "move", "project_id": ""}, 422, "send null to clear it"),
+        ({"action": "set_due", "until": " "}, 422, "send null to clear it"),
+    ],
+)
+def test_a_bulk_argument_wrong_for_every_item_is_refused_once(
+    client: TestClient, args: dict[str, Any], status: int, words: str
+) -> None:
+    # As the single edit answers; per item it read "applied 0, skipped 1" with the same error.
+    task = client.post("/api/v1/items", json={"title": "Bulk me", "is_task": True}, headers=H)
+    r = client.post("/api/v1/bulk/apply", json={**args, "ids": [task.json()["id"]]}, headers=H)
+    assert r.status_code == status, r.text
+    assert words in r.json()["message"]

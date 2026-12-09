@@ -4,7 +4,6 @@
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
   var pid = location.pathname.split("/").filter(Boolean)[1];
-  var HEALTH = { off_track: ["Off track", "due-over"], at_risk: ["At risk", "due-wait"], on_track: ["On track", ""] };
   var view = null;
 
   function tile(label, value, sub, cls) {
@@ -27,14 +26,24 @@
     view = d;
     var c = d.counts, health = d.health;
     document.title = d.project.name + " · NotesMCP";
-    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + ' s-0e09fe0">' + HEALTH[health][0] + "</span>";
-    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
+    // An archived project's items are hidden everywhere, so its figures would all read 0; it is one notice with Restore.
+    var archived = !!d.project.archived;
+    ["project-actions", "tiles", "project-body"].forEach(function (id) { $(id).hidden = archived; });
+    $("project-missing").hidden = !archived;
+    if (archived) {
+      $("title").textContent = d.project.name;
+      $("sub").textContent = "Archived";
+      $("project-missing").innerHTML = '<div class="empty"><b class="empty-title">Archived</b><p class="meta">Its tasks and notes are hidden until you restore it.</p><button type="button" class="btn" id="restore-project">Restore</button></div>';
+      return;
+    }
+    $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + NM.HEALTH[health][1] + ' s-0e09fe0">' + NM.HEALTH[health][0] + "</span>";
+    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
     NM.fitChart($("burn"), function (width) { return burnup(d.burnup, width); });
     $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
       var mine = u.author === "web" || u.author === "local";
-      var h = u.health ? ' <span class="pill ' + HEALTH[u.health][1] + '">' + HEALTH[u.health][0] + "</span>" : "";
+      var h = u.health ? ' <span class="pill ' + NM.HEALTH[u.health][1] + '">' + NM.HEALTH[u.health][0] + "</span>" : "";
       return '<div class="row s-b168b8b"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div class="s-a548ea7">' + NM.esc(u.body) + "</div></div></div>";
     }).join("") : '<div class="empty">No updates yet. Post one when the plan changes.</div>';
     $("tasks-n").textContent = d.tasks.length + " open";
@@ -69,13 +78,38 @@
       return NM.server.projects.view(pid);
     },
     render: function (d) { $("error").hidden = true; render(d); },
-    failed: function (e) { $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = ""; },
+    failed: function (e) {
+      $("sub").textContent = "";
+      // A project that does not exist is one empty state, without the controls of a project.
+      var missing = e && e.status === 404;
+      ["project-actions", "tiles", "project-body"].forEach(function (id) { $(id).hidden = missing; });
+      $("project-missing").hidden = !missing;
+      if (missing) {
+        $("project-missing").innerHTML = '<div class="empty">This project does not exist. <a class="link" href="/projects">See all projects</a>.</div>';
+        $("error").hidden = true;
+        return;
+      }
+      $("error").hidden = false;
+      $("error").textContent = e.message;
+    },
   });
   var load = refresh.load;
   var dlg = $("update-dialog");
   document.addEventListener("click", function (e) {
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
     if (e.target.id === "ud-cancel") { dlg.close(); return; }
+    if (e.target.id === "restore-project") {
+      var btn = e.target, name = view ? view.project.name : "";
+      btn.disabled = true;
+      // As on the Projects list: undoable, and a taken name comes back as the server's sentence.
+      NM.server.projects.restore(pid).then(function (r) {
+        NM.toast("Restored: " + name + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
+          NM.server.projects.archive(pid).then(load).then(NM.refreshNav).catch(function (err) { NM.toast(err.message); });
+        });
+        return load();
+      }).then(NM.refreshNav).catch(function (err) { btn.disabled = false; NM.toast(err.message); });
+      return;
+    }
     if (e.target.id === "set-target") {
       NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
         if (!c) return;

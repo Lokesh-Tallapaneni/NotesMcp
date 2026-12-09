@@ -27,7 +27,7 @@ from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.api_keys import verify
 from notesmcp.security.errors import SecurityError
-from notesmcp.security.scope import Actor, acting_as
+from notesmcp.security.scope import Actor, acting_as, declared_scope, require_scope
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "CORE_TOOLS",
     "ERROR_CODES",
+    "http_mcp_options",
     "install_argument_check",
     "mcp_mount_options",
     "stdio_identity",
@@ -110,6 +111,7 @@ class _RouteArguments:
     accepted: frozenset[str]
     required: tuple[str, ...]
     has_body: bool
+    scope: str | None
 
 
 def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
@@ -125,14 +127,21 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
             continue  # variadic handlers have no fixed argument list to check
         has_body = any(s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY for s in plan.slots)
         table[(method, info.path_template or path)] = _RouteArguments(
-            frozenset(schema.get("properties", {})), tuple(schema.get("required", ())), has_body
+            frozenset(schema.get("properties", {})),
+            tuple(schema.get("required", ())),
+            has_body,
+            declared_scope(info.dependencies or ()),
         )
     return table
 
 
 def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> None:
     """Refuse unknown arguments: MCP tool arguments, REST JSON body keys, and the query
-    parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser)."""
+    parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser).
+
+    A route's declared scope is checked first, so a key without permission learns nothing
+    about the arguments (Veloce binds and type-checks the body only after this hook).
+    """
     table: dict[tuple[str, str], _RouteArguments] = {}
 
     @app.before_request
@@ -142,6 +151,8 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
         route = table.get((request.method, str(request.url_rule or "")))
         if route is None:
             return
+        if route.scope is not None:
+            require_scope(route.scope)
         if request.is_mcp or (
             route.has_body and "json" in (request.headers.get("content-type") or "")
         ):
@@ -214,3 +225,12 @@ def mcp_mount_options(settings: Settings) -> dict[str, Any]:
     if settings.mcp_toolset == "search":
         return {"tool_search": True}
     return {}
+
+
+def http_mcp_options(settings: Settings) -> dict[str, Any]:
+    """``mcp_mount_options`` plus the ``Mcp-Session-Id`` lifecycle the HTTP transport needs.
+
+    A keyless caller's identity is derived from its session id (``keyless_mcp_actor``); a
+    stateless transport issues none, so every keyless caller would share one inbox.
+    """
+    return {**mcp_mount_options(settings), "sessions": True}

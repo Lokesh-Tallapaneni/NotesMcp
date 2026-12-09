@@ -187,7 +187,6 @@
    "params": [],
    "body": [],
    "response": [
-    "inbox",
     "notes",
     "review",
     "sources",
@@ -241,7 +240,9 @@
     "query:cursor",
     "query:include_done",
     "query:limit",
-    "query:q"
+    "query:q",
+    "query:source",
+    "query:tab"
    ],
    "body": [],
    "response": [
@@ -592,6 +593,7 @@
     "name",
     "purpose",
     "records",
+    "shown_fields",
     "summary_fields",
     "version",
     "violations"
@@ -675,6 +677,7 @@
    "response": [
     "did_you_mean",
     "did_you_mean_count",
+    "hidden_matches",
     "items",
     "limit",
     "next_cursor",
@@ -747,6 +750,7 @@
   "GET /api/v1/queries/today": {
    "params": [
     "query:bucket",
+    "query:compact",
     "query:cursor",
     "query:limit"
    ],
@@ -872,6 +876,13 @@
     "total"
    ]
   },
+  "GET /api/v1/settings/appearance": {
+   "params": [],
+   "body": [],
+   "response": [
+    "palette"
+   ]
+  },
   "GET /api/v1/settings/connect-ai": {
    "params": [],
    "body": [],
@@ -985,7 +996,8 @@
   "GET /api/v1/tags": {
    "params": [
     "query:cursor",
-    "query:limit"
+    "query:limit",
+    "query:q"
    ],
    "body": [],
    "response": [
@@ -999,6 +1011,7 @@
    "params": [],
    "body": [],
    "response": [
+    "health",
     "open_tasks",
     "projects"
    ]
@@ -1254,7 +1267,11 @@
     "parent_id",
     "pinned",
     "pinned_at",
+    "plan",
+    "plan_evening",
+    "priority",
     "project_id",
+    "repeat",
     "snippet",
     "snoozed_until",
     "source",
@@ -1385,7 +1402,7 @@
   "POST /api/v1/agents/rules": {
    "params": [],
    "body": [
-    "enabled*",
+    "enabled",
     "rule*"
    ],
    "response": [
@@ -1511,7 +1528,11 @@
     "parent_id",
     "pinned",
     "pinned_at",
+    "plan",
+    "plan_evening",
+    "priority",
     "project_id",
+    "repeat",
     "snippet",
     "snoozed_until",
     "source",
@@ -1551,7 +1572,11 @@
     "parent_id",
     "pinned",
     "pinned_at",
+    "plan",
+    "plan_evening",
+    "priority",
     "project_id",
+    "repeat",
     "snippet",
     "snoozed_until",
     "source",
@@ -1590,7 +1615,7 @@
     "path:item_id*"
    ],
    "body": [
-    "checked*",
+    "checked",
     "expected_updated_at",
     "line*"
    ],
@@ -1608,7 +1633,11 @@
     "parent_id",
     "pinned",
     "pinned_at",
+    "plan",
+    "plan_evening",
+    "priority",
     "project_id",
+    "repeat",
     "snippet",
     "snoozed_until",
     "source",
@@ -1656,7 +1685,11 @@
     "parent_id",
     "pinned",
     "pinned_at",
+    "plan",
+    "plan_evening",
+    "priority",
     "project_id",
+    "repeat",
     "snippet",
     "snoozed_until",
     "source",
@@ -1811,6 +1844,7 @@
     "cursor",
     "fields",
     "filters",
+    "fit",
     "include",
     "include_archived",
     "limit",
@@ -2032,6 +2066,15 @@
     "version"
    ]
   },
+  "PUT /api/v1/settings/appearance": {
+   "params": [],
+   "body": [
+    "palette*"
+   ],
+   "response": [
+    "palette"
+   ]
+  },
   "PUT /api/v1/settings/me": {
    "params": [],
    "body": [
@@ -2046,8 +2089,8 @@
    "body": [
     "allowed_ips*",
     "allowed_origins*",
-    "require_master_key_for_dashboard*",
-    "trust_proxy_headers*"
+    "require_master_key_for_dashboard",
+    "trust_proxy_headers"
    ],
    "response": [
     "allowed_ips",

@@ -171,6 +171,7 @@ from notesmcp.web.schemas.saved_views import SavedViewResponse, SavedViewsRespon
 from notesmcp.web.schemas.settings import (
     ApiKeyRowResponse,
     ApiKeysResponse,
+    AppearanceResponse,
     AssigneesResponse,
     ConnectAiResponse,
     ConnectClientResponse,
@@ -247,6 +248,7 @@ __all__ = [
     "AgentWhoamiResponse",
     "ApiKeyRowResponse",
     "ApiKeysResponse",
+    "AppearanceResponse",
     "AssigneesResponse",
     "AttachmentResponse",
     "AttachmentsListResponse",

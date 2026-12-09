@@ -69,6 +69,8 @@ class ProjectTaskFiguresResponse(WireModel):
 class TasksByProjectResponse(WireModel):
     open_tasks: int
     projects: dict[str, ProjectTaskFiguresResponse]
+    # Health by the project page's rule; a project left out is on track.
+    health: dict[str, str]
 
 
 class TaskStatusResponse(WireModel):

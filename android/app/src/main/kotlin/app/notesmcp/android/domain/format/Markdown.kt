@@ -59,13 +59,15 @@ private val INLINE = Regex(
         "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))"
 )
 private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
+
+/** A picture anywhere in a line; a linked picture (`[![a](u)](v)`) is left to the text, as a link. */
+private val IMAGE_IN_TEXT = Regex("(?<!\\[)!\\[([^\\]]*)]\\(([^)\\s]+)\\)")
+private val SPACES = Regex("\\s+")
 private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+private val TITLE_WIKILINK = Regex("!?\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?]]")
 private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
-private val TITLE_CHECKBOX = Regex("\\[[ xX]]\\s*")
-private val TITLE_LINE_MARKER = Regex("^\\s*(?:#{1,6}\\s*|[-*+]\\s+|\\d+\\.\\s+|>\\s*)", RegexOption.MULTILINE)
 private val TITLE_EMPHASIS = Regex("\\*\\*|__|~~|`")
-private val TITLE_BRACKET = Regex("[\\[\\]]")
 private val TITLE_SPACE = Regex("\\s+")
 private const val INDENT_WIDTH = 2
 private const val FENCE = "```"
@@ -118,15 +120,14 @@ object Markdown {
     }
 
     /**
-     * A title as plain text for rows and screen readers: `[text](url)` keeps the text, and checkbox, heading, list,
-     * bold, strike and code markers go. Same rules as the web's `NM.plainText`, so both surfaces read alike.
+     * A title as plain text for rows and screen readers: `[[a|b]]` and `[text](url)` keep their text, and bold,
+     * strike and code marks go. Brackets and a leading "#", "-" or "1." are part of a title ("[Ops] Deploy") and
+     * stay. Same rules as the web's `NM.plainTitle`, so both surfaces read alike.
      */
     fun plainTitle(title: String): String = title
+        .replace(TITLE_WIKILINK) { it.groupValues[2].ifEmpty { it.groupValues[1] } }
         .replace(TITLE_LINK, "$1")
-        .replace(TITLE_CHECKBOX, "")
-        .replace(TITLE_LINE_MARKER, "")
         .replace(TITLE_EMPHASIS, "")
-        .replace(TITLE_BRACKET, "")
         .replace(TITLE_SPACE, " ")
         .trim()
 
@@ -210,11 +211,58 @@ private class BlockParser {
             }
             footnote != null -> footnotes += Footnote(footnote.groupValues[1], footnote.groupValues[2].trim())
             RULE.matches(line) -> addBlock(MarkdownBlock.Rule)
-            else -> {
-                val block = lineBlock(line)
-                if (block != null) addBlock(block) else paragraph += line.trim()
-            }
+            else -> feedLine(line)
         }
+    }
+
+    private fun feedLine(line: String) {
+        val block = lineBlock(line)
+        when {
+            block != null -> addWithPictures(block)
+            IMAGE_IN_TEXT.containsMatchIn(line) -> splitAtPictures(line)
+            else -> paragraph += line.trim()
+        }
+    }
+
+    /** A picture inside a sentence is drawn as on the web: the text before it, the picture, then the rest. */
+    private fun splitAtPictures(line: String) {
+        var from = 0
+        IMAGE_IN_TEXT.findAll(line).forEach { match ->
+            line.substring(from, match.range.first).trim().takeIf { it.isNotEmpty() }?.let { paragraph += it }
+            addBlock(MarkdownBlock.Image(match.groupValues[1].trim(), match.groupValues[2]))
+            from = match.range.last + 1
+        }
+        line.substring(from).trim().takeIf { it.isNotEmpty() }?.let { paragraph += it }
+    }
+
+    /**
+     * A list item, task, quote or heading cannot hold a block, so its pictures are drawn right after its text; the web
+     * draws them inside the line. A picture inside a link stays a link.
+     */
+    private fun addWithPictures(block: MarkdownBlock) {
+        val text = block.lineText()
+        val pictures = text?.let { IMAGE_IN_TEXT.findAll(it).toList() }.orEmpty()
+        if (text == null || pictures.isEmpty()) return addBlock(block)
+        addBlock(block.withLineText(IMAGE_IN_TEXT.replace(text, " ").replace(SPACES, " ").trim()))
+        pictures.forEach { addBlock(MarkdownBlock.Image(it.groupValues[1].trim(), it.groupValues[2])) }
+    }
+
+    private fun MarkdownBlock.lineText(): String? = when (this) {
+        is MarkdownBlock.Heading -> text
+        is MarkdownBlock.Bullet -> text
+        is MarkdownBlock.Task -> text
+        is MarkdownBlock.Numbered -> text
+        is MarkdownBlock.Quote -> text
+        else -> null
+    }
+
+    private fun MarkdownBlock.withLineText(value: String): MarkdownBlock = when (this) {
+        is MarkdownBlock.Heading -> copy(text = value)
+        is MarkdownBlock.Bullet -> copy(text = value)
+        is MarkdownBlock.Task -> copy(text = value)
+        is MarkdownBlock.Numbered -> copy(text = value)
+        is MarkdownBlock.Quote -> copy(text = value)
+        else -> this
     }
 
     private fun closeCode(lines: List<String>) {

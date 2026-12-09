@@ -18,6 +18,9 @@ sealed interface ChangeSentence {
 
     data class Renamed(val title: String) : ChangeSentence
 
+    /** A body edit that only flipped one checkbox: the line's text and whether it is now ticked. */
+    data class Ticked(val text: String, val checked: Boolean) : ChangeSentence
+
     data object MarkedDone : ChangeSentence
 
     data object Reopened : ChangeSentence
@@ -45,6 +48,8 @@ sealed interface ChangeSentence {
 
     data object MovedUnder : ChangeSentence
 
+    data object NoLongerUnder : ChangeSentence
+
     data object Archived : ChangeSentence
 
     data object Restored : ChangeSentence
@@ -68,6 +73,12 @@ sealed interface ChangeSentence {
     data object Pinned : ChangeSentence
 
     data object Unpinned : ChangeSentence
+
+    /** [repeats] null: the change is known only by its operation, so whether it now repeats is not known. */
+    data class RepeatChanged(val repeats: Boolean?) : ChangeSentence
+
+    /** [day] null with [removed] false: planned, but the day is not known (operation only). */
+    data class PlanChanged(val day: LocalDate?, val evening: Boolean, val removed: Boolean) : ChangeSentence
 }
 
 /** Turns a change (its operation and field diff) into sentences. One formatter for Inbox, Activity and history. */
@@ -100,7 +111,7 @@ object ChangeSentences {
 
     private fun fieldSentences(line: DiffLine, zone: ZoneId): List<ChangeSentence> = when (line.field) {
         "title" -> listOf(ChangeSentence.Renamed(Markdown.plainTitle(line.to.orEmpty())))
-        "body" -> listOf(ChangeSentence.EditedNote)
+        "body" -> listOf(tickedLine(line.from, line.to) ?: ChangeSentence.EditedNote)
         "done" -> listOf(if (line.to == TRUE) ChangeSentence.MarkedDone else ChangeSentence.Reopened)
         "archived" -> listOf(if (line.to == TRUE) ChangeSentence.Archived else ChangeSentence.Restored)
         "is_task" -> listOf(if (line.to == TRUE) ChangeSentence.MadeTask else ChangeSentence.MadeNote)
@@ -113,11 +124,23 @@ object ChangeSentences {
         "tags" -> tagSentences(line)
         "project_id" ->
             listOf(if (line.to == null) ChangeSentence.RemovedFromProject else ChangeSentence.MovedToProject)
-        "parent_id" -> listOf(ChangeSentence.MovedUnder)
+        "parent_id" -> listOf(if (line.to == null) ChangeSentence.NoLongerUnder else ChangeSentence.MovedUnder)
         "assignee" -> listOf(ChangeSentence.AssigneeChanged)
+        "repeat" -> listOf(ChangeSentence.RepeatChanged(repeats = line.to != null))
+        "plan" -> listOf(planSentence(line.to))
         "done_at" -> emptyList()
         else -> listOf(ChangeSentence.Edited)
     }
+
+    /** A plan is stored as `{"day": "2026-12-08", "evening": false}`; its JSON text arrives here. */
+    private fun planSentence(text: String?): ChangeSentence {
+        if (text == null) return ChangeSentence.PlanChanged(day = null, evening = false, removed = true)
+        val day = PLAN_DAY.find(text)?.groupValues?.get(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        return ChangeSentence.PlanChanged(day, evening = PLAN_EVENING.containsMatchIn(text), removed = false)
+    }
+
+    private val PLAN_DAY = Regex("\"day\"\\s*:\\s*\"([0-9-]+)\"")
+    private val PLAN_EVENING = Regex("\"evening\"\\s*:\\s*true")
 
     private fun tagSentences(line: DiffLine): List<ChangeSentence> {
         val before = namesOf(line.from)
@@ -156,7 +179,9 @@ object ChangeSentences {
         ChangeSentence.WaitsOnRemoved,
         is ChangeSentence.DueChanged,
         is ChangeSentence.Snoozed,
-        is ChangeSentence.PriorityChanged -> true
+        is ChangeSentence.PriorityChanged,
+        is ChangeSentence.RepeatChanged,
+        is ChangeSentence.PlanChanged -> true
         else -> false
     }
 
@@ -188,6 +213,22 @@ object ChangeSentences {
         "unlink_items" to ChangeSentence.Unlinked,
         "add_comment" to ChangeSentence.Commented,
         "pin_item" to ChangeSentence.Pinned,
-        "unpin_item" to ChangeSentence.Unpinned
+        "unpin_item" to ChangeSentence.Unpinned,
+        "set_repeat" to ChangeSentence.RepeatChanged(null),
+        "set_remote_repeat" to ChangeSentence.RepeatChanged(null),
+        "set_plan" to ChangeSentence.PlanChanged(day = null, evening = false, removed = false)
     )
+
+    private val TASK_LINE = Regex("""^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\](.*)$""")
+
+    /** The one checkbox a body edit flipped, when that is all it changed (same rule as the web's NM.diff). */
+    private fun tickedLine(before: String?, after: String?): ChangeSentence.Ticked? {
+        val old = before?.split("\n").orEmpty()
+        val new = after?.split("\n")?.takeIf { before != null && it.size == old.size }.orEmpty()
+        val changed = new.indices.singleOrNull { old[it] != new[it] } ?: return null
+        val was = TASK_LINE.find(old[changed])?.destructured
+        val (start, mark, text) = TASK_LINE.find(new[changed])?.destructured ?: return null
+        return ChangeSentence.Ticked(Markdown.plainTitle(text.trim()), mark != " ")
+            .takeIf { was != null && was.component1() == start && was.component3() == text }
+    }
 }

@@ -91,15 +91,16 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
     for task in (slow, quick):
         await recurrence.set_recurrence(agg, str(task.id), "weekly")
     entered, release = asyncio.Event(), asyncio.Event()
-    real_add_item = agg._writes._add_item
+    real_body_changed = agg._writes._body_changed
 
-    async def held_add_item(**kwargs: object) -> object:
-        if kwargs.get("title") == "Slow":
+    async def held_body_changed(item_id: str, body: str, **kwargs: str) -> None:
+        row = await agg.cache.get_item_row(item_id)
+        if row is not None and row["title"] == "Slow":
             entered.set()
             await release.wait()
-        return await real_add_item(**kwargs)  # type: ignore[arg-type]
+        await real_body_changed(item_id, body, **kwargs)
 
-    monkeypatch.setattr(agg._writes, "_add_item", held_add_item)
+    monkeypatch.setattr(agg._writes, "_body_changed", held_body_changed)
     slow_done = asyncio.create_task(agg.mark_done(slow.id))
     await asyncio.wait_for(entered.wait(), 5)
     quick_done = asyncio.create_task(agg.mark_done(quick.id))
@@ -110,3 +111,25 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
     assert quick_done in finished
     assert len(quick_follow_ups) == 1
     assert len(await _open_titled(agg, "Slow")) == 1
+
+
+async def test_a_follow_up_that_fails_half_way_leaves_nothing_and_a_retry_makes_one(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = await agg.add_item(title="Backup", is_task=True)
+    await recurrence.set_recurrence(agg, str(task.id), "weekly")
+    real_record_spawn = agg.cache.record_spawn
+
+    async def failing_record_spawn(item_id: str, next_id: str) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(agg.cache, "record_spawn", failing_record_spawn)
+    await agg.mark_done(task.id)
+    assert await _open_titled(agg, "Backup") == []
+
+    monkeypatch.setattr(agg.cache, "record_spawn", real_record_spawn)
+    await agg.mark_done(task.id)
+    (follow_up,) = await _open_titled(agg, "Backup")
+    rules = await agg.cache.get_recurrences([str(task.id), str(follow_up["id"])])
+    assert rules[str(follow_up["id"])] == rules[str(task.id)]
+    assert await agg.cache.get_spawn(str(task.id)) == str(follow_up["id"])

@@ -44,10 +44,14 @@ def _commands(fragment: str) -> list[dict[str, str]]:
     ]
 
 
+_MAX_ENTRIES = 30
+
+
 async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]]:
     """Entries for a palette query (``#tag``, ``project:x``, ``source:x``, ``>cmd``, ``@who``).
 
-    Capped at 30 after de-duplicating by (kind, href); item and note entries carry the item id.
+    Capped at _MAX_ENTRIES after de-duplicating by (kind, href); one entry opens the Search page;
+    item and note entries carry the item id.
     """
     q = (q or "").strip()
     items: list[dict[str, str]] = []
@@ -67,32 +71,14 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
             }
         ]
 
-    # Query-syntax power-ups — recognise `due:X`, `done:yes|no`, `is:doing|snoozed`,
-    # `updated:<=Nd` and offer a synthetic "run in console" entry at the top.
+    # A filter query (`due:today`, `is:snoozed`, ...) is meant for the Search page: offer it first.
     syntax_kws = ("due:", "done:", "is:", "updated:", "assigned:")
     if any(tok in q.lower() for tok in syntax_kws):
-        # Map recognised prefixes to a console scope + free-text query.
-        scope = "today"
-        ql = q.lower()
-        if "is:doing" in ql:
-            scope = "doing"
-        elif "is:snoozed" in ql:
-            scope = "snoozed"
-        elif "is:stale" in ql:
-            scope = "stale"
-        elif "done:no" in ql or "done:false" in ql:
-            scope = "ready"
-        elif "assigned:me" in ql:
-            scope = "assigned"
-        elif "updated:" in ql:
-            scope = "recent"
-        elif "due:today" in ql or "due:overdue" in ql or "due:<0" in ql:
-            scope = "today"
         items.append(
             {
                 "kind": "run",
                 "label": f"Search: {q}",
-                "sub": f"scope={scope}",
+                "sub": "Search page",
                 "href": "/search?" + urlencode({"q": q}),
             }
         )
@@ -189,19 +175,24 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                     )
 
     items.extend(_commands(q))
-    if q:
-        # The palette is for jumping and acting; browsing every match is the Search page's job.
-        items.append(
+    # The palette is for jumping and acting; browsing every match is the Search page's job, so
+    # its link is the last entry whatever comes before it (kept out of the cap), unless a filter
+    # query already offers that same search first.
+    search_href = "/search?" + urlencode({"q": q})
+    more = (
+        [
             {
                 "kind": "run",
                 "group": "more",
                 "label": f"See all results for “{q}”",
                 "sub": "Search page",
-                "href": "/search?" + urlencode({"q": q}),
-            },
-        )
-
-    # De-dupe by (kind, href), preserving order; cap
+                "href": search_href,
+            }
+        ]
+        if q and not any(entry["href"] == search_href for entry in items)
+        else []
+    )
+    room = _MAX_ENTRIES - len(more)
     seen: set[tuple[str, str]] = set()
     deduped: list[dict[str, str]] = []
     for entry in items:
@@ -210,6 +201,6 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
             continue
         seen.add(key)
         deduped.append(entry)
-        if len(deduped) >= 30:
+        if len(deduped) >= room:
             break
-    return deduped
+    return deduped + more

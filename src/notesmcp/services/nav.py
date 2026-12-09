@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
 from notesmcp.services.catalog import source_display
 
 
 class NavCounts(TypedDict):
-    inbox: int
     review: int
     unsorted: int
     tasks: int
@@ -30,7 +28,6 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
     """
     day = agg.local_day
     today = day.today()
-    start = day.start_of(today)
     tomorrow = day.start_of(today + timedelta(days=1))
     # Each badge counts through the same filters as the list it opens: the Tasks page lists snoozed
     # tasks, Today and the Notes list hide them until they wake, and none show archived projects.
@@ -51,11 +48,8 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         1 for s in sources if s["state"] in {"not_configured", "never_synced", "failing", "stale"}
     )
     return {
-        "inbox": await _inbox_count(agg, start, tomorrow, attention),
         "review": await agg.cache.count_unreviewed_changes(),
-        "unsorted": await agg.cache.count_item_rows(
-            is_task=True, done=False, no_project=True, has_due=False
-        ),
+        "unsorted": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
@@ -64,26 +58,3 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         "timezone": day.zone_name,
         "timezone_source": agg.settings.timezone_source,
     }
-
-
-async def _inbox_count(
-    agg: AggregatorService, start: datetime, tomorrow: datetime, sources_attention: int
-) -> int:
-    """The legacy mixed number (agent changes, source problems, due items, snooze returns).
-
-    The web app now shows ``review`` and ``unsorted`` instead; the Android Inbox still reads this.
-    """
-    count = agg.cache.count_item_rows
-    due: dict[str, Any] = {"is_task": True, "done": False, "due_before": tomorrow}
-    waking = (start, tomorrow)
-    act_now = await count(**due)
-    # Waking today and not already counted as due: the due filter plus the waking window.
-    back = await count(snoozed_between=waking, include_snoozed=True) - await count(
-        **due, snoozed_between=waking
-    )
-    return (
-        await agg.cache.count_unreviewed_changes()
-        + sources_attention
-        + act_now
-        + min(back, BACK_FROM_SNOOZE_SHOWN)
-    )

@@ -12,7 +12,6 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import (
     CredentialValidationError,
     NotesMCPError,
-    NotFoundError,
     ValidationError,
 )
 from notesmcp.credentials.schema import CredentialSchema
@@ -20,6 +19,7 @@ from notesmcp.providers.contract import HealthCheck
 from notesmcp.registry import Capability, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
+from notesmcp.services.guards import UnknownSourceError
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +63,9 @@ class HealthReport:
 
 
 def require_known_source(agg: AggregatorService, name: str) -> None:
-    """A name no provider has is not found (404); a provider that is not set up is a 409."""
+    """An unknown name is ``unknown_source`` (404); a provider that is not set up is a 409."""
     if not lookup.is_registered(name):
-        raise NotFoundError(f"no source called {name!r}")
+        raise UnknownSourceError(f"no source called {name!r}")
     agg.require_source(name)
 
 
@@ -127,6 +127,11 @@ class SavedCredentials:
 
 def _submitted_fields(schema: CredentialSchema, raw: Mapping[str, object]) -> dict[str, str | None]:
     """The schema's fields from a form or body, trimmed; a blank or missing one is None."""
+    unknown = sorted(set(raw) - {f.key for f in schema.fields})
+    if unknown:
+        raise ValidationError(
+            field="values", reason=f"{schema.title} has no field {', '.join(map(repr, unknown))}"
+        )
     submitted: dict[str, str | None] = {}
     for f in schema.fields:
         value = raw.get(f.key)
@@ -158,6 +163,7 @@ async def save_credentials(
         for f in schema.fields
     }
     try:
+        schema.validate_required(merged)
         schema.validate_values(merged)
     except CredentialValidationError as exc:
         raise ValidationError(field=exc.field, reason=str(exc)) from None

@@ -1,14 +1,14 @@
 package app.notesmcp.android.ui.feature.projects
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -224,6 +224,7 @@ fun ProjectRoute(
     val notice = catalogState.notice
     LaunchedEffect(notice?.id) {
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
+        if (notice is CatalogNotice.Done && notice.action is CatalogAction.UnarchiveProject) viewModel.refreshNow()
     }
     Box(modifier) {
         // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
@@ -231,11 +232,15 @@ fun ProjectRoute(
             ProjectTree.label(ProjectTree.ancestors(project.id, projects).map { it.name }).ifBlank { null }
         }
         ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack, subtitle = crumb) { project ->
-            projectHeader(project)
-            projectActions(catalogState, catalog::onEvent) { dialog = it }
-            projectUpdates(project)
-            projectTasks(project, onOpenItem)
-            projectNotes(project, onOpenItem)
+            if (project.archived) {
+                archivedProject(project, catalogState.available, catalog::onEvent)
+            } else {
+                projectHeader(project)
+                projectActions(catalogState, catalog::onEvent) { dialog = it }
+                projectUpdates(project)
+                projectTasks(project, onOpenItem)
+                projectNotes(project, onOpenItem)
+            }
         }
         CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -244,17 +249,46 @@ fun ProjectRoute(
     }
 }
 
+/** Its items are hidden everywhere while archived, so figures would all read 0: one notice with Restore instead. */
+internal fun LazyListScope.archivedProject(
+    project: ProjectDetail,
+    available: Boolean,
+    onEvent: (CatalogEvent) -> Unit
+) {
+    item(key = "archived", contentType = "notice") {
+        Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
+            AppText(project.name, style = AppTheme.type.sectionTitle)
+            AppText(
+                stringResource(R.string.project_archived_hidden),
+                Modifier.padding(vertical = Spacing.sm),
+                style = AppTheme.type.body,
+                color = AppTheme.colors.ink2
+            )
+            Guarded(available, { onEvent(CatalogEvent.TappedUnavailable) }) {
+                AppButton(
+                    stringResource(R.string.project_restore),
+                    { onEvent(CatalogEvent.Run(CatalogAction.UnarchiveProject(project.id, project.name))) },
+                    enabled = available
+                )
+            }
+        }
+    }
+}
+
 private enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.projectActions(
     state: CatalogUiState,
     onEvent: (CatalogEvent) -> Unit,
     open: (ProjectDialog) -> Unit
 ) {
     item(key = "actions", contentType = "actions") {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        // Wraps rather than scrolls, so at a large font every action stays on screen.
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             val explain = { onEvent(CatalogEvent.TappedUnavailable) }
             Guarded(state.available, explain) {
@@ -347,7 +381,7 @@ private fun ProjectDialogs(
             confirmLabel = stringResource(R.string.action_archive),
             onConfirm = {
                 close()
-                onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(project.id)))
+                onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(project.id, project.name)))
             },
             onDismiss = close,
             cancelLabel = stringResource(R.string.action_cancel)
@@ -378,7 +412,7 @@ private fun LazyListScope.projectHeader(project: ProjectDetail) {
 @Composable
 private fun ProjectFacts(project: ProjectDetail) {
     Column {
-        project.health?.let { FieldRow(stringResource(R.string.project_health), it.replace('_', ' ')) }
+        project.health?.let { FieldRow(stringResource(R.string.project_health), healthText(it)) }
         if (project.overdue > 0) FieldRow(stringResource(R.string.tasks_tab_overdue), project.overdue.toString())
         if (project.waiting > 0) FieldRow(stringResource(R.string.tasks_tab_waiting), project.waiting.toString())
         project.targetAt?.let { target ->
@@ -390,6 +424,17 @@ private fun ProjectFacts(project: ProjectDetail) {
         }
     }
 }
+
+/** The web's words for a health ("Off track"); a value this build does not know is shown as sent. */
+internal fun healthLabel(wire: String): Int? = when (wire) {
+    "on_track" -> R.string.project_health_on_track
+    "at_risk" -> R.string.project_health_at_risk
+    "off_track" -> R.string.project_health_off_track
+    else -> null
+}
+
+@Composable
+private fun healthText(wire: String): String = healthLabel(wire)?.let { stringResource(it) } ?: wire
 
 private fun LazyListScope.projectUpdates(project: ProjectDetail) {
     if (project.updates.isEmpty()) return
@@ -403,7 +448,7 @@ private fun LazyListScope.projectUpdates(project: ProjectDetail) {
             MutedText(
                 listOfNotNull(
                     update.author,
-                    update.health?.replace('_', ' '),
+                    update.health?.let { healthText(it) },
                     dateTime(update.createdAt)
                 ).joinToString(" · ")
             )

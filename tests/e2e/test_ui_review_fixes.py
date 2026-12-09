@@ -169,14 +169,17 @@ def _surfaces(base: str) -> dict[str, object]:
         snippets = page.locator("#list .meta").all_inner_texts()
         out["search_plain"] = not any("##" in s or "[x]" in s or "- [" in s for s in snippets)
         out["search_marks"] = page.locator("#list mark").count() >= 1
-        out["search_local_notes"] = "Local notes" in page.locator("#list").inner_text()
+        # One healthy source is the default, so search does not name it (as the palette below).
+        out["search_no_source_with_one"] = "Local notes" not in page.locator("#list").inner_text()
 
         page.goto(f"{base}/today")
         page.keyboard.press("Control+k")
         page.locator("#palette-input").fill("Late")
         page.locator(".pal-row .st-overdue").first.wait_for()
         out["palette_overdue_icon"] = True
-        out["palette_source_name"] = "Local notes" in page.locator("#palette-list").inner_text()
+        # One source is the default, so the palette names none (E-B17).
+        palette_text = page.locator("#palette-list").inner_text()
+        out["palette_no_source_with_one"] = "Local notes" not in palette_text
         page.locator("#palette-input").fill("Rollout notes")
         page.locator(".pal-row .st-note").first.wait_for()
         page.locator("#palette-preview p").first.wait_for()

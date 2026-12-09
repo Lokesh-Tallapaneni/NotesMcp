@@ -121,7 +121,8 @@ class DefaultOutboxRepository(
         val payload = ItemPayload(title, item.body, item.projectRef, item.tags, item.isTask)
         val followUps = listOfNotNull(
             item.due?.let { FollowUp(FollowUp.DUE, it) },
-            item.priority?.let { FollowUp(FollowUp.PRIORITY, it.name.lowercase()) }
+            item.priority?.let { FollowUp(FollowUp.PRIORITY, it.name.lowercase()) },
+            item.repeat?.let { FollowUp(FollowUp.REPEAT, it) }
         )
         val stamp = Instant.ofEpochMilli(now()).toString()
         transactor.run {

@@ -1,0 +1,53 @@
+{
+  "_about": "Item titles and how both surfaces read them as plain text (NM.plainTitle on the web, Markdown.plainTitle on the phone). Not a server answer.",
+  "cases": [
+    {
+      "raw": "Todoist on mobile ([Watch](https://youtu.be/3VVTwfjs))",
+      "plain": "Todoist on mobile (Watch)"
+    },
+    {
+      "raw": "See ![logo](http://x/l.png) here",
+      "plain": "See logo here"
+    },
+    {
+      "raw": "**Bold** and `code` and ~~gone~~",
+      "plain": "Bold and code and gone"
+    },
+    {
+      "raw": "[E2E-B] offset repro",
+      "plain": "[E2E-B] offset repro"
+    },
+    {
+      "raw": "[ ] Buy milk",
+      "plain": "[ ] Buy milk"
+    },
+    {
+      "raw": "## Plan",
+      "plain": "## Plan"
+    },
+    {
+      "raw": "- Item",
+      "plain": "- Item"
+    },
+    {
+      "raw": "See [[Roadmap|the plan]] and [[Ops]]",
+      "plain": "See the plan and Ops"
+    },
+    {
+      "raw": "Spaces   and\ttabs",
+      "plain": "Spaces and tabs"
+    },
+    {
+      "raw": "snake_case stays",
+      "plain": "snake_case stays"
+    },
+    {
+      "raw": "Plain title",
+      "plain": "Plain title"
+    },
+    {
+      "raw": "",
+      "plain": ""
+    }
+  ]
+}

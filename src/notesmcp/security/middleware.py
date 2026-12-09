@@ -166,7 +166,7 @@ def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:
     return False
 
 
-def _request_origin(request: Request | WebSocket) -> str | None:
+def request_origin(request: Request | WebSocket) -> str | None:
     """Return scheme://host[:port] from the Origin or Referer header, else None."""
     origin: str | None = request.headers.get("origin")
     if origin:
@@ -221,7 +221,7 @@ def network_refusal(conn: Request | WebSocket, cfg: AppSettings) -> str | None:
         return None
     if not ip_allowed(client_ip(conn, trust_proxy=cfg.trust_proxy_headers), cfg.allowed_ips):
         return "ip_not_allowed"
-    if not _origin_allowed(_request_origin(conn), cfg.allowed_origins):
+    if not _origin_allowed(request_origin(conn), cfg.allowed_origins):
         return "origin_not_allowed"
     return None
 
@@ -295,6 +295,7 @@ __all__ = [
     "build_gate",
     "client_ip",
     "forbidden_response",
+    "request_origin",
     "resolve_master_key",
     "session_expired_response",
 ]

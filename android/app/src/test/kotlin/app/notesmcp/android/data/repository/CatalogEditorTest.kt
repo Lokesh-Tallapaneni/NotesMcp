@@ -135,17 +135,30 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `a tag that is not in the list is not found and nothing is changed`() = runTest {
+    fun `a tag that is not in the list is not found, nothing is changed and the list is read again`() = runTest {
         reply(200, """{"items":[{"id":"t1","name":"a","item_count":2}]}""")
-        assertEquals(AppError.NotFound, editor.perform(CatalogAction.DeleteTag("ghost")).errorOrNull())
+        val action = CatalogAction.DeleteTag("ghost")
+        assertEquals(AppError.NotFound, editor.perform(action).errorOrNull())
         assertEquals(1, server.requestCount)
-        assertTrue(refreshed.isEmpty())
+        // The phone listed a tag the server no longer has, so its list is out of date.
+        assertEquals(listOf<CatalogAction>(action), refreshed)
     }
 
     @Test
-    fun `a failed call does not refresh and reports the error`() = runTest {
+    fun `a refusal because the copy here is out of date reads it again`() = runTest {
         reply(404, Fixtures.load("error_404_project"))
-        assertEquals(AppError.NotFound, editor.perform(CatalogAction.ArchiveProject("gone")).errorOrNull())
+        val gone = CatalogAction.RenameProject("p1", "Infra")
+        assertEquals(AppError.NotFound, editor.perform(gone).errorOrNull())
+        reply(409, Fixtures.load("error_409_saved_view_name"))
+        val taken = CatalogAction.SaveView("Mine", TaskQuery())
+        assertTrue(editor.perform(taken).errorOrNull() is AppError.Conflict)
+        assertEquals(listOf(gone, taken), refreshed)
+    }
+
+    @Test
+    fun `a failed call that changed nothing here reports the error and reads nothing again`() = runTest {
+        reply(500, "")
+        assertTrue(editor.perform(CatalogAction.RenameProject("p1", "Infra")).errorOrNull() is AppError.ServerTrouble)
         assertTrue(refreshed.isEmpty())
     }
 

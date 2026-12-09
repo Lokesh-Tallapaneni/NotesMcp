@@ -37,7 +37,11 @@ class _RuleError(ValueError):
 
 @dataclass(slots=True, frozen=True)
 class RecordResult:
-    """The normalized values of a record (defaults applied, nulls dropped) and its errors."""
+    """A record's values and its errors.
+
+    Valid values come back normalized; invalid ones as given. Either way defaults fill the
+    fields left out and nulls are dropped, so a report-mode record keeps its defaults.
+    """
 
     values: dict[str, Any]
     errors: tuple[RecordError, ...]
@@ -57,14 +61,20 @@ def _number_check(field: FieldDef) -> Callable[[Any], Any]:
     return check
 
 
+def is_iso_day(value: Any) -> bool:
+    """Whether ``value`` is a day written ``YYYY-MM-DD``, the one form a date field holds."""
+    if not (isinstance(value, str) and _ISO_DAY.fullmatch(value)):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _date_check(value: Any) -> Any:
-    if isinstance(value, str) and _ISO_DAY.fullmatch(value):
-        try:
-            date.fromisoformat(value)
-        except ValueError:
-            pass
-        else:
-            return value
+    if is_iso_day(value):
+        return value
     raise _RuleError("type", "date")
 
 
@@ -238,6 +248,31 @@ def _map_error(type_def: RecordTypeDef, error: Mapping[str, Any]) -> RecordError
     return RecordError(path, "type", expected, received)
 
 
+def with_defaults(fields: tuple[FieldDef, ...], values: Mapping[str, Any]) -> dict[str, Any]:
+    """``values`` as a valid save stores them: nulls dropped, each left-out field's default added,
+    nested objects (and objects in lists) filled the same way, so a rule problem changes nothing
+    but the errors it reports."""
+    by_name = {f.name: f for f in fields}
+    out: dict[str, Any] = {}
+    for name, value in values.items():
+        if value is not None:
+            out[name] = _filled(by_name.get(name), value)
+    for f in fields:
+        if f.name not in values and f.default is not MISSING and f.default is not None:
+            out[f.name] = f.default
+    return out
+
+
+def _filled(field: FieldDef | None, value: Any) -> Any:
+    if field is None:
+        return value
+    if field.kind is FieldKind.OBJECT and isinstance(value, Mapping):
+        return with_defaults(field.fields, value)
+    if field.kind is FieldKind.LIST and field.item is not None and isinstance(value, list):
+        return [_filled(field.item, v) for v in value]
+    return value
+
+
 def validate_record(
     type_def: RecordTypeDef,
     values: Mapping[str, Any],
@@ -250,5 +285,5 @@ def validate_record(
         instance = compiled.model_validate(dict(values))
     except PydanticValidationError as exc:
         errors = tuple(_map_error(type_def, e) for e in exc.errors(include_url=False))
-        return RecordResult(values={}, errors=errors)
+        return RecordResult(values=with_defaults(type_def.fields, values), errors=errors)
     return RecordResult(values=instance.model_dump(exclude_none=True), errors=())

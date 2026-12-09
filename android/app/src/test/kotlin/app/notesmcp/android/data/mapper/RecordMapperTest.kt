@@ -60,6 +60,15 @@ class RecordMapperTest {
     }
 
     @Test
+    fun `a row with no summary values is titled by its id, never blank`() {
+        val page = json.decodeFromString(
+            RecordRowsDto.serializer(),
+            """{"total":2,"next_cursor":null,"items":[{"id":"r1"},{"id":"r2","name":null}]}"""
+        ).toRows()
+        assertEquals(listOf("r1", "r2"), page.rows.map { it.title })
+    }
+
+    @Test
     fun `a last page has no more`() {
         val page = json.decodeFromString(
             RecordRowsDto.serializer(),
@@ -76,7 +85,7 @@ class RecordMapperTest {
             RecordPageDto.serializer(),
             """{"id":"r1","project":{"id":"p1","name":"Job hunt"},
               "type":{"name":"Job","purpose":"A role","version":2,"mode":"enforce","archived":false,
-                "key_fields":["title"],"summary_fields":["title"],
+                "key_fields":["title"],"shown_fields":["title"],
                 "fields":[{"name":"title","kind":"text"},{"name":"salary","kind":"number"},
                           {"name":"company","kind":"reference"}]},
               "title":"Backend Engineer",
@@ -105,6 +114,27 @@ class RecordMapperTest {
     }
 
     @Test
+    fun `a reference to an archived record is marked archived`() {
+        val dto = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"Job hunt"},
+              "type":{"name":"Job","purpose":"","version":1,"mode":"enforce","archived":false,
+                "key_fields":["title"],"shown_fields":["title"],
+                "fields":[{"name":"title","kind":"text"},{"name":"company","kind":"reference"},
+                          {"name":"agency","kind":"reference"}]},
+              "title":"Backend Engineer",
+              "record":{"id":"r1","title":"Backend Engineer","company":"c1","agency":"a1",
+                "archived":false,"created_at":"x","updated_at":"y"},
+              "references":{"company":[{"id":"c1","title":"Acme","type":"Company","archived":true}],
+                "agency":[{"id":"a1","title":"Hire Co","type":"Company","archived":false}]},
+              "referenced_by":[],"links":[],"violations":[]}"""
+        )
+        val byField = dto.toDetail().references.associateBy { it.field }
+        assertTrue(byField.getValue("company").archived)
+        assertEquals(false, byField.getValue("agency").archived)
+    }
+
+    @Test
     fun `a missing required field fails loudly instead of defaulting`() {
         val result = runCatching {
             json.decodeFromString(RecordPageDto.serializer(), """{"id":"r1"}""").toDetail()
@@ -130,7 +160,7 @@ class RecordMapperTest {
         val dto = json.decodeFromString(
             RecordPageDto.serializer(),
             """{"id":"r1","project":{"id":"p1","name":"Job hunt"},
-              "type":{"name":"Job","mode":"enforce","summary_fields":["title"],
+              "type":{"name":"Job","mode":"enforce","shown_fields":["title"],
                 "fields":[{"name":"title","kind":"text","required":true},{"name":"salary","kind":"number"},
                           {"name":"remote","kind":"boolean"},{"name":"tags","kind":"list","item":{"name":"i","kind":"text"}},
                           {"name":"company","kind":"reference","target_type":"Company"}]},
@@ -148,20 +178,32 @@ class RecordMapperTest {
     }
 
     @Test
-    fun `a saved record is named by its summary fields, else by its id`() {
+    fun `a saved record is named by the fields the server shows, else by its id`() {
         val def = RecordTypeDefinition(
             "Job",
             listOf(
-                RecordFieldDef("title", RecordFieldKind.TEXT),
-                RecordFieldDef("notes", RecordFieldKind.TEXT, long = true)
+                RecordFieldDef("notes", RecordFieldKind.TEXT, long = true),
+                RecordFieldDef("title", RecordFieldKind.TEXT)
             ),
-            summaryFields = emptyList()
+            shownFields = listOf("title")
         )
         val named =
             RecordWriteDto(json.parseToJsonElement("""{"id":"r1","title":"Backend","notes":"long"}""").jsonObject, true)
         assertEquals("Backend", named.toSaved(def).title)
         assertEquals(true, named.toSaved(def).created)
-        val bare = RecordWriteDto(json.parseToJsonElement("""{"id":"r2"}""").jsonObject, false)
+        val bare = RecordWriteDto(json.parseToJsonElement("""{"id":"r2","notes":"long"}""").jsonObject, false)
         assertEquals("r2", bare.toSaved(def).title)
+    }
+
+    @Test
+    fun `a record page and a type definition carry the server's shown fields`() {
+        val page = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"People"},
+              "type":{"name":"Contact","mode":"report","summary_fields":[],"shown_fields":["name","email"],
+                "fields":[{"name":"name","kind":"text"},{"name":"email","kind":"text","required":true}]},
+              "title":"Priya","record":{"id":"r1","name":"Priya","email":"priya@example.com"}}"""
+        ).toDetail()
+        assertEquals(listOf("name", "email"), page.definition.shownFields)
     }
 }

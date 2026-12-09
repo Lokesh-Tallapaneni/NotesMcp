@@ -16,14 +16,14 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ItemQuery
 
-__all__ = ["ParsedQuery", "choices_hint", "parse_search_query"]
+__all__ = ["ParsedQuery", "parse_search_query", "unknown_filter_reason"]
 
 _TOKEN = re.compile(r'\w+:"[^"]*"|\w+:\S*|"[^"]*"|\S+')
 _TAG = re.compile(r"^#([\w-]+)$")
-# doing/snoozed/stale are the console scopes; done:yes|no and assigned:me are the palette's older
-# spellings of is:done|open and assignee:me.
+# doing/snoozed/stale are the console scopes and archived the Archive page's rows; done:yes|no
+# and assigned:me are the palette's older spellings of is:done|open and assignee:me.
 _FLAGS = frozenset(
-    {"open", "done", "overdue", "blocked", "task", "note", "doing", "snoozed", "stale"}
+    {"open", "done", "overdue", "blocked", "task", "note", "doing", "snoozed", "stale", "archived"}
 )
 _YES = frozenset({"yes", "true", "1"})
 _NO = frozenset({"no", "false", "0"})
@@ -83,6 +83,7 @@ class ParsedQuery:
             ),
             no_due=due == "none",
             snoozed_after=now if "snoozed" in flags else None,
+            archived_only="archived" in flags,
         )
         if "stale" in flags:
             filters = filters.merge(
@@ -92,18 +93,25 @@ class ParsedQuery:
 
 
 def _hint(value: str, allowed: frozenset[str]) -> str:
-    """``is:waitng`` -> "; did you mean 'waiting'?" when one allowed value is close enough."""
+    """``is:waitng`` -> " (did you mean 'waiting'?)" when one allowed value is close enough."""
     close = difflib.get_close_matches(value.lower(), sorted(allowed), n=1, cutoff=0.6)
-    return f"; did you mean '{close[0]}'?" if close else ""
+    return f" (did you mean '{close[0]}'?)" if close else ""
 
 
 def _list(values: frozenset[str]) -> str:
     return ", ".join(sorted(values))
 
 
-def choices_hint(value: str, allowed: frozenset[str]) -> str:
-    """ "Try one of: a, b; did you mean 'a'?" for a value that is not one of ``allowed``."""
-    return f"Try one of: {_list(allowed)}{_hint(value, allowed)}"
+def unknown_filter_reason(key: str, value: str, kind: str, allowed: frozenset[str]) -> str:
+    """The sentence refusing ``key:value``, which is not one of ``allowed``, with the choices.
+
+    "The filter is:waitng is not a search filter (did you mean 'waiting'?). Try one of: ...".
+    A whole sentence, so the search box shows it without the field name in front.
+    """
+    return (
+        f"The filter {key}:{value} is not {kind}{_hint(value, allowed)}. "
+        f"Try one of: {_list(allowed)}."
+    )
 
 
 def _unquote(value: str) -> str:
@@ -137,27 +145,23 @@ def parse_search_query(raw: str) -> ParsedQuery:
                 if value.lower() not in _FLAGS:
                     raise ValidationError(
                         field="query",
-                        reason=(
-                            f"is:{value} is not a search filter. "
-                            f"Try one of: {_list(_FLAGS)}{_hint(value, _FLAGS)}"
-                        ),
+                        reason=unknown_filter_reason("is", value, "a search filter", _FLAGS),
                     )
                 flags.add(value.lower())
             elif key == "due":
                 if value.lower() not in _DUE:
                     raise ValidationError(
                         field="query",
-                        reason=(
-                            f"due:{value} is not a due filter. "
-                            f"Try one of: {_list(_DUE)}{_hint(value, _DUE)}"
-                        ),
+                        reason=unknown_filter_reason("due", value, "a due filter", _DUE),
                     )
                 values["due"] = value.lower()
             elif key == "tag":
                 tags.append(value.lstrip("#"))
             elif key == "done":
                 if value.lower() not in _YES | _NO:
-                    raise ValidationError(field="query", reason=f"done:{value} must be yes or no")
+                    raise ValidationError(
+                        field="query", reason=f"The filter done:{value} must be yes or no."
+                    )
                 flags.add("done" if value.lower() in _YES else "open")
             elif key == "assigned":
                 values["assignee"] = value
@@ -173,7 +177,8 @@ def parse_search_query(raw: str) -> ParsedQuery:
         if pair <= flags:
             first, second = sorted(pair)
             raise ValidationError(
-                field="query", reason=f"is:{first} and is:{second} cannot both hold; keep one"
+                field="query",
+                reason=f"The filters is:{first} and is:{second} cannot both hold; keep one.",
             )
     return ParsedQuery(
         text=" ".join(words),

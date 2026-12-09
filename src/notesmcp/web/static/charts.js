@@ -1,11 +1,12 @@
-/* The created-versus-done chart shared by Today and Insights. Loaded after ds.js. */
+/* Charts: the created-versus-done chart shared by Today and Insights, sizing to the page, the
+   first-paint motion, and the column names a stacked table shows on a phone. Loaded after ds.js. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
 
   /* --- created versus done: one pair of bars per bucket (a day on Today, a week on Insights) ----------- */
   function flowRect(x, y, w, h, fill, title) {
-    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '"><title>' + title + "</title></rect>";
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + fill + '"><title>' + title + "</title></rect>";
   }
   /* A layout says where each pair sits and how it is labelled; the pairs and the svg are drawn once below. */
   var FLOW_LAYOUTS = {
@@ -30,14 +31,15 @@
       var H = 220, base = H - 34, slot = W / n, w = Math.min(26, slot / 3);
       return {
         H: H, base: base, span: base - 26, aria: "week",
-        axis: '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--ink)"/>',
+        axis: '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>',
         head: function () { return ""; },
         place: function (idx) { var cx = slot * idx + slot / 2; return { x1: cx - w - 1, x2: cx + 1, w: w, mid: cx }; },
         title: function (b, what) { return (what === "created" ? "Created " + b.c : "Done " + b.d); },
         labels: function (b, idx, g, top1, top2) {
-          return '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" font-size="13" font-style="italic" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" +
-            '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" font-size="13" font-style="italic" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" +
-            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" font-size="13" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
+          // An empty week draws no figures: a row of zeros reads louder than the bars that matter.
+          return (b.c ? '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" : "") +
+            (b.d ? '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" : "") +
+            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
         }
       };
     }
@@ -49,7 +51,7 @@
     var bars = buckets.map(function (b, idx) {
       var g = L.place(idx), c = b.c / max * L.span, d = b.d / max * L.span;
       return flowRect(g.x1, L.base - c, g.w, c, "var(--line-strong)", L.title(b, "created")) +
-        flowRect(g.x2, L.base - d, g.w, d, "var(--ink)", L.title(b, "done")) + L.labels(b, idx, g, L.base - c, L.base - d);
+        flowRect(g.x2, L.base - d, g.w, d, "var(--accent)", L.title(b, "done")) + L.labels(b, idx, g, L.base - c, L.base - d);
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + L.H + '" role="img" aria-label="Created versus done per ' + L.aria + '">' + L.axis + L.head(max) + bars + "</svg>";
   };
@@ -69,4 +71,78 @@
     }
     return NM.flowChart(buckets, W, "week");
   };
+
+  /* --- a chart drawn at the width it is shown, redrawn on resize ----------------------------------- */
+  var fitted = [];
+  NM.fitChart = function (host, draw) {
+    host.__draw = draw;
+    if (fitted.indexOf(host) === -1) fitted.push(host);
+    paintChart(host);
+  };
+  function paintChart(host) {
+    var probe = 600;
+    host.innerHTML = host.__draw(probe);
+    var svg = host.querySelector("svg");
+    var width = svg ? Math.round(svg.getBoundingClientRect().width) : 0;
+    if (width > 0 && Math.abs(width - probe) > 2) host.innerHTML = host.__draw(Math.max(240, width));
+  }
+  var chartTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(chartTimer);
+    chartTimer = setTimeout(function () {
+      fitted = fitted.filter(function (h) { return document.contains(h); });
+      fitted.forEach(paintChart);
+    }, 120);
+  });
+
+  /* --- first-paint motion (claudedocs/motion-audit.md): each plays once, never on a redraw ------------ */
+  var calm = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  /* Bars in ``host`` grow from their baseline, a step apart; the class goes after, so a resize redraws at once. */
+  /* A value's column name inside its cell, shown only where a stack-grid table drops its header. */
+  NM.cellLabel = function (name) { return '<span class="cell-label">' + NM.esc(name) + "</span> "; };
+
+  NM.growIn = function (host) {
+    if (!host || calm.matches) return;
+    host.querySelectorAll("svg.chart rect, .bar-fill").forEach(function (bar, i) { bar.style.setProperty("--i", String(Math.min(i, 24))); });
+    host.classList.add("grow");
+    setTimeout(function () { host.classList.remove("grow"); }, 1000);
+  };
+  /* A figure counts up to ``n``; its box is held at the final width so the line beside it never moves. */
+  NM.countUp = function (el, n) {
+    if (!el) return;
+    el.textContent = String(n);
+    if (calm.matches || !(n > 1)) return;
+    el.style.display = "inline-block";
+    el.style.minWidth = String(n).length + "ch";
+    var start = performance.now(), span = 400;
+    (function step(now) {
+      var t = Math.min(1, (now - start) / span);
+      el.textContent = String(Math.round(n * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) requestAnimationFrame(step);
+    })(start);
+  };
+  /* A list that replaces its loading skeleton fades in over one pass instead of cutting. */
+  if (window.MutationObserver) {
+    new MutationObserver(function (records) {
+      records.forEach(function (r) {
+        var host = r.target;
+        if (!(host instanceof Element) || host.querySelector(".skeleton")) return;
+        var hadSkeleton = Array.prototype.some.call(r.removedNodes, function (n) {
+          return n.nodeType === 1 && (n.classList.contains("skeleton") || n.querySelector(".skeleton"));
+        });
+        if (!hadSkeleton || calm.matches) return;
+        host.classList.remove("fill-in");
+        void host.offsetWidth;
+        host.classList.add("fill-in");
+        setTimeout(function () { host.classList.remove("fill-in"); }, 400);
+      });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+  /* The tick of a checkbox you just checked pops in; ticks drawn with the page do not. */
+  document.addEventListener("change", function (e) {
+    var box = e.target;
+    if (!(box instanceof HTMLInputElement) || box.type !== "checkbox" || !box.checked) return;
+    box.classList.add("ticked");
+    setTimeout(function () { box.classList.remove("ticked"); }, 400);
+  });
 })();

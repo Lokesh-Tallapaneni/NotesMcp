@@ -45,7 +45,7 @@
       return '<div class="group-head s-5718c38" data-key="run:' + run.changes[0].id + '"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
     });
     var waiting = r.total != null ? r.total : r.changes.length;
-    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
+    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "";
     $("list-foot").innerHTML = reviewPager.footer();
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });
@@ -58,7 +58,7 @@
 
   /* The title shown in the row a control sits in, for a toast that names the item. */
   function rowTitle(el) {
-    var row = el.closest(".row"), link = row && row.querySelector("a.title");
+    var row = el.closest(".row"), link = row && row.querySelector("a.title, a.link[href^='/item/']");
     return link ? link.textContent : "";
   }
 
@@ -97,7 +97,8 @@
   }
   function paintInbox(r) {
     var items = r.items, n = r.total != null ? r.total : items.length;
-    $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
+    // An empty Inbox says so once, in its empty state.
+    $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "";
     $("list-foot").innerHTML = inboxPager.footer();
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }
@@ -132,7 +133,8 @@
       var accept = rv.hasAttribute("data-accept");
       var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
       rv.disabled = true;
-      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      var changed = rowTitle(rv);
+      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(NM.REVIEW.named(accept ? NM.REVIEW.kept : NM.REVIEW.undone, changed)); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var more = e.target.closest("[data-row-more]");

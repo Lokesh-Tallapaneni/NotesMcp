@@ -71,12 +71,17 @@ class NotesApi(private val client: ApiClient) {
     /** Today's lists and the extras beside them, from one request. */
     suspend fun today(): AppResult<TodayAnswer> = client.get(Endpoints.TODAY, strategy = TodayAnswerReader)
 
-    /** One page of the task list; [cursor] is the previous page's next_cursor, asked with the same filters. */
+    /**
+     * One page of the task list; [cursor] is the previous page's next_cursor, asked with the same filters. [tab] keeps
+     * one Tasks tab, chosen by the server ("overdue", "today", "waiting", "nodue", or "upcoming": due today or later).
+     */
     suspend fun tasks(
         includeDone: Boolean = false,
         cursor: String? = null,
         limit: Int = TASK_PAGE,
-        q: String? = null
+        q: String? = null,
+        tab: String? = null,
+        assignee: String? = null
     ): AppResult<TaskListDto> =
         client.get(
             Endpoints.TASKS,
@@ -85,6 +90,8 @@ class NotesApi(private val client: ApiClient) {
                 cursor?.let { put("cursor", it) }
                 if (limit != TASK_PAGE) put("limit", limit.toString())
                 q?.let { put("q", it) }
+                tab?.let { put("tab", it) }
+                assignee?.let { put("assignee", it) }
             },
             TaskListDto.serializer()
         )
@@ -159,13 +166,12 @@ class NotesApi(private val client: ApiClient) {
             put("order_by", "updated")
             put("order", "desc")
             put("limit", NOTES_LIST_PAGE.toString())
-            if (cursor == null) put("with_total", "true")
-            cursor?.let { put("cursor", it) }
+            firstWithTotal(cursor)
         }
         return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
 
-    /** One page of archived items. An older server ignores `archived_only` and sends every item; the caller filters. */
+    /** A page of archived items (the first with the total "Empty archive" names); the caller drops unarchived ones. */
     suspend fun archived(cursor: String? = null): AppResult<ItemPageDto> {
         val query = buildMap {
             put("include_archived", "true")
@@ -174,7 +180,7 @@ class NotesApi(private val client: ApiClient) {
             put("order_by", "updated")
             put("order", "desc")
             put("limit", ARCHIVE_PAGE.toString())
-            cursor?.let { put("cursor", it) }
+            firstWithTotal(cursor)
         }
         return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
     }
@@ -384,10 +390,16 @@ class NotesApi(private val client: ApiClient) {
 
         /** The server's largest task page. */
         const val TASK_PAGE = 2000
+
+        /** Overdue and coming tasks read for Upcoming, each; the web's Upcoming reads as many. */
+        const val UPCOMING_PAGE = 500
         const val SEARCH_PAGE = 50
         const val ARCHIVE_PAGE = 500
 
-        /** The most changes the server returns in one answer; the Inbox asks for all of them. */
+        /** Inbox tasks read per page, as the web's Inbox pages them. */
+        const val INBOX_TASK_PAGE = 100
+
+        /** The most changes the server returns in one answer; Review asks for all of them. */
         const val INBOX_PAGE = 500
         private const val LIST_PAGE = 500
 
@@ -411,3 +423,8 @@ internal fun savedViewBody(name: String, state: Map<String, String>, idempotency
         }
     )
 }.toString()
+
+/** The first page asks for the total; a later one names the cursor it continues from. */
+private fun MutableMap<String, String>.firstWithTotal(cursor: String?) {
+    if (cursor == null) put("with_total", "true") else put("cursor", cursor)
+}

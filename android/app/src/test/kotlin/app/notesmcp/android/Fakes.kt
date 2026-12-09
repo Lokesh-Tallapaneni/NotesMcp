@@ -15,6 +15,7 @@ import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskSearchPage
+import app.notesmcp.android.domain.task.TaskServerQuery
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -75,13 +76,15 @@ class FakeTaskRepository : TaskRepository {
     var loadMoreCount = 0
     var searchResult: AppResult<TaskSearchPage>? = null
     val searches = mutableListOf<String>()
+    val asks = mutableListOf<TaskServerQuery>()
 
     override suspend fun search(
-        text: String,
+        asked: TaskServerQuery,
         includeDone: Boolean,
         previous: TaskSearchPage?
     ): AppResult<TaskSearchPage> {
-        searches += text
+        asks += asked
+        if (asked.text.isNotEmpty()) searches += asked.text
         return searchResult ?: AppResult.Failure(AppError.Offline)
     }
 

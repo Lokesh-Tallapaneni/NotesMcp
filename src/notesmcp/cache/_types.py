@@ -59,6 +59,47 @@ def fold_function(text: str) -> str:
     return "lower" if text.isascii() else "ulower"
 
 
+def visible_items_sql(
+    prefix: str = "",
+    *,
+    include_archived: bool = False,
+    include_snoozed: bool = False,
+    archived_only: bool = False,
+) -> tuple[list[str], list[Any]]:
+    """What every item list and search hides by default: archived items, items in archived
+    projects, and items snoozed until later. ``archived_only`` is the Archive page."""
+    p = prefix
+    clauses: list[str] = []
+    params: list[Any] = []
+    if archived_only:
+        clauses.append(f"{p}archived = 1")
+    elif not include_archived:
+        clauses.append(f"{p}archived = 0")
+        clauses.append(
+            f"({p}project_id IS NULL OR {p}project_id NOT IN "
+            "(SELECT id FROM projects WHERE archived = 1))"
+        )
+    if not include_snoozed:
+        clauses.append(
+            f"({p}snoozed_until IS NULL OR {instant(p + 'snoozed_until')} <= julianday(?))"
+        )
+        params.append(utc_iso(datetime.now(UTC)))
+    return clauses, params
+
+
+def search_visibility_sql(
+    filters: ItemQuery | None, prefix: str = ""
+) -> tuple[list[str], list[Any]]:
+    """:func:`visible_items_sql` for a search; ``is:snoozed`` asks for snoozed items."""
+    f = filters or ItemQuery()
+    return visible_items_sql(
+        prefix,
+        include_archived=f.include_archived,
+        include_snoozed=f.include_snoozed or f.snoozed_after is not None,
+        archived_only=f.archived_only,
+    )
+
+
 def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str], list[Any]]:
     """``AND`` clauses and parameters; ``prefix`` qualifies columns (``"items."``)."""
     p = prefix
@@ -135,6 +176,9 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
             f"({p}done = 0 AND {p}due_at IS NOT NULL AND {instant(p + 'due_at')} < julianday(?))"
         )
         params.append(utc_iso(filters.overdue_before))
+    if filters.not_overdue_before is not None:
+        clauses.append(f"({p}due_at IS NULL OR {instant(p + 'due_at')} >= julianday(?))")
+        params.append(utc_iso(filters.not_overdue_before))
     if filters.due_from is not None:
         clauses.append(f"{instant(p + 'due_at')} >= julianday(?)")
         params.append(utc_iso(filters.due_from))

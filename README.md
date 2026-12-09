@@ -167,7 +167,9 @@ The settings API (`/api/v1/settings/*`: access control, keys, master key, source
 accepts either a Settings session (signed in with the master key; changes also need the CSRF
 token) or an **admin** key; a `read` or `write` key gets `403 insufficient_scope`, and a caller
 with neither gets `401 session_required` in JSON (the HTML `/settings/*` pages still redirect a
-signed-out browser to the sign-in page).
+signed-out browser to the sign-in page). An agent key's changes wait for your review, so even an
+admin agent key cannot mint a person key, make a phone key, disconnect a source or sign out the
+browsers (`403 person_key_required`); it may mint agent keys.
 
 Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
 Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
@@ -327,7 +329,8 @@ compact rows, filters, related records), `write_record` (create, update or upser
 `link_record` (link a record to a note or task). A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 `NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
-with the 422 `page_too_large`, whose message names the filter or limit to add. Types are
+with the 422 `page_too_large`, whose message names the filter or limit to add, unless the
+call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are
 defined and edited over HTTP (`POST /api/v1/record-types/manage`). Design: `claudedocs/record-schemas-design.md`.
 
 Records also have pages: **Records** in the sidebar (`/records`) lists every project's types; a type opens as a table with search and a New record form; a record shows its fields, what points at it and the notes linked to it; the schema editor (`/records/<project>/<type>/schema`) changes fields, shows the version history and lists the records that break the type. A type in report mode saves a record that breaks a rule and lists it as needing a fix; enforce mode refuses it, and switching to enforce is refused while any record breaks the type. A rejected write is kept with its input in a failure log, so it can be fixed and sent again; the same mistake by the same caller is one entry with a count, and entries age out after `NOTESMCP_RECORDS_FAILURE_RETENTION_DAYS` (default 30) days. Records whose text fields match also turn up as a Records group on the search page (`/api/v1/record-search?q=`, HTTP only, so the MCP `find_items` text search is unchanged); an agent searches one type with the `q` argument of `find_records`.
@@ -354,6 +357,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `unknown_source` | 404 | no source with that name |
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
+| `person_key_required` | 403 | an agent key, of any scope, asked to mint a person key, make a phone key, disconnect a source or sign out the browsers |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
 | `confirm_required` | 409 | the change is allowed but has consequences (a record type edit that breaks records; `details.affected` is how many); repeat it with `confirm` to apply it |
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |

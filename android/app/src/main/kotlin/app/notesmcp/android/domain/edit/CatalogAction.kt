@@ -19,7 +19,8 @@ sealed interface CatalogAction {
 
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
-    data class ArchiveProject(val projectId: String) : CatalogAction
+    /** [name] is for the toast. */
+    data class ArchiveProject(val projectId: String, val name: String = "") : CatalogAction
 
     /** Brings an archived project back; [name] is for the toast. */
     data class UnarchiveProject(val projectId: String, val name: String) : CatalogAction
@@ -38,7 +39,8 @@ sealed interface CatalogAction {
         val idempotencyKey: String = java.util.UUID.randomUUID().toString()
     ) : CatalogAction
 
-    data class DeleteView(val id: String) : CatalogAction
+    /** Removes a saved view; [name] and [query] let Undo save it again as it was. */
+    data class DeleteView(val id: String, val name: String = "", val query: TaskQuery? = null) : CatalogAction
 
     /** Admin only: delete archived items for good. */
     data class DeleteForever(val ids: List<String>) : CatalogAction
@@ -58,3 +60,13 @@ sealed interface CatalogAction {
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
 enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
+
+/** The action that takes this one back, offered as Undo on its toast; null when there is none. */
+fun CatalogAction.undo(): CatalogAction? = when (this) {
+    is CatalogAction.UnarchiveProject -> CatalogAction.ArchiveProject(projectId, name)
+    is CatalogAction.DeleteView -> query?.let { CatalogAction.SaveView(name, it) }
+    else -> null
+}
+
+/** A typed tag name as the server stores it: no leading #, trimmed, lowercase, spaces as hyphens. */
+fun storedTagName(typed: String): String = typed.trim().removePrefix("#").trim().lowercase().replace(" ", "-")

@@ -63,3 +63,18 @@ async def test_import_remote_for_a_write_key_reports_the_unconfigured_source() -
     with acting_as(WRITER), pytest.raises(McpToolError) as ctx:
         await mcp_call(server, "import_item", source="github", external_id="a/b#1")
     assert ctx.value.code == "source_not_configured"
+
+
+@pytest.mark.parametrize("arguments", [{"title": 5}, {"title": "x", "zzz": 1}, {"zzz": 1}])
+async def test_create_item_checks_scope_before_its_arguments(arguments: dict[str, object]) -> None:
+    server = await make_server(await make_service())
+    with acting_as(READER), pytest.raises(McpToolError) as ctx:
+        await mcp_call(server, "create_item", **arguments)
+    assert ctx.value.code == "insufficient_scope"
+
+
+async def test_create_item_still_names_an_unknown_argument_for_a_write_key() -> None:
+    server = await make_server(await make_service())
+    with acting_as(WRITER), pytest.raises(McpToolError) as ctx:
+        await mcp_call(server, "create_item", title="x", zzz=1)
+    assert ctx.value.code == "validation"

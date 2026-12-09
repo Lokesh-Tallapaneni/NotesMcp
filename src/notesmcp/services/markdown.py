@@ -104,6 +104,15 @@ def _attachment_url(ref: str) -> str | None:
     return attachment_file_url(match.group(1)) if match else None
 
 
+def _fallback_image(href: str, src: str, alt: str) -> str:
+    """A picture inside a link to ``href``; ds.js turns it into a plain link if it cannot load."""
+    return (
+        f'<a class="remote-image" href="{escape(href)}" target="_blank" '
+        f'rel="noopener noreferrer"><img src="{escape(src)}" alt="{escape(alt)}" '
+        f'loading="lazy" referrerpolicy="no-referrer"></a>'
+    )
+
+
 def _render_image(
     renderer: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
@@ -112,21 +121,17 @@ def _render_image(
     block it anyway). If the proxy refuses, ds.js swaps the picture for a link to the original."""
     token = tokens[idx]
     src = str(token.attrGet("src") or "")
+    alt = renderer.renderInlineAsText(token.children or [], options, env)
     attachment = _attachment_url(src)
     if attachment is not None:
-        token.attrSet("src", attachment)
-        src = attachment
+        # A deleted or missing file becomes a link, as a remote picture does.
+        return _fallback_image(attachment, attachment, alt)
+    if src.strip().lower().startswith("attachment:"):
+        return f'<span class="ext-image">Image: {escape(alt or src)}</span>'
     token.attrSet("loading", "lazy")
     if src.lower().startswith(_PROXIED):
-        alt = renderer.renderInlineAsText(token.children or [], options, env)
-        proxied = media_proxy_url(src)
-        return (
-            f'<a class="remote-image" href="{escape(src)}" target="_blank" '
-            f'rel="noopener noreferrer"><img src="{escape(proxied)}" alt="{escape(alt)}" '
-            f'loading="lazy" referrerpolicy="no-referrer"></a>'
-        )
+        return _fallback_image(src, media_proxy_url(src), alt)
     if _is_external(src):
-        alt = renderer.renderInlineAsText(token.children or [], options, env)
         label = escape(alt or src)
         return (
             f'<a class="ext-image" href="{escape(src)}" target="_blank" '

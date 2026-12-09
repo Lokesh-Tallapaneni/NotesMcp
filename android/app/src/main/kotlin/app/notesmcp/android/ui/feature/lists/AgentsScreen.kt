@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
@@ -96,6 +97,13 @@ private fun RuleRow(rule: AgentRule, state: CatalogUiState, onCatalog: (CatalogE
     }
 }
 
+/** Whether a key is an AI tool (its changes can be held for review) or a person's app, as the web's badge says. */
+internal fun ActorKind.keyKindRes(): Int? = when (this) {
+    ActorKind.AGENT -> R.string.agents_key_ai
+    ActorKind.PERSON -> R.string.agents_key_person
+    else -> null
+}
+
 @Composable
 private fun AgentKeyRow(key: AgentKey) {
     Column(
@@ -108,6 +116,7 @@ private fun AgentKeyRow(key: AgentKey) {
         }
         MutedText(
             listOfNotNull(
+                key.kind.keyKindRes()?.let { stringResource(it) },
                 stringResource(key.scope.label()),
                 stringResource(R.string.agents_changes, key.changesToday, key.changesWeek),
                 key.lastUsedAt?.let { stringResource(R.string.agents_last_used, dateTime(it)) }

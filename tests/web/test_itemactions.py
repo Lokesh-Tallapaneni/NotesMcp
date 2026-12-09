@@ -34,7 +34,8 @@ NM.api = function (path, opts) {
     if (server.refuse[id]) return { id: id, source: it.source, ok: false, error: { code: "read_only", message: server.refuse[id] } };
     var previous = {}; previous[field] = it[field];
     it[field] = { snooze: body.until, wake: null, complete: true, reopen: false, archive: true, restore: false }[body.action];
-    return { id: id, source: it.source, ok: true, previous: previous };
+    var made = body.action === "complete" && it.next_due ? { next_due: it.next_due } : {};
+    return Object.assign({ id: id, source: it.source, ok: true, previous: previous }, made);
   });
   return Promise.resolve({ matched: results.length, results: results });
 };
@@ -353,3 +354,74 @@ NM.itemActions.report(bad, function () {}, { title: "Ship [it](http://x)" });
 return toasts;
 """)
     assert out == ["Could not reopen: Ship it. One Way cannot reopen a done item."]
+
+
+TICK = """
+var sent = [];
+NM.server = { items: { checkTaskLine: function (id, body) { sent.push([id, body]); return box.fail ? Promise.reject(box.fail) : Promise.resolve({ ok: true }); } } };
+var box = { checked: true, disabled: false, attrs: { "data-task-line": "2" }, getAttribute: function (k) { return this.attrs[k] === undefined ? null : this.attrs[k]; } };
+"""
+
+
+def test_a_tick_asks_for_the_state_the_box_now_shows() -> None:
+    out = run(
+        TICK
+        + """
+var during;
+var p = NM.itemActions.tickLine("n1", box, "v1");
+during = box.disabled;
+await p;
+return { sent: sent, during: during, after: box.disabled };
+"""
+    )
+    assert out == {
+        "sent": [["n1", {"line": 2, "checked": True, "expected_updated_at": "v1"}]],
+        "during": True,
+        "after": False,
+    }
+
+
+def test_unticking_sends_unchecked_and_a_box_without_a_line_sends_nothing() -> None:
+    out = run(
+        TICK
+        + """
+box.checked = false;
+await NM.itemActions.tickLine("n1", box, "v1");
+var plain = { checked: true, getAttribute: function () { return null; } };
+return { sent: sent.map(function (s) { return s[1].checked; }), plain: NM.itemActions.tickLine("n1", plain, "v1") };
+"""
+    )
+    assert out == {"sent": [False], "plain": None}
+
+
+def test_a_refused_tick_rejects_and_frees_the_box() -> None:
+    out = run(
+        TICK
+        + """
+box.fail = Object.assign(new Error("changed"), { status: 409 });
+var status = await NM.itemActions.tickLine("n1", box, "v1").then(function () { return "ok"; }, function (e) { return e.status; });
+return { status: status, disabled: box.disabled };
+"""
+    )
+    assert out == {"status": 409, "disabled": False}
+
+
+def test_completing_a_repeating_task_says_when_the_next_one_is_due() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+item("w").next_due = new Date(Date.now() + 86400000).toISOString();
+item("v").next_due = "2031-03-04T09:00:00Z";
+var r = await NM.itemActions.run("done", ["w"]);
+NM.itemActions.report(r, function () {}, { title: "Water plants" });
+var later = await NM.itemActions.run("done", ["v"]);
+NM.itemActions.report(later, function () {}, { title: "Pay rent" });
+var two = await NM.itemActions.run("done", ["x", "y"]);
+NM.itemActions.report(two, function () {}, {});
+return toasts;
+""")
+    assert out == [
+        {"text": "Completed: Water plants. Next one due tomorrow.", "undo": True},
+        {"text": "Completed: Pay rent. Next one due Tue 4 Mar.", "undo": True},
+        {"text": "Completed 2 tasks", "undo": True},
+    ]

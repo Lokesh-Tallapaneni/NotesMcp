@@ -11,7 +11,9 @@ data class NewItem(
     val projectName: String?,
     val tags: List<String>,
     val due: String?,
-    val priority: Priority?
+    val priority: Priority?,
+    /** A repeat phrase the server reads ("every week"); only a task repeats. */
+    val repeat: String? = null
 )
 
 enum class ActionKind { ITEM, PROJECT, TAG, CHANGE }

@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.notes
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -18,13 +19,16 @@ import app.notesmcp.android.domain.note.NoteGroup
 import app.notesmcp.android.domain.note.NoteGroups
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.LocalSearchFor
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.LocalDate
@@ -45,8 +49,7 @@ fun NotesRoute(
     val scope = rememberCoroutineScope()
     val zone = LocalServerZone.current
     ResourceRoute(viewModel, stringResource(R.string.notes_title), modifier) { page ->
-        notesContent(page.notes, today, filter, { filter = it }, onOpen, zone)
-        // The filter matches what is listed; more notes are read page by page, as on the web.
+        notesContent(page.notes, today, filter, { filter = it }, onOpen, zone, more = page.left)
         if (page.left > 0) {
             item(key = "load-more", contentType = "load-more") {
                 LoadMoreRow(page.left, loading) {
@@ -70,7 +73,9 @@ fun LazyListScope.notesContent(
     filter: String,
     onFilter: (String) -> Unit,
     onOpen: (String) -> Unit,
-    zone: ZoneId? = null
+    zone: ZoneId? = null,
+    /** Notes the server holds that are not loaded yet: the filter then reads only part of them. */
+    more: Int = 0
 ) {
     item(key = "filter", contentType = "filter") {
         AppTextField(
@@ -93,6 +98,7 @@ fun LazyListScope.notesContent(
                 MutedText(stringResource(R.string.notes_no_match))
             }
         }
+        searchedOnlyLoaded(notes.size, filter, more)
         return
     }
     NoteGroups.group(shown, today, zone).forEach { (group, inGroup) ->
@@ -101,6 +107,26 @@ fun LazyListScope.notesContent(
         }
         items(inGroup.size, key = { "${group.name}:${inGroup[it].id}" }, contentType = { "note" }) { index ->
             NoteRow(inGroup[index], onClick = { onOpen(inGroup[index].id) })
+        }
+    }
+    searchedOnlyLoaded(notes.size, filter, more)
+}
+
+/** Below the list, as on the web: a filter read only the [loaded] notes, so offer the search over all of them. */
+private fun LazyListScope.searchedOnlyLoaded(loaded: Int, filter: String, more: Int) {
+    val text = filter.trim()
+    if (text.isEmpty() || more <= 0) return
+    item(key = "searched-loaded", contentType = "notice") {
+        Column {
+            MutedText(stringResource(R.string.notes_searched_loaded, loaded))
+            LocalSearchFor.current?.let { searchFor ->
+                AppButton(
+                    stringResource(R.string.notes_search_all),
+                    { searchFor(text) },
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                    style = ButtonStyle.QUIET
+                )
+            }
         }
     }
 }

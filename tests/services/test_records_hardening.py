@@ -158,7 +158,9 @@ async def test_a_key_change_that_would_make_two_records_clash_is_refused(
         await record_types.edit_type(
             agg, row["id"], replace(_keyed(), key_fields=("b",)), author=AUTHOR
         )
-    assert one.record["id"] in str(raised.value) and two.record["id"] in str(raised.value)
+    # Named by the titles a list shows; the ids go to details for a client to link.
+    assert "'x' and 'y'" in str(raised.value) and one.record["id"] not in str(raised.value)
+    assert raised.value.details() == {"record_ids": [one.record["id"], two.record["id"]]}
     assert (await record_types.require_type(agg, project, "Keyed")).row["version"] == 1
 
 

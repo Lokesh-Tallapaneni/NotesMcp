@@ -10,7 +10,8 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, PageTooLargeError, ValidationError
-from notesmcp.services import record_reads, record_types, records
+from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.services import record_pages, record_reads, record_types, records
 from notesmcp.services.record_reads import RecordFilter
 from tests.records_shapes import book_types, job_types, meeting_type
 from tests.web.conftest import _build_aggregator
@@ -227,6 +228,39 @@ async def test_a_too_large_page_is_refused_and_names_a_fix(agg: AggregatorServic
     assert "lower the limit" in details["reason"] and "filter" in details["reason"]
 
 
+async def test_fit_returns_the_rows_that_fit_and_pages_on_from_there(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    for index in range(12):
+        await _write(agg, project, "Company", {"name": f"Company number {index:02d}"})
+    agg.settings.records_max_response_chars = 400
+    with pytest.raises(PageTooLargeError):
+        await _find(agg, project, "Company", limit=12)
+    seen: list[str] = []
+    cursor = None
+    pages = 0
+    while True:
+        page = await _find(agg, project, "Company", limit=12, cursor=cursor, fit=True)
+        assert 0 < len(page["items"]) < 12 and page["total"] == 12
+        seen += [row["name"] for row in page["items"]]
+        pages += 1
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert sorted(seen) == [f"Company number {index:02d}" for index in range(12)] and pages > 1
+
+
+async def test_fit_still_refuses_when_one_record_alone_is_over_the_cap(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    await _write(agg, project, "Company", {"name": "A company with a long name"})
+    agg.settings.records_max_response_chars = 20
+    with pytest.raises(PageTooLargeError):
+        await _find(agg, project, "Company", fit=True)
+
+
 async def test_many_to_many_reads_work_in_both_directions(agg: AggregatorService) -> None:
     project = str((await agg.create_project("Books")).id)
     for name in ("Author", "Tag", "Book"):
@@ -290,3 +324,125 @@ async def _statements_for_jobs(n: int) -> int:
 
 async def test_a_page_reads_its_references_in_one_query() -> None:
     assert await _statements_for_jobs(2) == await _statements_for_jobs(12)
+
+
+CONTACT = RecordTypeDef(
+    name="Contact",
+    purpose="People",
+    fields=(
+        FieldDef("notes", FieldKind.TEXT, long=True),
+        FieldDef("name", FieldKind.TEXT, required=True),
+        FieldDef("email", FieldKind.TEXT, required=True),
+        FieldDef("age", FieldKind.NUMBER),
+    ),
+)
+
+
+async def test_a_type_without_summary_fields_lists_its_title_and_required_fields(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("People")).id)
+    await record_types.define_type(agg, project, CONTACT, author=AUTHOR)
+    made = await _write(
+        agg,
+        project,
+        "Contact",
+        {"name": "Priya", "email": "priya@example.com", "age": 3},
+        upsert=False,
+    )
+    found = await _find(agg, project, "Contact")
+    assert found["items"] == [{"id": made["id"], "name": "Priya", "email": "priya@example.com"}]
+    described = await record_types.describe_types(agg, project, "Contact")
+    assert (described["summary_fields"], described["shown_fields"]) == ([], ["name", "email"])
+
+
+async def test_an_archived_target_is_marked_archived_in_every_reference_shape(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    job = await _job(agg, project, company, "Backend Engineer")
+    await records.archive_record(agg, company, True)
+    row = (await _find(agg, project, "Job", include=["company"]))["items"][0]
+    assert row["company"] == "Google (archived)"
+    assert row["related"] == {"company": [{"id": company, "name": "Google", "archived": True}]}
+    page = await record_pages.record_page(agg, job)
+    assert page["references"]["company"] == [
+        {"id": company, "title": "Google", "type": "Company", "archived": True}
+    ]
+
+
+async def test_a_live_target_carries_no_archived_mark(agg: AggregatorService) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    job = await _job(agg, project, company, "Backend Engineer")
+    row = (await _find(agg, project, "Job", include=["company"]))["items"][0]
+    assert row["company"] == "Google" and "archived" not in row["related"]["company"][0]
+    page = await record_pages.record_page(agg, job)
+    assert page["references"]["company"][0]["archived"] is False
+
+
+async def _all_pages(
+    agg: AggregatorService, project: str, between: Any, **kwargs: Any
+) -> list[str]:
+    """Every row id across pages of 2, running ``between`` after the first page."""
+    page = await _find(agg, project, "Company", limit=2, **kwargs)
+    seen = [r["id"] for r in page["items"]]
+    await between(seen)
+    while page["next_cursor"]:
+        page = await _find(agg, project, "Company", limit=2, cursor=page["next_cursor"], **kwargs)
+        seen += [r["id"] for r in page["items"]]
+    return seen
+
+
+async def test_archiving_a_read_record_between_pages_skips_nothing(
+    agg: AggregatorService,
+) -> None:
+    # B-B2 for records: an offset page shifted by one when a row before it left the list.
+    project = await _jobs_project(agg)
+    made = [
+        str((await _write(agg, project, "Company", {"name": f"Co {n}"}))["id"]) for n in range(6)
+    ]
+
+    async def archive_first(seen: list[str]) -> None:
+        await records.archive_record(agg, seen[0], True)
+
+    assert await _all_pages(agg, project, archive_first) == made
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+async def test_editing_the_sort_field_between_pages_repeats_and_skips_nothing(
+    agg: AggregatorService, order: str
+) -> None:
+    project = await _jobs_project(agg)
+    names = ["Ant", "Bee", "Cat", "Dog", "Eel", "Fox"]
+    for name in names:
+        await _write(agg, project, "Company", {"name": name}, upsert=False)
+
+    async def rename_read_row(seen: list[str]) -> None:
+        # A row already read moves to the far end of the order.
+        far = "Zzz" if order == "asc" else "Aaa"
+        await records.write_record(
+            agg, project, "Company", {"name": far}, author=AUTHOR, record_id=seen[0]
+        )
+
+    seen = await _all_pages(agg, project, rename_read_row, order_by="name", order=order)
+    # Each record once; the moved one may come again at its new place, nothing is skipped.
+    assert len(set(seen)) == 6
+    assert len(seen) - len(set(seen)) <= 1
+
+
+async def test_a_sort_with_missing_values_pages_through_every_record(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    for n in range(5):
+        values = {"name": f"Co {n}", **({"website": f"w{n}.co"} if n % 2 else {})}
+        await _write(agg, project, "Company", values, upsert=False)
+    for order in ("asc", "desc"):
+
+        async def nothing(seen: list[str]) -> None:
+            return None
+
+        seen = await _all_pages(agg, project, nothing, order_by="website", order=order)
+        assert len(seen) == len(set(seen)) == 5

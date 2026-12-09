@@ -9,7 +9,12 @@
     var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
     return age < 7 ? "This week" : "Older";
   }
-  function snippet(b) { return NM.plainPreview(b, 110); }
+  // A body that opens with its own title as a heading would repeat the title in the row.
+  function snippet(i) {
+    var body = String(i.body || ""), first = body.match(/^\s*#{1,6}\s+(.*)\n?/);
+    if (first && first[1].trim().toLowerCase() === String(i.title || "").trim().toLowerCase()) body = body.slice(first[0].length);
+    return NM.plainPreview(body, 110);
+  }
 
   /* A note's lowercased title and body, worked out once: a filter reads every note on every pass. */
   function haystack(i) {
@@ -33,7 +38,7 @@
     NM.reconcile($("note-list"), list.map(function (i) {
       var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + widen + pager.footer());
   }
 
@@ -43,7 +48,7 @@
 
   function bar(v, id) {
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
-    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + [NM.srcTag(v.source, ""), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
       '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (v.can.body ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
@@ -130,7 +135,19 @@
       $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p class="s-c94d43e">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
-      $("note-pane").innerHTML = '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
+      $("note-pane").innerHTML = e && e.status === 404
+        ? '<div class="empty">This note does not exist.</div>'
+        : '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
+    });
+  }
+
+  /* The note's latest version drawn into the open pane in place, so a tick neither flashes nor scrolls it. */
+  function redrawBody(id) {
+    return NM.server.items.view(id).then(function (v) {
+      if (!state.view || state.view.item.id !== id || state.editing) return;
+      state.view = v;
+      var body = document.querySelector("#note-pane .body");
+      if (body) body.innerHTML = v.rendered_body || '<p class="muted">Empty note.</p>';
     });
   }
 
@@ -189,6 +206,17 @@
         NM.toast((was ? "Unpinned: " : "Pinned to the top: ") + pinnedTitle);
         if (row) { row.pinned = !was; row.pinned_at = was ? null : done.pinned_at; }
         renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
+      return;
+    }
+    var box = e.target.closest("#note-pane .body input[type=checkbox]");
+    var tick = box && state.view && NM.itemActions.tickLine(state.view.item.id, box, state.view.item.updated_at);
+    if (tick) {
+      e.preventDefault();
+      var noteId = state.view.item.id;
+      tick.then(function () { return redrawBody(noteId); }).catch(function (err) {
+        if (err.status !== 409) { NM.reportError(err, null); return; }
+        redrawBody(noteId).then(function () { NM.toast(NM.itemActions.STALE_TICK); });
+      });
       return;
     }
     var keep = e.target.closest("[data-keep]");

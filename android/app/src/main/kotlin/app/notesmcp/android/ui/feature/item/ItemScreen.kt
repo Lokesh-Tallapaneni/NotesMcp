@@ -164,7 +164,12 @@ fun ItemRoute(
             ItemPickers(it, sheet, search, { next -> sheet = next }, actions::onEvent)
             ProjectAndTagSheets(it, projectList, sheet, { next -> sheet = next }, actions::onEvent)
         }
-        ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
+        ActionToast(
+            actionState.notice,
+            Markdown.plainTitle(detail?.title.orEmpty()),
+            actions::onEvent,
+            Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -292,6 +297,7 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
         detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dateTime(it)) }
         detail.snoozedUntil?.let { FieldRow(stringResource(R.string.item_snoozed_until), dateTime(it)) }
         detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
+        detail.repeatLabel?.let { FieldRow(stringResource(R.string.repeat_title), it) }
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
         FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
         if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)

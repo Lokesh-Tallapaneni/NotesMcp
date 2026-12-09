@@ -127,3 +127,37 @@ async def test_bad_dimensions_are_refused(bad: list[str]) -> None:
     with pytest.raises(McpToolError) as err:
         await mcp_call(server, "summarize_items", group_by=bad)
     assert err.value.code == "validation"
+
+
+async def test_status_counts_what_the_lists_show_and_puts_notes_apart() -> None:
+    # It once counted snoozed overdue tasks and overdue tasks in archived projects, and called
+    # every note "open"; Today and Tasks hide the first two (D14) and a note has no task status.
+    svc, server = await _corpus()
+    now = datetime.now(UTC)
+    old = await svc.create_project(name="Old")
+    hidden = await svc.add_item(title="overdue, archived project", is_task=True, project_id=old.id)
+    await svc.set_due(hidden.id, now - timedelta(days=3))
+    await svc.archive_project(old.id)
+    sleeping = await svc.add_item(title="overdue, snoozed", is_task=True)
+    await svc.set_due(sleeping.id, now - timedelta(days=3))
+    await svc.snooze(sleeping.id, now + timedelta(days=2))
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["status"]))
+    assert {k[0]: v["count"] for k, v in rows.items()} == {
+        "done": 1,
+        "overdue": 1,
+        "waiting": 1,
+        "open": 1,
+        "note": 1,
+    }
+    assert sum(v["overdue"] for v in rows.values()) == 1
+
+
+async def test_an_overdue_task_that_waits_is_counted_once_as_overdue() -> None:
+    # The waiting column also counted it, so the "overdue" group read 1 overdue and 1 waiting.
+    svc, server = await _corpus()
+    (late,) = [i for i in await svc.find_items() if i.title == "a"]
+    blocker = await svc.add_item(title="blocker", is_task=True, project_id=late.project_id)
+    await svc.add_dependency(blocker.id, late.id)
+    rows = _rows(await mcp_call(server, "summarize_items", group_by=["status"], is_task=True))
+    assert rows[("overdue",)]["waiting"] == 0
+    assert sum(v["waiting"] for v in rows.values()) == rows[("waiting",)]["count"]

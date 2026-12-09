@@ -9,7 +9,13 @@ from zoneinfo import ZoneInfo
 
 import aiosqlite
 
-from notesmcp.cache._types import SYNCED_ASSIGNEE_SQL, ItemTally, instant, utc_iso
+from notesmcp.cache._types import (
+    SYNCED_ASSIGNEE_SQL,
+    ItemTally,
+    instant,
+    utc_iso,
+    visible_items_sql,
+)
 from notesmcp.core.errors import ValidationError
 
 if TYPE_CHECKING:
@@ -18,6 +24,13 @@ else:
     CacheHost = object
 
 logger = logging.getLogger(__name__)
+
+
+def _add_visible(wheres: list[str], params: list[Any]) -> None:
+    """Narrow a count to what the lists show: no archived, archived-project or snoozed items."""
+    clauses, values = visible_items_sql()
+    wheres.extend(clauses)
+    params.extend(values)
 
 
 def _local_strftime(value: str | None, fmt: str, zone: str) -> str | None:
@@ -110,8 +123,12 @@ class AggregatesMixin(CacheHost):
         is_task: bool | None = None,
         done: bool | None = None,
         include_archived: bool = True,
+        visible_only: bool = False,
     ) -> int:
-        """Exact ``COUNT(*)`` of real (non-placeholder) items; never loads rows."""
+        """Exact ``COUNT(*)`` of real (non-placeholder) items; never loads rows.
+
+        ``visible_only`` counts what the lists show (:func:`visible_items_sql`).
+        """
         conn = self._require_conn()
         wheres = ["is_placeholder = 0"]
         params: list[Any] = []
@@ -129,6 +146,8 @@ class AggregatesMixin(CacheHost):
             params.append(int(done))
         if not include_archived:
             wheres.append("archived = 0")
+        if visible_only:
+            _add_visible(wheres, params)
         async with conn.execute(
             "SELECT COUNT(*) AS n FROM items WHERE " + " AND ".join(wheres), params
         ) as cur:
@@ -163,9 +182,17 @@ class AggregatesMixin(CacheHost):
             return {str(row["source"]): int(row["n"]) async for row in cur}
 
     async def count_by(
-        self, column: str, *, source: str | None = None, include_archived: bool = False
+        self,
+        column: str,
+        *,
+        source: str | None = None,
+        include_archived: bool = False,
+        visible_only: bool = False,
     ) -> dict[str, ItemTally]:
-        """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted)."""
+        """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted).
+
+        ``visible_only`` counts what the lists show (:func:`visible_items_sql`).
+        """
         if column not in {"source", "project_id"}:
             raise ValidationError(field="column", reason=f"cannot tally by {column!r}")
         conn = self._require_conn()
@@ -176,6 +203,8 @@ class AggregatesMixin(CacheHost):
             params.append(source)
         if not include_archived:
             wheres.append("archived = 0")
+        if visible_only:
+            _add_visible(wheres, params)
         sql = (
             f"SELECT {column} AS grp, COUNT(*) AS total, "
             "SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open_all, "
@@ -263,7 +292,10 @@ class AggregatesMixin(CacheHost):
         ``waiting``. Items missing a value land in an explicit bucket (``No project``,
         ``Unassigned``, ``No due date``, ``No tag``, ``Not done``) instead of disappearing.
         ``day_start`` is the first instant of today: tasks due before it are overdue. Weeks and
-        months are calendar weeks and months in IANA ``zone``.
+        months are calendar weeks and months in IANA ``zone``. Only what the lists show is
+        counted (no archived items, nothing in an archived project, nothing snoozed), and a note
+        has the status ``note``, never a task status. ``waiting`` leaves overdue tasks to
+        ``overdue``, as the status and the Tasks tabs do.
         """
         if not 1 <= len(dimensions) <= 2:
             raise ValidationError(field="group_by", reason="group by one or two dimensions")
@@ -277,10 +309,12 @@ class AggregatesMixin(CacheHost):
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
             "WHERE d.blocked_id = i.id AND b.done = 0 AND b.archived = 0)"
         )
+        overdue = (
+            f"i.is_task = 1 AND i.due_at IS NOT NULL AND {instant('i.due_at')} < julianday(:today)"
+        )
         status = (
-            "CASE WHEN i.done = 1 THEN 'done' WHEN i.due_at IS NOT NULL "
-            f"AND {instant('i.due_at')} < julianday(:today) "
-            f"THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
+            "CASE WHEN i.is_task = 0 THEN 'note' WHEN i.done = 1 THEN 'done' "
+            f"WHEN {overdue} THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
         )
         # A local item's own assignee first, as row_assignee reads it.
         assignee = (
@@ -304,7 +338,12 @@ class AggregatesMixin(CacheHost):
             )
         labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
         params: dict[str, Any] = {"today": today, "zone": zone}
-        wheres = ["i.is_placeholder = 0", "i.archived = 0"]
+        # What the lists show: no archived items, nothing in an archived project, nothing snoozed.
+        visible, shown_params = visible_items_sql("i.")
+        for n, value in enumerate(shown_params):
+            visible = [clause.replace("?", f":visible{n}", 1) for clause in visible]
+            params[f"visible{n}"] = value
+        wheres = ["i.is_placeholder = 0", *visible]
         if source is not None:
             wheres.append("i.source = :source")
             params["source"] = source
@@ -316,9 +355,11 @@ class AggregatesMixin(CacheHost):
             f"SELECT {', '.join(labels)}, COUNT(DISTINCT i.id) AS count, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
             "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
-            "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.due_at IS NOT NULL "
-            f"AND {instant('i.due_at')} < julianday(:today) THEN i.id END) AS overdue, "
-            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {blocked} THEN i.id END) AS waiting "
+            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {overdue} THEN i.id END) AS overdue, "
+            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND i.is_task = 1 AND COALESCE({overdue}, 0) = 0 "
+            f"AND {blocked} "
+            "THEN i.id END) "
+            "AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
             f"GROUP BY {group} ORDER BY count DESC, {group}"
         )

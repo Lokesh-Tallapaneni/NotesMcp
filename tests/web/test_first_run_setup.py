@@ -179,7 +179,7 @@ def test_c7_the_setup_page_offers_the_choice_with_the_safe_one_first(
 ) -> None:
     app, _svc, token = _app(monkeypatch)
     page = TestClient(app).get(f"/setup?token={token}").text
-    assert page.index("Only me, with this password") < page.index("Anyone on this computer")
+    assert page.index("Only people who are signed in") < page.index("Anyone on this computer")
     assert 'value="signed-in" checked' in page
 
 

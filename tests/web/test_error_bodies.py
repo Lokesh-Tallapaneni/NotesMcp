@@ -32,7 +32,7 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
     from notesmcp.adapters.http_base import RateLimitedError
     from notesmcp.core import errors as e
     from notesmcp.security.errors import Forbidden, SecurityError, SessionExpired
-    from notesmcp.security.scope import ScopeError
+    from notesmcp.security.scope import PersonKeyRequiredError, ScopeError
     from notesmcp.sources.todoist.client import SyncTokenRejected
 
     table: dict[str, Callable[[], BaseException]] = {
@@ -86,6 +86,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.security.errors.SecurityError": lambda: SecurityError("refused"),
         "notesmcp.security.errors.SessionExpired": lambda: SessionExpired(next_path="/settings"),
         "notesmcp.security.scope.ScopeError": lambda: ScopeError(needed="write", actual="read"),
+        "notesmcp.security.scope.PersonKeyRequiredError": lambda: PersonKeyRequiredError(
+            "mint a person key"
+        ),
     }
     table.update(_service_instances())
     return table

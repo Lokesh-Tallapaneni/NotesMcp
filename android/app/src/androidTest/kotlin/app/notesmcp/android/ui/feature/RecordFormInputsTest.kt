@@ -38,7 +38,7 @@ class RecordFormInputsTest {
             RecordFieldDef("starts_on", RecordFieldKind.DATE),
             RecordFieldDef("stops", RecordFieldKind.LIST, item = RecordFieldDef("i", RecordFieldKind.TEXT))
         ),
-        summaryFields = emptyList()
+        shownFields = emptyList()
     )
 
     private val sent = mutableListOf<Map<String, FieldInput>>()

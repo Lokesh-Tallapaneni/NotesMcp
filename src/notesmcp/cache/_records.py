@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any
 import aiosqlite
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_sql import record_order, where_sql
 from notesmcp.cache._types import chunks
-from notesmcp.core.errors import AdapterError, ConflictError, ValidationError
+from notesmcp.core.errors import AdapterError, ConflictError
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -20,21 +21,9 @@ if TYPE_CHECKING:
 else:
     CacheHost = object
 
-_COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
-
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
-
-
-def _path(field: str) -> str:
-    """The JSON path of a top-level field, bound as a parameter so the name is never SQL.
-
-    SQLite's JSON paths cannot escape a quote inside a quoted key, so such a name is refused.
-    """
-    if '"' in field:
-        raise ValidationError(field="field", reason=f"field name {field!r} cannot hold a quote")
-    return '$."' + field + '"'
 
 
 def _type_row(row: aiosqlite.Row) -> dict[str, Any]:
@@ -51,34 +40,6 @@ def _record_row(row: aiosqlite.Row) -> dict[str, Any]:
     data["data"] = json.loads(data.pop("data_json"))
     data["archived"] = bool(data["archived"])
     return data
-
-
-def _where(
-    type_id: str,
-    filters: Sequence[tuple[str, str, Any]],
-    include_archived: bool,
-    search: tuple[str, Sequence[str]] | None = None,
-) -> tuple[str, list[Any]]:
-    clauses = ["type_id = ?"]
-    params: list[Any] = [type_id]
-    if not include_archived:
-        clauses.append("archived = 0")
-    for field, op, value in filters:
-        column = "json_extract(data_json, ?)"
-        if op == "contains":
-            clauses.append(f"instr(lower({column}), lower(?)) > 0")
-        else:
-            clauses.append(f"{column} {_COMPARE[op]} ?")
-        params.extend([_path(field), int(value) if isinstance(value, bool) else value])
-    if search is not None and search[1]:
-        text, names = search
-        marks = ",".join("?" * len(names))
-        clauses.append(
-            "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
-            f"AND key IN ({marks}) AND instr(lower(value), lower(?)) > 0)"
-        )
-        params.extend([*names, text])
-    return " AND ".join(clauses), params
 
 
 class RecordsMixin(CacheHost):
@@ -284,25 +245,30 @@ class RecordsMixin(CacheHost):
         filters: Sequence[tuple[str, str, Any]],
         sort: tuple[str, bool] | None,
         limit: int,
-        offset: int,
+        offset: int = 0,
         include_archived: bool,
         search: tuple[str, Sequence[str]] | None = None,
+        after: tuple[Any, str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Rows and the total match count; filter and sort field names are validated by callers.
 
-        ``search`` is ``(words, text field names)``: a record matches when one of those fields
-        contains the words, ignoring case.
+        ``search`` is ``(words, text field names)``: a record matches when every word is in one
+        of those fields, ignoring case and order. ``after`` is a keyset ``(sort value, id)``: the
+        rows after it in this order, so a row archived or re-sorted meanwhile shifts nothing.
+        Each row carries its ``sort_value`` (the sort field's value, else ``created_at``).
         """
         conn = self._require_conn()
-        where, params = _where(type_id, filters, include_archived, search)
+        where, params = where_sql(type_id, filters, include_archived, search)
         async with conn.execute(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
-        order, order_params = "created_at, id", []
-        if sort is not None:
-            order = f"json_extract(data_json, ?) {'DESC' if sort[1] else 'ASC'}, id"
-            order_params = [_path(sort[0])]
-        sql = f"SELECT * FROM records WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?"
-        async with conn.execute(sql, [*params, *order_params, limit, offset]) as cur:
+        value, order, keyset, value_params, keyset_params = record_order(sort, after)
+        sql = (
+            f"SELECT *, {value} AS sort_value FROM records WHERE {where}{keyset} "
+            f"ORDER BY {order} LIMIT ? OFFSET ?"
+        )
+        order_params = value_params * 2 if sort else []
+        bound = [*value_params, *params, *keyset_params, *order_params, limit, offset]
+        async with conn.execute(sql, bound) as cur:
             return [_record_row(row) async for row in cur], total
 
     @writes
@@ -313,6 +279,14 @@ class RecordsMixin(CacheHost):
         await conn.executemany(
             "UPDATE records SET key_norm = ? WHERE id = ?",
             [(key, record_id) for record_id, key in keys.items() if key is not None],
+        )
+
+    @writes
+    async def update_record_data(self, data: Mapping[str, str]) -> None:
+        """Store record values a type edit completed (new defaults); not an edit by anyone."""
+        await self._require_conn().executemany(
+            "UPDATE records SET data_json = ? WHERE id = ?",
+            [(data_json, record_id) for record_id, data_json in data.items()],
         )
 
     @writes

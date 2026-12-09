@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -30,7 +31,12 @@ from notesmcp.services.pagination import (
     read_item_cursor,
     read_offset_cursor,
 )
-from notesmcp.services.search import SearchedSource, did_you_mean, searched_sources
+from notesmcp.services.search import (
+    SearchedSource,
+    did_you_mean,
+    hidden_matches,
+    searched_sources,
+)
 from notesmcp.services.tasks import statuses_for
 
 
@@ -81,6 +87,37 @@ def sort_value(item: Item, order_by: str) -> str:
     if value is None:
         return ""
     return value if isinstance(value, str) else value.isoformat()
+
+
+def _sort_point(value: str, order_by: str) -> tuple[int, float | str]:
+    """A sort key as SQL orders it: no due date first (``COALESCE(instant, 0)``), times by
+    instant, titles as text. A value that is not a time (a forged cursor) is refused."""
+    if order_by == "title":
+        return 1, value
+    if not value:
+        return 0, 0.0
+    try:
+        return 1, datetime.fromisoformat(value).timestamp()
+    except ValueError as exc:
+        raise ValidationError(field="cursor", reason="not a valid cursor") from exc
+
+
+def item_sort_key(item: Item, order_by: str) -> tuple[tuple[int, float | str], str]:
+    """``(sort point, id)``: the total order a keyset cursor pages items in."""
+    return _sort_point(sort_value(item, order_by), order_by), str(item.id)
+
+
+def rows_after(
+    items: Sequence[Item], after: tuple[str, str] | None, order_by: str, order: str
+) -> list[Item]:
+    """``items`` sorted by ``order_by``/``order``, from just after the keyset ``after``."""
+    ordered = sorted(items, key=lambda i: item_sort_key(i, order_by), reverse=order == "desc")
+    if after is None:
+        return ordered
+    mark = (_sort_point(after[0], order_by), after[1])
+    if order == "asc":
+        return [i for i in ordered if item_sort_key(i, order_by) > mark]
+    return [i for i in ordered if item_sort_key(i, order_by) < mark]
 
 
 LookupMode = Literal["list", "ids", "external", "text"]
@@ -334,6 +371,7 @@ class ItemRows:
     remote_status: dict[str, str] | None = None
     did_you_mean: str | None = None
     did_you_mean_count: int | None = None
+    hidden_matches: int | None = None
 
 
 async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows:
@@ -432,4 +470,7 @@ async def _search(
         remote_status=remote_status,
         did_you_mean=suggestion,
         did_you_mean_count=suggestion_count,
+        hidden_matches=(
+            await hidden_matches(svc, text, source) if not window and offset == 0 else None
+        ),
     )

@@ -26,6 +26,13 @@ class ReminderActionTest {
     }
 
     @Test
+    fun `in the evening snooze waits until tomorrow morning, never a time already past`() {
+        val evening = Instant.parse("2026-11-25T15:30:00Z") // 21:00 in Kolkata
+        val snooze = ReminderAction.SNOOZE.toItemAction(evening, zone) as ItemAction.Snooze
+        assertEquals("2026-11-26T08:30+05:30", snooze.until)
+    }
+
+    @Test
     fun `only the two known actions are read from an intent`() {
         assertEquals(ReminderAction.COMPLETE, ReminderAction.parse("complete"))
         assertEquals(ReminderAction.SNOOZE, ReminderAction.parse("snooze"))

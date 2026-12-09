@@ -104,6 +104,12 @@ class SecuritySettingsResponse(WireModel):
     trust_proxy_headers: bool
 
 
+class AppearanceResponse(WireModel):
+    """The palette every page is drawn in: graphite, paper or console."""
+
+    palette: str
+
+
 class MyNameResponse(WireModel):
     """The owner's name that "assigned to me" matches on local items (empty when not set)."""
 

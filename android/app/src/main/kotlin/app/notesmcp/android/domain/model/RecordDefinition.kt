@@ -25,5 +25,6 @@ data class RecordFieldDef(
     val referenceTarget: String? get() = if (kind == RecordFieldKind.REFERENCE) targetType else item?.targetType
 }
 
-/** A record type as the form needs it: its name and the fields to ask for, in order. */
-data class RecordTypeDefinition(val name: String, val fields: List<RecordFieldDef>, val summaryFields: List<String>)
+/** A record type as the form needs it: its name, the fields to ask for in order, and the fields
+ *  the server shows in a compact row (a saved record is named by the first of them it fills). */
+data class RecordTypeDefinition(val name: String, val fields: List<RecordFieldDef>, val shownFields: List<String>)

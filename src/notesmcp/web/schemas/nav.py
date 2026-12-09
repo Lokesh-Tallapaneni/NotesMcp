@@ -19,7 +19,6 @@ class NavSourceResponse(WireModel):
 class NavCountsResponse(WireModel):
     """Sidebar badges and the per-source status list."""
 
-    inbox: int
     review: int
     unsorted: int
     tasks: int

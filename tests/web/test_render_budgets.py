@@ -56,7 +56,11 @@ def test_the_projects_page_reads_per_project_figures_not_the_tasks_view() -> Non
 
 def test_past_the_row_cap_the_tabs_use_the_servers_counts() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
-    assert "state.data.next_cursor && state.data.tab_counts ? state.data.tab_counts[t[0]]" in js
+    # A paged list, or one the server already narrowed to a tab, counts every tab on the server.
+    assert (
+        '(state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts '
+        "? state.data.tab_counts[t[0]]"
+    ) in js
     assert '" · " + state.data.items.length + " of " + state.data.total + " loaded"' in js
 
 
@@ -83,7 +87,13 @@ def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
     assert ".is-searching {" in css
     # No local text filter left, and the "filters cover the loaded tasks" note is not about q.
     assert "indexOf(q) !== -1" not in js
-    assert 'nextPage(state.tab !== "all" || state.mine || state.source !== "all")' in js
+    # Only what the browser still filters (a tab over an unnarrowed list) gets the note; the
+    # source is asked of the server like the text and "mine" (B-B16 audit).
+    assert "nextPage(localFilters())" in js
+    assert (
+        'function localFilters() { return state.tab !== "all" && state.data.tab === "all"; }'
+    ) in js
+    assert 'source: state.source !== "all" ? state.source : null' in js
     # Only the newest answer paints: NM.page owns that guard (tested in test_ds_helpers).
     assert "NM.page({" in js and "loadSeq" not in js
 

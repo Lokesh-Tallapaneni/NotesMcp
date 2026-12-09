@@ -1,9 +1,11 @@
-/* Tasks page: one fetch of the tasks view, then everything (tabs, grouping, filter, selection,
-   bulk actions, peek) happens in the browser; actions call the item APIs and re-fetch. */
+/* Tasks page: one fetch of the tasks view, then grouping, selection, bulk actions and peek happen in
+   the browser; actions call the item APIs and re-fetch. A tab is picked in the browser while every
+   task is loaded, and by the server (tasks/view?tab=) once the list is paged, so it never shows only
+   the loaded part. "Assigned to me", the source and the text search always run on the server. */
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { views: [], activeView: null, data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
+  var state = { views: [], activeView: null, data: null, complete: false, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -15,9 +17,9 @@
 
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
-    // The text search runs on the server (tasks/view?q=) over every task; these filters are local.
+    // A list the server already narrowed to the tab is not filtered again here.
     var rows = state.data.items.filter(function (t) {
-      if (!tab[2](t)) return false;
+      if (state.data.tab === "all" && !tab[2](t)) return false;
       if (state.source !== "all" && t.source !== state.source) return false;
       if (state.mine && !isMine(t)) return false;
       return true;
@@ -29,15 +31,16 @@
   }
 
   /* Mine: what a source marks as mine, or a local task under my name (Settings > Your name). */
-  var myName = "";
+  var myName = "", seenRemoteMine = false;
   function isMine(t) {
     return t.assigned_to_me || (!!myName && !!t.assignee && t.assignee.trim().toLowerCase() === myName.toLowerCase());
   }
   function syncMineControl() {
     var box = document.getElementById("assigned-me"), label = box && box.closest("label");
     if (!box) return;
-    var anyRemote = state.data && state.data.items.some(function (t) { return t.assigned_to_me; });
-    box.disabled = !myName && !anyRemote;
+    // Sticky: a list narrowed to one tab may hold none of the synced tasks marked as mine.
+    if (state.data && state.data.items.some(function (t) { return t.assigned_to_me; })) seenRemoteMine = true;
+    box.disabled = !myName && !seenRemoteMine && !state.mine;
     if (label) label.title = box.disabled ? "Set your name in Settings, Appearance, to filter your own tasks" : "";
   }
   NM.server.settings.me().then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
@@ -48,8 +51,13 @@
   function opts(attr, list, cur) {
     return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
   }
+  /* Every enabled source, not only those among the loaded rows, so a paged list still offers each one. */
+  function sourceOptions() {
+    var names = (NM.sourceNames || []).concat(state.data.items.map(function (t) { return t.source; }), state.source === "all" ? [] : [state.source]);
+    return [["all", "All"]].concat(Array.from(new Set(names)).sort().map(function (s) { return [s, s]; }));
+  }
   function renderSheet() {
-    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.items.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    var sources = sourceOptions();
     document.getElementById("sheet-body").innerHTML =
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
@@ -59,7 +67,7 @@
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
   }
   function renderDisplay() {
-    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.items.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    var sources = sourceOptions();
     document.getElementById("display-pop").innerHTML =
       '<div class="sheet-sec s-772c600"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
@@ -76,7 +84,18 @@
 
   // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
   function deleteView(id) {
-    NM.server.savedViews.remove(id).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+    var gone = state.views.filter(function (v) { return v.id === id; })[0], inUse = state.activeView === id;
+    NM.server.savedViews.remove(id).then(function () {
+      if (inUse) state.activeView = null;
+      // Undo saves the same name and settings again, and selects the view again if it was in use.
+      NM.toast("Removed view: " + (gone ? gone.name : "view"), gone ? function () {
+        NM.server.savedViews.save(gone.name, gone.state).then(function (v) {
+          if (inUse && !state.activeView) state.activeView = v.id;
+          return loadViews();
+        }).catch(function (err) { NM.toast(err.message); });
+      } : null);
+      return loadViews();
+    }).catch(function (err) { NM.toast(err.message); });
   }
 
   document.addEventListener("keydown", function (e) {
@@ -90,8 +109,8 @@
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
-      // Past the row cap the loaded rows undercount, so the server's counts (every open task) are used.
-      var n = state.data.next_cursor && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(t[2]).length;
+      // Tabs count open tasks, also with Show done on; a paged or server-narrowed list uses the server's counts.
+      var n = (state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(function (r) { return !r.done && t[2](r); }).length;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
@@ -115,10 +134,15 @@
     return "";
   }
 
+  function groupCount(n) {
+    if (state.data.next_cursor) return n + " loaded";
+    return n + (state.showDone ? (n === 1 ? " task" : " tasks") : " open");
+  }
+
   function dueCell(t) {
     if (!t.due_at) return '<span class="muted">—</span>';
-    var cls = t.status === "overdue" ? "due-over" : "";
-    return '<span class="' + cls + '">' + NM.esc(NM.day(t.due_at)) + "</span>";
+    // The row's first line already says how late it is, so the date itself stays plain.
+    return "<span>" + NM.esc(NM.day(t.due_at)) + "</span>";
   }
   /* Due or overdue text first, then priority and links, then at most two tags. */
   function subline(t) {
@@ -161,12 +185,15 @@
       if (state.mine) filters.push("Assigned to me");
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
-      host.innerHTML = (!total && !state.data.next_cursor && !searched)
+      host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine)
         ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
-        : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
+        : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(localFilters());
       return;
     }
     var total = rows.length;
+    // A header counts its whole group, not only the first rows shown; "loaded" while the server has more.
+    var inGroup = {};
+    rows.forEach(function (t) { var k = groupKey(t); inGroup[k] = (inGroup[k] || 0) + 1; });
     var signature = [state.tab, state.group, state.order, state.source, state.mine, state.q, state.activeView, state.showDone].join("|");
     if (signature !== state.signature) { state.signature = signature; state.shown = 100; }
     rows = rows.slice(0, state.shown);
@@ -182,13 +209,15 @@
     NM.reconcile(host, order.map(function (k) {
       var list = groups[k];
       var head = "";
-      if (k) head = '<div class="group-head" data-key="head:' + NM.esc(k) + '"><span>' + NM.esc(k) + '</span><span class="muted">' + list.length + " open</span></div>";
+      if (k) head = '<div class="group-head" data-key="head:' + NM.esc(k) + '"><span>' + NM.esc(k) + '</span><span class="muted">' + groupCount(inGroup[k]) + "</span></div>";
       return head + list.map(row).join("");
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
-      : nextPage(state.tab !== "all" || state.mine || state.source !== "all")));
+      : nextPage(localFilters())));
   }
 
+  /* A filter applied only to the loaded rows: a tab while every task is loaded. */
+  function localFilters() { return state.tab !== "all" && state.data.tab === "all"; }
   /* The server sends at most one page of tasks; past the loaded rows, a row offers the next page and
      says honestly that filters only look at what is loaded. */
   function nextPage(filtered) {
@@ -198,13 +227,13 @@
     return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
       '<span class="meta"> ' + (filtered ? "Filters cover the " + d.items.length + " loaded tasks of " + d.total + "." : d.items.length + " of " + d.total + " loaded") + "</span></div>";
   }
-  // The cursor is bound to the filters, so every page of one list sends the same include_done and q.
-  function pageQuery(cursor) {
-    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim() };
+  // The cursor is bound to the filters, so every page of one list sends the same ones.
+  function pageQuery(cursor, tab) {
+    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null, source: state.source !== "all" ? state.source : null };
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
-    return NM.server.tasks.view(pageQuery(state.data.next_cursor)).then(function (d) {
+    return NM.server.tasks.view(pageQuery(state.data.next_cursor, state.data.tab)).then(function (d) {
       var have = {};
       state.data.items.forEach(function (t) { have[t.id] = true; });
       state.data.items = state.data.items.concat(d.items.filter(function (t) { return !have[t.id]; }));
@@ -279,15 +308,21 @@
     host.classList.toggle("is-searching", on);
     host.setAttribute("aria-busy", on ? "true" : "false");
   }
+  /* Ask the server for the list under the new tab or filter; the old list dims in place meanwhile. */
+  function narrow() {
+    markSearching(true);
+    var done = function () { markSearching(false); };
+    return load(true).then(done, done);
+  }
   function applyState(st) {
-    var keep = state.showDone;
+    var keep = state.showDone, keepSource = state.source;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
     state.mine = !!st.mine; state.showDone = !!st.showDone; state.q = st.q || ""; state.source = st.source || "all";
     document.getElementById("filter").value = state.q;
     document.getElementById("assigned-me").checked = state.mine;
     document.getElementById("show-done").checked = state.showDone;
     document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-g") === state.group)); });
-    if (keep === state.showDone && state.q === searched) { paint(); return Promise.resolve(); }
+    if (keep === state.showDone && keepSource === state.source && state.q === searched && state.complete && !state.mine) { paint(); return Promise.resolve(); }
     searched = state.q;
     return load(true);
   }
@@ -297,10 +332,16 @@
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
   function fetchTasks(fresh) {
-    var want = state.data && fresh !== true ? state.data.items.length : 0;
-    return NM.server.tasks.view(pageQuery(null)).then(function (first) { return NM.readPages(want, first, function (cursor) { return NM.server.tasks.view(pageQuery(cursor)); }); });
+    var tab = state.complete ? "all" : state.tab;
+    var want = state.data && fresh !== true && state.data.tab === tab ? state.data.items.length : 0;
+    return NM.server.tasks.view(pageQuery(null, tab)).then(function (first) { return NM.readPages(want, first, function (cursor) { return NM.server.tasks.view(pageQuery(cursor, tab)); }); }).then(function (d) { d.tab = tab; return d; });
   }
   function paintTasks(d) {
+    if (d.tab === "all") {
+      state.complete = !d.next_cursor;
+      // The whole list no longer fits one page: the tab on screen asks the server for its own rows.
+      if (!state.complete && state.tab !== "all") { load(true); return; }
+    }
     state.data = d;
     state.loadedAt = Date.now();
     state.sel.forEach(function (id) { if (!d.items.some(function (t) { return t.id === id; })) state.sel.delete(id); });
@@ -340,16 +381,23 @@
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
       var hadSearch = !!state.q;
+      var wasNarrowed = state.mine || state.source !== "all" || state.data.tab !== "all";
       state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
       document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
-      if (hadSearch) { searched = ""; load(true); } else paint();
+      if (hadSearch || wasNarrowed) { searched = ""; load(true); } else paint();
       return;
     }
     var tab = e.target.closest("[data-tab]");
     if (tab) {
       var next = tab.getAttribute("data-tab");
       var step = TABS.findIndex(function (t) { return t[0] === next; }) - TABS.findIndex(function (t) { return t[0] === state.tab; });
-      state.tab = next; state.activeView = null; paint();
+      state.tab = next; state.activeView = null;
+      if (!state.complete) {
+        renderTabs();
+        narrow().then(function () { if (step) NM.swapIn(document.getElementById("list"), step); });
+        return;
+      }
+      paint();
       if (step) NM.swapIn(document.getElementById("list"), step);
       if (Date.now() - (state.loadedAt || 0) > STALE_MS) load();
       return;
@@ -368,8 +416,12 @@
     if (sg || so || ss) {
       if (sg) state.group = sg.getAttribute("data-sheet-g");
       if (so) state.order = so.getAttribute("data-sheet-o");
+      var sourceWas = state.source;
       if (ss) state.source = ss.getAttribute("data-sheet-s");
-      syncGroupSeg(); renderSheet(); if (!document.getElementById("display-pop").hidden) renderDisplay(); paint(); return;
+      syncGroupSeg(); renderSheet(); if (!document.getElementById("display-pop").hidden) renderDisplay();
+      // The source is filtered on the server, so a paged list never hides a match past the loaded rows.
+      if (state.source !== sourceWas) narrow(); else paint();
+      return;
     }
     var g = e.target.closest("#group button");
     if (g) {
@@ -391,16 +443,61 @@
     var r = e.target.closest(".task[data-id]");
     if (r) {
       var id = r.getAttribute("data-id");
+      if (isLiftClick(e)) return;
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
-      } else { peek(id); renderList(); }
+      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); }
     }
   });
+
+  /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
+  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
+  // held: a press that selected and is still down; lifted: where it was let go, until its own click arrives.
+  var press = null, held = null, lifted = null;
+  function near(e, at) { return Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) <= PRESS_SLOP_PX; }
+  /* The click a long press makes when the finger lifts is not a tap; a tap anywhere else still counts. */
+  function isLiftClick(e) {
+    if (held) return true;
+    if (!lifted || Date.now() > lifted.until || !near(e, lifted)) return false;
+    lifted = null;
+    return true;
+  }
+  function inLongPress() { return !!held || (!!lifted && Date.now() <= lifted.until); }
+  function toggleSelected(id) {
+    if (state.sel.has(id)) state.sel.delete(id); else state.sel.add(id);
+    renderList(); renderBulk();
+  }
+  function endPress() { if (press) { clearTimeout(press.timer); press = null; } }
+  /* The press became a long press: select its row now, whether our timer or the browser said so first. */
+  function holdPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    var id = press.id;
+    held = { x: press.x, y: press.y };
+    press = null;
+    if (navigator.vibrate) navigator.vibrate(10);
+    if (!state.sel.has(id)) toggleSelected(id);
+  }
+  document.addEventListener("pointerdown", function (e) {
+    var r = e.pointerType === "touch" && e.target.closest(".task[data-id]");
+    if (!r || e.target.closest("a, button, input")) return;
+    endPress();
+    press = { x: e.clientX, y: e.clientY, id: r.getAttribute("data-id"), timer: setTimeout(holdPress, PRESS_MS) };
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (press && !near(e, press)) endPress();
+  });
+  ["pointerup", "pointercancel"].forEach(function (type) {
+    document.addEventListener(type, function () {
+      endPress();
+      if (held) { lifted = { x: held.x, y: held.y, until: Date.now() + LIFT_CLICK_MS }; held = null; }
+    });
+  });
   document.addEventListener("input", function (e) {
-    if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; paint(); return; }
+    if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; narrow(); return; }
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-done")) { state.showDone = e.target.checked; document.getElementById("show-done").checked = state.showDone; load(); return; }
-    if (e.target.id === "assigned-me") { state.mine = e.target.checked; renderList(); return; }
+    if (e.target.id === "assigned-me") { state.mine = e.target.checked; narrow(); return; }
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") {
       state.q = e.target.value;
@@ -463,6 +560,10 @@
     var row = e.target.closest && e.target.closest(".task[data-id]");
     if (!row) return;
     e.preventDefault();
+    // Chrome on Android sends this at its own long-press time, often before ours: it is the long press.
+    if (press) { holdPress(); return; }
+    // The browser's own long-press menu is not a second action.
+    if (inLongPress()) return;
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
   });
   document.addEventListener("keydown", function (e) {

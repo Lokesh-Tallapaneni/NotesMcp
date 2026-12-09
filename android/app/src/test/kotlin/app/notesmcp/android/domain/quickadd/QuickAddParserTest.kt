@@ -37,6 +37,55 @@ class QuickAddParserTest {
     }
 
     @Test
+    fun `a repeat phrase is taken out of the title as the web reads it`() {
+        val result = parse("first write today #first !high every week")
+        assertEquals("first write", result.title)
+        assertEquals("every week", result.repeat)
+        assertEquals(
+            listOf(Recognised.Kind.DUE, Recognised.Kind.TAG, Recognised.Kind.PRIORITY, Recognised.Kind.REPEAT),
+            result.recognised.map { it.kind }
+        )
+    }
+
+    @Test
+    fun `every repeat form the web knows`() {
+        mapOf(
+            "Water plants every day" to "every day",
+            "Standup Every Weekday" to "every weekday",
+            "Pay rent every month" to "every month",
+            "Renew every year" to "every year",
+            "Bins every other week" to "every other week",
+            "Review every 2  weeks" to "every 2 weeks",
+            "Backup every 3 days" to "every 3 days"
+        ).forEach { (text, phrase) -> assertEquals(text, phrase, parse(text).repeat) }
+    }
+
+    @Test
+    fun `words that are not a repeat stay in the title`() {
+        val notRepeats = listOf(
+            "every one of them",
+            "every 2 week",
+            "every other weekday",
+            "every",
+            "every 0 days",
+            "every 400 days"
+        )
+        notRepeats.forEach { text ->
+            val result = parse(text)
+            assertNull(text, result.repeat)
+            assertEquals(text, result.title)
+        }
+    }
+
+    @Test
+    fun `an escaped every is plain text and the first repeat wins`() {
+        assertNull(parse("\\every week").repeat)
+        val result = parse("every day and every week")
+        assertEquals("every day", result.repeat)
+        assertEquals("and every week", result.title)
+    }
+
+    @Test
     fun `today tomorrow and iso dates`() {
         assertEquals(today, parse("a today").due)
         assertEquals(today.plusDays(1), parse("a tomorrow").due)

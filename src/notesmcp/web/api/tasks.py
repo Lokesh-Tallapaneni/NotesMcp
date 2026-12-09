@@ -41,14 +41,25 @@ async def api_tasks_view(
     cursor: str | None = None,
     assignee: str | None = None,
     q: str | None = None,
+    tab: tasks_service.TasksTab = "all",
+    source: str | None = None,
 ) -> TasksViewResponse:
     """A page of tasks with status, project, dependency counts and tags (total, next_cursor).
 
     ``assignee=me`` keeps tasks assigned to me; any other text matches part of the assignee.
-    ``q`` searches the title, tag names, project name and assignee.
+    ``q`` searches the title, tag names, project name and assignee. ``tab`` keeps one Tasks tab
+    (``overdue``, ``today``, ``waiting``, ``nodue``) or ``upcoming`` (due today or later).
+    ``source`` keeps one source's tasks.
     """
     page = await tasks_service.tasks_view(
-        agg, include_done=include_done, limit=limit, cursor=cursor, assignee=assignee, q=q
+        agg,
+        include_done=include_done,
+        limit=limit,
+        cursor=cursor,
+        assignee=assignee,
+        q=q,
+        tab=tab,
+        source=source,
     )
     return TasksViewResponse.model_validate(page)
 

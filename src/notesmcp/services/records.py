@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -23,6 +23,7 @@ from notesmcp.core.record_model import validate_record
 from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
 from notesmcp.services import record_history
 from notesmcp.services._shared import require_item, require_project
+from notesmcp.services.record_reads import record_titles
 from notesmcp.services.record_types import TypeHandle, require_type
 
 MAX_DEPENDENTS_SHOWN = 10
@@ -88,7 +89,11 @@ async def _reference_errors(
         if target_id not in found:
             target = await agg.cache.get_record(target_id)
             target_type = await agg.cache.get_record_type(target["type_id"]) if target else None
-            found[target_id] = (target, target_type["name"] if target_type else "")
+            # A record of an archived type is not of the live type that now has its name.
+            name = target_type["name"] if target_type else ""
+            if target_type and target_type["archived"]:
+                name = f"{name} (archived type)"
+            found[target_id] = (target, name)
         target, name = found[target_id]
         if target is None or target["project_id"] != project_id:
             errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
@@ -135,7 +140,12 @@ async def _locate(
     else:
         return None
     if existing is not None and existing["archived"]:
-        raise ConflictError(f"record {existing['id']} is archived; restore it first")
+        archived_id = str(existing["id"])
+        title = (await record_titles(agg, [archived_id]))[archived_id]
+        raise ConflictError(
+            f"{handle.row['name']} {title!r} is archived; restore it first",
+            details={"existing_id": archived_id},
+        )
     return existing
 
 
@@ -199,16 +209,19 @@ async def _write_locked(
     if blocking:
         raise RecordValidationError([e.as_dict() for e in blocking])
     violations = tuple(e.as_dict() for e in reportable)
-    stored = merged if reportable else result.values
+    stored = result.values
     key_norm = normalize_key(definition, stored)
     if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
         return WriteResult(existing, False, violations)
     if existing is None and key_norm is not None:
         clash = await agg.cache.find_record_by_key(handle.row["id"], key_norm)
         if clash is not None:
+            clash_id = str(clash["id"])
+            title = (await record_titles(agg, [clash_id]))[clash_id]
             raise ConflictError(
-                f"a {handle.row['name']} with this key already exists: {clash['id']}",
-                details={"existing_id": str(clash["id"])},
+                f"a {handle.row['name']} with this key already exists ({title!r}); "
+                "open it and edit it instead",
+                details={"existing_id": clash_id, "existing_title": title},
             )
     record = await _persist(agg, handle, project_id, existing, stored, key_norm, author)
     await agg.cache.set_record_violations(
@@ -298,18 +311,36 @@ async def delete_record(agg: AggregatorService, record_id: str) -> None:
     async with agg.cache.transaction():
         rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
         if total:
-            names: dict[str, str] = {}
-            parts = []
-            for row in rows:
-                if row["type_id"] not in names:
-                    found = await agg.cache.get_record_type(row["type_id"])
-                    names[row["type_id"]] = found["name"] if found else "record"
-                parts.append(f"{names[row['type_id']]} {row['record_id']} ({row['field']})")
-            more = f" and {total - len(rows)} more" if total > len(rows) else ""
-            raise ConflictError(
-                f"record is used by {total} record(s): {', '.join(parts)}{more}; remove those first"
-            )
+            raise await _used_by(agg, rows, total)
         await agg.cache.delete_record(record_id)
+
+
+async def _used_by(
+    agg: AggregatorService, rows: Sequence[Mapping[str, Any]], total: int
+) -> ConflictError:
+    """The refusal to delete a referenced record: titles for people, ids in ``details``."""
+    names: dict[str, str] = {}
+    for row in rows:
+        if row["type_id"] not in names:
+            found = await agg.cache.get_record_type(row["type_id"])
+            names[row["type_id"]] = found["name"] if found else "record"
+    titles = await record_titles(agg, [str(r["record_id"]) for r in rows])
+    referrers = [
+        {
+            "id": str(r["record_id"]),
+            "type": names[r["type_id"]],
+            "title": titles[str(r["record_id"])],
+            "field": r["field"],
+        }
+        for r in rows
+    ]
+    parts = ", ".join(f"{r['type']} {r['title']!r} ({r['field']})" for r in referrers)
+    more = f" and {total - len(rows)} more" if total > len(rows) else ""
+    return ConflictError(
+        f"this record is used by {total} record(s): {parts}{more}; "
+        "remove those references first, or archive it instead",
+        details={"referrers": referrers, "total": total},
+    )
 
 
 async def link_record(

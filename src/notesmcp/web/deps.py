@@ -19,11 +19,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any
 
+from pydantic import StrictBool
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import AdapterError
-from notesmcp.security.scope import current_actor, require_scope
+from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.web import state as app_state
 
 if TYPE_CHECKING:
@@ -40,10 +41,15 @@ def needs_scope(scope: str) -> Any:
     a route dependency sees the calling key on every MCP call, streamed ones included).
     """
 
-    def check() -> None:
-        require_scope(scope)
+    return Depends(scope_check(scope))
 
-    check.__name__ = f"needs_{scope}_scope"
+
+def needs_person(action: str) -> Any:
+    """Route dependency: refuse agent keys (``require_person``) before the body is read."""
+
+    def check() -> None:
+        require_person(action)
+
     return Depends(check)
 
 
@@ -55,8 +61,22 @@ def get_aggregator(request: Request) -> AggregatorService:
 # The one spelling a route uses for the service: ``agg: Agg``.
 Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
+# A true/false JSON body field. Veloce reads a plain ``bool`` body value with its query-string
+# parser, so "yes" was true; a union is validated by pydantic, which refuses words.
+Flag = StrictBool | None
 
-_UNKEYED_ACTORS = frozenset({"local", "anonymous"})
+
+def read_flag(value: bool | None, name: str, default: bool | None = None) -> bool:
+    """A ``Flag``'s value: null reads as ``default``, and a flag with no default refuses it."""
+    if value is not None:
+        return value
+    if default is None:
+        raise ValidationError(field=name, reason="must be true or false")
+    return default
+
+
+# Only the owner on this computer reads the local inbox; an open-mode "anonymous" has its own.
+_UNKEYED_ACTORS = frozenset({"local"})
 
 
 def get_identity(request: Request) -> str:
@@ -103,9 +123,11 @@ def get_event_publisher(request: Request) -> EventPublisher:
 
 __all__ = [
     "Agg",
+    "Flag",
     "get_aggregator",
     "get_cache_and_wake",
     "get_event_publisher",
     "get_identity",
     "needs_scope",
+    "read_flag",
 ]

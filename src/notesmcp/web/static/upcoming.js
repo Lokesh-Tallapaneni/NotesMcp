@@ -121,8 +121,9 @@
   function nextDays() {
     var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
     var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
+    if (!list.length) return "";
     return '<aside class="panel s-c572271"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+      list.map(row).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
   }
 
   function banner() {
@@ -137,11 +138,13 @@
   }
 
   function render() {
-    $("sub").textContent = state.tasks.length + (pager && pager.next ? "+" : "") + (state.tasks.length === 1 ? " task" : " tasks") + " with due dates in this view · " + state.undated + " more have none";
+    var dated = state.tasks.length, undated = state.undated ? state.undated + (dated ? " more have none" : state.undated === 1 ? " task has no due date" : " tasks have no due date") : "";
+    $("sub").textContent = (dated ? dated + (pager && pager.next ? "+" : "") + (dated === 1 ? " task" : " tasks") + " with due dates in this view" : "") + (dated && undated ? " · " : "") + undated;
     $("cal-title").textContent = title();
     document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
     $("cal-nav").hidden = state.mode === "agenda";
-    $("cal").innerHTML = banner() + '<div class="cal-layout">' + (state.mode === "agenda" ? agenda() : grid()) + nextDays() + "</div>" + (pager ? pager.footer() : "");
+    var side = nextDays();
+    $("cal").innerHTML = banner() + '<div class="cal-layout' + (side ? "" : " solo") + '">' + (state.mode === "agenda" ? agenda() : grid()) + side + "</div>" + (pager ? pager.footer() : "");
   }
 
   function step(n) {

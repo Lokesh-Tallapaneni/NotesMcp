@@ -237,16 +237,22 @@ async def test_plain_create_on_an_existing_key_is_a_conflict_naming_the_record(
 ) -> None:
     project = await _jobs_project(agg)
     first = await _write(agg, project, "Company", {"name": "Google"}, upsert=True)
-    with pytest.raises(ConflictError, match=first.record["id"]):
+    with pytest.raises(ConflictError) as raised:
         await _write(agg, project, "Company", {"name": "google"})
+    # A person reads the title; a client links through details.
+    assert "'Google'" in str(raised.value) and first.record["id"] not in str(raised.value)
+    assert raised.value.details()["existing_id"] == first.record["id"]
 
 
 async def test_upsert_onto_an_archived_key_is_a_conflict(agg: AggregatorService) -> None:
     project = await _jobs_project(agg)
     first = await _write(agg, project, "Company", {"name": "Google"}, upsert=True)
     await records.archive_record(agg, first.record["id"], True)
-    with pytest.raises(ConflictError, match="archived"):
+    with pytest.raises(ConflictError) as raised:
         await _write(agg, project, "Company", {"name": "Google"}, upsert=True)
+    assert "Company 'Google' is archived" in str(raised.value)
+    assert first.record["id"] not in str(raised.value)
+    assert raised.value.details() == {"existing_id": first.record["id"]}
 
 
 async def test_concurrent_upserts_on_one_key_leave_one_record(agg: AggregatorService) -> None:
@@ -303,7 +309,11 @@ async def test_delete_is_blocked_while_referenced_and_names_dependents(
     job = await _write(agg, project, "Job", {"title": "t", "company": company})
     with pytest.raises(ConflictError) as raised:
         await records.delete_record(agg, company)
-    assert "Job" in str(raised.value) and job.record["id"] in str(raised.value)
+    assert "Job 't'" in str(raised.value) and job.record["id"] not in str(raised.value)
+    assert raised.value.details() == {
+        "referrers": [{"id": job.record["id"], "type": "Job", "title": "t", "field": "company"}],
+        "total": 1,
+    }
     assert await agg.cache.get_record(company) is not None
 
 
@@ -355,3 +365,35 @@ async def test_link_record_refuses_an_unknown_link_type(agg: AggregatorService) 
     note = str((await agg.add_item(title="n")).id)
     with pytest.raises(ValidationError, match="link_type"):
         await records.link_record(agg, company, note, "friends_with")
+
+
+INCIDENT = RecordTypeDef(
+    name="Incident",
+    purpose="Things that broke",
+    fields=(
+        FieldDef(name="title", kind=FieldKind.TEXT, required=True),
+        FieldDef(name="severity", kind=FieldKind.TEXT, required=True),
+        FieldDef(name="resolved", kind=FieldKind.BOOLEAN, default=False),
+    ),
+    mode="report",
+)
+
+
+async def test_a_report_mode_write_with_a_violation_still_gets_its_defaults(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("Ops")).id)
+    await record_types.define_type(agg, project, INCIDENT, author=AUTHOR)
+    made = await _write(agg, project, "Incident", {"title": "no severity"})
+    assert [v["path"] for v in made.violations] == ["severity"]
+    assert made.record["data"] == {"title": "no severity", "resolved": False}
+
+
+async def test_a_default_is_not_forced_over_a_value_the_write_gave(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("Ops")).id)
+    await record_types.define_type(agg, project, INCIDENT, author=AUTHOR)
+    made = await _write(agg, project, "Incident", {"title": "x", "resolved": "soon"})
+    assert made.record["data"]["resolved"] == "soon"
+    assert {v["path"] for v in made.violations} == {"severity", "resolved"}

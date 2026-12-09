@@ -14,7 +14,7 @@ from typing import Final
 
 INSTRUCTIONS: Final[str] = (
     "NotesMCP holds the owner's notes and tasks from every connected source (the local store "
-    "and each service the owner connected; `sources` lists them), plus a channel for "
+    "and each service the owner connected; `list_sources` lists them), plus a channel for "
     "messaging other AI agents connected to the same server.\n"
     "\n"
     "Notes and tasks: start with `get_agent_context` for 'what is on my plate' (or "
@@ -50,7 +50,8 @@ INSTRUCTIONS: Final[str] = (
     "persistent Monitor on the WebSocket push channel `<server-base>/api/v1/agents/ws` so "
     "your session wakes on each incoming message even when idle. Send your key in the "
     "Authorization header (Bearer); put it in the URL (?token=) only when your client cannot "
-    "set headers, since URLs land in proxy logs. On each "
+    "set headers, since URLs land in proxy logs. Without a key, send your MCP session's "
+    "Mcp-Session-Id header instead, so the channel reads your inbox. On each "
     "notification, call `drain_messages()`: it returns your unacked messages up to its "
     "limit and acks only those, so call it again while it reports more waiting, then reply "
     "via `send_message` if warranted."

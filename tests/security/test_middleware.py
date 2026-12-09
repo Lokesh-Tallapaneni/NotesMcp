@@ -6,9 +6,9 @@ from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import (
     _check,
     _origin_allowed,
-    _request_origin,
     build_gate,
     ip_allowed,
+    request_origin,
 )
 
 
@@ -52,22 +52,22 @@ class _FakeRequest:
 
 
 def test_request_origin_uses_origin_header() -> None:
-    assert _request_origin(_FakeRequest({"origin": "http://a/"})) == "http://a"  # type: ignore[arg-type]
+    assert request_origin(_FakeRequest({"origin": "http://a/"})) == "http://a"  # type: ignore[arg-type]
 
 
 def test_request_origin_falls_back_to_referer() -> None:
     assert (
-        _request_origin(_FakeRequest({"referer": "https://x.com/path"}))  # type: ignore[arg-type]
+        request_origin(_FakeRequest({"referer": "https://x.com/path"}))  # type: ignore[arg-type]
         == "https://x.com"
     )
 
 
 def test_request_origin_none_when_neither() -> None:
-    assert _request_origin(_FakeRequest({})) is None  # type: ignore[arg-type]
+    assert request_origin(_FakeRequest({})) is None  # type: ignore[arg-type]
 
 
 def test_request_origin_invalid_referer_returns_none() -> None:
-    assert _request_origin(_FakeRequest({"referer": "not-a-url"})) is None  # type: ignore[arg-type]
+    assert request_origin(_FakeRequest({"referer": "not-a-url"})) is None  # type: ignore[arg-type]
 
 
 # --- gate() exception-raising contract ---

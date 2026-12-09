@@ -1,13 +1,13 @@
 package app.notesmcp.android.ui.feature.tasks
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,18 +21,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
-import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.Guarded
-import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.buzzes
-import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.namedDoneText
+import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
@@ -87,6 +85,7 @@ fun SelectionHeader(
 }
 
 /** What is selected and what can be done to it, on one line so it fits over the header it replaces. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchBar(
     state: BatchUiState,
@@ -108,10 +107,11 @@ fun BatchBar(
             style = AppTheme.type.bodyStrong,
             maxLines = 1
         )
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+        // Wraps rather than scrolls, so at a large font every action stays on screen.
+        FlowRow(
+            Modifier.weight(1f).padding(vertical = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             Guarded(queueAvailable, explain) {
                 AppButton(
@@ -158,9 +158,9 @@ fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEve
     }
     BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
         AppText(stringResource(R.string.snooze_title), style = AppTheme.type.dialogTitle)
-        SnoozeChoice.entries.forEach { choice ->
+        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
             AppButton(
-                stringResource(choice.label()),
+                snoozeChoiceText(choice, clock.now, clock.zone),
                 { run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone))) },
                 Modifier.fillMaxWidth(),
                 style = ButtonStyle.QUIET,
@@ -219,21 +219,6 @@ private fun doneText(notice: BatchNotice.Done): String {
         val plural = if (notice.queued) R.plurals.batch_queued else R.plurals.batch_done
         return pluralStringResource(plural, notice.count, notice.count)
     }
-    val done = when (val action = notice.action) {
-        is ItemAction.Complete -> stringResource(R.string.toast_completed, title)
-        is ItemAction.Snooze -> dueDay(action.until, LocalServerZone.current)
-            ?.let { stringResource(R.string.toast_snoozed_until, dayText(it), title) }
-            ?: stringResource(R.string.toast_snoozed, title)
-        ItemAction.Archive -> stringResource(R.string.toast_archived, title)
-        ItemAction.Restore -> stringResource(R.string.toast_restored, title)
-        else -> stringResource(R.string.toast_updated, title)
-    }
+    val done = namedDoneText(notice.action, title) ?: stringResource(R.string.toast_updated, title)
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
-}
-
-private fun SnoozeChoice.label(): Int = when (this) {
-    SnoozeChoice.LATER_TODAY -> R.string.snooze_later_today
-    SnoozeChoice.TOMORROW -> R.string.snooze_tomorrow
-    SnoozeChoice.WEEKEND -> R.string.snooze_weekend
-    SnoozeChoice.NEXT_WEEK -> R.string.snooze_next_week
 }

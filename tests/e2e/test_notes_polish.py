@@ -142,12 +142,15 @@ def _mention(seeded: Seeded, target_id: str, source_id: str) -> dict[str, Any]:
         expect(page.locator("#sg-ment")).to_be_visible()
         out["listed"] = page.locator("#mentioned").inner_text()
         page.get_by_role("button", name="Link").click()
-        expect(page.locator(".toast.show", has_text="Linked")).to_be_visible()
+        toast = page.locator(".toast.show", has_text="Linked in: Call notes")
+        expect(toast).to_be_visible()
         expect(page.locator("#sg-ment")).to_be_hidden()
         out["linked_in"] = page.locator("#linked-in").inner_text()
-        out["body"] = page.evaluate(
-            f"fetch('/api/v1/items/{source_id}').then(r => r.json()).then(j => j.item.body)"
-        )
+        body = f"fetch('/api/v1/items/{source_id}').then(r => r.json()).then(j => j.item.body)"
+        out["body"] = page.evaluate(body)
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#sg-ment")).to_be_visible()
+        out["undone"] = page.evaluate(body)
         browser.close()
     return out
 
@@ -162,6 +165,7 @@ async def test_s04_mentioned_in_offers_a_one_click_link(seeded: Seeded) -> None:
     )
     assert "Call notes" in out["listed"] and "Call notes" in out["linked_in"]
     assert out["body"] == "Talked about the [[draft pricing page]] today."
+    assert out["undone"] == "Talked about the draft pricing page today."
 
 
 def _item_editor(seeded: Seeded, item_id: str) -> dict[str, Any]:
@@ -272,3 +276,59 @@ async def test_typing_in_the_notes_filter_redraws_once_and_does_not_re_read_ever
     assert out["rows"] >= 40, out
     assert out["redraws"] <= 2, out  # one pass for the typed word, not one per key
     assert out["lowered"] <= 100 + 40, out  # each note's text is lowered once, not once per key
+
+
+def _row_and_reader(seeded: Seeded, note_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note={note_id}")
+        row = page.locator(".note-row", has_text="Raft summary")
+        expect(row).to_be_visible()
+        out["preview"] = row.locator(".clamp").inner_text()
+        expect(page.locator("#note-pane .note-bar")).to_be_visible()
+        out["meta"] = page.locator("#note-pane .note-bar .meta").first.inner_text()
+        browser.close()
+    return out
+
+
+async def test_a_body_that_opens_with_its_title_does_not_repeat_it_in_the_row(
+    seeded: Seeded,
+) -> None:
+    note = await seeded.svc.add_item(
+        title="Raft summary", body="# Raft summary\n\nLeaders win by majority vote.", is_task=False
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _row_and_reader(seeded, str(note.id)))
+    assert out["preview"] == "Leaders win by majority vote.", out
+
+
+async def test_the_reader_meta_with_one_source_does_not_start_with_a_separator(
+    seeded: Seeded,
+) -> None:
+    note = await seeded.svc.add_item(title="Raft summary", body="text", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _row_and_reader(seeded, str(note.id)))
+    assert out["meta"].startswith("Edited "), out
+
+
+def _missing_note(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note=01JZZZZZZZZZZZZZZZZZZZZZZZ")
+        pane = page.locator("#note-pane")
+        expect(pane.locator(".empty")).to_have_text("This note does not exist.")
+        out = {
+            "alert": pane.locator("[role=alert]").count(),
+            "list": page.locator("[data-note]").count(),
+        }
+        browser.close()
+    return out
+
+
+async def test_a_link_to_a_missing_note_says_it_does_not_exist(seeded: Seeded) -> None:
+    # Past the first page a missing note is still opened; it was a red "Could not open" alert.
+    for n in range(205):
+        await seeded.svc.add_item(title=f"Note {n}", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _missing_note(seeded))
+    assert out["alert"] == 0 and out["list"] > 0, out

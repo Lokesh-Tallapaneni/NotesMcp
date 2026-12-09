@@ -258,6 +258,16 @@ def test_identical_toasts_group_and_one_undo_runs_every_action() -> None:
     assert out == [1, "Completed ×5", 5]
 
 
+def test_an_undo_that_fails_reports_why() -> None:
+    out = run_ds(
+        "(() => { const seen = []; NM.reportError = (err) => seen.push(err.message);"
+        " NM.toast('Put under Epic: Task', () => Promise.reject(new Error('parent_id: send null to clear it')));"
+        " document.body.children[0].children[0].children[1].on_click();"
+        " return new Promise((done) => setTimeout(() => done(seen), 0)); })()"
+    )
+    assert out == ["parent_id: send null to clear it"]
+
+
 def test_different_messages_do_not_group() -> None:
     out = run_ds(
         "(() => { NM.toast('Completed'); NM.toast('Archived'); NM.toast('Completed');"
@@ -465,6 +475,16 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"done": [False, True], "done_at": [None, DUE]}, ["Marked done"]),
         ({"done": [True, False]}, ["Reopened"]),
         ({"body": ["old", "new text"]}, ["Edited the note"]),
+        (
+            {"body": ["- [ ] buy milk\n- [ ] buy milk", "- [ ] buy milk\n- [x] buy milk"]},
+            ["Ticked “buy milk”"],
+        ),
+        (
+            {"body": ["intro\n  1. [X] **call** Sam", "intro\n  1. [ ] **call** Sam"]},
+            ["Unticked “call Sam”"],
+        ),
+        ({"body": ["- [ ] a\n- [ ] b", "- [x] a\n- [x] b"]}, ["Edited the note"]),
+        ({"body": ["- [ ] a", "- [x] a, done"]}, ["Edited the note"]),
         ({"priority": [None, "high"]}, ["Priority set to High"]),
         ({"priority": ["high", None]}, ["Priority removed"]),
         ({"tags": [["a"], ["a", "b"]]}, ["Tagged #b"]),
@@ -478,10 +498,23 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"repeat": [None, "weeks:2"]}, ["Set to repeat"]),
         ({"repeat": ["weeks:2", None]}, ["No longer repeats"]),
         ({"plan": [{"day": "2026-01-02", "evening": False}, None]}, ["Plan removed"]),
+        # A value that is not a date still reads as a sentence; it never blanks the Review list.
+        ({"due_at": [None, "new"]}, ["Due date changed"]),
+        ({"due_at": [False, True]}, ["Due date changed"]),
+        ({"snoozed_until": ["old", "new"]}, ["Snoozed"]),
     ],
 )
 def test_a_change_reads_as_sentences(diff: dict[str, Any], sentences: list[str]) -> None:
     assert run_ds(f"NM.diff({json.dumps(diff)}, {{}})") == sentences
+
+
+def test_a_value_that_is_not_a_date_has_no_day() -> None:
+    assert run_ds('[NM.day("new"), NM.day(true), NM.day("2026-13-45")]') == ["", "", ""]
+
+
+def test_a_value_that_is_not_a_time_has_no_age() -> None:
+    # It read "NaN d ago" beside the row.
+    assert run_ds('[NM.ago("new"), NM.ago("2026-13-45T10:00:00Z"), NM.ago(null)]') == ["", "", ""]
 
 
 def test_a_date_change_is_a_day_never_a_timestamp() -> None:
@@ -570,7 +603,9 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
         ("unsorted", 3, "3 to sort"),
         ("review", 1, "1 change to review"),
         ("review", 6, "6 changes to review"),
-        ("today", 2, "2 due today"),
+        # Today counts overdue and due-today tasks: the words Android's badge uses.
+        ("today", 1, "1 needs action"),
+        ("today", 931, "931 need action"),
         ("notes", 0, ""),
     ],
 )
@@ -1106,12 +1141,12 @@ def test_no_page_formats_a_file_size_by_itself() -> None:
 
 def test_the_clipboard_is_written_in_one_place() -> None:
     sites = [
-        f"{path.name}:{number}"
+        path.name
         for path in sorted(DS.parent.glob("*.js"))
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        for line in path.read_text(encoding="utf-8").splitlines()
         if "navigator.clipboard" in line
     ]
-    assert sites == ["itemactions.js:146"], sites
+    assert sites == ["itemactions.js"], sites
 
 
 @pytest.mark.parametrize(
@@ -1613,3 +1648,31 @@ def test_settings_offers_remove_for_a_saved_optional_value_and_sends_clear() -> 
     assert "NM.server.settings.connectSource(name, values, clear)" in js
     api = (DS.parent / "api.js").read_text(encoding="utf-8")
     assert "{ values: values, clear: clear }" in api
+
+
+def test_titles_read_as_plain_text_as_on_the_phone() -> None:
+    # The same cases drive Android's PlainTitleTest, so the two surfaces cannot drift apart.
+    fixture = DS.parents[4] / "android" / "fixtures" / "plain_titles.json"
+    cases = json.loads(fixture.read_text(encoding="utf-8"))["cases"]
+    raws = json.dumps([c["raw"] for c in cases])
+    got = run_ds(f"{raws}.map(function (t) {{ return NM.plainTitle(t); }})")
+    assert got == [c["plain"] for c in cases]
+
+
+SNOOZE_CASES = json.loads(
+    (DS.parents[4] / "android" / "fixtures" / "snooze_choices.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize(
+    "case", SNOOZE_CASES, ids=[f"{c['zone']}@{c['now']}" for c in SNOOZE_CASES]
+)
+def test_snooze_choices_match_the_phone(case: dict[str, Any]) -> None:
+    # The same cases drive Android's SnoozeChoicesTest.
+    got = run_ds(
+        f"NM.snoozeChoices(new Date({json.dumps(case['now'])}))"
+        ".map(function (c) { return { label: c.label, until: c.until.toISOString() }; })",
+        meta={"source-catalog": source_catalog_json(), "server-zone": case["zone"]},
+        extra=("pickers.js",),
+    )
+    assert got == [{"label": c["label"], "until": c["until"]} for c in case["choices"]]

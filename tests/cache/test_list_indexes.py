@@ -31,24 +31,26 @@ async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:
 
 async def _plans_of(cache: UnifiedCache, call: Any) -> list[str]:
     """Run ``call`` and return the query plan of every SELECT it issued."""
-    conn = cache._require_conn()
-    seen: list[tuple[str, Any]] = []
-    original = conn.execute
+    # Hold one reader for the whole call, so the call's reads all run on the recorded connection.
+    async with cache._own_reader():
+        conn = cache._require_conn()
+        seen: list[tuple[str, Any]] = []
+        original = conn.execute
 
-    def recording(sql: str, parameters: Any = None) -> Any:
-        if sql.lstrip().upper().startswith("SELECT"):
-            seen.append((sql, parameters))
-        return original(sql, parameters)
+        def recording(sql: str, parameters: Any = None) -> Any:
+            if sql.lstrip().upper().startswith("SELECT"):
+                seen.append((sql, parameters))
+            return original(sql, parameters)
 
-    conn.execute = recording  # type: ignore[method-assign]
-    try:
-        await call()
-    finally:
-        conn.execute = original  # type: ignore[method-assign]
-    plans: list[str] = []
-    for sql, params in seen:
-        async with original("EXPLAIN QUERY PLAN " + sql, params or ()) as cur:
-            plans.append(" | ".join([str(r["detail"]) async for r in cur]))
+        conn.execute = recording  # type: ignore[method-assign]
+        try:
+            await call()
+        finally:
+            conn.execute = original  # type: ignore[method-assign]
+        plans: list[str] = []
+        for sql, params in seen:
+            async with original("EXPLAIN QUERY PLAN " + sql, params or ()) as cur:
+                plans.append(" | ".join([str(r["detail"]) async for r in cur]))
     return plans
 
 
