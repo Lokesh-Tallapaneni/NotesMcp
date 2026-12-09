@@ -338,9 +338,10 @@ class UnifiedCache(
         One store a source, so the changes it records outlive a provider rebuilt with new
         credentials and reach the sync that follows.
         """
-        store = self._source_stores.get(name)
+        root = cast(UnifiedCache, self._root)
+        store = root._source_stores.get(name)
         if store is None:
-            store = self._source_stores[name] = SourceStore(self, name)
+            store = root._source_stores[name] = SourceStore(root, name)
         return store
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:

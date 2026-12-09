@@ -65,7 +65,7 @@ class WritesCollaborator(
         idempotency_ttl: timedelta,
         body_hooks: Callable[[BodyChanged], Awaitable[None]],
     ) -> None:
-        self._cache = cache
+        self._base_cache = cache
         self._sources = sources
         self._clock = clock
         self._zone = zone

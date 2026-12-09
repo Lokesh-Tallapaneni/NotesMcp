@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.cache import StoredPerson
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import NotFoundError
@@ -39,7 +40,7 @@ class ProjectPeople:
     note: str | None
 
 
-class PeopleCollaborator:
+class PeopleCollaborator(CallerCache):
     """Refreshes each synced project's people after a sync and answers who an item can name."""
 
     def __init__(
@@ -49,7 +50,7 @@ class PeopleCollaborator:
         sources: dict[str, SourceProvider],
         clock: Clock = utc_now,
     ) -> None:
-        self._cache = cache
+        self._base_cache = cache
         self._sources = sources
         self._clock = clock
         self.failures: Counter[str] = Counter()

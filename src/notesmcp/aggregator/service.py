@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
+from notesmcp.aggregator.caller_cache import caller_cache
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
@@ -236,8 +237,8 @@ class AggregatorService:
 
     @property
     def cache(self) -> UnifiedCache:
-        """The shared UnifiedCache backing every registered source."""
-        return self._cache
+        """The shared cache, narrowed to the current caller's projects when its key is fenced."""
+        return caller_cache(self._cache)
 
     @property
     def credential_store(self) -> CredentialStore:

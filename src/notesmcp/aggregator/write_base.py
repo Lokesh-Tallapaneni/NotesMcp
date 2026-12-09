@@ -50,7 +50,6 @@ if TYPE_CHECKING:
     from notesmcp.aggregator.people import PeopleCollaborator
     from notesmcp.aggregator.sync import SyncCollaborator
     from notesmcp.cache import IdempotencyRecord, StoredPerson
-    from notesmcp.cache.unified import UnifiedCache
 from notesmcp.aggregator.write_gate import WriteGate
 
 logger = logging.getLogger(__name__)
@@ -98,7 +97,6 @@ def _writable_provider_titles() -> str:
 class WriteBase(WriteGate):
     """Helpers the write mixins share; ``WritesCollaborator`` sets the attributes."""
 
-    _cache: UnifiedCache
     _sources: dict[str, SourceProvider]
     _clock: Clock
     _zone: tzinfo

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._idempotency import _project_request_hash, validate_idempotency_key
 from notesmcp.aggregator._row import iso_to_dt, row_to_project, row_to_tag
 from notesmcp.aggregator.agent_rules import guard
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ProjectId, new_project_id
@@ -28,8 +29,6 @@ from notesmcp.security.scope import current_actor, current_request_id, is_agent
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from notesmcp.cache.unified import UnifiedCache
-
 
 class _Keep:
     """Marks "leave this field as it is" where ``None`` is a real value (a root project)."""
@@ -38,10 +37,9 @@ class _Keep:
 _KEEP = _Keep()
 
 
-class CatalogWrites:
+class CatalogWrites(CallerCache):
     """Project and tag mutations, mixed into ``WritesCollaborator`` (its cache and locks)."""
 
-    _cache: UnifiedCache
     _clock: Callable[[], datetime]
     _project_names: asyncio.Lock
 

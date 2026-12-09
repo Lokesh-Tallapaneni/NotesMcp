@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.core.wikilinks import extract_wikilink_titles
@@ -28,13 +29,12 @@ def _coerce_link_type(value: LinkType | str) -> LinkType:
 
 
 if TYPE_CHECKING:
-    from notesmcp.cache.unified import UnifiedCache
+    pass
 
 
-class LinkWrites:
+class LinkWrites(CallerCache):
     """Links and wikilinks, mixed into ``WritesCollaborator`` (its cache, clock and locks)."""
 
-    _cache: UnifiedCache
     _clock: Callable[[], datetime]
 
     async def _wikilink_titles(self, body: str) -> list[str]:
