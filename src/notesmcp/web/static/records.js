@@ -980,10 +980,10 @@
   document.addEventListener("keydown", function (e) {
     var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view-id]") : null;
     if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view-id")); return; }
-    if (view !== "table" || dlg.open || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (view !== "table" || NM.isTyping(e) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // X picks the row you are on; Esc lets go of every picked row.
     var row = e.target.closest && e.target.closest("tr[data-id]");
-    if ((e.key === "x" || e.key === "X") && row && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); togglePick(row.getAttribute("data-id"), e.shiftKey); }
+    if ((e.key === "x" || e.key === "X") && row) { e.preventDefault(); togglePick(row.getAttribute("data-id"), e.shiftKey); }
     else if (e.key === "Escape" && pickedCount()) { clearPick(); repaintPicks(); }
   });
 

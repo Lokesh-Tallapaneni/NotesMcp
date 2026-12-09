@@ -609,6 +609,7 @@ def _bulk_actions(world: World) -> dict[str, Any]:
         out["delete_toast"] = deleted.inner_text()
         expect(page.locator("#rec-bulk-n")).to_have_text("1 selected")
         out["why"] = page.locator(".row-why").inner_text()
+        expect(page.locator("#record-dialog")).to_be_hidden()
         page.keyboard.press("Escape")
         expect(page.locator("#rec-bulk")).to_be_hidden()
         return out
@@ -625,9 +626,9 @@ async def test_rows_are_picked_and_changed_together_with_undo(world: World) -> N
     assert out["bar_after_set"] is False
     assert out["after_undo"] == ["g.co", None, None]
     assert out["confirm"] == "Delete 2 records for good?"
-    assert out["delete_toast"].startswith("Deleted: Stripe; 1 could not be changed") or out[
-        "delete_toast"
-    ].startswith("Deleted 1 record; 1 could not be changed")
+    assert out["delete_toast"].startswith(
+        "Deleted 1 record; 1 could not be changed. It is still selected."
+    )
     assert "used by" in out["why"] and "Priya" in out["why"]
 
 
