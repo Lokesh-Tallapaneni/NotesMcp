@@ -246,9 +246,9 @@ async def _write_locked(
     key_norm = normalize_key(definition, stored)
     if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
         return WriteResult(existing, False, violations)
-    if existing is None and key_norm is not None:
+    if key_norm is not None and (existing is None or key_norm != existing["key_norm"]):
         clash = await agg.cache.find_record_by_key(handle.row["id"], key_norm)
-        if clash is not None:
+        if clash is not None and (existing is None or clash["id"] != existing["id"]):
             clash_id = str(clash["id"])
             title = (await record_titles(agg, [clash_id]))[clash_id]
             raise ConflictError(

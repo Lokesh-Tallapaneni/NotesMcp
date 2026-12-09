@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 95_550
+LISTING_MAX_CHARS = 98_400
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -18,6 +18,7 @@ RECORD_TOOLS = {
     "write_record",
     "link_record",
     "unlink_record",
+    "bulk_records",
 }
 RECORD_TOOL_MAX_CHARS = 3_500
 NEW_TOOL_MAX_CHARS = 3_000
@@ -42,10 +43,12 @@ NEW_TOOL_MAX_CHARS = 3_000
 # costs one property: the full listing to 95,274.
 # get_record_type answers filterable and sortable, what a records table offers (1,538), and the
 # find_records description names the sortable fields and ne's empty-field rule: 95,508 in all.
+# bulk_records (one action on many records, #13) took the full listing to about 98,300.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
     "broadcast_message": 950,
+    "bulk_records": 3_000,
     "bulk_update_items": 4_550,
     "check_source_health": 900,
     "create_comment": 1_100,

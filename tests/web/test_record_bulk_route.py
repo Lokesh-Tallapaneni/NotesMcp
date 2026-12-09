@@ -15,6 +15,7 @@ LEAD = {
         {"name": "stage", "kind": "enum", "options": ["new", "won"]},
     ],
     "key_fields": ["name"],
+    "mode": "enforce",
 }
 
 

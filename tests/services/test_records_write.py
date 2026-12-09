@@ -397,3 +397,14 @@ async def test_a_default_is_not_forced_over_a_value_the_write_gave(
     made = await _write(agg, project, "Incident", {"title": "x", "resolved": "soon"})
     assert made.record["data"]["resolved"] == "soon"
     assert {v["path"] for v in made.violations} == {"severity", "resolved"}
+
+
+async def test_renaming_a_record_onto_another_key_names_the_record_that_has_it(
+    agg: AggregatorService,
+) -> None:
+    project = await _jobs_project(agg)
+    google = await _company(agg, project, "Google")
+    stripe = await _company(agg, project, "Stripe")
+    with pytest.raises(ConflictError) as caught:
+        await _write(agg, project, "Company", {"name": "google"}, record_id=stripe)
+    assert caught.value.details()["existing_id"] == google

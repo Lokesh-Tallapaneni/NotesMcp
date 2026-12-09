@@ -277,10 +277,9 @@ async def write_record(
     summary="Bulk change records",
     mcp_annotations={"destructiveHint": True},
     mcp_description=(
-        "One action on many records of a type, named by ids or picked by filters/q (as "
-        "find_records). set_field (field, value; null clears), archive, restore, delete (a "
-        "record others point at is skipped). At most 1000. results: one per record, ok with "
-        "previous or error {code, message, details}; the rest still apply."
+        "One action on up to 1000 records of a type, by ids or by filters/q as find_records: "
+        "set_field (value null clears), archive, restore, delete (one still referenced is "
+        "skipped). A result per record: previous, or error {code, message, details}."
     ),
     dependencies=[needs_scope("write")],
 )
