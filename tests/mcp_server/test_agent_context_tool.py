@@ -18,6 +18,7 @@ _EXPECTED_KEYS = {
     "sources",
     "counts",
     "partial",
+    "limits",
 }
 
 

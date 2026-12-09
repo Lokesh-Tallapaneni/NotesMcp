@@ -207,10 +207,11 @@ def test_titles_are_isolated_from_the_text_around_them() -> None:
     assert 'id="note-title" dir="auto"' in _text(STATIC / "notes.js")
 
 
-def test_the_api_keys_table_scrolls_inside_its_panel_on_a_narrow_screen() -> None:
+def test_the_api_keys_table_stacks_inside_its_panel_on_a_narrow_screen() -> None:
     settings = _text(STATIC / "settings.js")
-    wrapped = '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key'
+    wrapped = '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key'
     assert wrapped in settings
+    assert 'NM.cellLabel("Last used")' in settings and 'NM.cellLabel("Expires")' in settings
 
 
 def test_the_peeked_task_row_is_marked_current_not_selected_without_a_role() -> None:
