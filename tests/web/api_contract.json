@@ -649,6 +649,7 @@
     "due_today",
     "generated_at",
     "inbox",
+    "limits",
     "overdue",
     "partial",
     "recently_done",

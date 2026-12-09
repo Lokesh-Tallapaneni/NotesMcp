@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 95_250
+LISTING_MAX_CHARS = 95_300
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -38,6 +38,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 # counts its hidden matches (hidden_matches, B-B1): bulk_update_items 4,289, find_items 7,157.
 # list_project_people (with can_add and its page fields) and assignee_id on item answers took
 # the full listing to 95,182.
+# get_agent_context answers the calling key's limits (scoped keys), kept a plain object so it
+# costs one property: the full listing to 95,274.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
