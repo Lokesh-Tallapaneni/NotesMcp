@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 
 import pytest
-from veloce import TestClient
+from veloce import TestClient, Veloce
 from veloce.contrib.mcp.server import MCPServer
 
 from notesmcp.aggregator.service import AggregatorService
@@ -21,9 +22,9 @@ from tests.mcp_server.test_stdio_identity import _initialized
 H = {"Content-Type": "application/json"}
 
 
-async def _keyed(
+async def _mint(
     svc: AggregatorService, *, groups: Iterable[str] | None, fenced_to: str | None = None
-) -> tuple[MCPServer, TestClient, ak.APIKey]:
+) -> tuple[Veloce, str]:
     app = create_app(service=svc)
     minted = await ak.mint(
         svc.cache,
@@ -32,19 +33,28 @@ async def _keyed(
         actions=None if groups is None else expand_groups(groups),
         known_actions=all_action_names(app),
     )
-    key = await ak.verify(svc.cache, token=minted.token)
+    return app, minted.token
+
+
+async def _listed(svc: AggregatorService, app: Veloce, token: str) -> set[str]:
+    key = await ak.verify(svc.cache, token=token)
     assert key is not None
     server = MCPServer(app, tool_filter=mcp_mount_options(Settings())["tool_filter"])
+    with acting_as(await ak.key_actor(svc.cache, key)):
+        return await list_tool_names(await _initialized(server))
+
+
+def _client(app: Veloce, token: str) -> TestClient:
+    # TestClient runs its own event loop, so the REST tests are plain functions.
     client = TestClient(app)
-    client._base_headers["Authorization"] = f"Bearer {minted.token}"
-    return await _initialized(server), client, key
+    client._base_headers["Authorization"] = f"Bearer {token}"
+    return client
 
 
 async def test_hidden_tool_absent_from_list() -> None:
     svc = await make_service()
-    server, _client, key = await _keyed(svc, groups=[])
-    with acting_as(await ak.key_actor(svc.cache, key)):
-        names = await list_tool_names(server)
+    app, token = await _mint(svc, groups=[])
+    names = await _listed(svc, app, token)
     assert "find_items" in names
     assert "create_item" not in names
     assert "send_message" not in names
@@ -52,16 +62,21 @@ async def test_hidden_tool_absent_from_list() -> None:
 
 async def test_hidden_tool_refused_on_call() -> None:
     svc = await make_service()
-    server, _client, key = await _keyed(svc, groups=[])
+    app, token = await _mint(svc, groups=[])
+    key = await ak.verify(svc.cache, token=token)
+    assert key is not None
+    server = await _initialized(
+        MCPServer(app, tool_filter=mcp_mount_options(Settings())["tool_filter"])
+    )
     with acting_as(await ak.key_actor(svc.cache, key)), pytest.raises(McpToolError):
         await mcp_call(server, "create_item", title="sneaky")
     assert await svc.cache.count_item_rows() == 0
 
 
-async def test_same_action_refused_over_rest() -> None:
-    svc = await make_service()
-    item = await svc.add_item(title="t", is_task=True)
-    _server, client, _key = await _keyed(svc, groups=["edit_items"])
+def test_same_action_refused_over_rest() -> None:
+    svc = asyncio.run(make_service())
+    item = asyncio.run(svc.add_item(title="t", is_task=True))
+    client = _client(*asyncio.run(_mint(svc, groups=["edit_items"])))
     created = client.post("/api/v1/items", json={"title": "fine"}, headers=H)
     assert created.status_code == 201, created.text
     done = client.patch(f"/api/v1/items/{item.id}", json={"done": True}, headers=H)
@@ -69,39 +84,41 @@ async def test_same_action_refused_over_rest() -> None:
     assert done.json()["details"] == {"action": "complete_item"}
 
 
-async def test_complete_only_key_completes_but_cannot_retitle() -> None:
-    svc = await make_service()
-    item = await svc.add_item(title="t", is_task=True)
-    _server, client, _key = await _keyed(svc, groups=["complete"])
+def test_complete_only_key_completes_but_cannot_retitle() -> None:
+    svc = asyncio.run(make_service())
+    item = asyncio.run(svc.add_item(title="t", is_task=True))
+    client = _client(*asyncio.run(_mint(svc, groups=["complete"])))
     both = client.patch(f"/api/v1/items/{item.id}", json={"done": True, "title": "x"}, headers=H)
     assert both.status_code == 403
     done = client.patch(f"/api/v1/items/{item.id}", json={"done": True}, headers=H)
     assert done.status_code == 200, done.text
 
 
-async def test_ui_read_models_allowed_with_read_group() -> None:
-    svc = await make_service()
-    _server, client, _key = await _keyed(svc, groups=[])
+def test_ui_read_models_allowed_with_read_group() -> None:
+    svc = asyncio.run(make_service())
+    client = _client(*asyncio.run(_mint(svc, groups=[])))
     assert client.get("/api/ui/today/view").status_code == 200
     assert client.get("/api/v1/queries/today").status_code == 200
 
 
-async def test_server_wide_route_looks_missing_to_fenced_key() -> None:
-    svc = await make_service()
-    acme = await svc.create_project("Acme")
-    server, client, key = await _keyed(svc, groups=None, fenced_to=str(acme.id))
+def test_server_wide_route_looks_missing_to_fenced_key() -> None:
+    svc = asyncio.run(make_service())
+    acme = asyncio.run(svc.create_project("Acme"))
+    client = _client(*asyncio.run(_mint(svc, groups=None, fenced_to=str(acme.id))))
     r = client.get("/api/v1/sources")
     assert (r.status_code, r.json()["code"]) == (404, "not_found")
-    with acting_as(await ak.key_actor(svc.cache, key)):
-        names = await list_tool_names(server)
+
+
+async def test_server_wide_tool_hidden_from_fenced_key() -> None:
+    svc = await make_service()
+    acme = await svc.create_project("Acme")
+    names = await _listed(svc, *await _mint(svc, groups=None, fenced_to=str(acme.id)))
     assert "list_sources" not in names
     assert "find_items" in names
 
 
 async def test_key_without_action_list_sees_todays_set() -> None:
     svc = await make_service()
-    plain, _client, key = await _keyed(svc, groups=None)
-    with acting_as(await ak.key_actor(svc.cache, key)):
-        keyed = await list_tool_names(plain)
+    keyed = await _listed(svc, *await _mint(svc, groups=None))
     unfiltered = await list_tool_names(await _initialized(MCPServer(create_app(service=svc))))
     assert keyed == unfiltered
