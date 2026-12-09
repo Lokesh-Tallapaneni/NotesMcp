@@ -83,6 +83,7 @@ def test_agent_routes_name_their_fields(spec: dict[str, Any]) -> None:
         "status",
         "expires_at",
         "last_change",
+        "reach",
     }
 
 

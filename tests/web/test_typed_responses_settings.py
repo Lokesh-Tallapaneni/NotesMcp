@@ -55,7 +55,11 @@ CASES: list[tuple[str, str, set[str]]] = [
     ),
     ("/me", "get", {"name"}),
     ("/me", "put", {"name"}),
-    ("/api-keys", "get", {"items", "next_cursor", "limit", "total"}),
+    (
+        "/api-keys",
+        "get",
+        {"items", "next_cursor", "limit", "total", "fence_notice", "group_choices"},
+    ),
     ("/api-keys", "post", {"prefix", "label", "token", "kind"}),
     ("/api-keys/{prefix}", "delete", set()),
     ("/sessions", "delete", set()),
@@ -105,6 +109,9 @@ def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
         "expires_at",
         "revoked_at",
         "expired",
+        "projects",
+        "action_groups",
+        "reach",
     }
     clients = response_schema(spec, f"{API}/connect-ai", "get")
     one = fields(spec, list_item(spec, fields(spec, clients)["clients"]))
