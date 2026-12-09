@@ -46,8 +46,10 @@ class RecordsMixin(CacheHost):
     """SQL for record types, records, references and record-to-item links."""
 
     async def _one(self, sql: str, params: Sequence[Any]) -> aiosqlite.Row | None:
+        """The first row (a record type or a record), or None when it is outside the fence."""
         async with self._require_conn().execute(sql, params) as cur:
-            return await cur.fetchone()
+            row = await cur.fetchone()
+        return row if row is not None and in_fence(self._fence, row["project_id"]) else None
 
     @writes
     async def create_record_type(
@@ -96,9 +98,7 @@ class RecordsMixin(CacheHost):
 
     async def get_record_type(self, type_id: str) -> dict[str, Any] | None:
         row = await self._one("SELECT * FROM record_types WHERE id = ?", (type_id,))
-        return (
-            None if row is None or not in_fence(self._fence, row["project_id"]) else _type_row(row)
-        )
+        return None if row is None else _type_row(row)
 
     async def list_record_type_projects(self) -> list[str]:
         """Ids of the projects that have at least one active record type."""
@@ -230,11 +230,7 @@ class RecordsMixin(CacheHost):
 
     async def get_record(self, record_id: str) -> dict[str, Any] | None:
         row = await self._one("SELECT * FROM records WHERE id = ?", (record_id,))
-        return (
-            None
-            if row is None or not in_fence(self._fence, row["project_id"])
-            else _record_row(row)
-        )
+        return None if row is None else _record_row(row)
 
     async def get_records_by_ids(self, record_ids: Sequence[str]) -> list[dict[str, Any]]:
         """Records for ``record_ids`` (any order); unknown ids are skipped."""
@@ -252,11 +248,7 @@ class RecordsMixin(CacheHost):
         row = await self._one(
             "SELECT * FROM records WHERE type_id = ? AND key_norm = ?", (type_id, key_norm)
         )
-        return (
-            None
-            if row is None or not in_fence(self._fence, row["project_id"])
-            else _record_row(row)
-        )
+        return None if row is None else _record_row(row)
 
     async def list_records(
         self,

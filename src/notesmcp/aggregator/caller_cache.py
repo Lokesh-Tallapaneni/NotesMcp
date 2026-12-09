@@ -11,7 +11,7 @@ def caller_cache(cache: UnifiedCache) -> UnifiedCache:
     actor = current_actor()
     if actor is None or actor.fence is None:
         return cache
-    return cache.fenced(actor.fence)
+    return cache.get_fenced_copy(actor.fence)
 
 
 class CallerCache:

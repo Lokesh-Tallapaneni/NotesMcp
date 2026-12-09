@@ -63,7 +63,7 @@ async def cache(tmp_path: pathlib.Path) -> AsyncIterator[UnifiedCache]:
 
 
 async def test_fenced_lists_hide_outside_rows(cache: UnifiedCache) -> None:
-    fenced = cache.fenced(FENCE)
+    fenced = cache.get_fenced_copy(FENCE)
     assert {r["id"] for r in await fenced.find_item_rows()} == {"a1", "a2"}
     assert [p["id"] for p in await fenced.list_project_rows()] == ["pa"]
     assert await fenced.count_item_rows() == 2
@@ -71,7 +71,7 @@ async def test_fenced_lists_hide_outside_rows(cache: UnifiedCache) -> None:
 
 
 async def test_fenced_get_item_row_returns_none_outside(cache: UnifiedCache) -> None:
-    fenced = cache.fenced(FENCE)
+    fenced = cache.get_fenced_copy(FENCE)
     assert (await fenced.get_item_row("a1")) is not None
     assert await fenced.get_item_row("b1") is None
     assert await fenced.get_project_row("pb") is None
@@ -79,16 +79,16 @@ async def test_fenced_get_item_row_returns_none_outside(cache: UnifiedCache) -> 
 
 
 async def test_inbox_items_outside_every_fence(cache: UnifiedCache) -> None:
-    assert await cache.fenced(FENCE).get_item_row("inbox") is None
+    assert await cache.get_fenced_copy(FENCE).get_item_row("inbox") is None
     empty = Fence(roots=frozenset(), read=frozenset(), write=frozenset())
-    assert await cache.fenced(empty).find_item_rows() == []
+    assert await cache.get_fenced_copy(empty).find_item_rows() == []
 
 
 async def test_links_to_outside_items_are_left_out(cache: UnifiedCache) -> None:
     now = datetime.now(UTC)
     await cache.add_link(from_item_id="a1", to_item_id="b1", link_type=LinkType.RELATED_TO, now=now)
     await cache.add_link(from_item_id="a1", to_item_id="a2", link_type=LinkType.RELATED_TO, now=now)
-    outgoing = await cache.fenced(FENCE).list_links_from("a1")
+    outgoing = await cache.get_fenced_copy(FENCE).list_links_from("a1")
     assert [r["to_item_id"] for r in outgoing] == ["a2"]
 
 
@@ -113,7 +113,7 @@ async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> N
         author="tester",
         validated_version=1,
     )
-    fenced = cache.fenced(FENCE)
+    fenced = cache.get_fenced_copy(FENCE)
     assert await fenced.get_record_type(kinds["pb"]["id"]) is None
     assert await fenced.get_record(outside["id"]) is None
     assert await fenced.list_record_types("pb") == []
@@ -121,13 +121,13 @@ async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> N
 
 
 async def test_search_hits_stay_inside_fence(cache: UnifiedCache) -> None:
-    hits = await cache.fenced(FENCE).search_item_rows("shared")
+    hits = await cache.get_fenced_copy(FENCE).search_item_rows("shared")
     assert {r["id"] for r in hits} == {"a1", "a2"}
 
 
 async def test_fenced_copy_is_reused_and_shares_writes(cache: UnifiedCache) -> None:
-    fenced = cache.fenced(FENCE)
-    assert cache.fenced(FENCE) is fenced
+    fenced = cache.get_fenced_copy(FENCE)
+    assert cache.get_fenced_copy(FENCE) is fenced
     await cache.upsert_item(
         id="a3", source="local", external_id=None, title="late", project_id="pa"
     )

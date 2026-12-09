@@ -129,7 +129,7 @@ class UnifiedCache(
         self._fence: Fence | None = None
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
 
-    def fenced(self, fence: Fence) -> UnifiedCache:
+    def get_fenced_copy(self, fence: Fence) -> UnifiedCache:
         """This cache narrowed to a fenced key's projects: shares every connection, opens none.
 
         Copies are kept for the last few fences, so a request that asks for the cache many times
