@@ -73,6 +73,7 @@ NOT_EXPORTED: dict[str, str] = {
     "credentials": "encrypted provider secrets",
     "api_keys": "key hashes and scopes of this server",
     "api_key_projects": "the project fence of this server's keys",
+    "api_key_limits": "the action list of this server's keys",
     "app_settings": "server settings, some secret",
     "agents": "registered agent prefixes, tied to this server's keys",
     "agent_messages": "transient agent messaging",

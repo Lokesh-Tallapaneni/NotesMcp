@@ -254,6 +254,16 @@
     "status": 303,
     "location": "/settings/login?next=/settings"
   },
+  "notesmcp.security.scope.ActionNotAllowedError": {
+    "status": 403,
+    "body": {
+      "code": "action_not_allowed",
+      "message": "this key is not allowed to use delete_item",
+      "details": {
+        "action": "delete_item"
+      }
+    }
+  },
   "notesmcp.security.scope.PersonKeyRequiredError": {
     "status": 403,
     "body": {
