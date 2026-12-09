@@ -16,6 +16,7 @@ from veloce import APIRouter, Body, Request
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.security.actions import all_action_names
 from notesmcp.security.middleware import resolve_master_key
 from notesmcp.security.scope import require_person
 from notesmcp.security.settings_store import AppSettings
@@ -44,6 +45,9 @@ from notesmcp.web.schemas import (
     ConnectPhoneResponse,
     DisconnectSourceResponse,
     EnvOverrideResponse,
+    KeyActionGroupResponse,
+    KeyProjectRequest,
+    KeyProjectResponse,
     MasterKeyInfoResponse,
     McpSettingsResponse,
     MintedKeyResponse,
@@ -211,14 +215,26 @@ async def settings_connect_ai_clients() -> ConnectClientsResponse:
 
 @router.post("/connect-ai")
 async def settings_connect_ai(
-    request: Request, svc: Agg, client: Annotated[str, Body(embed=True)]
+    request: Request,
+    svc: Agg,
+    client: Annotated[str, Body(embed=True)],
+    projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
+    action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> ConnectAiResponse:
-    """Create a key for one AI tool; the setup text carries it, shown once."""
+    """Create a key for one AI tool, optionally limited to some projects and actions; the setup
+    text carries it, shown once."""
     chosen = connect.client_for(client)
     if chosen is None:
         raise ValidationError(field="client", reason="unknown client")
     minted = await key_service.mint(
-        svc, label=connect.label_for(chosen), scope="write", expires_at=None, kind="agent"
+        svc,
+        label=connect.label_for(chosen),
+        scope="write",
+        expires_at=None,
+        kind="agent",
+        projects=_project_pairs(projects),
+        action_groups=action_groups,
+        known_actions=all_action_names(request.app),
     )
     base = str(request.base_url).rstrip("/")
     return ConnectAiResponse(
@@ -384,7 +400,9 @@ async def settings_keys_list(
     """Every key minted on this server, revoked and expired ones included."""
     keys = await key_service.list_keys(svc)
     page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("api_keys"))
+    limits = await key_service.describe_limits(svc, page.window)
     return ApiKeysResponse(
+        fence_notice=key_service.fence_notice(keys),
         next_cursor=page.next_cursor,
         limit=page.limit,
         total=page.total,
@@ -399,6 +417,7 @@ async def settings_keys_list(
                 expires_at=k.expires_at,
                 revoked_at=k.revoked_at,
                 expired=k.is_expired,
+                **_limits_fields(limits[k.prefix]),
             )
             for k in page.window
         ],
@@ -407,21 +426,84 @@ async def settings_keys_list(
 
 @router.post("/api-keys")
 async def settings_keys_mint(
+    request: Request,
     svc: Agg,
     label: Annotated[str, Body(embed=True)],
     scope: Annotated[str, Body(embed=True)] = "write",
     expires_days: Annotated[int | None, Body(None, embed=True)] = None,
     kind: Annotated[str, Body(embed=True)] = "agent",
+    projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
+    action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> MintedKeyResponse:
-    """Mint a key; the token is returned once and never stored in clear."""
+    """Mint a key; the token is returned once and never stored in clear.
+
+    An agent key may be limited to ``projects`` (each read or write; empty means every project)
+    and to ``action_groups`` (Read is always included; null means every action its scope allows).
+    """
     if kind == "person":
         require_person("mint a person key")
     expires_at = key_service.expiry_after(expires_days)
-    minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at, kind=kind)
+    minted = await key_service.mint(
+        svc,
+        label=label,
+        scope=scope,
+        expires_at=expires_at,
+        kind=kind,
+        projects=_project_pairs(projects),
+        action_groups=action_groups,
+        known_actions=all_action_names(request.app),
+    )
     answer_created()
     return MintedKeyResponse(
         prefix=minted.prefix, label=minted.label, token=minted.token, kind=kind
     )
+
+
+@router.patch(
+    "/api-keys/{prefix}/fence",
+    dependencies=[needs_scope("admin"), needs_person("change a key's projects and actions")],
+)
+async def settings_keys_set_fence(
+    request: Request,
+    svc: Agg,
+    prefix: str,
+    projects: Annotated[list[KeyProjectRequest], Body(embed=True)],
+    action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
+) -> ApiKeyRowResponse:
+    """Replace an agent key's projects and action groups; its next call uses them."""
+    key = await key_service.set_limits(
+        svc,
+        prefix,
+        projects=_project_pairs(projects),
+        action_groups=action_groups,
+        known_actions=all_action_names(request.app),
+    )
+    limits = (await key_service.describe_limits(svc, [key]))[key.prefix]
+    return ApiKeyRowResponse(
+        prefix=key.prefix,
+        label=key.label,
+        scope=key.scope,
+        kind=key.kind,
+        created_at=key.created_at,
+        last_used_at=key.last_used_at,
+        expires_at=key.expires_at,
+        revoked_at=key.revoked_at,
+        expired=key.is_expired,
+        **_limits_fields(limits),
+    )
+
+
+def _project_pairs(projects: list[KeyProjectRequest] | None) -> list[tuple[str, str]]:
+    return [(p.project_id, p.access) for p in projects or []]
+
+
+def _limits_fields(limits: key_service.KeyLimitsView) -> dict[str, Any]:
+    return {
+        "projects": [KeyProjectResponse(**p) for p in limits["projects"]],
+        "action_groups": None
+        if limits["action_groups"] is None
+        else [KeyActionGroupResponse.model_validate(g) for g in limits["action_groups"]],
+    }
 
 
 @router.delete("/api-keys/{prefix}", status_code=204)

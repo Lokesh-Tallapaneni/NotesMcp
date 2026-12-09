@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from notesmcp.web.schemas._base import WireModel
+from pydantic import BaseModel, ConfigDict
+
+from notesmcp.web.schemas._base import WireModel, drop_generated_titles
 from notesmcp.web.schemas.common import PageFields
 
 
@@ -116,6 +118,27 @@ class MyNameResponse(WireModel):
     name: str
 
 
+class KeyProjectRequest(BaseModel):
+    """One project a key may reach, and whether it may change things there."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, json_schema_extra=drop_generated_titles)
+
+    project_id: str
+    access: Literal["read", "write"]
+
+
+class KeyProjectResponse(WireModel):
+    project_id: str
+    path: str
+    access: str
+
+
+class KeyActionGroupResponse(WireModel):
+    key: str
+    label: str
+    state: Literal["all", "some", "none"]
+
+
 class ApiKeyRowResponse(WireModel):
     prefix: str
     label: str
@@ -126,10 +149,15 @@ class ApiKeyRowResponse(WireModel):
     expires_at: str | None
     revoked_at: str | None
     expired: bool
+    # Empty: the key reaches every project. Null groups: every action its scope allows.
+    projects: list[KeyProjectResponse]
+    action_groups: list[KeyActionGroupResponse] | None
 
 
 class ApiKeysResponse(PageFields):
     items: list[ApiKeyRowResponse]
+    # Set while a fenced key is live and local callers may still skip keys.
+    fence_notice: str | None
 
 
 class MintedKeyResponse(WireModel):
