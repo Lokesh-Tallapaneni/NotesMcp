@@ -3986,18 +3986,11 @@ h2.palette-head {
   align-items: center;
   min-height: 24px;
 }
-/* A key row's buttons sit side by side, and stack on a narrow screen instead of widening the table. */
 .key-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
-}
-@media (max-width: 600px) {
-  .key-actions {
-    flex-direction: column;
-    align-items: flex-end;
-  }
 }
 .key-limits [data-limit-groups] {
   display: flex;
