@@ -231,7 +231,9 @@ private fun ActionSheets(
     BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
         SheetTitle(stringResource(R.string.item_priority))
         Priority.entries.forEach { level ->
-            ChoiceButton(stringResource(level.labelRes())) { choose(ItemAction.SetPriority(level)) }
+            ChoiceButton(stringResource(level.labelRes()), selected = level == detail.priority) {
+                choose(ItemAction.SetPriority(level))
+            }
         }
     }
     BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {
@@ -358,7 +360,8 @@ private fun SheetTitle(text: String) {
     AppText(text, style = AppTheme.type.dialogTitle, modifier = Modifier.padding(bottom = Spacing.sm))
 }
 
+/** One option in a choice sheet: a left-aligned row like a menu's, the current value checked. */
 @Composable
-private fun ChoiceButton(label: String, onClick: () -> Unit) {
-    AppButton(label, onClick, Modifier.fillMaxWidth(), style = ButtonStyle.QUIET, fillWidth = true)
+private fun ChoiceButton(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    MenuItem(label, null, onClick, selected = selected)
 }

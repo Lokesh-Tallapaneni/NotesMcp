@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +37,9 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.Divider
+import app.notesmcp.android.ui.designsystem.components.MenuItem
+import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -253,15 +259,26 @@ private fun RecordPicker(
     }
 }
 
+/**
+ * What a reference search found, as a list under the field like the web's open dropdown. A field that holds one
+ * record shows its current pick checked; one that holds many leaves out the records already picked.
+ */
 @Composable
 private fun Matches(found: List<RecordRef>?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
     if (found == null) return
-    val open = found.filter { !many || it !in picked }
+    val pickedIds = picked.map { it.id }.toSet()
+    val open = found.filter { !many || it.id !in pickedIds }
     if (open.isEmpty()) {
         AppText(stringResource(R.string.record_no_match), color = AppTheme.colors.ink3)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        open.forEach { ref -> AppButton(ref.title, { onPick(ref) }, style = ButtonStyle.QUIET, fillWidth = true) }
+    Panel(Modifier.fillMaxWidth().testTag(MATCHES_TAG), padding = PaddingValues(Spacing.xs)) {
+        open.forEachIndexed { index, ref ->
+            if (index > 0) Divider()
+            MenuItem(ref.title, R.drawable.ic_records, { onPick(ref) }, selected = !many && ref.id in pickedIds)
+        }
     }
 }
+
+/** The list a reference search draws its matches in (tests find it by this tag). */
+const val MATCHES_TAG = "record-matches"

@@ -303,12 +303,19 @@
     });
   }
 
+  var REF_CHECK = '<svg class="ref-check" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function refSearch(input) {
     var name = input.getAttribute("data-ref"), f = fieldOf(form.def, name), mine = ++form.refSeq;
     NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8, fit: true }).then(function (r) {
       if (mine !== form.refSeq) return;
       var menu = dlg.querySelector('[data-ref-menu="' + name + '"]');
-      menu.innerHTML = r.items.length ? r.items.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';
+      // Like the Android list: a one-record field shows its current pick checked, a many-record field leaves picks out.
+      var chosen = [].map.call(dlg.querySelectorAll('[data-ref-chosen="' + name + '"] [data-id]'), function (c) { return c.getAttribute("data-id"); });
+      var rows = r.items.filter(function (row) { return !refMany(f) || chosen.indexOf(row.id) < 0; });
+      menu.innerHTML = rows.length ? rows.map(function (row) {
+        var picked = !refMany(f) && chosen.indexOf(row.id) >= 0;
+        return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '"' + (picked ? ' aria-current="true"' : "") + "><span>" + esc(rowTitle(row)) + "</span>" + (picked ? REF_CHECK : "") + "</button>";
+      }).join("") : '<div class="meta u-pad-16">No match</div>';
       menu.hidden = false;
     }).catch(fail);
   }
