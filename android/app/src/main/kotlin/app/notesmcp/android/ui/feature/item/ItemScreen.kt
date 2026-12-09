@@ -39,6 +39,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.Checklist
+import app.notesmcp.android.ui.common.CommentDialog
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LocalRecentProjects
@@ -282,7 +283,7 @@ private fun statusText(detail: ItemDetail): String = when {
 @Composable
 private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, projectPath: String?, extras: ItemExtras) {
     Column {
-        if (detail.isTask) AssigneeRow(detail.assignee, extras)
+        if (detail.isTask) AssigneeRow(detail.assignee, detail.projectId, extras)
         detail.projectName?.let { name ->
             val id = detail.projectId
             if (id != null) {
@@ -304,9 +305,9 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
     }
 }
 
-/** Who the task is assigned to; "Change" opens the free-text dialog where the item takes an assignee here. */
+/** Who the task is assigned to; "Change" opens the picker of the project's people. */
 @Composable
-private fun AssigneeRow(assignee: String?, extras: ItemExtras) {
+private fun AssigneeRow(assignee: String?, projectId: String?, extras: ItemExtras) {
     var editing by rememberSaveable { mutableStateOf(false) }
     FieldRow(stringResource(R.string.item_assignee), assignee ?: stringResource(R.string.item_assignee_nobody))
     val assign = extras.onAssign ?: return
@@ -320,7 +321,7 @@ private fun AssigneeRow(assignee: String?, extras: ItemExtras) {
         )
     }
     if (editing) {
-        AssigneeDialog(stringResource(R.string.item_assignee_title), assignee, { name ->
+        AssigneeDialog(stringResource(R.string.item_assignee_title), assignee, projectId, { name ->
             editing = false
             assign(name)
         }, { editing = false })
@@ -422,13 +423,7 @@ private fun ItemPickers(
         onClose = close
     )
     if (sheet == ItemSheet.COMMENT) {
-        NameDialog(
-            title = stringResource(R.string.item_add_comment),
-            label = stringResource(R.string.item_comment_label),
-            initial = "",
-            onSave = { pick(ItemAction.Comment(it)) },
-            onDismiss = close
-        )
+        CommentDialog(detail.projectId, onSave = { pick(ItemAction.Comment(it)) }, onDismiss = close)
     }
 }
 

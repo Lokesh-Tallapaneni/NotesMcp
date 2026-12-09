@@ -26,6 +26,7 @@ import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.MentionSuggestions
 import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.label
 import app.notesmcp.android.ui.common.snoozeChoiceText
@@ -231,7 +232,9 @@ private fun ActionSheets(
     BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
         SheetTitle(stringResource(R.string.item_priority))
         Priority.entries.forEach { level ->
-            ChoiceButton(stringResource(level.labelRes())) { choose(ItemAction.SetPriority(level)) }
+            ChoiceButton(stringResource(level.labelRes()), selected = level == detail.priority) {
+                choose(ItemAction.SetPriority(level))
+            }
         }
     }
     BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {
@@ -329,6 +332,7 @@ private fun EditDialog(detail: ItemDetail, onClose: () -> Unit, onSave: (ItemAct
             AppText(stringResource(R.string.edit_body_truncated), style = AppTheme.type.secondary)
         } else {
             AppTextField(body, { body = it }, label = stringResource(R.string.edit_body_label), singleLine = false)
+            MentionSuggestions(body, detail.projectId) { body = it }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AppButton(stringResource(R.string.action_cancel), onClose, style = ButtonStyle.QUIET)
@@ -358,7 +362,8 @@ private fun SheetTitle(text: String) {
     AppText(text, style = AppTheme.type.dialogTitle, modifier = Modifier.padding(bottom = Spacing.sm))
 }
 
+/** One option in a choice sheet: a left-aligned row like a menu's, the current value checked. */
 @Composable
-private fun ChoiceButton(label: String, onClick: () -> Unit) {
-    AppButton(label, onClick, Modifier.fillMaxWidth(), style = ButtonStyle.QUIET, fillWidth = true)
+private fun ChoiceButton(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    MenuItem(label, null, onClick, selected = selected)
 }

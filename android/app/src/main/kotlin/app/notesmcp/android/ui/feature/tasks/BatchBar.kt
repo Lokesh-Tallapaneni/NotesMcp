@@ -169,7 +169,13 @@ fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEve
         }
     }
     if (sheet == BatchSheet.ASSIGN) {
-        AssigneeDialog(stringResource(R.string.batch_assign_title), null, { run(ItemAction.SetAssignee(it)) }, close)
+        AssigneeDialog(
+            stringResource(R.string.batch_assign_title),
+            null,
+            null,
+            { run(ItemAction.SetAssignee(it)) },
+            close
+        )
     }
     BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
         AppText(stringResource(R.string.batch_priority), style = AppTheme.type.dialogTitle)

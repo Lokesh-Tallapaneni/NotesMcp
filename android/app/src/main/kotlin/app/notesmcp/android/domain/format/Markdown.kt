@@ -42,7 +42,9 @@ data class MarkdownSpan(
     /** A `[[wiki link]]`: the note title it names, resolved by the screen that draws it. */
     val wiki: String? = null,
     /** A footnote reference (`[^1]`): its label. */
-    val note: String? = null
+    val note: String? = null,
+    /** An `@[Name](person:id)` mention: the person's id; [text] is "@Name". */
+    val mention: String? = null
 )
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
@@ -56,7 +58,8 @@ private val INLINE = Regex(
         "|(https?://[^\\s<>()]*[^\\s<>().,;:!?'\"])" +
         "|(\\[\\[([^\\]|\n]+)(?:\\|([^\\]\n]+))?]])" +
         "|(\\[\\^([^\\]\\s]+)])" +
-        "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))"
+        "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))" +
+        "|(@\\[([^\\]\n]+)]\\(person:([^)\n]+)\\))"
 )
 private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 
@@ -89,6 +92,8 @@ private const val WIKI_LABEL_GROUP = 17
 private const val NOTE_GROUP = 19
 private const val IMAGE_ALT_GROUP = 21
 private const val IMAGE_URL_GROUP = 22
+private const val MENTION_NAME_GROUP = 24
+private const val MENTION_ID_GROUP = 25
 
 private fun String.isTableRow() = trimStart().startsWith("|")
 
@@ -159,6 +164,8 @@ object Markdown {
             wiki = groups[WIKI_TARGET_GROUP].trim()
         )
         groups[NOTE_GROUP].isNotEmpty() -> MarkdownSpan(groups[NOTE_GROUP], note = groups[NOTE_GROUP])
+        groups[MENTION_ID_GROUP].isNotEmpty() ->
+            MarkdownSpan("@" + groups[MENTION_NAME_GROUP], mention = groups[MENTION_ID_GROUP])
         // A remote image is never fetched: it is a link named by its alt text (or its address).
         else -> MarkdownSpan(
             groups[IMAGE_ALT_GROUP].ifBlank {

@@ -31,7 +31,6 @@ internal object Endpoints {
 
     const val FIND_ITEMS = "$API/queries/find-items"
     const val STATS = "$API/queries/stats"
-    const val ASSIGNEES = "$API/queries/assignees"
 
     const val AGENT_CONNECTED_KEYS = "$API/agents/connected-keys"
     const val AGENT_WHOAMI = "$API/agents/whoami"
@@ -63,6 +62,8 @@ internal object Endpoints {
     fun itemBodyTask(id: String) = "$ITEMS/$id/body/task"
 
     fun project(id: String) = "$PROJECTS/$id"
+
+    fun projectPeople(id: String) = "$PROJECTS/$id/people"
 
     fun projectView(id: String) = "$UI/projects/$id/view"
 

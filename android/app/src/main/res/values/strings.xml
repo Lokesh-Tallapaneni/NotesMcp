@@ -234,7 +234,11 @@
     <string name="item_assignee_nobody">Nobody</string>
     <string name="item_assignee_change">Change assignee</string>
     <string name="item_assignee_title">Assign to</string>
-    <string name="item_assignee_clear">Unassign</string>
+    <string name="assignee_find">Find a person</string>
+    <string name="assignee_add">Add %s</string>
+    <string name="assignee_people_loading">Loading people…</string>
+    <string name="assignee_people_failed">Couldn\'t load this project\'s people. Try again when you\'re online.</string>
+    <string name="assignee_cannot_assign">Nobody can be assigned here</string>
     <string name="notice_done_assigned">Assigned</string>
     <string name="notice_done_unassigned">Unassigned</string>
     <string name="batch_assign">Assign</string>

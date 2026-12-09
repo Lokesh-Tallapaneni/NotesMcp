@@ -1,0 +1,13 @@
+{
+  "items": [
+    {"id": "Ana Lima", "name": "Ana Lima", "detail": null},
+    {"id": "Sam Okafor", "name": "Sam Okafor", "detail": null}
+  ],
+  "source": "local",
+  "can_assign": true,
+  "can_add": true,
+  "note": null,
+  "next_cursor": null,
+  "limit": 500,
+  "total": 2
+}

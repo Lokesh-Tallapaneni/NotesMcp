@@ -17,8 +17,8 @@ import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalAttachmentLinks
 import app.notesmcp.android.ui.common.LocalNoteImages
 import app.notesmcp.android.ui.common.LocalOpenSearch
+import app.notesmcp.android.ui.common.LocalProjectPeople
 import app.notesmcp.android.ui.common.LocalQuickAdd
-import app.notesmcp.android.ui.common.LocalRecentAssignees
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalSearchFor
 import app.notesmcp.android.ui.common.LocalServerZone
@@ -49,7 +49,8 @@ internal fun ShellLocals(
     content: @Composable () -> Unit
 ) {
     val savedNotes = rememberNotes(container)
-    val recentAssignees = rememberAssignees(container)
+    RefreshMyName(container)
+    val projectPeople = remember(container) { { id: String -> container.people.forProject(id) } }
     val recentProjects by container.settings.recentProjects.collectAsStateWithLifecycle()
     val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
     val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
@@ -75,7 +76,7 @@ internal fun ShellLocals(
         },
         LocalNoteImages provides noteImages,
         LocalAttachmentLinks provides { id, name -> onOpen(DetailRoute.Attachment(id, name, "", 0)) },
-        LocalRecentAssignees provides recentAssignees,
+        LocalProjectPeople provides projectPeople,
         LocalRecentProjects provides RecentProjects(recentProjects) { id ->
             container.settings.setRecentProjects(RecentSearches.add(container.settings.recentProjects.value, id))
         },
@@ -83,17 +84,11 @@ internal fun ShellLocals(
     )
 }
 
-/** Names recently assigned, offered first in the assignee picker. */
+/** My name is read once per session; Tasks and Settings follow the saved copy. */
 @Composable
-private fun rememberAssignees(container: AppContainer): List<String> {
+private fun RefreshMyName(container: AppContainer) {
     val people = container.people
-    val recent by remember(people) { people.recent() }.observe().collectAsStateWithLifecycle(initialValue = null)
-    // My name and recent names are read once per session; Tasks and Settings follow the saved copies.
-    LaunchedEffect(people) {
-        people.me().refresh()
-        people.recent().refresh()
-    }
-    return recent?.value.orEmpty()
+    LaunchedEffect(people) { people.me().refresh() }
 }
 
 @Composable

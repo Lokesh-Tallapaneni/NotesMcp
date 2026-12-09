@@ -104,6 +104,10 @@ private fun AnnotatedString.Builder.appendSpan(
         span.note != null -> withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = NOTE_SIZE)) {
             append(span.note)
         }
+        // A mention names a person; there is nothing to open, so it is never a link.
+        span.mention != null -> withStyle(style.merge(SpanStyle(color = look.ink, fontWeight = FontWeight.SemiBold))) {
+            append(span.text)
+        }
         link != null && isSafeLink(link) -> withLink(LinkAnnotation.Url(link, linkStyle)) {
             withStyle(style) { append(span.text) }
         }

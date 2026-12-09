@@ -135,6 +135,16 @@ data class UnarchivedProjectDto(
 @Serializable
 data class MeDto(val name: String = "")
 
-/** `queries/assignees`: recent local assignee names, newest first. */
+/** One person of a project; [id] is what an assignee write or an `@[Name](person:id)` mention takes. */
 @Serializable
-data class AssigneesDto(val assignees: List<String> = emptyList())
+data class PersonDto(val id: String, val name: String, val detail: String? = null)
+
+/** `projects/{id}/people`: one bounded page of the project's people and whether its items can be assigned. */
+@Serializable
+data class ProjectPeopleDto(
+    val items: List<PersonDto> = emptyList(),
+    val source: String = "local",
+    @SerialName("can_assign") val canAssign: Boolean = false,
+    @SerialName("can_add") val canAdd: Boolean = false,
+    val note: String? = null
+)
