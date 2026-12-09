@@ -9,7 +9,9 @@ import kotlinx.serialization.Serializable
 data class RecordTypeDefinitionDto(
     val name: String,
     val fields: List<RecordFieldDefDto> = emptyList(),
-    @SerialName("shown_fields") val shownFields: List<String> = emptyList()
+    @SerialName("shown_fields") val shownFields: List<String> = emptyList(),
+    val filterable: Map<String, List<String>> = emptyMap(),
+    val sortable: List<String> = emptyList()
 )
 
 @Serializable

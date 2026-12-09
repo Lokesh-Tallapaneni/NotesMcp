@@ -125,7 +125,7 @@ private fun FieldEditor(
     form: FormHandle,
     error: String?
 ) {
-    val label = field.name.replace('_', ' ').replaceFirstChar { it.uppercase() } + if (field.required) " *" else ""
+    val label = fieldLabel(field.name) + if (field.required) " *" else ""
     when {
         field.picksRecords -> RecordPicker(field, label, path, input, form, error)
         field.kind == RecordFieldKind.BOOLEAN -> Flag(label, path, input, form, error)

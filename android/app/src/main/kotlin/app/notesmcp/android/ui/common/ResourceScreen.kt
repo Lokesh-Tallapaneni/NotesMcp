@@ -80,7 +80,8 @@ fun SearchIcon() {
 
 /**
  * The frame every read-only screen shares: header, loading skeleton, error with Try again, pull to refresh,
- * an inline notice for refresh problems, the content, and the "Updated" footer.
+ * an inline notice for refresh problems, the content, and the "Updated" footer. [above] sits under the header in
+ * every state, for controls that must stay usable while a new answer loads or fails (a list's sort and filters).
  */
 @Composable
 fun <D> ResourceScreen(
@@ -90,6 +91,7 @@ fun <D> ResourceScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     subtitle: ((D) -> String?)? = null,
+    above: (@Composable () -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -97,10 +99,12 @@ fun <D> ResourceScreen(
             when (state) {
                 ResourceState.Loading -> {
                     PageHeader(title, onBack = onBack)
+                    above?.invoke()
                     LoadingRows(Modifier.padding(top = Spacing.lg))
                 }
                 is ResourceState.Error -> {
                     PageHeader(title, onBack = onBack)
+                    above?.invoke()
                     ErrorState(state.error, onRefresh)
                 }
                 is ResourceState.Content -> FadeIn {
@@ -111,7 +115,7 @@ fun <D> ResourceScreen(
                             Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = listBottomPadding())
                         ) {
-                            resourceRows(state, header, onRefresh, content)
+                            resourceRows(state, header, onRefresh, above, content)
                         }
                     }
                 }
@@ -125,9 +129,11 @@ internal fun <D> LazyListScope.resourceRows(
     state: ResourceState.Content<D>,
     header: @Composable () -> Unit,
     onRefresh: () -> Unit,
+    above: (@Composable () -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     item(key = "header", contentType = "header") { header() }
+    above?.let { item(key = "above", contentType = "above") { it() } }
     state.refreshError?.let { error ->
         item(key = "refresh-error", contentType = "banner") {
             Banner(
@@ -151,11 +157,12 @@ fun <D> ResourceRoute(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     subtitle: ((D) -> String?)? = null,
+    above: (@Composable () -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, content)
+    ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, above, content)
 }
 
 /** Content eases in when it replaces the loading rows (opacity only, so it stays with animations removed). */

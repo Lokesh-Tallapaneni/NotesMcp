@@ -1,23 +1,35 @@
 package app.notesmcp.android.ui.feature.records
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordRows
+import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.model.RecordTypeSummary
 import app.notesmcp.android.domain.model.RecordsOverview
+import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.ui.common.FieldRow
-import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
@@ -25,6 +37,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import kotlinx.coroutines.launch
 
 /** Values of a row's own fields shown after its title; more would wrap on a phone. */
 private const val ROW_VALUES = 2
@@ -57,40 +70,87 @@ private fun typeMeta(type: RecordTypeSummary): List<String> = listOfNotNull(
     type.violations.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.records_breaking, it, it) }
 )
 
-/** The records of one type, as compact rows. */
+/**
+ * The records of one type, as compact rows, sorted and filtered by the chips above them; [rows] gives the list for a
+ * query (each query is its own saved answer) and [onLoadMore] reads one more page of it.
+ */
 @Composable
 fun RecordTypeRoute(
-    viewModel: ResourceViewModel<RecordRows>,
+    definition: ResourceViewModel<RecordTypeDefinition>,
+    rows: @Composable (RecordTableQuery) -> ResourceViewModel<RecordRows>,
+    onLoadMore: suspend (RecordTableQuery) -> Unit,
     title: String,
     onBack: () -> Unit,
     onOpenRecord: (String) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ResourceRoute(viewModel, title, modifier, onBack) { page ->
-        item(key = "add") {
-            AppButton(
-                stringResource(R.string.record_add_type, title),
-                onAdd,
-                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                style = ButtonStyle.PRIMARY
-            )
-        }
-        if (page.rows.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.records_type_empty)) }
-        items(page.rows, key = { "record:${it.id}" }) { row ->
-            ListRow(
-                RowContent(row.title, ItemStatus.NOTE, row.cells.take(ROW_VALUES).map { it.text }, statusSaid = false),
-                { onOpenRecord(row.id) },
-                Modifier.padding(horizontal = Spacing.md)
-            )
-        }
-        if (page.hasMore) {
-            item(key = "cut-off") {
-                MutedText(
-                    stringResource(R.string.records_cut_off, page.rows.size, page.total),
-                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)
+    val definitionState by definition.state.collectAsStateWithLifecycle()
+    WhileVisible(definition) { definition.keepFresh() }
+    val type = (definitionState as? ResourceState.Content)?.value
+    var saved by rememberSaveable { mutableStateOf("") }
+    val query = RecordTableQuery.decode(saved).let { asked -> type?.let { asked.keepOffered(it) } ?: asked }
+    val change = { next: RecordTableQuery -> saved = next.encode() }
+    var sheet by rememberSaveable { mutableStateOf<RecordTableSheet?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Box(modifier) {
+        ResourceRoute(
+            rows(query),
+            title,
+            onBack = onBack,
+            above = type?.let { { RecordTableControls(it, query, change) { open -> sheet = open } } }
+        ) { page ->
+            item(key = "add") {
+                AppButton(
+                    stringResource(R.string.record_add_type, title),
+                    onAdd,
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    style = ButtonStyle.PRIMARY
                 )
             }
+            if (page.rows.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(
+                        stringResource(
+                            if (query.isDefault) R.string.records_type_empty else R.string.records_filtered_empty
+                        )
+                    )
+                }
+            }
+            items(page.rows, key = { "record:${it.id}" }) { row ->
+                ListRow(
+                    RowContent(
+                        row.title,
+                        ItemStatus.NOTE,
+                        row.cells.take(ROW_VALUES).map {
+                            it.text
+                        },
+                        statusSaid = false
+                    ),
+                    { onOpenRecord(row.id) },
+                    Modifier.padding(horizontal = Spacing.md)
+                )
+            }
+            if (page.hasMore) {
+                item(key = "load-more", contentType = "load-more") {
+                    LoadMoreRow(page.total - page.rows.size, loading) {
+                        scope.launch {
+                            loading = true
+                            try {
+                                onLoadMore(query)
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        type?.let {
+            val close = { sheet = null }
+            RecordSortSheet(sheet == RecordTableSheet.SORT, it, query, change, close)
+            RecordFilterSheet(sheet == RecordTableSheet.FILTER, it, query, change, close)
         }
     }
 }

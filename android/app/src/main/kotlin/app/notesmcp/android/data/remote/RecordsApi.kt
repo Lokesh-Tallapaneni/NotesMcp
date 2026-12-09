@@ -21,15 +21,41 @@ class RecordsApi(private val client: ApiClient) {
         client.get(Endpoints.RECORD_TYPES_OVERVIEW, strategy = RecordsOverviewDto.serializer())
 
     /**
-     * The first [ROWS_PAGE] records of one type (the server's largest page) in its default order, or as many of them
-     * as fit the server's response size cap when their summary fields are long.
+     * One page of [ROWS_PAGE] records of one type (the server's largest page), or as many of them as fit the server's
+     * response size cap when their summary fields are long; [orderBy] and [filters] (field, operator, value) narrow it.
      */
-    suspend fun rows(projectId: String, typeName: String): AppResult<RecordRowsDto> {
+    suspend fun rows(
+        projectId: String,
+        typeName: String,
+        orderBy: String? = null,
+        descending: Boolean = false,
+        filters: List<Triple<String, String, Any>> = emptyList(),
+        cursor: String? = null
+    ): AppResult<RecordRowsDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
             put("type_name", typeName)
             put("limit", ROWS_PAGE)
             put("fit", true)
+            cursor?.let { put("cursor", it) }
+            orderBy?.let {
+                put("order_by", it)
+                put("order", if (descending) "desc" else "asc")
+            }
+            if (filters.isNotEmpty()) {
+                put(
+                    "filters",
+                    JsonArray(
+                        filters.map { (field, op, value) ->
+                            buildJsonObject {
+                                put("field", field)
+                                put("op", op)
+                                put("value", jsonOf(value))
+                            }
+                        }
+                    )
+                )
+            }
         }
         return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
     }

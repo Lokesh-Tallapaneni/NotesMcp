@@ -80,6 +80,11 @@ class RecordDefinitionMapperTest {
         assertEquals(RecordFieldKind.EMAIL, byName.getValue("contact").kind)
         assertEquals("EUR", byName.getValue("price").currency)
         assertEquals(null, byName.getValue("any_price").currency)
+        // A money field with no fixed currency cannot be compared, so the server offers neither filter nor sort.
+        assertEquals(listOf("contains", "eq", "ne"), def.filterable.getValue("name"))
+        assertEquals(false, "any_price" in def.filterable)
+        assertEquals(false, "any_price" in def.sortable)
+        assertEquals(true, "share" in def.sortable)
         assertEquals(RecordFieldKind.PERCENT, byName.getValue("share").kind)
         assertEquals(1, byName.getValue("share").precision)
     }

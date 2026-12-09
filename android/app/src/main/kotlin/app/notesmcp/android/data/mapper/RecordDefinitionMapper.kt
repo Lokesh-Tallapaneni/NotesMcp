@@ -8,7 +8,7 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import kotlinx.serialization.SerializationException
 
 fun RecordTypeDefinitionDto.toDefinition() =
-    RecordTypeDefinition(name, fields.map { it.toField() }, shownFields)
+    RecordTypeDefinition(name, fields.map { it.toField() }, shownFields, filterable, sortable)
 
 private fun RecordFieldDefDto.toField(): RecordFieldDef = RecordFieldDef(
     name = name,

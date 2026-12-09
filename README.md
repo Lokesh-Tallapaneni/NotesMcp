@@ -345,6 +345,10 @@ written without an offset, or in words such as `fri 3pm`, is read in `NOTESMCP_T
 address must be http or https; money is `{"amount": "12.50", "currency": "EUR"}` (a field may fix
 its `currency`, and only such a field can be filtered or sorted); a percent is a fraction (0.25 is
 25%) shown with the field's `precision` decimals. datetime, url and email can be key fields.
+`get_record_type` lists what each field can be filtered by (`filterable`) and sorted by
+(`sortable`); a filter with `ne` also matches records where the field is empty. The web table
+sorts by a header, filters through a popover, picks its columns and keeps all of it in the URL;
+Android sorts and filters the list from the same lists.
 `NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
 with the 422 `page_too_large`, whose message names the filter or limit to add, unless the
 call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are

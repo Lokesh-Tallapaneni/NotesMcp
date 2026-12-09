@@ -158,12 +158,21 @@ internal fun DetailScreen(
             onBack = onBack
         )
         is DetailRoute.RecordType -> RecordTypeRoute(
-            resourceModel(
-                "records:${route.projectId}:${route.typeName}",
+            definition = resourceModel(
+                "record-type:${route.projectId}:${route.typeName}",
                 scope,
                 container,
-                container.records.rows(route.projectId, route.typeName)
+                container.records.definition(route.projectId, route.typeName)
             ),
+            rows = { query ->
+                resourceModel(
+                    "records:${route.projectId}:${route.typeName}:${query.encode()}",
+                    scope,
+                    container,
+                    container.records.rows(route.projectId, route.typeName, query)
+                )
+            },
+            onLoadMore = { query -> container.records.loadMoreRows(route.projectId, route.typeName, query) },
             title = route.typeName,
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },

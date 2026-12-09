@@ -43,6 +43,17 @@ data class RecordFieldDef(
     val referenceTarget: String? get() = if (kind == RecordFieldKind.REFERENCE) targetType else item?.targetType
 }
 
-/** A record type as the form needs it: its name, the fields to ask for in order, and the fields
- *  the server shows in a compact row (a saved record is named by the first of them it fills). */
-data class RecordTypeDefinition(val name: String, val fields: List<RecordFieldDef>, val shownFields: List<String>)
+/**
+ * A record type as the form and the list need it: its name, the fields to ask for in order, the fields the server
+ * shows in a compact row (a saved record is named by the first of them it fills), the conditions each field can be
+ * filtered by, and the fields its records can be sorted by.
+ */
+data class RecordTypeDefinition(
+    val name: String,
+    val fields: List<RecordFieldDef>,
+    val shownFields: List<String>,
+    val filterable: Map<String, List<String>> = emptyMap(),
+    val sortable: List<String> = emptyList()
+) {
+    fun field(name: String): RecordFieldDef? = fields.firstOrNull { it.name == name }
+}
