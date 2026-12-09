@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Final
 
 from veloce import Request, Response
 
-from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
+from notesmcp.security.api_keys import has_any_active_key, key_actor, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.errors import error_response
 from notesmcp.security.scope import Actor, acting_as
@@ -213,10 +213,6 @@ def _csrf_blocked() -> Response:
     )
 
 
-def _key_actor(key: APIKey) -> Actor:
-    return Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind)
-
-
 # The open-API escape hatch acts as a reviewed agent: admin (sync, sources, keys) needs a key.
 ANONYMOUS_ACTOR: Final = Actor(prefix="anonymous", label="anonymous", scope="write", kind="agent")
 _WARNED_PEERS_MAX: Final = 1024
@@ -289,7 +285,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 if key is None:
                     return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
                 request.state.api_key_prefix = key.prefix
-                actor = _key_actor(key)
+                actor = await key_actor(cache, key)
             return await _call_as(actor, request, call_next)
 
         any_active = await has_any_active_key(cache)
@@ -329,7 +325,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.
         request.state.api_key_prefix = key.prefix
-        return await _call_as(_key_actor(key), request, call_next)
+        return await _call_as(await key_actor(cache, key), request, call_next)
 
     return gate
 

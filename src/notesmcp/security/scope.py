@@ -17,22 +17,27 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, TypeVar
 
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import NotesMCPError, NotFoundError
+from notesmcp.core.fence import Fence
 
 __all__ = [
     "KINDS",
     "SCOPES",
+    "ActionNotAllowedError",
     "Actor",
     "PersonKeyRequiredError",
     "ScopeError",
     "acting_as",
+    "bind_actor",
     "bind_request_id",
     "current_actor",
     "current_request_id",
     "declared_scope",
     "guard_methods",
     "is_agent",
+    "require_action",
     "require_person",
+    "require_project",
     "require_scope",
     "requires_scope",
     "scope_check",
@@ -77,6 +82,20 @@ class PersonKeyRequiredError(NotesMCPError):
         return {"action": self.action}
 
 
+class ActionNotAllowedError(NotesMCPError):
+    """The key's action list leaves this tool out."""
+
+    code: ClassVar[str] = "action_not_allowed"
+    status: ClassVar[int] = 403
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(f"this key is not allowed to use {action}")
+
+    def details(self) -> dict[str, Any]:
+        return {"action": self.action}
+
+
 @dataclass(frozen=True, slots=True)
 class Actor:
     """The caller of the current request."""
@@ -86,6 +105,10 @@ class Actor:
     scope: str
     request_id: str | None = None
     kind: str = "agent"
+    # Set for a key fenced to some projects: everything outside them does not exist for it.
+    fence: Fence | None = None
+    # Set for a key limited to some tools: the tool and route names it may use.
+    actions: frozenset[str] | None = None
 
 
 _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
@@ -115,6 +138,11 @@ def acting_as(actor: Actor | None) -> Iterator[None]:
         _ACTOR.reset(token)
 
 
+def bind_actor(actor: Actor | None) -> None:
+    """Make ``actor`` the caller of the current call (one stdio tool call runs in its own task)."""
+    _ACTOR.set(actor)
+
+
 def current_request_id() -> str | None:
     """The id of the call in flight (REST, MCP over HTTP or stdio, background sync), if any."""
     return _REQUEST_ID.get()
@@ -140,6 +168,29 @@ def require_scope(needed: str) -> None:
     actor = current_actor()
     if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
         raise ScopeError(needed=needed, actual=actor.scope, actor=actor)
+
+
+def require_project(
+    project_id: str | None, access: Literal["read", "write"], *, missing: str
+) -> None:
+    """Refuse a fenced caller outside its projects as if the thing did not exist.
+
+    ``missing`` is the message the caller gives for a thing that is not there, so the two
+    answers are the same and a key cannot learn that another project holds an id.
+    """
+    actor = current_actor()
+    if actor is None or actor.fence is None:
+        return
+    allowed = actor.fence.can_write if access == "write" else actor.fence.can_read
+    if not allowed(project_id):
+        raise NotFoundError(missing)
+
+
+def require_action(name: str) -> None:
+    """Refuse a caller whose key's action list leaves ``name`` out."""
+    actor = current_actor()
+    if actor is not None and actor.actions is not None and name not in actor.actions:
+        raise ActionNotAllowedError(name)
 
 
 def require_person(action: str) -> None:

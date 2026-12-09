@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -92,6 +93,22 @@ class CatalogMixin(CacheHost):
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
+
+    async def project_descendants(self, ids: Sequence[str]) -> dict[str, frozenset[str]]:
+        """Each of ``ids`` with its sub-projects, archived ones too; an unknown id maps to none."""
+        conn = self._require_conn()
+        tree: dict[str, frozenset[str]] = {}
+        for root in dict.fromkeys(ids):
+            # UNION (not UNION ALL) ends the walk on a parent cycle already in the data.
+            async with conn.execute(
+                "WITH RECURSIVE sub(id) AS ("
+                " SELECT id FROM projects WHERE id = ? UNION"
+                " SELECT p.id FROM projects p JOIN sub ON p.parent_id = sub.id"
+                ") SELECT id FROM sub",
+                (root,),
+            ) as cur:
+                tree[root] = frozenset([str(r[0]) async for r in cur])
+        return tree
 
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         conn = self._require_conn()

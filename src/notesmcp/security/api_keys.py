@@ -41,7 +41,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.security.scope import KINDS
+from notesmcp.core.fence import Fence
+from notesmcp.security.scope import KINDS, Actor
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -327,6 +328,30 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
     return affected
 
 
+async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) -> Fence:
+    """The fence a key's root projects give today, sub-projects created since included."""
+    tree = await cache.project_descendants([pid for pid, _ in roots])
+    read: set[str] = set()
+    write: set[str] = set()
+    for project_id, access in roots:
+        read |= tree.get(project_id, frozenset())
+        if access == "write":
+            write |= tree.get(project_id, frozenset())
+    return Fence(roots=tuple(roots), read=frozenset(read), write=frozenset(write))
+
+
+async def key_actor(cache: UnifiedCache, key: APIKey) -> Actor:
+    """The caller a verified key acts as for one call, its fence worked out for that call."""
+    return Actor(
+        prefix=key.prefix,
+        label=key.label,
+        scope=key.scope,
+        kind=key.kind,
+        fence=await expand_fence(cache, key.projects) if key.is_fenced else None,
+        actions=frozenset(key.actions) if key.actions is not None else None,
+    )
+
+
 def _key_from_row(row: dict[str, Any], projects: Sequence[tuple[str, str]]) -> APIKey:
     actions = row.get("actions")
     return APIKey(
@@ -398,7 +423,9 @@ __all__ = [
     "APIKey",
     "MintedKey",
     "clear_verify_cache",
+    "expand_fence",
     "has_any_active_key",
+    "key_actor",
     "list_keys",
     "mint",
     "parse_token",

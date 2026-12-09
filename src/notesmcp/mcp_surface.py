@@ -25,9 +25,10 @@ from veloce.contrib.mcp.plan_bridge import build_input_schema
 from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.api_keys import verify
+from notesmcp.security.api_keys import key_actor, verify
 from notesmcp.security.errors import SecurityError
-from notesmcp.security.scope import Actor, acting_as, declared_scope, require_scope
+from notesmcp.security.scope import Actor, acting_as, bind_actor, declared_scope, require_scope
+from notesmcp.security.trust import TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -184,9 +185,14 @@ async def stdio_identity(
     every tool call so a revoked or expired key stops working mid-session as it would over HTTP.
     Without one it is a write-scope agent (its changes go through review and the agent rules)
     whose prefix, ``stdio-<id>``, is unique to this process so two sessions can tell each other
-    apart.
+    apart; with ``NOTESMCP_REQUIRE_AUTH`` a session without a key is refused, so a local agent
+    cannot step around a fenced key by leaving it out.
     """
     token = reveal(settings.api_key) or None
+    if not token and TrustPolicy.from_env().require_auth:
+        raise ConfigError(
+            "NOTESMCP_REQUIRE_AUTH is on: set NOTESMCP_API_KEY to the agent's key for this session"
+        )
     if not token:
         actor = Actor(
             prefix=f"stdio-{new_ulid()[-8:].lower()}",
@@ -202,7 +208,12 @@ async def stdio_identity(
 
     @app.before_request
     async def _key_still_valid(request: Request) -> Response | None:
-        if not request.is_mcp or await verify(cache, token=token) is not None:
+        if not request.is_mcp:
+            return None
+        current = await verify(cache, token=token)
+        if current is not None:
+            # A fence or action change, or a new sub-project, applies from the next call.
+            bind_actor(await key_actor(cache, current))
             return None
         logger.warning("stdio_key_refused", extra={"prefix": key.prefix})
         return JSONResponse(
@@ -215,7 +226,7 @@ async def stdio_identity(
         )
 
     logger.info("stdio_identity", extra={"prefix": key.prefix, "keyed": True})
-    return acting_as(Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind))
+    return acting_as(await key_actor(cache, key))
 
 
 def mcp_mount_options(settings: Settings) -> dict[str, Any]:
