@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.records
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -23,6 +24,7 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.model.RecordTypeSummary
 import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordTableQuery
+import app.notesmcp.android.domain.record.RecordView
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -77,6 +79,7 @@ private fun typeMeta(type: RecordTypeSummary): List<String> = listOfNotNull(
 @Composable
 fun RecordTypeRoute(
     definition: ResourceViewModel<RecordTypeDefinition>,
+    views: ResourceViewModel<List<RecordView>>,
     rows: @Composable (RecordTableQuery) -> ResourceViewModel<RecordRows>,
     onLoadMore: suspend (RecordTableQuery) -> Unit,
     title: String,
@@ -88,6 +91,9 @@ fun RecordTypeRoute(
     val definitionState by definition.state.collectAsStateWithLifecycle()
     WhileVisible(definition) { definition.keepFresh() }
     val type = (definitionState as? ResourceState.Content)?.value
+    val viewsState by views.state.collectAsStateWithLifecycle()
+    WhileVisible(views) { views.keepFresh() }
+    val savedViews = (viewsState as? ResourceState.Content)?.value.orEmpty()
     var saved by rememberSaveable { mutableStateOf("") }
     val query = RecordTableQuery.decode(saved).let { asked -> type?.let { asked.keepOffered(it) } ?: asked }
     val change = { next: RecordTableQuery -> saved = next.encode() }
@@ -99,7 +105,14 @@ fun RecordTypeRoute(
             rows(query),
             title,
             onBack = onBack,
-            above = type?.let { { RecordTableControls(it, query, change) { open -> sheet = open } } }
+            above = type?.let {
+                {
+                    Column {
+                        RecordViewTabs(savedViews, it, query, change)
+                        RecordTableControls(it, query, change) { open -> sheet = open }
+                    }
+                }
+            }
         ) { page ->
             item(key = "add") {
                 AppButton(

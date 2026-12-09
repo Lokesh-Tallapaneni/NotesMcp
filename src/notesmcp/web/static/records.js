@@ -265,7 +265,7 @@
     }).join("");
     host.innerHTML = (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
       '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>' +
-      '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog">Save view</button>' +
+      '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save view</button>" +
       (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
       view.filters.map(function (filter, i) {
         var f = fieldOf(def, filter.field), error = tab.filterErrors[i];
@@ -279,7 +279,7 @@
   /* ---------------- saved views: "All", then each view, as tabs above the table ---------------- */
   function viewScope() { return "record_type:" + tab.def.id; }
   function loadViews() {
-    return NM.server.savedViews.list(viewScope()).then(function (d) { tab.views = d.items; paintViews(); }).catch(fail);
+    return NM.server.savedViews.list(viewScope()).then(function (d) { tab.views = d.items; paintViews(); paintTools(); }).catch(fail);
   }
   // A view and a link are the same thing: the tab whose choices match the URL's is the selected one.
   function paintViews() {
@@ -293,6 +293,17 @@
         '<button type="button" class="btn quiet s-ca0e247" data-view-del="' + esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
     }).join("");
     NM.ink.sync(host);
+  }
+  // Save view shows only while the table has choices that no view (and not All) already keeps;
+  // the selected tab follows the same comparison. Nothing is re-rendered under an open popover.
+  function syncViews() {
+    var button = $("rec-save-view");
+    if (button) button.hidden = !unsaved();
+    if (tab.views.length) paintViews();
+  }
+  function unsaved() {
+    var now = NM.tableState.write(tab.view);
+    return now !== "" && !tab.views.some(function (v) { return NM.tableState.write(NM.tableState.fromView(v.state)) === now; });
   }
   function openView(view) {
     tab.view = view ? NM.tableState.fromView(view.state, view.dropped.length) : NM.tableState.fromView({}, 0);
@@ -369,6 +380,7 @@
   function loadRows(reset) {
     var mine = ++tab.seq;
     remember();
+    syncViews();
     // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
     body.classList.add("is-searching"); body.setAttribute("aria-busy", "true");
     var settle = function () { if (mine === tab.seq) { body.classList.remove("is-searching"); body.setAttribute("aria-busy", "false"); } };

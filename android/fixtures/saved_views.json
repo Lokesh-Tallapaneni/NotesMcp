@@ -8,7 +8,9 @@
         "group": "project",
         "order": "priority",
         "q": "#backend"
-      }
+      },
+      "scope": "tasks",
+      "dropped": []
     },
     {
       "id": "01M7B38DZW6JP067X4KBANPDTM",
@@ -19,10 +21,12 @@
         "order": "due",
         "showDone": true,
         "q": "#errand"
-      }
+      },
+      "scope": "tasks",
+      "dropped": []
     }
   ],
   "next_cursor": null,
-  "limit": 50,
+  "limit": 30,
   "total": null
 }

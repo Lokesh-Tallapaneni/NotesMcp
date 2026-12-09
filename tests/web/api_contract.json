@@ -874,7 +874,9 @@
    ]
   },
   "GET /api/v1/saved-views": {
-   "params": [],
+   "params": [
+    "query:scope*"
+   ],
    "body": [],
    "response": [
     "items",
@@ -1964,11 +1966,14 @@
    "body": [
     "idempotency_key",
     "name*",
+    "scope*",
     "state*"
    ],
    "response": [
+    "dropped",
     "id",
     "name",
+    "scope",
     "state"
    ]
   },

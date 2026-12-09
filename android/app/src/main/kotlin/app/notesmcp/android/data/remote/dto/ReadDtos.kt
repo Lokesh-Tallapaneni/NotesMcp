@@ -365,7 +365,17 @@ data class PinnedNoteDto(val id: String, val title: String, @SerialName("updated
 
 /** One saved Tasks view. Only the choices that were set are present in [state]; booleans arrive as JSON booleans. */
 @Serializable
-data class SavedViewDto(val id: String, val name: String, val state: Map<String, JsonElement> = emptyMap())
+data class SavedViewDto(
+    val id: String,
+    val name: String,
+    val state: Map<String, JsonElement> = emptyMap(),
+    /** The page the view belongs to: "tasks", or "record_type:<id>". */
+    val scope: String = TASKS_SCOPE,
+    /** What a record type no longer has, already left out of [state]. */
+    val dropped: List<String> = emptyList()
+)
+
+const val TASKS_SCOPE = "tasks"
 
 @Serializable
 data class SavedViewsDto(@SerialName("items") val views: List<SavedViewDto> = emptyList())

@@ -19,6 +19,9 @@ class RecordTableTest {
             listOf(RecordFilter("stage", "eq", "Won: big"), RecordFilter("amount", "gt", "10000"))
         )
         assertEquals(query, RecordTableQuery.decode(query.encode()))
+        val searched = query.copy(text = "acme: renewal")
+        assertEquals(searched, RecordTableQuery.decode(searched.encode()))
+        assertTrue(!RecordTableQuery(text = "x").isDefault)
     }
 
     @Test

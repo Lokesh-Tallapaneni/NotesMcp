@@ -19,6 +19,7 @@ import app.notesmcp.android.data.remote.dto.RelatedDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.TASKS_SCOPE
 import app.notesmcp.android.data.remote.dto.TagDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
@@ -349,7 +350,8 @@ fun TodayExtrasDto.toExtras(): TodayExtras = TodayExtras(
     pinned = pinnedNotes.map { PinnedNote(it.id, Markdown.plainTitle(it.title)) }
 )
 
-fun SavedViewsDto.toViews(): List<SavedView> = views.map { view ->
+/** The Tasks page's views; a record type's views are never Tasks tabs. */
+fun SavedViewsDto.toViews(): List<SavedView> = views.filter { it.scope == TASKS_SCOPE }.map { view ->
     val state = view.state.mapValues { (_, value) -> (value as? JsonPrimitive)?.content.orEmpty() }
     SavedView(view.id, view.name, SavedViews.queryOf(state))
 }

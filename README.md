@@ -348,7 +348,9 @@ its `currency`, and only such a field can be filtered or sorted); a percent is a
 `get_record_type` lists what each field can be filtered by (`filterable`) and sorted by
 (`sortable`); a filter with `ne` also matches records where the field is empty. The web table
 sorts by a header, filters through a popover, picks its columns and keeps all of it in the URL;
-Android sorts and filters the list from the same lists.
+Android sorts and filters the list from the same lists. The table's choices can be saved as a
+named view (`/api/v1/saved-views` with `scope=record_type:<id>`), shown as tabs on the web and,
+read-only, on Android.
 `NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
 with the 422 `page_too_large`, whose message names the filter or limit to add, unless the
 call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are

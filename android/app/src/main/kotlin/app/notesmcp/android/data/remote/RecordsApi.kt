@@ -7,6 +7,7 @@ import app.notesmcp.android.data.remote.dto.RecordSearchDto
 import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
 import app.notesmcp.android.data.remote.dto.RecordWriteDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -30,7 +31,8 @@ class RecordsApi(private val client: ApiClient) {
         orderBy: String? = null,
         descending: Boolean = false,
         filters: List<Triple<String, String, Any>> = emptyList(),
-        cursor: String? = null
+        cursor: String? = null,
+        text: String = ""
     ): AppResult<RecordRowsDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
@@ -38,6 +40,7 @@ class RecordsApi(private val client: ApiClient) {
             put("limit", ROWS_PAGE)
             put("fit", true)
             cursor?.let { put("cursor", it) }
+            if (text.isNotBlank()) put("q", text.trim())
             orderBy?.let {
                 put("order_by", it)
                 put("order", if (descending) "desc" else "asc")
@@ -63,6 +66,10 @@ class RecordsApi(private val client: ApiClient) {
     /** One type's full definition: its fields and rules, the shape of the form. */
     suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinitionDto> =
         client.get(Endpoints.recordType(projectId, typeName), strategy = RecordTypeDefinitionDto.serializer())
+
+    /** The views saved on the web for one record type (scope record_type:<id>). */
+    suspend fun views(typeId: String): AppResult<SavedViewsDto> =
+        client.get(Endpoints.SAVED_VIEWS, mapOf("scope" to "record_type:$typeId"), SavedViewsDto.serializer())
 
     suspend fun page(id: String): AppResult<RecordPageDto> =
         client.get(Endpoints.record(id), strategy = RecordPageDto.serializer())

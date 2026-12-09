@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import app.notesmcp.android.R
@@ -22,7 +23,9 @@ import app.notesmcp.android.domain.record.RecordFilter
 import app.notesmcp.android.domain.record.RecordFilterValue
 import app.notesmcp.android.domain.record.RecordSort
 import app.notesmcp.android.domain.record.RecordTableQuery
+import app.notesmcp.android.domain.record.RecordView
 import app.notesmcp.android.ui.common.ChoiceButton
+import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -30,6 +33,8 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.TabItem
+import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.ZoneOffset
@@ -44,6 +49,37 @@ internal fun filterFields(definition: RecordTypeDefinition): List<Pair<RecordFie
     definition.filterable.mapNotNull { (name, ops) ->
         definition.field(name)?.takeIf { !it.picksRecords && ops.isNotEmpty() }?.let { it to ops }
     }
+
+/** No tab is selected when the list matches neither All nor a view (a sort or filter chosen on the phone). */
+private const val NO_VIEW = "custom"
+
+/**
+ * "All", then the views saved on the web, as tabs; choosing one lists the records its way. The tab whose settings
+ * match the list is the selected one, so a view and the chips never disagree.
+ */
+@Composable
+fun RecordViewTabs(
+    views: List<RecordView>,
+    definition: RecordTypeDefinition,
+    query: RecordTableQuery,
+    onChange: (RecordTableQuery) -> Unit
+) {
+    if (views.isEmpty()) return
+    val current = views.firstOrNull { it.query.keepOffered(definition) == query }
+    val selected = current?.id ?: if (query.isDefault) "" else NO_VIEW
+    TabStrip(
+        listOf(TabItem("", stringResource(R.string.record_views_all))) + views.map { TabItem(it.id, it.name) },
+        selected,
+        { key -> onChange(views.firstOrNull { it.id == key }?.query?.keepOffered(definition) ?: RecordTableQuery()) },
+        Modifier.padding(horizontal = Spacing.lg)
+    )
+    if (current != null && current.dropped > 0) {
+        MutedText(
+            pluralStringResource(R.plurals.record_view_dropped, current.dropped, current.dropped),
+            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+        )
+    }
+}
 
 /** Sort and Filter chips, then one chip per active filter that removes it. */
 @OptIn(ExperimentalLayoutApi::class)

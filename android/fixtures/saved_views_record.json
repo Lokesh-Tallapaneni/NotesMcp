@@ -1,0 +1,33 @@
+{
+  "items": [
+    {
+      "id": "01M9F2Q6S1H5K8T0V3X6Z9B2D4",
+      "scope": "record_type:01M9E4J7K7Y89K9CSC6GPX0NTT",
+      "name": "Big EUR deals",
+      "state": {
+        "sort": "price:desc",
+        "filters": [
+          {
+            "field": "price",
+            "op": "gte",
+            "value": "10000"
+          },
+          {
+            "field": "name",
+            "op": "contains",
+            "value": "Acme"
+          }
+        ],
+        "cols": [
+          "name",
+          "price"
+        ],
+        "q": "renewal"
+      },
+      "dropped": []
+    }
+  ],
+  "next_cursor": null,
+  "limit": 30,
+  "total": 1
+}

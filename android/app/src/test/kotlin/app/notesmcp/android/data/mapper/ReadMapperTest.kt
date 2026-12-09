@@ -279,6 +279,14 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a record type's view is never a Tasks tab`() {
+        val both = parse("saved_views", SavedViewsDto.serializer()).let { tasks ->
+            tasks.copy(views = tasks.views + parse("saved_views_record", SavedViewsDto.serializer()).views)
+        }
+        assertEquals(listOf("Backend overdue", "Home errands"), both.toViews().map { it.name })
+    }
+
+    @Test
     fun `a list that carries tag names puts them on the note and an older server's list leaves them empty`() {
         val withNames = parse("find_items_with_tag_names", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
         assertEquals(listOf("alpha", "zeta"), withNames[0].tags)

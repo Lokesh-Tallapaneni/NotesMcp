@@ -8,6 +8,7 @@ import app.notesmcp.android.data.mapper.toDefinition
 import app.notesmcp.android.data.mapper.toDetail
 import app.notesmcp.android.data.mapper.toHits
 import app.notesmcp.android.data.mapper.toOverview
+import app.notesmcp.android.data.mapper.toRecordViews
 import app.notesmcp.android.data.mapper.toRows
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.RecordsApi
@@ -15,6 +16,7 @@ import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.RecordRows
@@ -22,6 +24,7 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordFilterValue
 import app.notesmcp.android.domain.record.RecordTableQuery
+import app.notesmcp.android.domain.record.RecordView
 import app.notesmcp.android.domain.time.ServerDay
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.Json
@@ -79,6 +82,19 @@ class RecordsRepository(
         RecordTypeDefinitionDto::toDefinition
     )
 
+    /** The views saved on the web for this type, read-only on the phone. */
+    fun views(projectId: String, typeName: String): Resource<List<RecordView>> = saved(
+        "record-views:$projectId:$typeName",
+        SavedViewsDto.serializer(),
+        {
+            when (val definition = api.definition(projectId, typeName)) {
+                is AppResult.Failure -> definition
+                is AppResult.Success -> api.views(definition.value.id)
+            }
+        },
+        SavedViewsDto::toRecordViews
+    )
+
     private suspend fun readRows(
         projectId: String,
         typeName: String,
@@ -93,7 +109,8 @@ class RecordsRepository(
         repeat(pageCount) {
             val cursor = merged?.let { it.nextCursor ?: return AppResult.Success(it) }
             val sort = query.sort
-            when (val page = api.rows(projectId, typeName, sort?.field, sort?.descending == true, filters, cursor)) {
+            val page = api.rows(projectId, typeName, sort?.field, sort?.descending == true, filters, cursor, query.text)
+            when (page) {
                 is AppResult.Failure -> return page
                 is AppResult.Success -> merged = merged?.plus(page.value) ?: page.value
             }

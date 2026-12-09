@@ -11,6 +11,7 @@ import java.time.format.DateTimeFormatter
 private const val PERCENT = 100.0
 private const val SORT_PREFIX = "sort="
 private const val FILTER_PREFIX = "f="
+private const val TEXT_PREFIX = "q="
 private const val FILTER_PARTS = 3
 
 data class RecordSort(val field: String, val descending: Boolean = false)
@@ -18,18 +19,23 @@ data class RecordSort(val field: String, val descending: Boolean = false)
 /** One condition on a field; [value] is what the person typed, converted only when it is sent. */
 data class RecordFilter(val field: String, val op: String, val value: String)
 
-/** How a type's records are listed: the sort and the filters, as the web keeps them in its URL. */
-data class RecordTableQuery(val sort: RecordSort? = null, val filters: List<RecordFilter> = emptyList()) {
-    val isDefault: Boolean get() = sort == null && filters.isEmpty()
+/** How a type's records are listed: the sort, the filters and a text search, as the web keeps them in its URL. */
+data class RecordTableQuery(
+    val sort: RecordSort? = null,
+    val filters: List<RecordFilter> = emptyList(),
+    val text: String = ""
+) {
+    val isDefault: Boolean get() = sort == null && filters.isEmpty() && text.isBlank()
 
     /** One line per setting, so it can name a saved answer and survive a process restart. */
     fun encode(): String = buildList {
         sort?.let { add(SORT_PREFIX + it.field + ":" + if (it.descending) "desc" else "asc") }
         filters.forEach { add(FILTER_PREFIX + it.field + ":" + it.op + ":" + it.value.replace('\n', ' ')) }
+        if (text.isNotBlank()) add(TEXT_PREFIX + text.replace('\n', ' '))
     }.joinToString("\n")
 
     /** Without what [definition] no longer offers (a renamed field, an operator its kind lost). */
-    fun keepOffered(definition: RecordTypeDefinition): RecordTableQuery = RecordTableQuery(
+    fun keepOffered(definition: RecordTypeDefinition): RecordTableQuery = copy(
         sort = sort?.takeIf { it.field in definition.sortable },
         filters = filters.filter { definition.filterable[it.field]?.contains(it.op) == true }
     )
@@ -47,11 +53,18 @@ data class RecordTableQuery(val sort: RecordSort? = null, val filters: List<Reco
             }
             return RecordTableQuery(
                 sort = sort?.takeIf { it.size == 2 }?.let { RecordSort(it[0], descending = it[1] == "desc") },
-                filters = filters
+                filters = filters,
+                text = lines.firstOrNull { it.startsWith(TEXT_PREFIX) }?.removePrefix(TEXT_PREFIX).orEmpty()
             )
         }
     }
 }
+
+/**
+ * A view saved on the web for one record type: its list as a [query] (the web's columns have no place on a phone),
+ * and how many of its settings the type no longer has.
+ */
+data class RecordView(val id: String, val name: String, val query: RecordTableQuery, val dropped: Int = 0)
 
 /** What a filter sends for each kind of field: a number, true or false, or text the server compares. */
 object RecordFilterValue {

@@ -95,7 +95,11 @@ fun RecordPageDto.toDetail(zone: ZoneId = ZoneOffset.UTC): RecordDetail {
         },
         links = links.map { RecordLinkedItem(it.itemId, it.title, it.linkType) },
         violations = violations.map { RecordViolation(it.path, it.rule) },
-        definition = RecordTypeDefinitionDto(type.name, type.fields, type.shownFields).toDefinition(),
+        definition = RecordTypeDefinitionDto(
+            name = type.name,
+            fields = type.fields,
+            shownFields = type.shownFields
+        ).toDefinition(),
         values = record.mapValues { (_, value) -> plainValue(value) },
         picked = references.mapValues { (_, targets) -> targets.map { RecordRef(it.id, it.title) } }
     )

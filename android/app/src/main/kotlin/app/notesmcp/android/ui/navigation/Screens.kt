@@ -164,6 +164,12 @@ internal fun DetailScreen(
                 container,
                 container.records.definition(route.projectId, route.typeName)
             ),
+            views = resourceModel(
+                "record-views:${route.projectId}:${route.typeName}",
+                scope,
+                container,
+                container.records.views(route.projectId, route.typeName)
+            ),
             rows = { query ->
                 resourceModel(
                     "records:${route.projectId}:${route.typeName}:${query.encode()}",

@@ -508,11 +508,17 @@ def _saved_views(world: World) -> dict[str, Any]:
         page.goto(table + "?sort=name:desc")
         expect(page.locator("#records-body tbody tr")).to_have_count(25)
         out["strip_hidden"] = page.locator("#rec-views").is_hidden()
+        page.goto(table)
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        out["save_on_plain_table"] = page.locator("#rec-save-view").is_visible()
+        page.goto(table + "?sort=name:desc")
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
         page.locator("#rec-save-view").click()
         page.locator("#vd-name").fill("Z first")
         page.locator("#vd-save").click()
         expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
         out["selected_after_save"] = page.locator('#rec-views [aria-selected="true"]').inner_text()
+        expect(page.locator("#rec-save-view")).to_be_hidden()
         page.goto(table)
         expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
         out["selected_on_plain_url"] = page.locator(
@@ -537,6 +543,7 @@ def _saved_views(world: World) -> dict[str, Any]:
 async def test_a_table_view_is_saved_opened_removed_and_undone(world: World) -> None:
     out = await asyncio.to_thread(_saved_views, world)
     assert out["strip_hidden"] is True
+    assert out["save_on_plain_table"] is False
     assert out["selected_after_save"] == "Z first"
     assert out["selected_on_plain_url"] == "All"
     assert out["url"] == "sort=name%3Adesc"
