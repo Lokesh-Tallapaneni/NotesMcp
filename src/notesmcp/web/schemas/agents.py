@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.items import ItemResponse
-from notesmcp.web.schemas.settings import KeyActionGroupResponse, KeyProjectResponse
 from notesmcp.web.schemas.sources import SourceCardResponse
 
 
@@ -22,12 +23,6 @@ class AgentContextCountsResponse(WireModel):
     sources_unconfigured: int = 0
 
 
-class AgentLimitsResponse(WireModel):
-    projects: list[KeyProjectResponse]
-    action_groups: list[KeyActionGroupResponse] | None
-    reach: str
-
-
 class AgentContextResponse(WireModel):
     """One-shot LLM briefing across every triage bucket + source health."""
 
@@ -42,8 +37,10 @@ class AgentContextResponse(WireModel):
     sources: list[SourceCardResponse]
     counts: AgentContextCountsResponse
     partial: bool
-    # What this key is limited to; null when it reaches everything its scope allows.
-    limits: AgentLimitsResponse | None
+    # What this key is limited to ({projects: [{project_id, path, access}], action_groups:
+    # [{key, label, state}] | null, reach}); null when it reaches everything its scope allows.
+    # A plain object: a typed one would push this tool past its tools/list size budget.
+    limits: dict[str, Any] | None
 
 
 class AgentWhoamiResponse(WireModel):
