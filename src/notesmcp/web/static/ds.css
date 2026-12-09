@@ -2424,6 +2424,13 @@ a.title {
     font: var(--type-body);
     color: var(--ink);
   }
+  /* A stacked row is one card: the tint covers all of it, not each cell. */
+  table.stack-grid.rec-table tbody tr.is-picked {
+    background: var(--selected);
+  }
+  table.stack-grid.rec-table tbody tr.is-picked td {
+    background: none;
+  }
 }
 /* The records table's controls: filter, columns, the active filters as chips, and a sort picker on a phone. */
 .rec-tools {
@@ -4171,4 +4178,10 @@ h2.palette-head {
   margin: 12px 0 4px;
   font: var(--type-small-strong);
   color: var(--ink);
+}
+
+/* Record forms (new, edit, set a field on many): each label sits on its own line above its input. */
+#record-dialog label.meta {
+  display: block;
+  margin-bottom: 4px;
 }
