@@ -339,6 +339,12 @@ fields, references between records and a unique key) add four tools to the `full
 compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
 `link_record` (link a record to a note or task). A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
+Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
+reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
+written without an offset, or in words such as `fri 3pm`, is read in `NOTESMCP_TIMEZONE`. A web
+address must be http or https; money is `{"amount": "12.50", "currency": "EUR"}` (a field may fix
+its `currency`, and only such a field can be filtered or sorted); a percent is a fraction (0.25 is
+25%) shown with the field's `precision` decimals. datetime, url and email can be key fields.
 `NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
 with the 422 `page_too_large`, whose message names the filter or limit to add, unless the
 call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are

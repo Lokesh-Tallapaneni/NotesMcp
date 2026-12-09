@@ -22,5 +22,7 @@ data class RecordFieldDefDto(
     val options: List<String> = emptyList(),
     val item: RecordFieldDefDto? = null,
     val fields: List<RecordFieldDefDto> = emptyList(),
-    @SerialName("target_type") val targetType: String? = null
+    @SerialName("target_type") val targetType: String? = null,
+    val currency: String? = null,
+    val precision: Int? = null
 )

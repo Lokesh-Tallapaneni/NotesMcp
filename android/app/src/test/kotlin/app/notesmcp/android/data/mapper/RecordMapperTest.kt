@@ -6,10 +6,12 @@ import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordSearchDto
 import app.notesmcp.android.data.remote.dto.RecordWriteDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import app.notesmcp.android.domain.format.RecordValueText
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordTypeDefinition
+import java.time.ZoneId
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -205,5 +207,43 @@ class RecordMapperTest {
               "title":"Priya","record":{"id":"r1","name":"Priya","email":"priya@example.com"}}"""
         ).toDetail()
         assertEquals(listOf("name", "email"), page.definition.shownFields)
+    }
+
+    @Test
+    fun `a record page formats the new kinds by their field, times on the server's clock`() {
+        val dto = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"Sales"},
+              "type":{"name":"Deal","purpose":"","version":1,"mode":"enforce","archived":false,
+                "key_fields":[],"shown_fields":["name"],
+                "fields":[{"name":"name","kind":"text"},{"name":"closes","kind":"datetime"},
+                          {"name":"price","kind":"money","currency":"EUR"},
+                          {"name":"share","kind":"percent","precision":1},{"name":"ratio","kind":"number"}]},
+              "title":"Acme",
+              "record":{"id":"r1","name":"Acme","closes":"2026-12-09T09:30:00Z",
+                "price":{"amount":"12.50","currency":"EUR"},"share":0.25,"ratio":0.25},
+              "references":{},"referenced_by":[],"links":[],"violations":[]}"""
+        )
+        val berlin = ZoneId.of("Europe/Berlin")
+        val text = dto.toDetail(berlin).fields.associate { it.name to it.text }
+        assertEquals(RecordValueText.datetime("2026-12-09T09:30:00Z", berlin), text["closes"])
+        assertTrue(text.getValue("closes").contains("10:30"))
+        assertEquals(RecordValueText.money("12.50", "EUR"), text["price"])
+        assertEquals(RecordValueText.percent(0.25, 1), text["share"])
+        assertEquals("0.25", text["ratio"])
+    }
+
+    @Test
+    fun `a row knows money and a stored instant by their shape`() {
+        val dto = json.decodeFromString(
+            RecordRowsDto.serializer(),
+            """{"total":1,"items":[{"id":"r1","name":"Acme","closes":"2026-12-09T09:30:00Z",
+              "price":{"amount":"5","currency":"USD"},"note":"2026-12-09"}]}"""
+        )
+        val utc = ZoneId.of("UTC")
+        val cells = dto.toRows(utc).rows.single().cells.associate { it.name to it.text }
+        assertEquals(RecordValueText.datetime("2026-12-09T09:30:00Z", utc), cells["closes"])
+        assertEquals(RecordValueText.money("5", "USD"), cells["price"])
+        assertEquals("2026-12-09", cells["note"])
     }
 }

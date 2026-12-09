@@ -3,6 +3,7 @@ package app.notesmcp.android.domain.record
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -156,5 +157,84 @@ class RecordFormTest {
         assertEquals(FieldInput.Group(mapOf("city" to text("y"), "zip" to text("1"))), nested["address"])
         assertFalse(nested === start)
         assertTrue(RecordForm.set(emptyMap(), listOf("address", "city"), text("z"))["address"] is FieldInput.Group)
+    }
+
+    @Test
+    fun `money is sent as an amount with its currency, a comma decimal read as a point`() {
+        val fields = listOf(field("price", RecordFieldKind.MONEY))
+        val typed = FieldInput.Group(mapOf(RecordForm.AMOUNT to text(" 12,50 "), RecordForm.CURRENCY to text("eur")))
+        assertEquals(
+            mapOf<String, Any?>("price" to mapOf("amount" to "12.50", "currency" to "EUR")),
+            RecordForm.collect(fields, mapOf("price" to typed), null)
+        )
+        val noAmount = FieldInput.Group(mapOf(RecordForm.CURRENCY to text("EUR")))
+        assertEquals(emptyMap<String, Any?>(), RecordForm.collect(fields, mapOf("price" to noAmount), null))
+    }
+
+    @Test
+    fun `a fixed currency is left for the server to fill`() {
+        val fields = listOf(field("price", RecordFieldKind.MONEY) { copy(currency = "EUR") })
+        val start = RecordForm.initial(fields, emptyMap(), emptyMap())
+        val filled = RecordForm.set(start, listOf("price", RecordForm.AMOUNT), text("3"))
+        assertEquals(
+            mapOf<String, Any?>("price" to mapOf("amount" to "3", "currency" to "EUR")),
+            RecordForm.collect(fields, filled, null)
+        )
+    }
+
+    @Test
+    fun `a percent is typed as a number of percent and sent as a fraction`() {
+        val fields = listOf(field("share", RecordFieldKind.PERCENT))
+        assertEquals(
+            mapOf<String, Any?>("share" to 0.25),
+            RecordForm.collect(fields, mapOf("share" to text("25%")), null)
+        )
+        assertEquals(
+            mapOf<String, Any?>("share" to "lots"),
+            RecordForm.collect(fields, mapOf("share" to text("lots")), null)
+        )
+    }
+
+    @Test
+    fun `datetimes, web addresses and emails are trimmed and sent as typed`() {
+        val fields = listOf(
+            field("closes", RecordFieldKind.DATETIME),
+            field("site", RecordFieldKind.URL),
+            field("mail", RecordFieldKind.EMAIL)
+        )
+        val inputs = mapOf(
+            "closes" to text(" fri 3pm "),
+            "site" to text("https://x.example.com "),
+            "mail" to text(" a@example.com")
+        )
+        assertEquals(
+            mapOf<String, Any?>("closes" to "fri 3pm", "site" to "https://x.example.com", "mail" to "a@example.com"),
+            RecordForm.collect(fields, inputs, null)
+        )
+    }
+
+    @Test
+    fun `an edit form shows a datetime on the server's clock, a percent in percent and money in its parts`() {
+        val fields = listOf(
+            field("closes", RecordFieldKind.DATETIME),
+            field("share", RecordFieldKind.PERCENT),
+            field("price", RecordFieldKind.MONEY)
+        )
+        val stored = mapOf<String, Any?>(
+            "closes" to "2026-12-09T09:30:00Z",
+            "share" to 0.25,
+            "price" to mapOf("amount" to "12.50", "currency" to "USD")
+        )
+        val inputs = RecordForm.initial(fields, stored, emptyMap(), ZoneId.of("Europe/Berlin"))
+        assertEquals(text("2026-12-09 10:30"), inputs["closes"])
+        assertEquals(text("25"), inputs["share"])
+        assertEquals(
+            FieldInput.Group(mapOf(RecordForm.AMOUNT to text("12.50"), RecordForm.CURRENCY to text("USD"))),
+            inputs["price"]
+        )
+        assertEquals(
+            mapOf<String, Any?>("closes" to "2026-12-09 10:30", "share" to 0.25, "price" to stored["price"]),
+            RecordForm.collect(fields, inputs, stored)
+        )
     }
 }

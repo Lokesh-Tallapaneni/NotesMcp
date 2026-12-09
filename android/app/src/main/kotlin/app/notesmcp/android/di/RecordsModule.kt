@@ -24,7 +24,7 @@ class RecordsModule(
 ) {
     private val api = RecordsApi(client)
 
-    val repository = RecordsRepository(api, snapshots, clock, work)
+    val repository = RecordsRepository(api, snapshots, clock, work, { session.account.value?.serverTimezone })
 
     val editor: RecordEditor = DefaultRecordEditor(
         api,

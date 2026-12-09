@@ -8,6 +8,7 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.model.ItemAttachment
+import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
@@ -86,7 +87,16 @@ fun AppContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvide
 
 fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId: String?): ViewModelProvider.Factory =
     viewModelFactory {
-        initializer { RecordFormViewModel(recordsModule.editor, projectId, typeName, recordId, records::detail) }
+        initializer {
+            RecordFormViewModel(
+                recordsModule.editor,
+                projectId,
+                typeName,
+                recordId,
+                ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone),
+                records::detail
+            )
+        }
     }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {

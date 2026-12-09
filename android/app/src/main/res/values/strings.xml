@@ -301,6 +301,13 @@
     <string name="record_remove">Remove %1$s</string>
     <string name="record_one_per_line">One per line</string>
     <string name="record_date_hint">YYYY-MM-DD</string>
+    <string name="record_datetime_hint">2026-12-09 09:30, or fri 3pm</string>
+    <string name="record_datetime_help">A date and time on the server’s clock (%1$s), or words such as “tomorrow 9am”.</string>
+    <string name="record_url_hint">https://</string>
+    <string name="record_email_hint">name@example.com</string>
+    <string name="record_amount_hint">12.50</string>
+    <string name="record_currency">Currency</string>
+    <string name="record_currency_hint">EUR</string>
     <string name="record_no_match">No match</string>
     <string name="record_added">Added %1$s: %2$s</string>
     <string name="record_saved">Saved %1$s: %2$s</string>

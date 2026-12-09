@@ -73,4 +73,22 @@ class RecordSentencesTest {
     fun `an empty path names the record`() {
         assertEquals("Record is required.", RecordSentences.say(error("", "required")))
     }
+
+    @Test
+    fun `the new field kinds say what a valid value looks like`() {
+        assertEquals(
+            "Closes must be a real date and time, such as 2026-12-09 09:30 or “fri 3pm”.",
+            RecordSentences.say(error("closes", "datetime"))
+        )
+        assertEquals(
+            "Site must be a web address starting with http:// or https://.",
+            RecordSentences.say(error("site", "url"))
+        )
+        assertEquals(
+            "Contact must be an email address, such as name@example.com.",
+            RecordSentences.say(error("contact", "email"))
+        )
+        assertEquals("Price must be an amount such as 12.50.", RecordSentences.say(error("price", "money")))
+        assertEquals("Price must use EUR.", RecordSentences.say(error("price", "currency", "EUR")))
+    }
 }

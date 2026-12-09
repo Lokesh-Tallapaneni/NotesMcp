@@ -17,6 +17,7 @@ import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.RecordRows
 import app.notesmcp.android.domain.model.RecordsOverview
+import app.notesmcp.android.domain.time.ServerDay
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.Json
 
@@ -26,8 +27,11 @@ class RecordsRepository(
     private val snapshots: SnapshotDao,
     private val clock: AppClock,
     private val work: CoroutineDispatcher,
+    private val serverTimezone: () -> String? = { null },
     private val json: Json = ApiClient.defaultJson
 ) : RecordSearch {
+    private fun zone() = ServerDay.zoneOf(serverTimezone())
+
     fun overview(): Resource<RecordsOverview> = saved(
         "records-overview",
         RecordsOverviewDto.serializer(),
@@ -39,19 +43,19 @@ class RecordsRepository(
         "records:$projectId:$typeName",
         RecordRowsDto.serializer(),
         { api.rows(projectId, typeName) },
-        RecordRowsDto::toRows
+        { it.toRows(zone()) }
     )
 
     fun record(id: String): Resource<RecordDetail> = saved(
         "record:$id",
         RecordPageDto.serializer(),
         { api.page(id) },
-        RecordPageDto::toDetail,
+        { it.toDetail(zone()) },
         forgetWhenGone = true
     )
 
     /** The record as it is on the server now, for the edit form (never the saved copy). */
-    suspend fun detail(id: String): AppResult<RecordDetail> = api.page(id).map { it.toDetail() }
+    suspend fun detail(id: String): AppResult<RecordDetail> = api.page(id).map { it.toDetail(zone()) }
 
     /** After a write: the record, its type's list and the overview counts are read again. */
     suspend fun refreshAfterWrite(projectId: String, typeName: String, id: String) {

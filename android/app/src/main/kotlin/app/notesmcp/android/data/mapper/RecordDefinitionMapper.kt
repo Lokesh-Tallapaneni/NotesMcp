@@ -19,7 +19,9 @@ private fun RecordFieldDefDto.toField(): RecordFieldDef = RecordFieldDef(
     options = options,
     item = item?.toField(),
     fields = fields.map { it.toField() },
-    targetType = targetType
+    targetType = targetType,
+    currency = currency,
+    precision = precision
 )
 
 /** A kind the phone cannot draw is an error, not a silently missing input. */

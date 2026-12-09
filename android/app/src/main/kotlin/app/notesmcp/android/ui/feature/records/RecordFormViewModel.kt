@@ -13,6 +13,8 @@ import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordForm
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +38,9 @@ data class RecordFormState(
     /** The records a reference field's search found, by field name. */
     val matches: Map<String, List<RecordRef>> = emptyMap(),
     /** Empty required fields were pointed out once; the next Save sends the record as it is. */
-    val warnedMissing: Boolean = false
+    val warnedMissing: Boolean = false,
+    /** The server's time zone: a datetime is typed and shown on its clock. */
+    val zone: String = "UTC"
 ) {
     val loading: Boolean get() = definition == null && loadError == null
 }
@@ -47,9 +51,10 @@ class RecordFormViewModel(
     private val projectId: String,
     private val typeName: String,
     private val recordId: String?,
+    private val zone: ZoneId = ZoneOffset.UTC,
     private val loadRecord: suspend (String) -> AppResult<RecordDetail>
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(RecordFormState())
+    private val mutableState = MutableStateFlow(RecordFormState(zone = zone.id))
     val state: StateFlow<RecordFormState> = mutableState.asStateFlow()
 
     init {
@@ -70,7 +75,12 @@ class RecordFormViewModel(
                 }
             }
             mutableState.update {
-                val inputs = RecordForm.initial(definition.fields, record?.values.orEmpty(), record?.picked.orEmpty())
+                val inputs = RecordForm.initial(
+                    definition.fields,
+                    record?.values.orEmpty(),
+                    record?.picked.orEmpty(),
+                    zone
+                )
                 it.copy(definition = definition, editing = record, inputs = inputs)
             }
         }
