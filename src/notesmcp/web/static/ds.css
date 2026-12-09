@@ -4311,6 +4311,10 @@ h2.palette-head {
   .board-col {
     flex-basis: 85vw;
   }
+  /* The search takes its own line, so the layout switch, New record and Schema share the next one. */
+  #head-actions #rec-q {
+    flex: 1 0 100%;
+  }
   dialog.board-sheet[open] {
     position: fixed;
     inset: auto 0 0 0;
