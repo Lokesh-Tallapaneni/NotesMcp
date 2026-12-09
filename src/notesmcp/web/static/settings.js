@@ -142,7 +142,7 @@
   function paintKeys(d) {
     keyData = d;
     var html = "";
-    if (d.fence_notice) html += '<p class="status-chip" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
+    if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
     html += '<form id="mint-form" class="panel s-bfac220">' +
       '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off"></label>' +

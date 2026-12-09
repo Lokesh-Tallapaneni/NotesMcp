@@ -44,7 +44,7 @@ def _flow(server: Server) -> dict[str, object]:
         row = page.locator("tr", has_text="fenced-bot")
         row.wait_for()
         out["reach"] = row.locator(".meta").inner_text()
-        out["notice"] = page.locator(".status-chip").inner_text()
+        out["notice"] = page.locator("#fence-notice").inner_text()
         row.get_by_role("button", name="Edit limits").click()
         dialog = page.locator("#limits-dialog")
         dialog.wait_for()
