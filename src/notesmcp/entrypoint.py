@@ -302,11 +302,30 @@ def _run_web() -> None:
             await server.serve()
         finally:
             # Any exit path (refused bind, port already in use, shutdown) must close the cache:
-            # its non-daemon SQLite worker thread otherwise keeps the process alive.
-            await service.stop_background_sync()
-            await service.cache.close()
+            # its non-daemon SQLite worker threads otherwise keep the process alive. uvicorn
+            # re-raises the Ctrl+C it handled once serve() returns, and asyncio.Runner turns that
+            # into a cancel of this task, so the close runs to completion even when cancelled.
+            await _finish_even_if_cancelled(_shut_down(service))
 
-    _run(_serve(), selector=True)
+    try:
+        _run(_serve(), selector=True)
+    except KeyboardInterrupt:
+        # The Ctrl+C uvicorn already shut down for; the cache is closed by now.
+        logger.info("stopped_by_ctrl_c")
+
+
+async def _shut_down(service: AggregatorService) -> None:
+    await service.stop_background_sync()
+    await service.cache.close()
+
+
+async def _finish_even_if_cancelled(step: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.ensure_future(step)
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
 
 
 # --- maintenance commands -----------------------------------------------------
