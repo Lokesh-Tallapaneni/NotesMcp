@@ -94,12 +94,15 @@ async def test_a_field_without_an_order_cannot_be_sorted(
         assert "type it points at" in error["expected"]
 
 
-async def test_record_columns_and_ordered_fields_still_sort(agg: AggregatorService) -> None:
+async def test_fields_with_an_order_still_sort(agg: AggregatorService) -> None:
     project = await _project(agg)
-    for name, site in (("b", "https://b.example.com/"), ("a", "https://a.example.com/")):
-        await _write(agg, project, name=name, site=site)
+    for name, site, won in (
+        ("b", "https://b.example.com/", True),
+        ("a", "https://a.example.com/", False),
+    ):
+        await _write(agg, project, name=name, site=site, won=won)
     assert await _names(agg, project, order_by="site") == ["a", "b"]
-    assert await _names(agg, project, order_by="created_at") == ["b", "a"]
+    assert await _names(agg, project, order_by="won", order="desc") == ["b", "a"]
 
 
 async def test_ne_also_matches_a_record_without_the_value(agg: AggregatorService) -> None:
