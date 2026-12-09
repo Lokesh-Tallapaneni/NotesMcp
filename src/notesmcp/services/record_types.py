@@ -24,6 +24,8 @@ from notesmcp.core.records import (
     RecordError,
     RecordTypeDef,
     check_schema,
+    filter_operators,
+    is_sortable,
     normalize_key,
 )
 from notesmcp.security import scope
@@ -430,6 +432,10 @@ async def describe_types(
             "summary_fields": list(definition.summary_fields),
             "shown_fields": list(definition.shown_fields()),
             "fields": definition.to_json()["fields"],
+            "filterable": {
+                f.name: list(ops) for f in definition.fields if (ops := filter_operators(f))
+            },
+            "sortable": [f.name for f in definition.fields if is_sortable(f)],
             "records": counts.get(row["id"], 0),
         }
         if broken.get(row["id"]):

@@ -23,7 +23,13 @@ from notesmcp.core.record_values import (
     has_offset,
     is_decimal_amount,
 )
-from notesmcp.core.records import TEXT_KINDS, FieldDef, FieldKind, RecordTypeDef
+from notesmcp.core.records import (
+    TEXT_KINDS,
+    FieldDef,
+    FieldKind,
+    RecordTypeDef,
+    is_sortable,
+)
 from notesmcp.services.pagination import (
     clip_limit,
     query_fingerprint,
@@ -352,8 +358,21 @@ def _wrong_kind(field: FieldDef, value: str | int | float | bool) -> str | None:
 
 
 def _sort_ref(definition: RecordTypeDef, order_by: str) -> FieldRef:
+    """What ``order_by`` sorts on: a record column, or a field whose kind has an order."""
     field = definition.field(order_by)
-    return order_by if field is None else _compared(field, "order_by")
+    if field is None:
+        return order_by
+    if field.kind is FieldKind.MONEY:
+        return _compared(field, "order_by")
+    if not is_sortable(field):
+        sortable = [f.name for f in definition.fields if is_sortable(f)]
+        expected = (
+            "a field of the type it points at, by reading that type instead"
+            if _is_reference(field)
+            else ", ".join(sortable) or "a field that has an order"
+        )
+        raise RecordValidationError.single("order_by", "invalid_sort", expected, order_by, sortable)
+    return field.name
 
 
 def _short(value: Any) -> Any:

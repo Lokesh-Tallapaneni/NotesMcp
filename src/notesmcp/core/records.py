@@ -58,6 +58,41 @@ _KEY_KINDS: Final[frozenset[FieldKind]] = frozenset(
 TEXT_KINDS: Final[frozenset[FieldKind]] = frozenset(
     {FieldKind.TEXT, FieldKind.URL, FieldKind.EMAIL}
 )
+# What a table offers to filter and sort on, per kind. find_records itself accepts a little more
+# (any operator on a filterable kind), so an agent's existing calls keep working.
+_ORDERED_KINDS: Final[frozenset[FieldKind]] = frozenset(
+    {FieldKind.NUMBER, FieldKind.DATE, FieldKind.DATETIME, FieldKind.MONEY, FieldKind.PERCENT}
+)
+_EQUALITY_KINDS: Final[frozenset[FieldKind]] = frozenset(
+    {FieldKind.BOOLEAN, FieldKind.ENUM, FieldKind.REFERENCE}
+)
+_SORTABLE_KINDS: Final[frozenset[FieldKind]] = (
+    _ORDERED_KINDS | TEXT_KINDS | {FieldKind.BOOLEAN, FieldKind.ENUM}
+)
+
+
+def filter_operators(field: FieldDef) -> tuple[str, ...]:
+    """The operators a filter on ``field`` is offered; none for a kind that cannot be filtered."""
+    if field.kind is FieldKind.MONEY and field.currency is None:
+        return ()
+    if field.kind in TEXT_KINDS:
+        return ("contains", "eq", "ne")
+    if field.kind in _ORDERED_KINDS:
+        return ("eq", "ne", "lt", "lte", "gt", "gte")
+    if field.kind in _EQUALITY_KINDS:
+        return ("eq", "ne")
+    return ()
+
+
+def is_sortable(field: FieldDef) -> bool:
+    """Whether records can be ordered by ``field`` (a long text, a list or a reference cannot)."""
+    if field.kind is FieldKind.TEXT and field.long:
+        return False
+    if field.kind is FieldKind.MONEY:
+        return field.currency is not None
+    return field.kind in _SORTABLE_KINDS
+
+
 # Attributes that only mean something on one kind; anywhere else they are refused.
 _KIND_ATTRIBUTES: Final[dict[str, FieldKind]] = {
     "currency": FieldKind.MONEY,

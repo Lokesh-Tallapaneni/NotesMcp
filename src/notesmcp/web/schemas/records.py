@@ -42,6 +42,9 @@ class RecordTypeDetailResponse(WireModel):
     shown_fields: list[str]
     # Each field: name, kind, required and the rules of its kind.
     fields: list[dict[str, Any]]
+    # The operators a table offers per field, and the fields it can sort by.
+    filterable: dict[str, list[str]]
+    sortable: list[str]
     records: int
     violations: int | None = omit_none()
 

@@ -44,6 +44,10 @@ def where_sql(
         column, column_params = _column(field)
         if op == "contains":
             clauses.append(f"instr(ulower({column}), ulower(?)) > 0")
+        elif op == "ne":
+            # A record without the value is "not" any value too.
+            clauses.append(f"({column} IS NULL OR {column} != ?)")
+            column_params = [*column_params, *column_params]
         else:
             clauses.append(f"{column} {_COMPARE[op]} ?")
         params.extend([*column_params, int(value) if isinstance(value, bool) else value])
