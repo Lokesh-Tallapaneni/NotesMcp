@@ -35,7 +35,8 @@ async def _keyed(
     key = await ak.verify(svc.cache, token=minted.token)
     assert key is not None
     server = MCPServer(app, tool_filter=mcp_mount_options(Settings())["tool_filter"])
-    client = TestClient(app, headers={"Authorization": f"Bearer {minted.token}"})
+    client = TestClient(app)
+    client._base_headers["Authorization"] = f"Bearer {minted.token}"
     return await _initialized(server), client, key
 
 
