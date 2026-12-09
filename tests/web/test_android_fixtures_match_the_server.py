@@ -137,8 +137,10 @@ def test_the_recorded_record_views_have_only_fields_the_server_still_sends(
     client: TestClient,
 ) -> None:
     project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    # The client is shared by the module, so this type has its own name beside the Deal above.
+    definition = {**DEAL_TYPE, "name": "Deal views"}
     made = client.post(
-        "/api/v1/record-types", json={"project_id": project, "definition": DEAL_TYPE}, headers=H
+        "/api/v1/record-types", json={"project_id": project, "definition": definition}, headers=H
     )
     assert made.status_code in (200, 201), made.text[:200]
     scope = "record_type:" + made.json()["id"]
