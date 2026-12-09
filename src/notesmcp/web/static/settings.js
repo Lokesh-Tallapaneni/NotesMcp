@@ -111,9 +111,9 @@
       '<div class="seg" role="group" aria-label="Access"><button type="button" data-access="read" aria-pressed="' + !write + '">Read</button><button type="button" data-access="write" aria-pressed="' + write + '">Read and change</button></div>' +
       '<button type="button" class="btn quiet" data-limit-remove aria-label="Remove this project">Remove</button></div>';
   }
-  function limitsFields(d, key) {
+  function limitsFields(d, key, legend) {
     var held = key && key.action_groups ? key.action_groups.reduce(function (m, g) { m[g.key] = g.state !== "none"; return m; }, {}) : null;
-    return '<fieldset class="key-limits" data-limits><legend class="s-22f4c29">Limit what it reaches (optional)</legend>' +
+    return '<fieldset class="key-limits" data-limits><legend class="' + (legend ? "s-22f4c29" : "sr-only") + '">Limit what it reaches (optional)</legend>' +
       '<p class="meta">With no projects listed, the key reaches every project. Anything outside its projects looks missing to it.</p>' +
       '<div data-limit-rows>' + (key ? key.projects.map(function (p) { return limitRow(d.projects, p); }).join("") : "") + "</div>" +
       (d.projects.length ? '<button type="button" class="btn" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
@@ -135,7 +135,7 @@
     var key = keyData.items.filter(function (k) { return k.prefix === prefix; })[0];
     if (!key) return;
     var dlg = $("limits-dialog");
-    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key) +
+    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key, false) +
       '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
@@ -150,11 +150,11 @@
       '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
       '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
       KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
-      "</fieldset>" + limitsFields(d, null) + '<button class="btn primary" type="submit">Create key</button></form>';
+      "</fieldset>" + limitsFields(d, null, true) + '<button class="btn primary" type="submit">Create key</button></form>';
     html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
-      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
+      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
     pane.innerHTML = html;
   }
