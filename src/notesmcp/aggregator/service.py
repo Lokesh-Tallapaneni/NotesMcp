@@ -18,7 +18,7 @@ from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.caller_cache import caller_cache
-from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
+from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus, fenced_event
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.people import PeopleCollaborator
@@ -31,6 +31,7 @@ from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core import limits
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
+from notesmcp.core.fence import Fence
 from notesmcp.core.models import is_local
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 from notesmcp.hooks.contract import (
@@ -307,6 +308,12 @@ class AggregatorService:
 
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
+
+    async def event_for(self, event: dict[str, Any], fence: Fence | None) -> dict[str, Any] | None:
+        """``event`` as a subscriber with ``fence`` may see it (all of it without one), or None."""
+        if fence is None:
+            return event
+        return await fenced_event(self._cache.get_fenced_copy(fence), event)
 
     def event_seq(self) -> int:
         """The ``seq`` of the newest live event; a new stream has seen everything up to it."""
