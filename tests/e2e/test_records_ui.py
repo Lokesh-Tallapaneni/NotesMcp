@@ -462,7 +462,9 @@ def _sort_filter_columns(world: World) -> dict[str, Any]:
         page.reload()
         expect(page.locator("#sub")).to_contain_text("10 records")
         out["after_reload"] = {
-            "headers": page.locator("#records-body thead th").all_inner_texts(),
+            "headers": [
+                "".join(t.split()) for t in page.locator("#records-body thead th").all_inner_texts()
+            ],
             "first": names(page)[0],
             "chip": page.locator("[data-filter-chip]").inner_text(),
         }
