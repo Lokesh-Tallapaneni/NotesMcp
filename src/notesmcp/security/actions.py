@@ -71,7 +71,10 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
         {
             "activity_feed",
             "api_events",
+            "api_graph_view",
             "api_item_authors",
+            "api_task_statuses",
+            "api_tasks_by_project",
             "find_items",
             "find_records",
             "get_agent_context",
@@ -154,6 +157,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
     "messaging": frozenset(
         {
             "ack_messages",
+            "agents_ws",
             "broadcast_message",
             "drain_messages",
             "get_current_agent",

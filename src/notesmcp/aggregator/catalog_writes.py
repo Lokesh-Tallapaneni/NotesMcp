@@ -59,7 +59,8 @@ class CatalogWrites(CallerCache):
 
     async def _read_back_project(self, project_id: str, when: str) -> dict[str, Any]:
         """The project row just written, or an ``AdapterError`` naming ``when`` if it is gone."""
-        row = await self._cache.get_project_row(project_id)
+        # Unfenced: a fence is worked out once per call, before a new sub-project existed.
+        row = await self._base_cache.get_project_row(project_id)
         if row is None:
             raise AdapterError(
                 backend=LOCAL_SOURCE, message=f"project {project_id} vanished {when}"

@@ -166,8 +166,8 @@ def test_writes_into_b_are_not_found(seed: FenceSeed) -> None:
     assert [(r.status_code, r.json().get("code")) for r in tries] == [(404, "not_found")] * len(
         tries
     )
-    after = seed.owner.get(f"/api/v1/items/{b['item_id']}", headers=H).json()
-    assert after["title"] == "BRAVO task" and not after.get("completed_at")
+    after = seed.owner.get(f"/api/v1/items/{b['item_id']}", headers=H).json()["item"]
+    assert (after["title"], after["done"]) == ("BRAVO task", False)
 
 
 def test_export_refused_for_fenced_key(seed: FenceSeed) -> None:

@@ -21,8 +21,12 @@ from tests.mcp_server._helpers import make_service
 async def test_every_registered_action_is_in_a_group_or_server_wide() -> None:
     names = all_action_names(create_app(service=await make_service()))
     grouped = frozenset().union(*ACTION_GROUPS.values())
-    assert sorted(names - grouped - SERVER_WIDE) == []
-    assert sorted((grouped | SERVER_WIDE) - names) == []
+    assert sorted(names - grouped - SERVER_WIDE) == [], ", ".join(
+        sorted(names - grouped - SERVER_WIDE)
+    )
+    assert sorted((grouped | SERVER_WIDE) - names) == [], ", ".join(
+        sorted((grouped | SERVER_WIDE) - names)
+    )
 
 
 def test_server_wide_tools_hidden_for_fenced_key() -> None:
