@@ -115,7 +115,7 @@
     if (f.kind === "datetime" && typeof v === "string") return esc(whenText(v));
     if (f.kind === "percent" && typeof v === "number") {
       var digits = f.precision === undefined ? 2 : f.precision;
-      return esc(formatOf("p:" + digits, { style: "percent", maximumFractionDigits: digits }).format(v));
+      return esc(formatOf("p:" + digits, { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v));
     }
     if (f.kind === "money" && v && typeof v === "object" && v.amount !== undefined) return esc(moneyText(v));
     if (f.kind === "url" && typeof v === "string") {
