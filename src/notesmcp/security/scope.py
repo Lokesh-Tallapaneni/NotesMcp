@@ -39,6 +39,7 @@ __all__ = [
     "require_person",
     "require_project",
     "require_scope",
+    "require_unfenced",
     "requires_scope",
     "scope_check",
     "with_request_id",
@@ -175,14 +176,25 @@ def require_project(
 ) -> None:
     """Refuse a fenced caller outside its projects as if the thing did not exist.
 
+    A project the key may only read refuses a write with ``ScopeError`` instead.
+
     ``missing`` is the message the caller gives for a thing that is not there, so the two
     answers are the same and a key cannot learn that another project holds an id.
     """
     actor = current_actor()
     if actor is None or actor.fence is None:
         return
-    allowed = actor.fence.can_write if access == "write" else actor.fence.can_read
-    if not allowed(project_id):
+    if not actor.fence.can_read(project_id):
+        raise NotFoundError(missing)
+    if access == "write" and not actor.fence.can_write(project_id):
+        # The caller can see it, so saying it is missing would mislead; say what it lacks.
+        raise ScopeError(needed="write", actual="read", actor=actor)
+
+
+def require_unfenced(missing: str) -> None:
+    """Refuse a fenced caller a server-wide thing, answering as if it did not exist."""
+    actor = current_actor()
+    if actor is not None and actor.fence is not None:
         raise NotFoundError(missing)
 
 

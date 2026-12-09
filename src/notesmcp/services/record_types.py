@@ -26,6 +26,7 @@ from notesmcp.core.records import (
     check_schema,
     normalize_key,
 )
+from notesmcp.security import scope
 from notesmcp.services._shared import require_project
 
 MAX_TYPE_NAME_CHARS = limits.MAX_RECORD_TYPE_NAME_CHARS
@@ -237,7 +238,7 @@ async def define_type(
     agg: AggregatorService, project_id: str, type_def: RecordTypeDef, *, author: str
 ) -> dict[str, Any]:
     """Validate and store a new record type; raises with every problem found."""
-    await require_project(agg, project_id)
+    await require_project(agg, project_id, "write")
     _raise_if(await _schema_problems(agg, project_id, type_def))
     compile_record_model(type_def)
     async with agg.cache.transaction():
@@ -258,9 +259,11 @@ async def define_type(
 
 
 async def _require_row(agg: AggregatorService, type_id: str) -> dict[str, Any]:
+    missing = f"record type not found: {type_id}"
     row = await agg.cache.get_record_type(type_id)
     if row is None or row["archived"]:
-        raise NotFoundError(f"record type not found: {type_id}")
+        raise NotFoundError(missing)
+    scope.require_project(row["project_id"], "write", missing=missing)
     return row
 
 

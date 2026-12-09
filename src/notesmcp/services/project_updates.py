@@ -52,7 +52,7 @@ async def post_update(
     agg: AggregatorService, project_id: str, *, body: str, health: str | None, author: str
 ) -> dict[str, Any]:
     """Validate and store a status update."""
-    await require_project(agg, project_id)
+    await require_project(agg, project_id, "write")
     text = body.strip()
     if not text:
         raise ValidationError(field="body", reason="an update needs some text")
@@ -83,7 +83,7 @@ def parse_target(agg: AggregatorService, target: str | None) -> datetime | None:
 async def set_target(agg: AggregatorService, project_id: str, target: str | None) -> str | None:
     """Set the target from a date or words (``None`` clears it); returns the stored ISO date."""
     when = parse_target(agg, target)
-    await require_project(agg, project_id)
+    await require_project(agg, project_id, "write")
     await agg.cache.set_project_target(project_id, when)
     return when.isoformat() if when is not None else None
 

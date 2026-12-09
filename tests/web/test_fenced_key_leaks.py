@@ -133,7 +133,7 @@ def test_writes_into_b_are_not_found(seed: FenceSeed) -> None:
     c = seed.fenced
     tries = [
         c.patch(f"/api/v1/items/{b['item_id']}", json={"title": "x"}, headers=H),
-        c.patch(f"/api/v1/items/{b['item_id']}", json={"completed": True}, headers=H),
+        c.patch(f"/api/v1/items/{b['item_id']}", json={"done": True}, headers=H),
         c.post("/api/v1/items", json={"title": "x", "project_id": b["project_id"]}, headers=H),
         c.post(
             "/api/v1/records",

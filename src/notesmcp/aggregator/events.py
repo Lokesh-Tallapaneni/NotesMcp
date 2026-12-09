@@ -8,9 +8,12 @@ import logging
 from collections import deque
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.core.errors import TooManySubscribersError
+
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +146,29 @@ class EventBus:
             yield q
         finally:
             self._subscribers.discard(q)
+
+
+async def fenced_event(cache: UnifiedCache, event: dict[str, Any]) -> dict[str, Any] | None:
+    """``event`` as a fenced key's subscriber may see it, or None to skip it.
+
+    ``cache`` is the key's fenced copy. Item events keep only items inside the fence; a change
+    that names no item becomes a resync, so the subscriber refetches through its fenced reads.
+    Other events (sync counts, webhooks, agent messages) say nothing a fenced key may know.
+    """
+    kind = event.get("type")
+    if kind == SHUTDOWN_EVENT:
+        return event
+    if kind != "item_changed":
+        return None
+    if "item_id" in event:
+        return event if await cache.get_item_row(str(event["item_id"])) is not None else None
+    if "item_ids" in event:
+        rows = await cache.get_item_rows_by_ids([str(i) for i in event["item_ids"]])
+        kept = {str(r["id"]) for r in rows}
+        ids = [i for i in event["item_ids"] if str(i) in kept]
+        return {**event, "item_ids": ids} if ids else None
+    resync = {"type": "item_changed", "op": "resync", "count": int(event.get("count") or 1)}
+    return resync | ({"seq": event["seq"]} if "seq" in event else {})
 
 
 def _resync(missed: int, seq: int) -> dict[str, Any]:

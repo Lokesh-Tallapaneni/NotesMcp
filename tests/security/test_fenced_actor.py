@@ -13,6 +13,7 @@ from notesmcp.security.api_key_middleware import build_api_key_gate
 from notesmcp.security.scope import (
     ActionNotAllowedError,
     Actor,
+    ScopeError,
     acting_as,
     current_actor,
     require_action,
@@ -64,9 +65,11 @@ def test_require_project_inside_passes_and_no_project_is_outside() -> None:
             require_project(None, "read", missing="m")
 
 
-def test_require_project_read_only_refuses_write() -> None:
-    with acting_as(_agent(fence=_FENCE)), pytest.raises(NotFoundError):
+def test_require_project_read_only_refuses_write_as_scope() -> None:
+    # The key can see the project, so it is told what it lacks rather than that it is missing.
+    with acting_as(_agent(fence=_FENCE)), pytest.raises(ScopeError) as err:
         require_project("a", "write", missing="m")
+    assert err.value.details() == {"needed": "write", "actual": "read"}
 
 
 def test_require_project_passes_without_fence_or_actor() -> None:

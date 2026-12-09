@@ -45,6 +45,7 @@ from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider, people_capable
 from notesmcp.registry import lookup as registry
 from notesmcp.registry.spec import REMOTE_WRITES, VERB_CAPABILITY
+from notesmcp.security.scope import require_project
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.people import PeopleCollaborator
@@ -293,9 +294,11 @@ class WriteBase(WriteGate):
         return row
 
     async def _require_local_project(self, project_id: str) -> dict[str, Any]:
+        missing = f"project not found: {project_id}"
         row = await self._cache.get_project_row(project_id)
         if row is None:
-            raise NotFoundError(f"project not found: {project_id}")
+            raise NotFoundError(missing)
+        require_project(project_id, "write", missing=missing)
         if not is_local(str(row["source"])):
             raise ReadOnlyError(source=str(row["source"]), item_id=project_id)
         return row

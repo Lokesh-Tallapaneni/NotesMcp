@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict
 
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import is_local, validate_assignee
+from notesmcp.services._shared import require_project
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.people import ProjectPeople
@@ -60,9 +61,7 @@ async def list_project_people(agg: AggregatorService, project_id: str) -> People
 
 
 async def _require_local_project(agg: AggregatorService, project_id: str) -> None:
-    row = await agg.cache.get_project_row(project_id)
-    if row is None:
-        raise NotFoundError(f"project not found: {project_id}")
+    row = await require_project(agg, project_id, "write")
     if not is_local(str(row["source"])):
         raise ValidationError(
             field="project_id",

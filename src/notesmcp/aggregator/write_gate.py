@@ -5,14 +5,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from notesmcp.aggregator._change_log import _logged_write
 from notesmcp.aggregator._row import iso_to_dt
 from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.caller_cache import CallerCache
-from notesmcp.core.errors import NotFoundError, StaleWriteError
+from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
 from notesmcp.core.models import LOCAL_SOURCE, is_local
+from notesmcp.security.scope import current_actor, require_project
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.locks import LockRegistry
@@ -35,6 +36,29 @@ def check_expected(
         )
 
 
+def project_for_write(project_id: str | None, *, field: str = "project_id") -> str | None:
+    """Where a new or moved item goes; a fenced key's only project when none is named."""
+    actor = current_actor()
+    if actor is not None and actor.fence is not None and project_id is None:
+        project_id = actor.fence.single_write_root
+        if project_id is None:
+            raise ValidationError(field=field, reason="required for this key")
+    require_project(project_id, "write", missing=f"project not found: {project_id}")
+    return project_id
+
+
+def parent_for_write(parent_id: str | None, project_id: str | None = None) -> str | None:
+    """A parent a project may sit under; a fenced key keeps every project inside its fence."""
+    actor = current_actor()
+    fence = actor.fence if actor is not None else None
+    if fence is not None and parent_id is None:
+        if project_id is not None and project_id in dict(fence.roots):
+            return None  # a root stays in the fence wherever it sits
+        raise ValidationError(field="parent_id", reason="required for this key")
+    require_project(parent_id, "write", missing=f"project not found: {parent_id}")
+    return parent_id
+
+
 class WriteGate(CallerCache):
     """Mixed into ``WritesCollaborator``; scope and the change-log row come from its hooks."""
 
@@ -48,10 +72,14 @@ class WriteGate(CallerCache):
     def _check_expected(row: dict[str, Any], expected: datetime | None) -> None:
         check_expected(row, expected)
 
-    async def _require_item(self, item_id: str) -> dict[str, Any]:
+    async def _require_item(
+        self, item_id: str, access: Literal["read", "write"] = "write"
+    ) -> dict[str, Any]:
+        missing = f"item not found: {item_id}"
         row = await self._cache.get_item_row(item_id)
         if row is None:
-            raise NotFoundError(f"item not found: {item_id}")
+            raise NotFoundError(missing)
+        require_project(row.get("project_id"), access, missing=missing)
         return row
 
     async def _gated(
@@ -89,4 +117,4 @@ class WriteGate(CallerCache):
                     return await apply(row)
 
 
-__all__ = ["WriteGate"]
+__all__ = ["WriteGate", "parent_for_write", "project_for_write"]

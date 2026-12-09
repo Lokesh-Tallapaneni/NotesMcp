@@ -23,7 +23,12 @@ from veloce import (
 )
 
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
-from notesmcp.aggregator.events import SHUTDOWN_EVENT, SUBSCRIBER_RETRY_AFTER_SECS
+from notesmcp.aggregator.events import (
+    SHUTDOWN_EVENT,
+    SUBSCRIBER_RETRY_AFTER_SECS,
+    fenced_event,
+)
+from notesmcp.security.scope import current_actor
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse
@@ -111,6 +116,8 @@ async def api_events(request: Request, agg: Agg) -> Response:
         )
 
     last_seq = _last_event_id(request)
+    actor = current_actor()
+    fenced_cache = agg.cache if actor is not None and actor.fence is not None else None
 
     async def _stream() -> Any:
         # uvicorn drops writes to a closed connection silently, so a yield never fails for a client
@@ -134,6 +141,11 @@ async def api_events(request: Request, agg: Agg) -> Response:
                     last_write = loop.time()
                     if event.get("type") == SHUTDOWN_EVENT:
                         return
+                    if fenced_cache is not None:
+                        shown = await fenced_event(fenced_cache, event)
+                        if shown is None:
+                            continue
+                        event = shown
                     event_type = str(event.get("type") or "message")
                     payload = json.dumps(event)
                     # The id lets a reconnecting EventSource ask for what it missed (Last-Event-ID).

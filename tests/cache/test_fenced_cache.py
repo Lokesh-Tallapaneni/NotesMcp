@@ -15,7 +15,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.fence import Fence
 from notesmcp.core.models import LinkType
 
-FENCE = Fence(roots=frozenset({"pa"}), read=frozenset({"pa"}), write=frozenset({"pa"}))
+FENCE = Fence(roots=(("pa", "write"),), read=frozenset({"pa"}), write=frozenset({"pa"}))
 
 # Methods that read items for sync, purge or integrity work, never on a caller's behalf.
 SYNC_ONLY_SITES = {
@@ -80,7 +80,7 @@ async def test_fenced_get_item_row_returns_none_outside(cache: UnifiedCache) -> 
 
 async def test_inbox_items_outside_every_fence(cache: UnifiedCache) -> None:
     assert await cache.get_fenced_copy(FENCE).get_item_row("inbox") is None
-    empty = Fence(roots=frozenset(), read=frozenset(), write=frozenset())
+    empty = Fence(roots=(), read=frozenset(), write=frozenset())
     assert await cache.get_fenced_copy(empty).find_item_rows() == []
 
 

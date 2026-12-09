@@ -21,6 +21,7 @@ from notesmcp.core.errors import (
 from notesmcp.core.models import LinkType
 from notesmcp.core.record_model import validate_record
 from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
+from notesmcp.security import scope
 from notesmcp.services import record_history
 from notesmcp.services._shared import require_item, require_project
 from notesmcp.services.record_reads import record_titles
@@ -262,7 +263,7 @@ async def write_record(
 
     ``expected_updated_at`` refuses the write with a stale-write 409 if the record changed since.
     """
-    await require_project(agg, project_id)
+    await require_project(agg, project_id, "write")
     try:
         try:
             return await _write_once(
@@ -292,9 +293,11 @@ async def write_record(
 
 
 async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[str, Any]:
+    missing = f"record not found: {record_id}"
     record = await agg.cache.get_record(record_id)
     if record is None:
-        raise NotFoundError(f"record not found: {record_id}")
+        raise NotFoundError(missing)
+    scope.require_project(record["project_id"], "write", missing=missing)
     return record
 
 
