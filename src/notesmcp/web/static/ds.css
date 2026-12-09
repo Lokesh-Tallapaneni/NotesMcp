@@ -2383,6 +2383,48 @@ a.title {
 .filter-value .field {
   width: 100%;
 }
+/* Picking records for a batch action: a narrow box column; a picked row is tinted, and a row the last
+   action refused says why under its title. The box shows on hover or focus, once anything is picked,
+   and always where there is no hover. */
+.rec-table .sel-col {
+  width: 40px;
+  padding-right: 0;
+}
+.rec-table tr.is-picked td {
+  background: var(--selected);
+}
+.rec-table .row-why {
+  margin: 2px 0 0;
+  font: var(--type-caption);
+}
+@media (hover: hover) {
+  .rec-table:not(.selecting) .sel-col input:not(:checked) {
+    opacity: 0;
+  }
+  .rec-table tr:hover .sel-col input,
+  .rec-table tr:focus-within .sel-col input,
+  .rec-table th.sel-col:hover input,
+  .rec-table th.sel-col input:focus-visible {
+    opacity: 1;
+  }
+}
+@media (max-width: 600px) {
+  table.stack-grid.rec-table tbody tr {
+    position: relative;
+    padding-right: 52px;
+  }
+  table.stack-grid.rec-table td.sel-col {
+    position: absolute;
+    top: 8px;
+    right: 16px;
+    width: auto;
+  }
+  table.stack-grid.rec-table td.sel-col + td {
+    flex: 1 1 100%;
+    font: var(--type-body);
+    color: var(--ink);
+  }
+}
 /* The records table's controls: filter, columns, the active filters as chips, and a sort picker on a phone. */
 .rec-tools {
   margin-bottom: 8px;

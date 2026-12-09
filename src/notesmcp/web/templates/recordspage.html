@@ -5,6 +5,7 @@
   <div class="hstack wrap" id="head-actions"></div>
 {% endcall %}
 <div id="err" class="due-over u-mb-8" role="alert"></div>
+<div class="bulkbar" id="rec-bulk" hidden role="toolbar" aria-label="Selected records"></div>
 <div id="records-root" data-view="{{ view }}"{% for key, value in hooks.items() %} data-{{ key }}="{{ value }}"{% endfor %}>
   <section class="panel u-clip" aria-live="polite" id="records-body"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></section>
 </div>

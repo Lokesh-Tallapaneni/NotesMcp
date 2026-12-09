@@ -176,6 +176,9 @@
   /* ---------------- one type's table ---------------- */
   // ``view`` is what the URL holds: sort, filters, columns and search (NM.tableState).
   var tab = { def: null, next: null, total: 0, seq: 0, rows: [], view: null, filterErrors: {}, refTitles: {}, views: [] };
+  // The rows picked for a batch action: their ids, or every record the table matches (all), and why
+  // each one the last action refused was left as it was.
+  var pick = { ids: new Set(), all: false, last: -1, why: {} };
 
   function showTable() {
     NM.server.records.type(projectId, typeName).then(function (def) {
@@ -377,8 +380,10 @@
     };
   }
 
-  function loadRows(reset) {
+  /* ``keep`` holds the selection over a reload (after a batch action, the refused rows stay picked). */
+  function loadRows(reset, keep) {
     var mine = ++tab.seq;
+    if (reset && !keep) clearPick();
     remember();
     syncViews();
     // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
@@ -391,6 +396,7 @@
       tab.next = r.next_cursor;
       tab.total = r.total;
       paintTable(null);
+      paintBulk();
     }).catch(function (e) {
       if (mine !== tab.seq) return;
       settle();
@@ -417,18 +423,157 @@
       body.innerHTML = note + '<div class="empty">' + (narrowed ? (view.q ? "Nothing matches “" + esc(view.q) + "”" + (view.filters.length ? " with these filters." : ".") : "No records match these filters.") : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
       return;
     }
-    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid"><thead><tr>' + cols.map(function (c) {
+    var allShown = tab.rows.every(function (row) { return pick.all || pick.ids.has(row.id); });
+    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid rec-table' + (pick.all || pick.ids.size ? " selecting" : "") + '"><thead><tr><th class="sel-col"><input type="checkbox" data-pick-shown aria-label="Select every record shown"' + (allShown ? " checked" : "") + "></th>" + cols.map(function (c) {
       if (def.sortable.indexOf(c) < 0) return "<th>" + esc(human(c)) + "</th>";
       var dir = view.sort && view.sort.field === c ? view.sort.dir : "";
       var mark = dir === "asc" ? "↑" : dir === "desc" ? "↓" : "";
       return '<th aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
     }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
-        return '<tr data-id="' + esc(row.id) + '">' + cols.map(function (c, i) {
+        var picked = pick.all || pick.ids.has(row.id), why = pick.why[row.id];
+        return '<tr data-id="' + esc(row.id) + '" class="selectable' + (picked ? " is-picked" : "") + '"><td class="sel-col"><input type="checkbox" data-pick aria-label="Select ' + esc(rowTitle(row)) + '"' + (picked ? " checked" : "") + "></td>" + cols.map(function (c, i) {
           var text = cell(row[c], fieldOf(def, c), i === 0);
-          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
+          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
+  }
+
+  /* ---------------- picking rows and acting on them in one call ---------------- */
+  function clearPick() { pick.ids.clear(); pick.all = false; pick.last = -1; pick.why = {}; }
+  function pickedCount() { return pick.all ? tab.total : pick.ids.size; }
+  function paintBulk() {
+    var bar = $("rec-bulk"), n = pickedCount();
+    bar.hidden = !n;
+    var table = body.querySelector(".rec-table");
+    if (table) table.classList.toggle("selecting", n > 0);
+    if (!n) return;
+    var more = !pick.all && tab.total > n;
+    bar.innerHTML = '<strong id="rec-bulk-n">' + (pick.all ? "All " + plural(n, "record") + " selected" : n + " selected") + "</strong>" +
+      (more ? '<button type="button" class="btn" data-rbulk="all">Select all ' + tab.total + "</button>" : "") +
+      '<button type="button" class="btn" data-rbulk="set" aria-haspopup="dialog">Set field…</button>' +
+      '<button type="button" class="btn" data-rbulk="archive">Archive</button>' +
+      '<button type="button" class="btn" data-rbulk="delete" aria-haspopup="dialog">Delete…</button>' +
+      '<button type="button" class="btn s-6d00061" data-rbulk="clear">Clear</button>';
+  }
+  function repaintPicks() {
+    [].forEach.call(body.querySelectorAll("tr[data-id]"), function (tr) {
+      var on = pick.all || pick.ids.has(tr.getAttribute("data-id"));
+      tr.classList.toggle("is-picked", on);
+      tr.querySelector("[data-pick]").checked = on;
+    });
+    var shown = body.querySelector("[data-pick-shown]");
+    if (shown) shown.checked = tab.rows.length > 0 && tab.rows.every(function (row) { return pick.all || pick.ids.has(row.id); });
+    paintBulk();
+  }
+  // Picking "all matching" and then unticking a row goes back to the rows that are shown.
+  function leaveAll() {
+    if (!pick.all) return;
+    pick.all = false;
+    tab.rows.forEach(function (row) { pick.ids.add(row.id); });
+  }
+  /* A click on a row's box; Shift picks every row between it and the last one clicked the same way. */
+  function togglePick(id, shift) {
+    leaveAll();
+    var index = tab.rows.map(function (row) { return row.id; }).indexOf(id), on = !pick.ids.has(id);
+    var from = shift && pick.last >= 0 ? Math.min(pick.last, index) : index, to = shift && pick.last >= 0 ? Math.max(pick.last, index) : index;
+    tab.rows.slice(from, to + 1).forEach(function (row) { if (on) pick.ids.add(row.id); else pick.ids.delete(row.id); });
+    pick.last = index;
+    delete pick.why[id];
+    repaintPicks();
+  }
+  function pickShown(on) {
+    leaveAll();
+    tab.rows.forEach(function (row) { if (on) pick.ids.add(row.id); else pick.ids.delete(row.id); });
+    repaintPicks();
+  }
+  // What a batch call names: the picked ids, or the table's own filters and search for "all".
+  function picked() {
+    var q = rowsQuery(true);
+    return pick.all ? { project_id: projectId, type_name: tab.def.name, filters: q.filters || [], q: q.q } : { project_id: projectId, type_name: tab.def.name, ids: Array.from(pick.ids) };
+  }
+  function rowWhy(error) {
+    var errs = (error.details && error.details.errors) || [];
+    return errs.length ? say(errs[0]) : error.message;
+  }
+  // One title for the toast when the action was on a single shown record.
+  function onlyTitle(results) {
+    if (results.length !== 1) return "";
+    var row = tab.rows.filter(function (r) { return r.id === results[0].id; })[0];
+    return row ? rowTitle(row) : "";
+  }
+  /* The toast for a batch result: the action and the record ("Archived: Acme") or the count, how many
+     were refused (they stay picked, each with its reason in its row), and Undo for what changed. */
+  function reportBulk(out, done, undo) {
+    var ok = out.results.filter(function (r) { return r.ok; }), bad = out.results.filter(function (r) { return !r.ok; });
+    clearPick();
+    bad.forEach(function (r) { pick.ids.add(r.id); pick.why[r.id] = rowWhy(r.error); });
+    loadRows(true, true);
+    if (!out.matched) { NM.toast("Nothing matched"); return; }
+    if (!ok.length) { NM.toast("Could not " + done.verb + ": " + rowWhy(bad[0].error) + (bad.length > 1 ? " (" + plural(bad.length, "record") + ")" : "")); return; }
+    var title = onlyTitle(ok);
+    var text = title && !bad.length ? done.past + ": " + NM.plainTitle(title) : done.past + (done.on ? " on " : " ") + plural(ok.length, "record");
+    if (bad.length) text += "; " + bad.length + " could not be changed. " + (bad.length === 1 ? "It is" : "They are") + " still selected.";
+    NM.toast(text, undo ? function () {
+      undo(ok).then(function () { loadRows(true); }, fail);
+    } : null);
+  }
+  function runBulk(body, button) {
+    return NM.withBusy(button, NM.server.records.bulk(Object.assign(picked(), body)));
+  }
+  function bulkArchive(button) {
+    runBulk({ action: "archive" }, button).then(function (out) {
+      reportBulk(out, { past: "Archived", verb: "archive" }, function (ok) {
+        var back = ok.filter(function (r) { return r.previous && !r.previous.archived; }).map(function (r) { return r.id; });
+        return back.length ? NM.server.records.bulk({ project_id: projectId, type_name: tab.def.name, action: "restore", ids: back }) : Promise.resolve();
+      });
+    }).catch(fail);
+  }
+  function askBulkDelete() {
+    var n = pickedCount();
+    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected, with the records that use it named.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
+    dlg.showModal();
+  }
+  function bulkDelete() {
+    runBulk({ action: "delete" }, $("bulk-delete-go")).then(function (out) {
+      dlg.close();
+      reportBulk(out, { past: "Deleted", verb: "delete" }, null);
+    }).catch(function (err) { $("record-form-error").textContent = err.message || "Could not delete."; });
+  }
+  // A field a batch can set: one value per record (not a list, an object or several references).
+  function settableFields(def) {
+    return (def.fields || []).filter(function (f) { return f.kind !== "list" && f.kind !== "object" && !f.many; });
+  }
+  function askBulkSet() {
+    var def = tab.def, fields = settableFields(def), n = pickedCount();
+    form = { def: def, record: null, ctx: { project: projectId }, refSeq: 0 };
+    dlg.innerHTML = '<form id="bulk-set-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Set a field on ' + plural(n, "record") + "</h2>" +
+      '<label class="meta" for="bulk-field">Field</label><select class="field u-mb-12" id="bulk-field">' + fields.map(function (f) { return '<option value="' + esc(f.name) + '">' + esc(human(f.name)) + "</option>"; }).join("") + "</select>" +
+      '<div id="bulk-value" class="u-mb-12"></div><p class="meta">Leave it empty to clear it on every record.</p><p id="record-form-error" class="due-over" role="alert"></p>' +
+      '<div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-set-go">Set on ' + plural(n, "record") + "</button></div></form>";
+    paintBulkValue();
+    dlg.showModal();
+  }
+  function paintBulkValue() {
+    var f = fieldOf(tab.def, $("bulk-field").value), wrap = f.kind === "boolean" ? "" : labelHtml(f, "f-" + f.name).replace(" *", "");
+    $("bulk-value").innerHTML = wrap + inputHtml(f, undefined, form.ctx, "");
+  }
+  function bulkSet() {
+    var f = fieldOf(tab.def, $("bulk-field").value), value = read(f, $("bulk-set-form"), "", undefined);
+    if (value === undefined) value = f.kind === "boolean" ? false : null;
+    var shown = value === null ? "" : cell(value, f, true).replace(/<[^>]*>/g, "");
+    runBulk({ action: "set_field", field: f.name, value: value }, $("bulk-set-go")).then(function (out) {
+      dlg.close();
+      var past = value === null ? "Cleared " + human(f.name) : "Set " + human(f.name) + " to " + shown;
+      reportBulk(out, { past: past, on: true, verb: "set " + human(f.name).toLowerCase() }, function (ok) {
+        // Each record gets back the value it had: one call per distinct old value.
+        var groups = {};
+        ok.forEach(function (r) { var key = JSON.stringify(r.previous ? r.previous[f.name] : null); (groups[key] = groups[key] || []).push(r.id); });
+        return Promise.all(Object.keys(groups).map(function (key) {
+          return NM.server.records.bulk({ project_id: projectId, type_name: tab.def.name, action: "set_field", field: f.name, value: JSON.parse(key), ids: groups[key] });
+        }));
+      });
+    }).catch(function (err) { $("record-form-error").textContent = err.message || "Could not change them."; });
   }
 
   function showViolations() {
@@ -802,6 +947,12 @@
     else if (t.id === "rec-filter") openFilters();
     else if (t.id === "rec-columns") openColumns(t);
     else if (t.id === "rec-more") loadRows(false);
+    else if (t.closest && t.closest("[data-rbulk]")) {
+      var what = t.closest("[data-rbulk]"), kind = what.getAttribute("data-rbulk");
+      if (kind === "all") { pick.all = true; pick.ids.clear(); repaintPicks(); } else if (kind === "clear") { clearPick(); repaintPicks(); } else if (kind === "archive") bulkArchive(what); else if (kind === "delete") askBulkDelete(); else askBulkSet();
+    }
+    else if (t.matches && t.matches("[data-pick]")) togglePick(t.closest("tr").getAttribute("data-id"), e.shiftKey);
+    else if (t.matches && t.matches("[data-pick-shown]")) pickShown(t.checked);
     else if (t.id === "rec-violations") showViolations();
     else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, after: showRecord }); }
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
@@ -811,11 +962,14 @@
   });
   document.addEventListener("change", function (e) {
     if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }
+    if (e.target.id === "bulk-field") { paintBulkValue(); return; }
     var tr = e.target.closest && e.target.closest("[data-field-row]");
     if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); }
+    if (e.target.id === "bulk-set-form") { e.preventDefault(); bulkSet(); }
+    if (e.target.id === "bulk-delete-form") { e.preventDefault(); bulkDelete(); }
     if (e.target.id === "view-form") {
       e.preventDefault();
       var name = $("vd-name").value.trim();
@@ -825,7 +979,12 @@
   // The × beside a view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
   document.addEventListener("keydown", function (e) {
     var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view-id]") : null;
-    if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view-id")); }
+    if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view-id")); return; }
+    if (view !== "table" || dlg.open || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    // X picks the row you are on; Esc lets go of every picked row.
+    var row = e.target.closest && e.target.closest("tr[data-id]");
+    if ((e.key === "x" || e.key === "X") && row && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); togglePick(row.getAttribute("data-id"), e.shiftKey); }
+    else if (e.key === "Escape" && pickedCount()) { clearPick(); repaintPicks(); }
   });
 
   var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };

@@ -410,7 +410,9 @@ def _new_field_kinds(world: World) -> dict[str, Any]:
         page.locator("#record-save").click()
         expect(page.locator("#record-dialog")).not_to_be_visible()
         row = page.locator("#records-body table.grid tbody tr").first
-        out["cells"] = row.locator("td").evaluate_all("tds => tds.map(td => td.innerText.trim())")
+        out["cells"] = row.locator("td:not(.sel-col)").evaluate_all(
+            "tds => tds.map(td => td.innerText.trim())"
+        )
         out["link"] = row.locator("a[target=_blank]").get_attribute("rel")
         return out
 
@@ -431,7 +433,7 @@ async def test_the_new_field_kinds_from_editor_to_table(world: World) -> None:
 
 def _sort_filter_columns(world: World) -> dict[str, Any]:
     def names(page: Any) -> list[str]:
-        cells = page.locator("#records-body tbody tr td:first-child")
+        cells = page.locator("#records-body tbody tr td:nth-child(2)")
         return [str(t).strip() for t in cells.all_inner_texts()]
 
     def go(page: Any) -> dict[str, Any]:
@@ -457,13 +459,14 @@ def _sort_filter_columns(world: World) -> dict[str, Any]:
         page.locator("#rec-columns").click()
         page.locator('#columns-menu input[value="website"]').check()
         page.keyboard.press("Escape")
-        expect(page.locator("#records-body thead th")).to_have_count(2)
+        expect(page.locator("#records-body thead th:not(.sel-col)")).to_have_count(2)
         out["url"] = page.url.split("?", 1)[1]
         page.reload()
         expect(page.locator("#sub")).to_contain_text("10 records")
         out["after_reload"] = {
             "headers": [
-                "".join(t.split()) for t in page.locator("#records-body thead th").all_inner_texts()
+                "".join(t.split())
+                for t in page.locator("#records-body thead th:not(.sel-col)").all_inner_texts()
             ],
             "first": names(page)[0],
             "chip": page.locator("[data-filter-chip]").inner_text(),
@@ -551,6 +554,83 @@ async def test_a_table_view_is_saved_opened_removed_and_undone(world: World) -> 
     assert out["back"] == "Z first"
 
 
+def _bulk_actions(world: World) -> dict[str, Any]:
+    def websites(page: Any) -> list[Any]:
+        found = page.evaluate(
+            """([project]) => fetch('/api/v1/records/find', {method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
+              body: JSON.stringify({project_id: project, type_name: 'Company', limit: 3,
+                                    fields: ['name', 'website']})}).then(r => r.json())""",
+            [world.project],
+        )
+        return [row.get("website") for row in found["items"]]
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company")
+        rows = page.locator("#records-body tbody tr")
+        expect(rows).to_have_count(25)
+        out["bar_before"] = page.locator("#rec-bulk").is_visible()
+        rows.nth(0).locator("[data-pick]").click()
+        rows.nth(2).locator("[data-pick]").click(modifiers=["Shift"])
+        expect(page.locator("#rec-bulk-n")).to_have_text("3 selected")
+        out["bar"] = page.locator("#rec-bulk").inner_text()
+        page.locator('[data-rbulk="set"]').click()
+        page.locator("#bulk-field").select_option("website")
+        page.locator("#f-website").fill("x.example.com")
+        page.locator("#bulk-set-go").click()
+        toast = page.locator(".toast.show", has_text="Set Website")
+        expect(toast).to_be_visible()
+        out["set_toast"] = toast.inner_text()
+        out["after_set"] = websites(page)
+        out["bar_after_set"] = page.locator("#rec-bulk").is_visible()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator(".toast.show", has_text="Set Website")).to_have_count(0)
+        page.wait_for_function(
+            "() => !document.querySelector('#records-body').classList.contains('is-searching')"
+        )
+        out["after_undo"] = websites(page)
+        rows.nth(0).locator("[data-pick]").click()
+        page.locator('[data-rbulk="all"]').click()
+        expect(page.locator("#rec-bulk-n")).to_have_text("All 30 records selected")
+        page.locator('[data-rbulk="archive"]').click()
+        archived = page.locator(".toast.show", has_text="Archived 30 records")
+        expect(archived).to_be_visible()
+        expect(page.locator("#sub")).to_contain_text("0 records")
+        archived.get_by_role("button", name="Undo").click()
+        expect(page.locator("#sub")).to_contain_text("30 records")
+        rows.nth(0).locator("[data-pick]").click()
+        rows.nth(1).locator("[data-pick]").click()
+        page.locator('[data-rbulk="delete"]').click()
+        out["confirm"] = page.locator("#record-dialog-title").inner_text()
+        page.locator("#bulk-delete-go").click()
+        deleted = page.locator(".toast.show", has_text="Deleted")
+        expect(deleted).to_be_visible()
+        out["delete_toast"] = deleted.inner_text()
+        expect(page.locator("#rec-bulk-n")).to_have_text("1 selected")
+        out["why"] = page.locator(".row-why").inner_text()
+        page.keyboard.press("Escape")
+        expect(page.locator("#rec-bulk")).to_be_hidden()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_rows_are_picked_and_changed_together_with_undo(world: World) -> None:
+    out = await asyncio.to_thread(_bulk_actions, world)
+    assert out["bar_before"] is False
+    assert "Select all 30" in out["bar"] and "Set field" in out["bar"]
+    assert out["set_toast"].startswith("Set Website to x.example.com on 3 records")
+    assert out["after_set"] == ["x.example.com"] * 3
+    assert out["bar_after_set"] is False
+    assert out["after_undo"] == ["g.co", None, None]
+    assert out["confirm"] == "Delete 2 records for good?"
+    assert out["delete_toast"].startswith("Deleted: Stripe; 1 could not be changed") or out[
+        "delete_toast"
+    ].startswith("Deleted 1 record; 1 could not be changed")
+    assert "used by" in out["why"] and "Priya" in out["why"]
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -623,7 +703,7 @@ def _phone_tables(world: World) -> dict[str, Any]:
             first = page.locator("#records-body tbody tr").first
             expect(first).to_be_visible()
             out["table_head"] = page.locator("#records-body thead").is_visible()
-            out["table_row"] = first.inner_text()
+            out["table_row"] = first.inner_text().strip()
             out["row_top"] = first.bounding_box()["y"]
             out["scrolls_sideways"] = page.evaluate(
                 "() => document.documentElement.scrollWidth > window.innerWidth"

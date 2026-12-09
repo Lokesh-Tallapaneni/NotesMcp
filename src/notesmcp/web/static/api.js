@@ -145,6 +145,8 @@
       get: function (id) { return get("/records/" + enc(id)); },
       archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
+      // One action on many records: { ids } or { filters, q }, a result per record.
+      bulk: function (body) { return post("/records/bulk", body); },
       search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
