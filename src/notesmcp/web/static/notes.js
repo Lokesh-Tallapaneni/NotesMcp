@@ -63,7 +63,11 @@
       (draft ? '<p class="meta s-c94d43e" role="status">Restored your unsaved draft from this tab.</p>' : "") +
       '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" dir="auto" value="' + NM.esc(draft ? draft.title : i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" dir="auto" spellcheck="true">' + NM.esc(draft ? draft.body : i.body || "") + '</textarea>' + NM.bodyEditor.toolsHtml("note-body") + '<div id="note-err" class="due-over" role="alert"></div><div class="s-a7d4afc"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
     $("note-body").focus();
-    NM.bodyEditor.attach($("note-body"), { onCreated: load });
+    var people = null;
+    NM.bodyEditor.attach($("note-body"), {
+      onCreated: load,
+      people: i.project_id ? function () { return people || (people = NM.server.projects.people(i.project_id)); } : null,
+    });
   }
   function edited() {
     var v = state.view;

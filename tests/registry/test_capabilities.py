@@ -17,6 +17,7 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import (
     CommentReadableSource,
+    PeopleSource,
     RemoteSearchableSource,
     RemoteWriter,
     WebhookAcceptingSource,
@@ -40,7 +41,13 @@ def _protocol_verbs(protocol: type[Any]) -> set[str]:
     return {n for n, v in vars(protocol).items() if not n.startswith("_") and callable(v)}
 
 
-_PROTOCOLS = (RemoteWriter, CommentReadableSource, RemoteSearchableSource, WebhookAcceptingSource)
+_PROTOCOLS = (
+    RemoteWriter,
+    CommentReadableSource,
+    RemoteSearchableSource,
+    WebhookAcceptingSource,
+    PeopleSource,
+)
 
 
 def _parameters(function: Any) -> list[tuple[str, Any]]:

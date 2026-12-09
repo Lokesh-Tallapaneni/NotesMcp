@@ -45,6 +45,14 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/projects/{project_id}/people/{person_id}": {
+   "params": [
+    "path:person_id*",
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/record-history/failures/{failure_id}": {
    "params": [
     "path:failure_id*"
@@ -579,6 +587,22 @@
     "updated_at"
    ]
   },
+  "GET /api/v1/projects/{project_id}/people": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [],
+   "response": [
+    "can_add",
+    "can_assign",
+    "items",
+    "limit",
+    "next_cursor",
+    "note",
+    "source",
+    "total"
+   ]
+  },
   "GET /api/v1/projects/{project_id}/record-types/{type_name}": {
    "params": [
     "path:project_id*",
@@ -631,13 +655,6 @@
     "snoozed_waking_today",
     "sources",
     "stale"
-   ]
-  },
-  "GET /api/v1/queries/assignees": {
-   "params": [],
-   "body": [],
-   "response": [
-    "assignees"
    ]
   },
   "GET /api/v1/queries/find-items": {
@@ -1256,6 +1273,7 @@
    "response": [
     "archived",
     "assignee",
+    "assignee_id",
     "body",
     "body_truncated",
     "created_at",
@@ -1517,6 +1535,7 @@
    "response": [
     "archived",
     "assignee",
+    "assignee_id",
     "body",
     "body_truncated",
     "created_at",
@@ -1561,6 +1580,7 @@
    "response": [
     "archived",
     "assignee",
+    "assignee_id",
     "body",
     "body_truncated",
     "created_at",
@@ -1622,6 +1642,7 @@
    "response": [
     "archived",
     "assignee",
+    "assignee_id",
     "body",
     "body_truncated",
     "created_at",
@@ -1674,6 +1695,7 @@
    "response": [
     "archived",
     "assignee",
+    "assignee_id",
     "body",
     "body_truncated",
     "created_at",
@@ -1746,6 +1768,15 @@
     "target_at",
     "updated_at"
    ]
+  },
+  "POST /api/v1/projects/{project_id}/people": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [
+    "name*"
+   ],
+   "response": []
   },
   "POST /api/v1/projects/{project_id}/restore": {
    "params": [
@@ -2150,6 +2181,7 @@
   "list_item_history",
   "list_links",
   "list_messages",
+  "list_project_people",
   "list_projects",
   "list_record_types",
   "list_sources",

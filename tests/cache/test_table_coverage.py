@@ -60,6 +60,7 @@ EXPORT_SECTION_TABLES: dict[str, tuple[str, ...]] = {
     "plans": ("item_plans",),
     "repeat_rules": ("item_recurrence",),
     "project_targets": ("project_targets",),
+    "project_people": ("project_people",),
     "attachments": ("attachments",),
     "agent_rules": ("agent_rules",),
     "record_types": ("record_types",),
@@ -85,6 +86,7 @@ NOT_EXPORTED: dict[str, str] = {
     "record_refs": "derived from records.data_json on every write",
     "record_violations": "recomputed from records against their type",
     "record_failures": "the rejected-write log, may hold rejected payloads",
+    "item_mentions": "derived from item bodies whenever one is stored",
 }
 
 _INTERNAL_PREFIXES = ("sqlite_", "items_search")

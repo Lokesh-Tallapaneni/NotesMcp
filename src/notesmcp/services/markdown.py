@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+import secrets
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from html import escape
 from urllib.parse import quote
 
@@ -19,6 +21,7 @@ from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.mentions import Mention, replace_mentions
 from notesmcp.core.paths import attachment_file_url, media_proxy_url
 from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
@@ -274,6 +277,76 @@ def _demote_headings(tokens: list[Token]) -> None:
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 
 
+# A mention token stands in the parsed text as a private-use marker around a per-render nonce and
+# its index, so markdown never reads its "[Name](person:id)" as a link and a body that happens to
+# hold those characters cannot point at a chip; code keeps the token as written.
+@dataclass(frozen=True, slots=True)
+class _Marks:
+    pattern: re.Pattern[str]
+    chips: list[str]
+    raw: list[str]
+
+    def chip(self, match: re.Match[str]) -> str:
+        return self.chips[int(match.group(1))]
+
+    def unmark(self, text: str) -> str:
+        return self.pattern.sub(lambda m: self.raw[int(m.group(1))], text)
+
+
+def _mark_mentions(text: str) -> tuple[str, _Marks]:
+    nonce = secrets.token_hex(4)
+    marks = _Marks(re.compile(f"\ue000{nonce}:(\\d+)\ue001"), [], [])
+
+    def mark(mention: Mention) -> str:
+        marks.chips.append(
+            f'<span class="mention" data-person="{escape(mention.person_id)}">'
+            f"@{escape(mention.name)}</span>"
+        )
+        marks.raw.append(text[mention.start : mention.end])
+        return f"\ue000{nonce}:{len(marks.chips) - 1}\ue001"
+
+    return replace_mentions(text, mark), marks
+
+
+def _split_marked(content: str, marks: _Marks) -> list[Token]:
+    out: list[Token] = []
+    pos = 0
+    for match in marks.pattern.finditer(content):
+        if match.start() > pos:
+            plain = Token("text", "", 0)
+            plain.content = content[pos : match.start()]
+            out.append(plain)
+        chip = Token("html_inline", "", 0)
+        chip.content = marks.chip(match)
+        out.append(chip)
+        pos = match.end()
+    if pos < len(content):
+        tail = Token("text", "", 0)
+        tail.content = content[pos:]
+        out.append(tail)
+    return out
+
+
+def _show_mentions(tokens: list[Token], marks: _Marks) -> None:
+    """Put each marked mention back: a chip in text, the token as written in code."""
+    if not marks.chips:
+        return
+    for block in tokens:
+        if block.type in ("code_block", "fence"):
+            block.content = marks.unmark(block.content)
+        if not block.children:
+            continue
+        rebuilt: list[Token] = []
+        for child in block.children:
+            if child.type == "code_inline":
+                child.content = marks.unmark(child.content)
+            if child.type != "text" or not marks.pattern.search(child.content):
+                rebuilt.append(child)
+                continue
+            rebuilt.extend(_split_marked(child.content, marks))
+        block.children = rebuilt
+
+
 def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = None) -> str:
     """Render markdown text to safe HTML with internal-link rewriting.
 
@@ -281,7 +354,9 @@ def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = N
     becomes a link (one match), a disambiguation link (several) or a "create" affordance (none).
     Headings are demoted one level so the body never adds a second h1 to the page.
     """
-    tokens = _MD.parse(text)
+    marked, marks = _mark_mentions(text)
+    tokens = _MD.parse(marked)
+    _show_mentions(tokens, marks)
     _link_internal_refs(tokens)
     _demote_headings(tokens)
     _enable_task_checkboxes(tokens)

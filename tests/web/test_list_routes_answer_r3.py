@@ -18,7 +18,11 @@ from tests.web.conftest import _build_aggregator
 
 PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
-CAPPED = {"/api/v1/items/{item_id}/comments", "/api/v1/saved-views"}
+CAPPED = {
+    "/api/v1/items/{item_id}/comments",
+    "/api/v1/saved-views",
+    "/api/v1/projects/{project_id}/people",
+}
 # A ranked handful of matches for the command palette, not a list to page through.
 NOT_A_LIST = {"/api/ui/palette"}
 # Views made of capped groups; each group says ``truncated`` (R3).

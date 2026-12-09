@@ -83,10 +83,3 @@ def test_my_name_round_trips_clears_and_is_capped(client) -> None:  # noqa: F811
     assert client.get("/api/v1/settings/me").json() == {"name": ""}
     r = client.put("/api/v1/settings/me", json={"name": "n" * 101}, headers=H)
     assert r.status_code == 422 and r.json()["details"]["field"] == "name"
-
-
-def test_recent_assignees_are_distinct_newest_first(client) -> None:  # noqa: F811
-    for title, who in [("A", "Priya"), ("B", "Sam"), ("C", "priya")]:
-        _assign(client, _task(client, title), who)
-    names = client.get("/api/v1/queries/assignees").json()["assignees"]
-    assert [n.lower() for n in names] == ["priya", "sam"]

@@ -24,6 +24,7 @@ from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.people import PeopleCollaborator
     from notesmcp.aggregator.sync import SyncCollaborator
     from notesmcp.cache.unified import UnifiedCache
 from notesmcp.aggregator.item_writes import ItemWrites
@@ -60,6 +61,7 @@ class WritesCollaborator(
         zone: tzinfo,
         locks: LockRegistry,
         sync: SyncCollaborator,
+        people: PeopleCollaborator,
         idempotency_ttl: timedelta,
         body_hooks: Callable[[BodyChanged], Awaitable[None]],
     ) -> None:
@@ -69,6 +71,7 @@ class WritesCollaborator(
         self._zone = zone
         self._locks = locks
         self._sync = sync
+        self._people = people
         self._idempotency_ttl = idempotency_ttl
         self._body_hooks = body_hooks
         # Checking a project name and writing it must not interleave with another such pair.

@@ -31,11 +31,19 @@ from notesmcp.adapters.http_base import RateLimitedError
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
+from notesmcp.core.mentions import find_mentions, replace_mentions
 from notesmcp.core.recurrence import Rule
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SyncResult
+from notesmcp.providers.contract import (
+    Comment,
+    HealthCheck,
+    ProjectPerson,
+    RemoteHit,
+    SyncResult,
+)
+from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
     is_assigned_to_me,
@@ -57,7 +65,8 @@ logger = logging.getLogger(__name__)
 _BACKEND = TODOIST_SPEC.name
 # Pull projects alongside items so the dashboard's projects panel populates and
 # each task gets a project_id matching its Todoist project.
-_RESOURCE_TYPES = ["items", "projects"]
+# The full sync also reads the account and its collaborators: the names assignees are shown by.
+_RESOURCE_TYPES = ["items", "projects", "user", "collaborators"]
 # Sync API command error codes: the object does not exist, or an argument was rejected.
 _NOT_FOUND_CODES = frozenset({22, 25})
 _INVALID_ARGUMENT_CODES = frozenset({8, 15, 28})
@@ -82,6 +91,7 @@ _SYNC_TOKEN = "sync_token"
 class TodoistSource(BaseSource):
     name = TODOIST_SPEC.name
     is_remote = True
+    people_unavailable_note = "Only shared Todoist projects can assign."
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = TODOIST_SPEC.credentials
 
@@ -120,6 +130,8 @@ class TodoistSource(BaseSource):
             delta = await self._read_delta()
             state.deleted += delta.deleted
             resp = await self._client.sync(sync_token="*", resource_types=_RESOURCE_TYPES)
+            # Read again each run, so a new collaborator's name shows.
+            self._people = _names_of(resp)
             # Projects first: tasks reference projects by id, so the mapping
             # has to exist before any _upsert_task runs.
             await self._sync_projects(resp.get("projects", []) or [])
@@ -338,11 +350,10 @@ class TodoistSource(BaseSource):
         if not body or not body.strip():
             raise ValidationError(field="body", reason="comment body must not be empty")
         await self._ensure_open()
-        resp = await self._client.request(
-            "POST",
-            "/api/v1/comments",
-            json={"task_id": external_id, "content": body},
-        )
+        payload: dict[str, Any] = {"task_id": external_id, "content": _comment_text(body)}
+        if notify := _notify_ids(body):
+            payload["uids_to_notify"] = notify
+        resp = await self._client.request("POST", "/api/v1/comments", json=payload)
         self._client.require_ok(resp, "todoist comment")
         created = self._client.parse_json(resp, expect=(200, 201), what="comment")
         if not isinstance(created, dict):
@@ -457,6 +468,12 @@ class TodoistSource(BaseSource):
         td_project_id = task.get("project_id")
         project_id = self._project_id_map.get(str(td_project_id)) if td_project_id else None
         meta = _extract_task_metadata(task)
+        uid = task.get("responsible_uid")
+        if uid:
+            # The assignee lives in the cached payload like every source's; the next sync keeps it.
+            names = self._people or {}
+            person = Person(display_name=names.get(str(uid)), unique_name=str(uid))
+            meta.update(ItemMeta(assignee=person).payload())
         done = _is_done(task)
         done_at = parse_iso(task.get("completed_at")) if done else None
         if done and done_at is None:
@@ -515,16 +532,48 @@ class TodoistSource(BaseSource):
         people = await self._people_names()
         return [_comment(c, people) for c in tail]
 
+    async def list_people(self, *, project_external_id: str) -> list[ProjectPerson]:
+        """The project's collaborators (``GET /api/v1/projects/{id}/collaborators``).
+
+        A project nobody shares lists no one, and Todoist assigns only in shared projects.
+        """
+        await self._ensure_open()
+        people: list[ProjectPerson] = []
+        cursor: str | None = None
+        while True:
+            params: dict[str, Any] = {"limit": 200}
+            if cursor:
+                params["cursor"] = cursor
+            resp = await self._client.request(
+                "GET", f"/api/v1/projects/{project_external_id}/collaborators", params=params
+            )
+            self._client.require_ok(resp, "todoist collaborators")
+            body = self._client.parse_json(resp, expect=(200,), what="collaborators")
+            if not isinstance(body, dict):
+                raise AdapterError(backend=self.name, message="collaborators: expected an object")
+            people.extend(
+                ProjectPerson(
+                    person_id=str(c["id"]),
+                    display_name=str(c.get("name") or c.get("email") or c["id"]),
+                    detail=str(c["email"]) if c.get("email") else None,
+                )
+                for c in body.get("results") or []
+                if isinstance(c, dict) and c.get("id")
+            )
+            following = body.get("next_cursor") or None
+            if following and following == cursor:
+                raise AdapterError(
+                    backend=self.name, message="collaborators: the next page repeats"
+                )
+            cursor = following
+            if not cursor:
+                return people
+
     async def _people_names(self) -> dict[str, str]:
         """User id → full name for this account and its collaborators, read once."""
         if self._people is None:
             resp = await self._client.sync(sync_token="*", resource_types=["user", "collaborators"])
-            people = [resp.get("user") or {}, *(resp.get("collaborators") or [])]
-            self._people = {
-                str(p["id"]): str(p["full_name"])
-                for p in people
-                if isinstance(p, dict) and p.get("id") and p.get("full_name")
-            }
+            self._people = _names_of(resp)
         return self._people
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
@@ -637,6 +686,16 @@ def _due_zone(due: dict[str, Any], default: ZoneInfo) -> ZoneInfo:
         ) from e
 
 
+def _names_of(resp: dict[str, Any]) -> dict[str, str]:
+    """User id → full name for the account and the collaborators a sync answer lists."""
+    people = [resp.get("user") or {}, *(resp.get("collaborators") or [])]
+    return {
+        str(p["id"]): str(p["full_name"])
+        for p in people
+        if isinstance(p, dict) and p.get("id") and p.get("full_name")
+    }
+
+
 def _extract_task_metadata(task: dict[str, Any]) -> dict[str, Any]:
     """Pull display-worthy Todoist fields into a JSON-able metadata dict.
 
@@ -700,6 +759,17 @@ def _filter_literal(text: str) -> str:
 
 
 __all__ = ["TodoistSource"]
+
+
+def _comment_text(body: str) -> str:
+    """Todoist shows a mention as "@Name"; who to notify travels beside it (``uids_to_notify``)."""
+    return replace_mentions(body, lambda m: f"@{m.name}")
+
+
+def _notify_ids(body: str) -> list[int | str]:
+    """The mentioned user ids; the API documents them as integers, so numeric ids are sent so."""
+    ids = dict.fromkeys(m.person_id for m in find_mentions(body))
+    return [int(i) if i.isdigit() else i for i in ids]
 
 
 def _comment(raw: dict[str, Any], people: dict[str, str]) -> Comment:

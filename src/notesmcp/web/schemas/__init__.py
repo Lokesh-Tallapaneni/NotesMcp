@@ -112,6 +112,7 @@ from notesmcp.web.schemas.nav import (
     PaletteEntryResponse,
     PaletteResponse,
 )
+from notesmcp.web.schemas.people import PersonResponse, ProjectPeopleResponse
 from notesmcp.web.schemas.projects import (
     BurnupPointResponse,
     ProjectBriefResponse,
@@ -172,7 +173,6 @@ from notesmcp.web.schemas.settings import (
     ApiKeyRowResponse,
     ApiKeysResponse,
     AppearanceResponse,
-    AssigneesResponse,
     ConnectAiResponse,
     ConnectClientResponse,
     ConnectClientsResponse,
@@ -249,7 +249,6 @@ __all__ = [
     "ApiKeyRowResponse",
     "ApiKeysResponse",
     "AppearanceResponse",
-    "AssigneesResponse",
     "AttachmentResponse",
     "AttachmentsListResponse",
     "BackFromSnoozeResponse",
@@ -322,12 +321,14 @@ __all__ = [
     "PaletteEntryResponse",
     "PaletteResponse",
     "PasswordStateResponse",
+    "PersonResponse",
     "PinnedNoteResponse",
     "PlanResponse",
     "PlannedTaskRowResponse",
     "ProjectBriefResponse",
     "ProjectCountsResponse",
     "ProjectNoteResponse",
+    "ProjectPeopleResponse",
     "ProjectResponse",
     "ProjectRestoreResponse",
     "ProjectTallyResponse",

@@ -10,7 +10,7 @@ from tests.mcp_server._helpers import make_server, make_service, mcp_call
 
 PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
-CAPPED = {"list_comments"}
+CAPPED = {"list_comments", "list_project_people"}
 # Consumption queues and capped groups: what is read is gone or grouped, so they say ``truncated``.
 # A small fixed set under its own key: one card per provider, one project's record types.
 BOUNDED = {"list_sources", "list_record_types"}

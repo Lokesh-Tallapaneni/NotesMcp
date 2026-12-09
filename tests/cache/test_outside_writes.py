@@ -85,15 +85,16 @@ def test_no_write_runs_inside_a_connect_block(module: str) -> None:
             assert "connect()" not in block, f"{module}: {line.strip()}"
 
 
+# Run by migrate() inside the migration's own transaction, before any other writer exists.
+_MIGRATION_STEPS = {"_align_legacy_unified_columns", "_index_cached_mentions"}
+
+
 def test_every_cache_method_that_writes_outside_a_block_is_marked_writes() -> None:
     bare = []
     for path in sorted((SRC / "cache").glob("*.py")):
         text = path.read_text(encoding="utf-8")
         for fn in ast.walk(ast.parse(text)):
-            if (
-                not isinstance(fn, ast.AsyncFunctionDef)
-                or fn.name == "_align_legacy_unified_columns"
-            ):
+            if not isinstance(fn, ast.AsyncFunctionDef) or fn.name in _MIGRATION_STEPS:
                 continue
             body = ast.get_source_segment(text, fn) or ""
             marked = any(isinstance(d, ast.Name) and d.id == "writes" for d in fn.decorator_list)

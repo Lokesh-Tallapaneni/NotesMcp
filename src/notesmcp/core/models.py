@@ -83,6 +83,9 @@ class Item:
     is_placeholder: bool = False
     # Free text on local items; on synced items the source's assignee name (read-only here).
     assignee: str | None = None
+    # What an assignee write takes for the same person: the name on local items, the source's
+    # id (login, user id, email) on synced ones.
+    assignee_id: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -289,6 +292,8 @@ class ItemQuery:
     tags: tuple[str, ...] = ()
     blocked: bool = False
     assignee: str | None = None
+    # Items whose body mentions this person (an id, or a listed name).
+    mention: str | None = None
     # "Assigned to me": synced items the source marks as mine, or local items with this assignee
     # (compared trimmed and case-insensitively). "" matches only the synced ones.
     mine_name: str | None = None
@@ -352,6 +357,7 @@ class ItemQuery:
             "tags": self.tags,
             "blocked": self.blocked,
             "assignee": self.assignee,
+            "mention": self.mention,
             "mine_name": self.mine_name,
             "item_type": self.item_type,
             "state": self.state,

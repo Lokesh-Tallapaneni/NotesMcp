@@ -60,7 +60,8 @@ AZURE_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_azure,
-    capabilities=REMOTE_EDITS | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT},
+    capabilities=REMOTE_EDITS
+    | {Capability.ATTACHMENTS, Capability.FETCH_ATTACHMENT, Capability.PEOPLE},
     sync=SyncPolicy(stale_secs=300, ratelimit_floor=50),
 )
 SPEC = AZURE_SPEC

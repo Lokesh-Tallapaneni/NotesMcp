@@ -33,6 +33,26 @@ class AssigneesMixin(CacheHost):
             (item_id, assignee, datetime.now(UTC).isoformat()),
         )
 
+    @writes
+    async def set_payload_assignee(
+        self, item_id: str, display_name: str | None, unique_name: str | None
+    ) -> None:
+        """Show a synced item's new assignee now; its next sync rewrites the payload anyway."""
+        conn = self._require_conn()
+        if display_name is None and unique_name is None:
+            await conn.execute(
+                "UPDATE items SET raw_payload = json_remove(raw_payload, '$.assignee') "
+                "WHERE id = ? AND json_valid(raw_payload)",
+                (item_id,),
+            )
+            return
+        await conn.execute(
+            "UPDATE items SET raw_payload = json_set("
+            "CASE WHEN json_valid(raw_payload) THEN raw_payload ELSE '{}' END, '$.assignee', "
+            "json_object('displayName', ?, 'uniqueName', ?)) WHERE id = ?",
+            (display_name, unique_name, item_id),
+        )
+
     async def get_assignees(self, item_ids: list[str]) -> dict[str, str]:
         """Assignee per item id; items without one are absent."""
         if not item_ids:
@@ -53,16 +73,6 @@ class AssigneesMixin(CacheHost):
         conn = self._require_conn()
         async with conn.execute("SELECT item_id, assignee FROM item_assignees") as cur:
             return [(str(r["item_id"]), str(r["assignee"])) async for r in cur]
-
-    async def list_recent_assignees(self, *, limit: int = 20) -> list[str]:
-        """Distinct assignees, most recently set first (case-insensitive distinct)."""
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT assignee, MAX(set_at) AS last FROM item_assignees "
-            "GROUP BY assignee COLLATE NOCASE ORDER BY last DESC LIMIT ?",
-            (limit,),
-        ) as cur:
-            return [str(r["assignee"]) async for r in cur]
 
     async def get_my_name(self) -> str:
         """The owner's name for "assigned to me" on local items ("" when not set)."""

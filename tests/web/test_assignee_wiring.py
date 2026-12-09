@@ -15,13 +15,11 @@ def _js(name: str) -> str:
     return (STATIC / name).read_text(encoding="utf-8")
 
 
-def test_the_item_page_edits_a_local_assignee_with_suggestions_and_undo() -> None:
+def test_the_item_page_picks_the_assignee_from_the_project_people_with_undo() -> None:
     js = _js("item.js")
-    assert 'id="assignee-in" list="assignee-list" maxlength="100"' in js
-    assert (
-        "NM.server.items.assignee(v.item.id, next)" in js and "NM.server.queries.assignees()" in js
-    )
-    assert "undoable ? function ()" in js[js.index('e.target.id !== "assignee-in"') :]
+    assert 'id="assignee-btn" aria-haspopup="listbox"' in js
+    assert "NM.server.projects.people(key)" in js and "queries.assignees" not in js
+    assert "undoable ? function ()" in js[js.index("function assign(o)") :]
 
 
 def test_tasks_rows_show_the_assignee_and_mine_includes_my_name() -> None:

@@ -26,6 +26,13 @@ SYNCED_ASSIGNEE_SQL = (
 )
 
 
+# The id an assignee write takes for that person (login, user id, email), for the picker.
+SYNCED_ASSIGNEE_ID_SQL = (
+    "CASE WHEN json_valid({p}raw_payload) THEN "
+    "NULLIF(json_extract({p}raw_payload, '$.assignee.uniqueName'), '') END"
+)
+
+
 def chunks(ids: Sequence[str], size: int = ID_CHUNK) -> Iterator[list[str]]:
     """``ids`` in consecutive lists of at most ``size``, so each fits in one statement."""
     for start in range(0, len(ids), size):
@@ -152,6 +159,14 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
             "LIKE ? ESCAPE '!'))"
         )
         params.extend([contains_pattern(filters.assignee)] * 2)
+    if filters.mention:
+        # Mentions are indexed by person id; a name finds the ids that projects list it under.
+        clauses.append(
+            "EXISTS (SELECT 1 FROM item_mentions m "
+            f"WHERE m.item_id = {outer_id} AND (m.person_id = ? COLLATE NOCASE OR m.person_id IN "
+            "(SELECT person_id FROM project_people WHERE display_name = ? COLLATE NOCASE)))"
+        )
+        params.extend([filters.mention, filters.mention])
     if filters.mine_name is not None:
         # "Assigned to me": what a source marks as mine, plus local items under my name.
         mine = fold_function(filters.mine_name)

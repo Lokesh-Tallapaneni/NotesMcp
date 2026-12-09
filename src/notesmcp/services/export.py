@@ -14,7 +14,7 @@ from notesmcp.core.clock import LocalDay
 
 # Internal row fields that are not part of the export: the source payload can carry upstream
 # context, and the assignee is exported once, in "assignees".
-_LEFT_OUT = {"raw_payload", "local_assignee", "synced_assignee"}
+_LEFT_OUT = {"raw_payload", "local_assignee", "synced_assignee", "synced_assignee_id"}
 # Items and records are read and encoded this many at a time.
 EXPORT_PAGE = 500
 # Bumped when sections are added; existing keys and their shapes never change.
@@ -34,6 +34,7 @@ SECTIONS = (
     "plans",
     "repeat_rules",
     "project_targets",
+    "project_people",
     "attachments",
     "agent_rules",
     "record_types",
@@ -126,6 +127,7 @@ async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
             {"item_id": item_id, "rule": repeats[item_id]} for item_id in sorted(repeats)
         ],
         "project_targets": await cache.list_project_targets(),
+        "project_people": await cache.list_all_local_people(),
         "attachments": await cache.list_all_attachments(),
         "agent_rules": await cache.get_agent_rules(),
         "record_types": await cache.list_all_record_types(),

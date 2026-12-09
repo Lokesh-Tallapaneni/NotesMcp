@@ -187,8 +187,3 @@ async def set_my_name(agg: AggregatorService, name: object) -> dict[str, str]:
     clean = validate_assignee(name, "name") or ""
     await agg.cache.set_my_name(clean)
     return {"name": clean}
-
-
-async def recent_assignees(agg: AggregatorService) -> dict[str, list[str]]:
-    """Names given to local items lately, newest first, for the assignee field's suggestions."""
-    return {"assignees": await agg.cache.list_recent_assignees(limit=20)}

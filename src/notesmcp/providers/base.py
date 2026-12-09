@@ -27,6 +27,8 @@ class BaseSource:
     """Shared source behaviour. Subclasses set ``name`` and override what they support."""
 
     name: str
+    # Shown instead of an assignee picker when a project lists nobody (a PeopleSource sets it).
+    people_unavailable_note: str | None = None
     _last_error: str | None = None
     _last_sync_at: datetime | None = None
 
@@ -34,6 +36,10 @@ class BaseSource:
 
         @property
         def identity(self) -> str: ...
+
+    def body_as_read_back(self, body: str) -> str:
+        """A source that reads its own mentions back as tokens caches a body as written."""
+        return body
 
     def identity_matches(self, value: str) -> bool:
         """True when ``value`` names this source's user, by the same rule its sync uses."""

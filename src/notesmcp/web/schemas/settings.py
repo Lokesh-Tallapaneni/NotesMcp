@@ -155,7 +155,3 @@ class ReloginResponse(WireModel):
 class MasterKeyInfoResponse(WireModel):
     source: str
     path: str
-
-
-class AssigneesResponse(WireModel):
-    assignees: list[str]

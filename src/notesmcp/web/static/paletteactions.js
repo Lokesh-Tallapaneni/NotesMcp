@@ -158,22 +158,35 @@
       return Promise.resolve();
     }
     if (id === "assign") {
-      // Any name works for a local task; names used lately come first, "Nobody" clears it.
+      // The first item's project lists who can be picked; a local project also takes a new name.
+      var peopleOf = null;
+      var listed = function () {
+        if (!peopleOf) {
+          peopleOf = NM.server.items.get(ids[0]).then(function (d) {
+            return d.item.project_id ? NM.server.projects.people(d.item.project_id) : { items: [], can_assign: true, can_add: true, note: null };
+          });
+        }
+        return peopleOf;
+      };
+      var names = {};
       ui.mode({
         placeholder: "Assign to whom? Type a name",
         choices: function (typed) {
-          var t = typed.trim();
-          return NM.server.queries.assignees().then(function (r) {
-            var names = r.assignees.filter(function (n) { return !t || n.toLowerCase().indexOf(t.toLowerCase()) !== -1; });
-            var out = t && !names.some(function (n) { return n.toLowerCase() === t.toLowerCase(); }) ? [{ label: t, sub: "New name", value: t }] : [];
-            return out.concat(names.map(function (n) { return { label: n, sub: "", value: n }; })).concat([{ label: "Nobody", sub: "Clears it", value: "" }]);
+          var t = typed.trim(), q = t.toLowerCase();
+          return listed().then(function (r) {
+            if (!r.can_assign) return [{ label: r.note || "Nobody can be assigned here", sub: "", value: null }];
+            var found = r.items.filter(function (p) { return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.detail || "").toLowerCase().indexOf(q) !== -1; });
+            found.forEach(function (p) { names[p.id] = p.name; });
+            var out = r.can_add && t && !r.items.some(function (p) { return p.name.toLowerCase() === q; }) ? [{ label: "Add " + t, sub: "New", value: t }] : [];
+            return out.concat(found.map(function (p) { return { label: p.name, sub: p.detail || "", value: p.id }; })).concat([{ label: "Nobody", sub: "Clears it", value: "" }]);
           });
         },
-        apply: function (name) {
+        apply: function (value) {
           ui.close();
-          var before = {};
-          return each(ids, function (itemId) { return NM.server.items.get(itemId).then(function (d) { before[itemId] = d.item.assignee || null; }); }).then(function () {
-            return each(ids, function (itemId) { return NM.server.items.assignee(itemId, name || null); });
+          if (value === null) return Promise.resolve(); // the note line explains; it changes nothing
+          var before = {}, name = value ? names[value] || value : "";
+          return each(ids, function (itemId) { return NM.server.items.get(itemId).then(function (d) { before[itemId] = d.item.assignee_id || d.item.assignee || null; }); }).then(function () {
+            return each(ids, function (itemId) { return NM.server.items.assignee(itemId, value || null); });
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
             var what = res.ok.length === 1 && ctx.title ? NM.plainTitle(ctx.title) : plural(res.ok.length);

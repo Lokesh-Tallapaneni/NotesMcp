@@ -117,6 +117,9 @@
       archive: function (projectId) { return post("/projects/" + enc(projectId) + "/archive", {}); },
       restore: function (projectId) { return post("/projects/" + enc(projectId) + "/restore", {}); },
       view: function (projectId) { return ui("/projects/" + enc(projectId) + "/view"); },
+      people: function (projectId) { return get("/projects/" + enc(projectId) + "/people"); },
+      addPerson: function (projectId, name) { return post("/projects/" + enc(projectId) + "/people", { name: name }); },
+      removePerson: function (projectId, personId) { return send("DELETE", "/projects/" + enc(projectId) + "/people/" + enc(personId)); },
       setTarget: function (projectId, target) { return send("PATCH", "/projects/" + enc(projectId), { target: target }); },
       postUpdate: function (projectId, text, health) { return post("/projects/" + enc(projectId) + "/updates", { body: text, health: health }); }
     },
@@ -125,7 +128,6 @@
       search: function (text, limit, remote, compact) { return withQuery("/queries/find-items", { q: text, limit: limit, remote: remote, compact: compact ? true : null }); },
       stats: function (days) { return get("/queries/stats" + (days === undefined ? "" : "?days=" + days)); },
       summarize: function (params) { return withQuery("/queries/summarize", params); },
-      assignees: function () { return get("/queries/assignees"); },
       importRemote: function (body) { return post("/items/import", body); }
     },
     recordHistory: {

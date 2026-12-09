@@ -11,6 +11,7 @@ from typing import Any
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
@@ -55,6 +56,7 @@ async def test_no_more_than_the_cap_of_syncs_run_at_once() -> None:
         locks=LockRegistry(),
         events=EventBus(),
         hooks=HookRunner((), context=_no_hook_context, coalesce=nullcontext),
+        people=PeopleCollaborator(cache=None, sources={}),  # type: ignore[arg-type]
     )
     running = asyncio.gather(*(collab.sync_source(name) for name in sources))
     for _ in range(20):

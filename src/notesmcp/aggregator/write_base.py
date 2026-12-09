@@ -27,12 +27,14 @@ from notesmcp.core.errors import (
     ConflictError,
     NotFoundError,
     ReadOnlyError,
+    ValidationError,
 )
 from notesmcp.core.ids import (
     ItemId,
     TagId,
     new_tag_id,
 )
+from notesmcp.core.mentions import find_mentions
 from notesmcp.core.models import (
     LOCAL_SOURCE,
     Item,
@@ -40,13 +42,14 @@ from notesmcp.core.models import (
     is_local,
 )
 from notesmcp.hooks.contract import BodyChanged
-from notesmcp.providers.contract import SourceProvider
+from notesmcp.providers.contract import SourceProvider, people_capable
 from notesmcp.registry import lookup as registry
 from notesmcp.registry.spec import REMOTE_WRITES, VERB_CAPABILITY
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.people import PeopleCollaborator
     from notesmcp.aggregator.sync import SyncCollaborator
-    from notesmcp.cache import IdempotencyRecord
+    from notesmcp.cache import IdempotencyRecord, StoredPerson
     from notesmcp.cache.unified import UnifiedCache
 from notesmcp.aggregator.write_gate import WriteGate
 
@@ -101,12 +104,60 @@ class WriteBase(WriteGate):
     _zone: tzinfo
     _locks: LockRegistry
     _sync: SyncCollaborator
+    _people: PeopleCollaborator
     _idempotency_ttl: timedelta
     _project_names: asyncio.Lock
     _review_lock: asyncio.Lock
     _spawn_locks: KeyedLocks
     # The body-changed hooks (wikilinks among them), run before the write returns.
     _body_hooks: Callable[[BodyChanged], Awaitable[None]]
+
+    async def _match_person(self, item_id: str, name: str) -> StoredPerson | None:
+        """The person of the item's project with id ``name`` (any case), else with that detail.
+
+        The detail (an email or login) is what some sources keep as an item's assignee, so an
+        ``assignee_id`` read back from an item names its person too.
+        """
+        people = (await self._people.people_for_item(item_id)).people
+        folded = name.casefold()
+        return (
+            next((p for p in people if p.person_id == name), None)
+            or next((p for p in people if p.person_id.casefold() == folded), None)
+            or next((p for p in people if (p.detail or "").casefold() == folded), None)
+        )
+
+    async def _check_mentions(
+        self, row: dict[str, Any], text: str, field: str, *, kept: str = ""
+    ) -> None:
+        """Refuse a new mention of someone the synced item's project does not list, before writing.
+
+        A local item may mention any name; a source that lists no people is not checked. A
+        mention already in ``kept`` (the stored body) stays allowed: synced text can name
+        people the list lacks, and editing around them must keep working.
+        """
+        source = str(row["source"])
+        project_id = row.get("project_id")
+        known = {m.person_id for m in find_mentions(kept)}
+        mentions = [m for m in find_mentions(text) if m.person_id not in known]
+        if not mentions or not project_id or not people_capable(self._sources.get(source), source):
+            return
+        item_id = str(row["id"])
+        refreshed = False
+        for mention in mentions:
+            if await self._match_person(item_id, mention.person_id) is not None:
+                continue
+            if not refreshed:
+                await self._people.refresh_project(str(project_id))
+                refreshed = True
+                if await self._match_person(item_id, mention.person_id) is not None:
+                    continue
+            raise ValidationError(
+                field=field,
+                reason=(
+                    f"@{mention.name} is not one of this project's people; list them with "
+                    f"GET /projects/{project_id}/people."
+                ),
+            )
 
     async def _body_changed(self, item_id: str, body: str, *, op: str, source: str) -> None:
         await self._body_hooks(BodyChanged(item_id, source, op, body, self._clock()))

@@ -22,6 +22,7 @@ import httpx
 from notesmcp.adapters.http_errors import extract_error_message
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.core.mentions import replace_mentions
 from notesmcp.core.models import LinkType
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource, RateLimitedClient
@@ -29,6 +30,7 @@ from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import (
     Comment,
     HealthCheck,
+    ProjectPerson,
     RemoteHit,
     SyncResult,
     WebhookResult,
@@ -290,7 +292,24 @@ class GitHubSource(BaseSource):
 
     async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
         """Edit the body of the GitHub issue corresponding to external_id."""
-        await self._patch_issue(external_id, external_url, {"body": body})
+        await self._patch_issue(external_id, external_url, {"body": _native_mentions(body)})
+
+    def body_as_read_back(self, body: str) -> str:
+        """GitHub keeps a mention as plain ``@login``, so that is what the cache holds too."""
+        return _native_mentions(body)
+
+    async def list_people(self, *, project_external_id: str) -> list[ProjectPerson]:
+        """The repo's assignable users (``GET /repos/{owner}/{repo}/assignees``)."""
+        people: list[ProjectPerson] = []
+        async for page in self._client.iter_pages(
+            f"/repos/{project_external_id}/assignees", params={"per_page": 100}
+        ):
+            people.extend(
+                ProjectPerson(person_id=str(u["login"]), display_name=str(u["login"]))
+                for u in page
+                if isinstance(u, dict) and u.get("login")
+            )
+        return people
 
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
@@ -307,7 +326,7 @@ class GitHubSource(BaseSource):
         owner, repo = _parse_owner_repo(external_url)
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
         path = f"/repos/{owner}/{repo}/issues/{number}/comments"
-        resp = await self._client.post(path, json={"body": body})
+        resp = await self._client.post(path, json={"body": _native_mentions(body)})
         _require_2xx(resp, f"github POST {path}")
         created = self._client.parse_json(resp, expect=(200, 201), what="comment")
         if not isinstance(created, dict):
@@ -924,6 +943,11 @@ def _repo_full_from_html_url(html_url: str) -> str | None:
     if len(parts) < 5 or "github.com" not in parts[2]:
         return None
     return f"{parts[3]}/{parts[4]}"
+
+
+def _native_mentions(text: str) -> str:
+    """GitHub's own mention is plain ``@login``: each stored token becomes one."""
+    return replace_mentions(text, lambda m: f"@{m.person_id}")
 
 
 def _parse_owner_repo(external_url: str | None) -> tuple[str, str]:

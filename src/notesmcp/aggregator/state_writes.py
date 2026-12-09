@@ -21,6 +21,7 @@ from notesmcp.core.ids import (
 from notesmcp.core.models import (
     Item,
 )
+from notesmcp.providers.contract import people_capable
 
 if TYPE_CHECKING:
     pass
@@ -55,14 +56,20 @@ class StateWrites(WriteBase):
         self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
     ) -> Item:
         now = self._clock()
+        row = await self._require_item(str(item_id))
+        await self._check_mentions(row, body, "body", kept=str(row.get("body") or ""))
+        source = self._sources.get(str(row["source"]))
+        stored = body
+        if people_capable(source, str(row["source"])):
+            stored = source.body_as_read_back(body)
         item = await self._apply_mutation(
             item_id,
             op="set_body",
-            field_updates={"body": body, "updated_at": now.isoformat()},
+            field_updates={"body": stored, "updated_at": now.isoformat()},
             remote_kwargs={"body": body},
             expected_updated_at=expected_updated_at,
         )
-        await self._body_changed(str(item_id), body, op="set_body", source=item.source)
+        await self._body_changed(str(item_id), stored, op="set_body", source=item.source)
         return item
 
     async def mark_done(

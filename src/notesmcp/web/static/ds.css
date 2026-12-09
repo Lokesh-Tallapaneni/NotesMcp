@@ -1874,6 +1874,14 @@ button.link {
   text-underline-offset: 3px;
   cursor: pointer;
 }
+/* An @mention of a person: a quiet chip, never a link. */
+.md .mention {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--r-sm);
+  padding: 0 3px;
+  white-space: nowrap;
+}
 .md code {
   font: var(--type-code-inline);
   background: var(--selected);

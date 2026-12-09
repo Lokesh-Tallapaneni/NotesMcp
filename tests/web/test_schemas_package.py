@@ -31,7 +31,6 @@ FORMER_NAMES = [
     "AgentWhoamiResponse",
     "ApiKeyRowResponse",
     "ApiKeysResponse",
-    "AssigneesResponse",
     "AttachmentResponse",
     "AttachmentsListResponse",
     "BackFromSnoozeResponse",

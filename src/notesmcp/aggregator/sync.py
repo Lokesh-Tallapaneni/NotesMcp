@@ -14,6 +14,7 @@ from notesmcp.aggregator._stub import is_unconfigured
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.source_card import SourceCard, SourceState
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
@@ -71,8 +72,10 @@ class SyncCollaborator:
         locks: LockRegistry,
         events: EventBus,
         hooks: HookRunner,
+        people: PeopleCollaborator,
     ) -> None:
         self._cache = cache
+        self._people = people
         self._sources = sources
         self._settings = settings
         self._credential_store = credential_store
@@ -388,6 +391,8 @@ class SyncCollaborator:
             # Taken before anything else can run: the lock was just released, nothing awaited.
             changes = self._cache.get_source_store(name).take_changes()
             self._hooks.dispatch(SyncFinished(name, result.outcome, changes, self._clock()))
+        if result.outcome == "ok":
+            await self._people.refresh_source(name)
         return result
 
     async def _sync_locked(self, name: str) -> SyncResult:

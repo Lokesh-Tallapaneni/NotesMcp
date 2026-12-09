@@ -105,12 +105,13 @@
       (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field s-30e741d" id="plan-sel">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
       (it.is_task && can.repeat ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field s-30e741d" id="repeat-sel"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(' + NM.esc(NM.srcName(v.repeat.managed_by)) + " repeats it)</span>" : "")) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field s-30e741d" id="prio-sel"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
-      // Local items take any name (suggestions are names used lately); a provider takes its own user names.
-      (it.is_task && can.assignee && !it.archived ? '<div><dt><label for="assignee-in">Assignee</label></dt><dd><input class="field s-9858dc4" id="assignee-in" list="assignee-list" maxlength="100" autocomplete="off" placeholder="Nobody" value="' + NM.esc(it.assignee || "") + '"><datalist id="assignee-list"></datalist></dd></div>'
+      // The assignee is picked from the project's people; peopleReady() turns it into text when nobody can be.
+      (it.is_task && can.assignee && !it.archived ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>"
         : it.assignee ? "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>" : "") +
       // Project is set here, in the open; Source only shows when there is more than one.
       (can.move || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && !it.archived ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
       (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
+    peopleReady();
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
     $("edit-body").hidden = !can.body;
@@ -160,7 +161,7 @@
       $("cm-form").hidden = !v.can.add_comment;
       $("cm-note").textContent = "Posts to " + (NM.srcName(v.source)) + " as you";
       $("cm-src").textContent = "synced with " + NM.srcName(v.source); $("cm-list").innerHTML = c.items.length ? c.items.map(function (m) {
-        return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(m.body) + "</div></div></div>";
+        return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(NM.mentionNames(m.body)) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';
     }).catch(function (e) {
       $("comments").hidden = false;
@@ -284,7 +285,8 @@
   NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
   // The same insert toolbar and [[ picker as the Notes page.
   $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
-  NM.bodyEditor.attach($("body-text"), { onCreated: function () { NM.refreshNav(); } });
+  NM.bodyEditor.attach($("body-text"), { onCreated: function () { NM.refreshNav(); }, people: people });
+  NM.bodyEditor.attach($("cm-text"), { people: people });
   /* Autosave: the body saves itself one second after you stop typing and when the box loses focus. */
   var AUTOSAVE_MS = 1000, autoTimer = null, autoInflight = Promise.resolve();
   function autosave() {
@@ -391,25 +393,83 @@
     }
     put(rule, true).catch(function (err) { NM.reportError(err, function () { put(rule, true); }); selectEl.value = v.repeat ? v.repeat.rule : "none"; });
   });
-  document.addEventListener("focusin", function (e) {
-    if (e.target.id !== "assignee-in" || e.target.getAttribute("data-filled")) return;
-    e.target.setAttribute("data-filled", "1");
-    NM.server.queries.assignees().then(function (r) {
-      var list = document.getElementById("assignee-list");
-      if (list) list.innerHTML = r.assignees.map(function (n) { return '<option value="' + NM.esc(n) + '">'; }).join("");
-    }).catch(function () { /* suggestions are a convenience */ });
-  });
-  document.addEventListener("change", function (e) {
-    if (e.target.id !== "assignee-in") return;
-    var input = e.target, previous = v.item.assignee || null;
+  /* People of the item's project, fetched once per page view: the assignee picker and the @ picker read them. */
+  var peopleFor = null, peopleList = null;
+  function people() {
+    var key = v.item.project_id || "";
+    if (peopleList && peopleFor === key) return peopleList;
+    peopleFor = key;
+    peopleList = key ? NM.server.projects.people(key) : Promise.resolve({ items: [], can_assign: true, can_add: true, note: null });
+    return peopleList;
+  }
+  var pick = { box: null, opts: [], at: 0 };
+  function closePick(focus) { if (pick.box) { pick.box.remove(); pick.box = null; } if (focus && $("assignee-btn")) $("assignee-btn").focus(); }
+  function pickOptions(r, typed) {
+    var q = typed.trim().toLowerCase();
+    var opts = [{ label: "Nobody", value: null }].concat(r.items.filter(function (p) {
+      return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.detail || "").toLowerCase().indexOf(q) !== -1;
+    }).map(function (p) { return { label: p.name, detail: p.detail, value: p.id }; }));
+    // A local item can take a new name; it joins the project's People when assigned.
+    var exact = r.items.some(function (p) { return p.name.toLowerCase() === q; });
+    if (r.can_add && q && !exact) opts.push({ label: "Add " + typed.trim(), detail: "New", value: typed.trim() });
+    return opts;
+  }
+  function paintPick(r) {
+    var filter = $("assignee-filter"), typed = filter ? filter.value : "";
+    pick.opts = pickOptions(r, typed); pick.at = Math.min(pick.at, pick.opts.length - 1);
+    $("assignee-opts").innerHTML = pick.opts.map(function (o, i) {
+      return '<button type="button" role="option" id="assignee-opt-' + i + '" class="menu-item' + (i === pick.at ? " s-120fda6" : "") + '" data-assign-i="' + i + '" aria-selected="' + (i === pick.at) + '"><span>' + NM.esc(o.label) + '</span><span class="meta">' + NM.esc(o.detail || "") + "</span></button>";
+    }).join("");
+    filter.setAttribute("aria-activedescendant", "assignee-opt-" + pick.at);
+  }
+  function openPick(btn) {
+    people().then(function (r) {
+      closePick(false);
+      pick.box = document.createElement("div");
+      pick.box.className = "menu";
+      pick.box.innerHTML = '<input class="field" id="assignee-filter" role="combobox" aria-expanded="true" aria-controls="assignee-opts" aria-label="Find a person" autocomplete="off" placeholder="Find a person"><div id="assignee-opts" role="listbox" aria-label="People"></div>';
+      document.body.appendChild(pick.box);
+      var rect = btn.getBoundingClientRect();
+      pick.box.style.left = rect.left + "px"; pick.box.style.top = Math.min(window.innerHeight - 300, rect.bottom + 4) + "px";
+      pick.at = 0; paintPick(r);
+      var filter = $("assignee-filter");
+      filter.addEventListener("input", function () { pick.at = 0; paintPick(r); });
+      filter.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePick(true); }
+        else if (e.key === "ArrowDown") { e.preventDefault(); pick.at = (pick.at + 1) % pick.opts.length; paintPick(r); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); pick.at = (pick.at - 1 + pick.opts.length) % pick.opts.length; paintPick(r); }
+        else if (e.key === "Enter") { e.preventDefault(); assign(pick.opts[pick.at]); }
+      });
+      filter.focus();
+    }).catch(function (err) { NM.toast(err.message); });
+  }
+  function assign(o) {
+    closePick(true);
+    if (!o) return;
+    var previous = v.item.assignee_id || v.item.assignee || null;
     function put(next, undoable) {
       return NM.server.items.assignee(v.item.id, next).then(function (r) {
-        v.item.assignee = r.assignee;
-        input.value = r.assignee || "";
+        v.item.assignee = r.assignee; v.item.assignee_id = r.assignee_id;
+        if ($("assignee-btn")) $("assignee-btn").textContent = r.assignee || "Nobody";
+        peopleList = null;
         NM.toast(r.assignee ? "Assigned to " + r.assignee + ": " + NM.plainTitle(v.item.title) : "Unassigned: " + NM.plainTitle(v.item.title), undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
       });
     }
-    put(input.value.trim() || null, true).catch(function (err) { NM.reportError(err, function () { put(input.value.trim() || null, true); }); input.value = previous || ""; });
+    put(o.value, true).catch(function (err) { NM.reportError(err, function () { put(o.value, true); }); });
+  }
+  /* When the source cannot assign anyone here, the field is text with the reason. */
+  function peopleReady() {
+    if (!$("assignee-dd")) return;
+    people().then(function (r) {
+      if (r.can_assign || !$("assignee-dd")) return;
+      $("assignee-dd").innerHTML = NM.esc(v.item.assignee || "Nobody") + (r.note ? ' <span class="meta">' + NM.esc(r.note) + "</span>" : "");
+    }).catch(function () { /* the button still works and reports its own error */ });
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("#assignee-btn")) { openPick(e.target.closest("#assignee-btn")); return; }
+    var o = e.target.closest("[data-assign-i]");
+    if (o) { assign(pick.opts[parseInt(o.getAttribute("data-assign-i"), 10)]); return; }
+    if (pick.box && !e.target.closest(".menu")) closePick(false);
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;

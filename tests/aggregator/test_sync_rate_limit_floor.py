@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.hook_runner import HookRunner
+from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.core.sync_changes import SyncChanges
@@ -82,6 +83,7 @@ def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
         locks=LockRegistry(),
         events=EventBus(),
         hooks=HookRunner((), context=_no_hook_context, coalesce=nullcontext),
+        people=PeopleCollaborator(cache=None, sources={}),  # type: ignore[arg-type]
     )
 
 

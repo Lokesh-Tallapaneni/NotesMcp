@@ -67,7 +67,8 @@ GITHUB_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_github,
-    capabilities=REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK},
+    capabilities=REMOTE_EDITS
+    | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.WEBHOOK, Capability.PEOPLE},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
     webhook=WebhookSpec(delivery_header="x-github-delivery"),
 )
