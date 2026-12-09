@@ -205,6 +205,9 @@ class SqliteCacheBase(CacheHost):
         self._writer: aiosqlite.Connection | None = None
         self._readers: _ReaderPool | None = None
         self._tx_lock = asyncio.Lock()
+        # The cache that owns the connections; a narrowed copy shares it, so its writes join
+        # the original's open block and its reads the reader that block's task borrowed.
+        self._root: SqliteCacheBase = self
 
     async def open(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -252,7 +255,7 @@ class SqliteCacheBase(CacheHost):
             return
         async with self._tx_lock:
             conn = self._writer or self._require_conn()
-            block = TransactionBlock(self, conn)
+            block = TransactionBlock(self._root, conn)
             token = _active_transaction.set(block)
             try:
                 try:
@@ -329,7 +332,7 @@ class SqliteCacheBase(CacheHost):
     def _current_transaction(self) -> TransactionBlock | None:
         """The live ``transaction()`` block of this cache in the current task, if any."""
         block = _active_transaction.get()
-        if block is None or block.owner is not self or block.ended:
+        if block is None or block.owner is not self._root or block.ended:
             return None
         return block
 
@@ -438,12 +441,12 @@ class SqliteCacheBase(CacheHost):
         if (
             self._readers is None
             or self._current_transaction() is not None
-            or (lent is not None and lent[0] is self)
+            or (lent is not None and lent[0] is self._root)
         ):
             yield
             return
         async with self._readers.lend() as conn:
-            token = _active_reader.set((self, conn))
+            token = _active_reader.set((self._root, conn))
             try:
                 yield
             finally:
@@ -454,7 +457,7 @@ class SqliteCacheBase(CacheHost):
         if block is not None:
             return block.conn
         lent = _active_reader.get()
-        if lent is not None and lent[0] is self and self._readers is not None:
+        if lent is not None and lent[0] is self._root and self._readers is not None:
             return lent[1]
         if self._conn is None:
             raise AdapterError(backend=self._BACKEND, message=self._NOT_OPEN_MESSAGE)

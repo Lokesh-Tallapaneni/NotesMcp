@@ -20,7 +20,7 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import acting_as
 from tests.mcp_server._helpers import McpToolError, mcp_call
-from tests.web._fence_seed import H, FenceSeed, build_seed, fill
+from tests.web._fence_seed import FenceSeed, H, build_seed, fill
 
 # Routes the walk leaves out, each with the reason.
 SKIP: dict[str, str] = {
@@ -34,9 +34,10 @@ SKIP_PREFIXES = ("/api/v1/agents/",)
 QUERY_VALUES = {"q": "BRAVO", "query": "BRAVO", "text": "BRAVO"}
 
 
-@pytest.fixture(scope="module")
-def seed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FenceSeed]:
-    yield build_seed(Path(tmp_path_factory.mktemp("fence")))
+@pytest.fixture
+def seed(tmp_path: Path) -> Iterator[FenceSeed]:
+    # Per test, so the suite's cleanup closes its cache: an open aiosqlite thread hangs pytest.
+    yield build_seed(tmp_path)
 
 
 def _reads(seed: FenceSeed) -> list[tuple[str, dict[str, Any]]]:

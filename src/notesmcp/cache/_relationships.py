@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import fenced_items_sql
 from notesmcp.core.errors import CycleError, ValidationError
 from notesmcp.core.models import LinkType
 
@@ -87,15 +88,19 @@ class RelationshipsMixin(CacheHost):
 
     async def list_blockers(self, *, item_id: str) -> list[str]:
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "blocker_id")
         async with conn.execute(
-            "SELECT blocker_id FROM dependencies WHERE blocked_id = ?", (item_id,)
+            f"SELECT blocker_id FROM dependencies WHERE blocked_id = ?{fence}",
+            (item_id, *fence_params),
         ) as cur:
             return [row["blocker_id"] async for row in cur]
 
     async def list_blocked_by(self, *, item_id: str) -> list[str]:
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "blocked_id")
         async with conn.execute(
-            "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (item_id,)
+            f"SELECT blocked_id FROM dependencies WHERE blocker_id = ?{fence}",
+            (item_id, *fence_params),
         ) as cur:
             return [row["blocked_id"] async for row in cur]
 
@@ -153,22 +158,24 @@ class RelationshipsMixin(CacheHost):
     async def list_links_from(self, item_id: str) -> list[dict[str, str]]:
         """All outgoing links from item_id."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "to_item_id")
         async with conn.execute(
             "SELECT to_item_id, link_type, created_at "
-            "FROM item_links WHERE from_item_id = ? "
+            f"FROM item_links WHERE from_item_id = ?{fence} "
             "ORDER BY created_at ASC",
-            (item_id,),
+            (item_id, *fence_params),
         ) as cur:
             return [dict(row) async for row in cur]
 
     async def list_links_to(self, item_id: str) -> list[dict[str, str]]:
         """All incoming links to item_id."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "from_item_id")
         async with conn.execute(
             "SELECT from_item_id, link_type, created_at "
-            "FROM item_links WHERE to_item_id = ? "
+            f"FROM item_links WHERE to_item_id = ?{fence} "
             "ORDER BY created_at ASC",
-            (item_id,),
+            (item_id, *fence_params),
         ) as cur:
             return [dict(row) async for row in cur]
 
@@ -193,8 +200,10 @@ class RelationshipsMixin(CacheHost):
     async def list_child_rows(self, parent_id: str) -> list[dict[str, Any]]:
         """Direct children of ``parent_id``, placeholders included."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "id")
         async with conn.execute(
-            "SELECT * FROM items WHERE parent_item_id = ? ORDER BY created_at ASC", (parent_id,)
+            f"SELECT * FROM items WHERE parent_item_id = ?{fence} ORDER BY created_at ASC",
+            (parent_id, *fence_params),
         ) as cur:
             return [dict(row) async for row in cur]
 
@@ -292,16 +301,21 @@ class RelationshipsMixin(CacheHost):
     async def list_all_links(self) -> list[dict[str, Any]]:
         """Every cross-link with its type, origin and time (for the export)."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "from_item_id", "to_item_id")
         async with conn.execute(
             "SELECT from_item_id, to_item_id, link_type, origin, created_at FROM item_links "
-            "ORDER BY created_at, from_item_id, to_item_id"
+            f"WHERE 1{fence} ORDER BY created_at, from_item_id, to_item_id",
+            fence_params,
         ) as cur:
             return [dict(r) async for r in cur]
 
     async def list_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
         conn = self._require_conn()
-        async with conn.execute("SELECT from_item_id, to_item_id FROM item_links") as cur:
+        fence, fence_params = fenced_items_sql(self._fence, "from_item_id", "to_item_id")
+        async with conn.execute(
+            f"SELECT from_item_id, to_item_id FROM item_links WHERE 1{fence}", fence_params
+        ) as cur:
             return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
 
     async def get_change_stamp(self) -> int:
@@ -320,11 +334,17 @@ class RelationshipsMixin(CacheHost):
     ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         """Every non-archived item row (placeholders included) and every dependency edge."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "id")
         async with conn.execute(
             "SELECT id, source, external_id, external_url, title, done, due_at, archived, "
-            "parent_item_id, is_placeholder, is_task, project_id FROM items WHERE archived = 0"
+            "parent_item_id, is_placeholder, is_task, project_id FROM items "
+            f"WHERE archived = 0{fence}",
+            fence_params,
         ) as cur:
             items = [dict(row) async for row in cur]
-        async with conn.execute("SELECT blocker_id, blocked_id FROM dependencies") as cur:
+        edge_fence, edge_params = fenced_items_sql(self._fence, "blocker_id", "blocked_id")
+        async with conn.execute(
+            f"SELECT blocker_id, blocked_id FROM dependencies WHERE 1{edge_fence}", edge_params
+        ) as cur:
             edges = [(str(row["blocker_id"]), str(row["blocked_id"])) async for row in cur]
         return items, edges

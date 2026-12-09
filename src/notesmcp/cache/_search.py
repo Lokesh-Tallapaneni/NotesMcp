@@ -247,7 +247,7 @@ class SearchMixin(CacheHost):
             "WHERE items_search MATCH ? AND items.is_placeholder = 0"
         )
         params: list[Any] = [sanitized]
-        hidden, hidden_params = search_visibility_sql(filters, "items.")
+        hidden, hidden_params = search_visibility_sql(filters, "items.", self._fence)
         for clause in hidden:
             sql += f" AND {clause}"
         params.extend(hidden_params)
@@ -303,7 +303,7 @@ class SearchMixin(CacheHost):
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         conn = self._require_conn()
         sql = "SELECT * FROM items WHERE is_placeholder = 0"
-        hidden, params = search_visibility_sql(filters)
+        hidden, params = search_visibility_sql(filters, fence=self._fence)
         for clause in hidden:
             sql += f" AND {clause}"
         if text.strip():
