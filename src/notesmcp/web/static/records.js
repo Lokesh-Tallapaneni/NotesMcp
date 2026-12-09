@@ -175,7 +175,7 @@
 
   /* ---------------- one type's table ---------------- */
   // ``view`` is what the URL holds: sort, filters, columns and search (NM.tableState).
-  var tab = { def: null, next: null, total: 0, seq: 0, rows: [], view: null, filterErrors: {}, refTitles: {} };
+  var tab = { def: null, next: null, total: 0, seq: 0, rows: [], view: null, filterErrors: {}, refTitles: {}, views: [] };
 
   function showTable() {
     NM.server.records.type(projectId, typeName).then(function (def) {
@@ -192,9 +192,10 @@
       $("rec-q").value = tab.view.q;
       $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
       $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
-      body.insertAdjacentHTML("beforebegin", '<div id="rec-tools" class="rec-tools hstack wrap"></div>');
+      body.insertAdjacentHTML("beforebegin", '<div class="tabs ink u-mb-8" role="tablist" aria-label="Saved views" id="rec-views" hidden></div><div id="rec-tools" class="rec-tools hstack wrap"></div>');
       paintTools();
       loadRows(true);
+      loadViews();
     }).catch(function (e) { notFound(e, "Record type"); });
   }
 
@@ -253,6 +254,7 @@
   function remember() { history.replaceState(history.state, "", window.location.pathname + NM.tableState.write(tab.view)); }
 
   function paintTools() {
+    if (tab.views.length) paintViews();
     var def = tab.def, view = tab.view, host = $("rec-tools");
     var count = view.filters.length;
     var sortChoices = '<option value="">No sort</option>' + def.sortable.map(function (name) {
@@ -263,6 +265,7 @@
     }).join("");
     host.innerHTML = (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
       '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>' +
+      '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog">Save view</button>' +
       (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
       view.filters.map(function (filter, i) {
         var f = fieldOf(def, filter.field), error = tab.filterErrors[i];
@@ -271,6 +274,50 @@
           '<button type="button" data-unfilter="' + i + '" aria-label="Remove filter ' + esc(text) + '">×</button></span>';
       }).join("") +
       (view.dropped ? '<span class="pill" role="status" id="rec-dropped">' + plural(view.dropped, "saved setting") + " no longer " + (view.dropped === 1 ? "applies" : "apply") + '<button type="button" data-undrop aria-label="Dismiss">×</button></span>' : "");
+  }
+
+  /* ---------------- saved views: "All", then each view, as tabs above the table ---------------- */
+  function viewScope() { return "record_type:" + tab.def.id; }
+  function loadViews() {
+    return NM.server.savedViews.list(viewScope()).then(function (d) { tab.views = d.items; paintViews(); }).catch(fail);
+  }
+  // A view and a link are the same thing: the tab whose choices match the URL's is the selected one.
+  function paintViews() {
+    var host = $("rec-views"), now = NM.tableState.write(tab.view);
+    host.hidden = !tab.views.length;
+    if (host.hidden) return;
+    var tabHtml = function (attrs, selected, label) { return '<button type="button" role="tab" class="tab" ' + attrs + ' aria-selected="' + selected + '">' + esc(label) + "</button>"; };
+    host.innerHTML = tabHtml("data-view-all", now === "", "All") + tab.views.map(function (v) {
+      var mine = NM.tableState.write(NM.tableState.fromView(v.state)) === now;
+      return '<span class="tab-wrap s-f1fab47">' + tabHtml('data-view="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)"', mine, v.name) +
+        '<button type="button" class="btn quiet s-ca0e247" data-view-del="' + esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
+    }).join("");
+    NM.ink.sync(host);
+  }
+  function openView(view) {
+    tab.view = view ? NM.tableState.fromView(view.state, view.dropped.length) : NM.tableState.fromView({}, 0);
+    tab.filterErrors = {};
+    $("rec-q").value = tab.view.q;
+    remember(); paintTools(); loadRows(true);
+  }
+  function deleteView(id) {
+    var gone = tab.views.filter(function (v) { return v.id === id; })[0];
+    if (!gone) return;
+    NM.server.savedViews.remove(id).then(function () {
+      // Undo saves the same name and choices again.
+      NM.toast("Removed view: " + gone.name, function () {
+        NM.server.savedViews.save(viewScope(), gone.name, gone.state).then(loadViews).catch(function (err) { NM.toast(err.message); });
+      });
+      return loadViews();
+    }).catch(function (err) { NM.toast(err.message); });
+  }
+  function saveView(name) {
+    $("vd-save").disabled = true;
+    NM.server.savedViews.save(viewScope(), name, NM.tableState.toView(tab.view)).then(function (v) {
+      $("view-dialog").close();
+      NM.toast("Saved view " + v.name);
+      return loadViews();
+    }).catch(function (err) { $("vd-err").textContent = err.message; }).then(function () { $("vd-save").disabled = false; });
   }
 
   function setFilters(filters) {
@@ -735,6 +782,11 @@
     if (sortBtn) cycleSort(sortBtn.getAttribute("data-sort"));
     else if (unfilter) { var rest = tab.view.filters.slice(); rest.splice(+unfilter.getAttribute("data-unfilter"), 1); setFilters(rest); }
     else if (t.closest && t.closest("[data-undrop]")) { tab.view.dropped = 0; paintTools(); }
+    else if (t.closest && t.closest("[data-view-all]")) openView(null);
+    else if (t.closest && t.closest("[data-view-del]")) deleteView(t.closest("[data-view-del]").getAttribute("data-view-del"));
+    else if (t.closest && t.closest("[data-view]")) openView(tab.views.filter(function (v) { return v.id === t.closest("[data-view]").getAttribute("data-view"); })[0]);
+    else if (t.id === "rec-save-view") { $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
+    else if (t.id === "vd-cancel") $("view-dialog").close();
     else if (t.id === "rec-filter") openFilters();
     else if (t.id === "rec-columns") openColumns(t);
     else if (t.id === "rec-more") loadRows(false);
@@ -750,7 +802,19 @@
     var tr = e.target.closest && e.target.closest("[data-field-row]");
     if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });
-  document.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); } });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); }
+    if (e.target.id === "view-form") {
+      e.preventDefault();
+      var name = $("vd-name").value.trim();
+      if (name) saveView(name); else $("vd-err").textContent = "A view needs a name.";
+    }
+  });
+  // The × beside a view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
+  document.addEventListener("keydown", function (e) {
+    var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view]") : null;
+    if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view")); }
+  });
 
   var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };
   (starts[view] || showTypes)();

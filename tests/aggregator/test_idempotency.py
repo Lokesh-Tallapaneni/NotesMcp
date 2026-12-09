@@ -245,7 +245,7 @@ async def test_a_crash_before_a_run_once_key_is_saved_keeps_nothing(
     svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def create() -> tuple[str, str]:
-        view = await svc.cache.save_view("Mine", {"group": "project"})
+        view = await svc.cache.save_view("tasks", "Mine", {"group": "project"})
         assert view is not None
         return str(view["id"]), "{}"
 

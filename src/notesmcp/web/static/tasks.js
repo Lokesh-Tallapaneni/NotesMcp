@@ -89,7 +89,7 @@
       if (inUse) state.activeView = null;
       // Undo saves the same name and settings again, and selects the view again if it was in use.
       NM.toast("Removed view: " + (gone ? gone.name : "view"), gone ? function () {
-        NM.server.savedViews.save(gone.name, gone.state).then(function (v) {
+        NM.server.savedViews.save("tasks", gone.name, gone.state).then(function (v) {
           if (inUse && !state.activeView) state.activeView = v.id;
           return loadViews();
         }).catch(function (err) { NM.toast(err.message); });
@@ -327,7 +327,7 @@
     return load(true);
   }
   function loadViews() {
-    return NM.server.savedViews.list().then(function (d) { state.views = d.items; if (state.data) renderTabs(); }).catch(function () {});
+    return NM.server.savedViews.list("tasks").then(function (d) { state.views = d.items; if (state.data) renderTabs(); }).catch(function () {});
   }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
@@ -597,7 +597,7 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.server.savedViews.save(name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   loadViews();
   load();

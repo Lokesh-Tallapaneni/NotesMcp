@@ -1,25 +1,51 @@
-"""Saved Tasks views: a name plus the filters and grouping chosen on the page."""
+"""Saved views: a name plus the choices made on one page.
+
+A view belongs to a page, its scope: ``tasks`` (the Tasks page) or ``record_type:<id>`` (one
+record type's table). Each page checks its own state and keeps its own cap.
+"""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
 from notesmcp.core.models import require_text
+from notesmcp.core.records import FieldKind, RecordTypeDef, filter_operators, is_sortable
+from notesmcp.security import scope as fence_scope
 
 MAX_VIEWS = limits.MAX_SAVED_VIEWS
 MAX_NAME = limits.MAX_SAVED_VIEW_NAME_CHARS
+MAX_TEXT = 200
+MAX_FILTERS = 10
+MAX_COLS = 60
+TASKS = "tasks"
+RECORD_TYPE = "record_type:"
 TABS = {"all", "overdue", "today", "waiting", "nodue"}
 GROUPS = {"project", "status", "due", "none"}
 ORDERS = {"default", "due", "priority", "title"}
+RECORD_KEYS = ("sort", "filters", "cols", "q")
+DIRECTIONS = ("asc", "desc")
 
 
-def _clean_state(raw: dict[str, Any]) -> dict[str, Any]:
-    """Keep only the choices the Tasks page understands, and reject values it does not."""
-    if not isinstance(raw, dict):
-        raise ValidationError(field="state", reason="must be an object")
+def _refuse_unknown(raw: dict[str, Any], known: set[str] | tuple[str, ...]) -> None:
+    for key in raw:
+        if key not in known:
+            raise ValidationError(
+                field=f"state.{key}", reason=f"is not something this page saves ({key!r})"
+            )
+
+
+def _text(value: Any, field: str) -> str:
+    if not isinstance(value, str) or len(value) > MAX_TEXT:
+        raise ValidationError(field=field, reason=f"must be text of at most {MAX_TEXT} characters")
+    return value
+
+
+def _clean_task_state(raw: dict[str, Any]) -> dict[str, Any]:
+    """The choices the Tasks page understands; any other key is refused."""
+    _refuse_unknown(raw, {"tab", "group", "order", "mine", "showDone", "q", "source"})
     state: dict[str, Any] = {}
     for key, allowed in (("tab", TABS), ("group", GROUPS), ("order", ORDERS)):
         if key in raw:
@@ -35,30 +61,158 @@ def _clean_state(raw: dict[str, Any]) -> dict[str, Any]:
             state[key] = raw[key]
     for key in ("q", "source"):
         if key in raw:
-            if not isinstance(raw[key], str) or len(raw[key]) > 200:
-                raise ValidationError(field=key, reason="must be text of at most 200 characters")
-            state[key] = raw[key]
+            state[key] = _text(raw[key], key)
     return state
 
 
-async def list_views(agg: AggregatorService) -> list[dict[str, Any]]:
-    """Saved views, oldest first."""
-    return await agg.cache.list_saved_views()
+def _sort_problem(definition: RecordTypeDef, sort: Any) -> str | None:
+    if not isinstance(sort, str) or ":" not in sort:
+        return "must be field:asc or field:desc"
+    name, direction = sort.rsplit(":", 1)
+    field = definition.field(name)
+    if direction not in DIRECTIONS:
+        return "must end in :asc or :desc"
+    if field is None or not is_sortable(field):
+        return f"{name!r} is not a field this type can be sorted by"
+    return None
 
 
-async def create_view(agg: AggregatorService, name: str, state: dict[str, Any]) -> dict[str, Any]:
-    """Validate and store a view."""
+def _filter_problem(definition: RecordTypeDef, condition: Any) -> str | None:
+    if not isinstance(condition, dict) or set(condition) != {"field", "op", "value"}:
+        return "must be {field, op, value}"
+    field = definition.field(condition["field"]) if isinstance(condition["field"], str) else None
+    if field is None or condition["op"] not in filter_operators(field):
+        return f"{condition['field']!r} cannot be filtered with {condition['op']!r}"
+    value = condition["value"]
+    if not isinstance(value, str) or not value or len(value) > MAX_TEXT:
+        return f"its value must be text of 1 to {MAX_TEXT} characters"
+    return None
+
+
+def _column_names(definition: RecordTypeDef) -> set[str]:
+    return {f.name for f in definition.fields if f.kind is not FieldKind.OBJECT}
+
+
+def _clean_record_state(definition: RecordTypeDef, raw: dict[str, Any]) -> dict[str, Any]:
+    """A table's sort, filters, columns and search, checked against the type as it is now."""
+    _refuse_unknown(raw, RECORD_KEYS)
+    state: dict[str, Any] = {}
+    if raw.get("sort") is not None:
+        problem = _sort_problem(definition, raw["sort"])
+        if problem:
+            raise ValidationError(field="state.sort", reason=problem)
+        state["sort"] = raw["sort"]
+    if "filters" in raw:
+        filters = raw["filters"]
+        if not isinstance(filters, list) or len(filters) > MAX_FILTERS:
+            raise ValidationError(
+                field="state.filters", reason=f"must be a list of at most {MAX_FILTERS} filters"
+            )
+        for index, condition in enumerate(filters):
+            problem = _filter_problem(definition, condition)
+            if problem:
+                raise ValidationError(field=f"state.filters[{index}]", reason=problem)
+        if filters:
+            state["filters"] = filters
+    if raw.get("cols") is not None:
+        cols = raw["cols"]
+        known = _column_names(definition)
+        if (
+            not isinstance(cols, list)
+            or not 0 < len(cols) <= MAX_COLS
+            or len(set(cols)) != len(cols)
+            or any(c not in known for c in cols)
+        ):
+            raise ValidationError(
+                field="state.cols",
+                reason=f"must name 1 to {MAX_COLS} different fields of {definition.name}",
+            )
+        state["cols"] = cols
+    if raw.get("q"):
+        state["q"] = _text(raw["q"], "state.q")
+    return state
+
+
+def _still_shown(
+    definition: RecordTypeDef, state: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """The part of a stored state the type can still show, and the paths of what it cannot."""
+    shown: dict[str, Any] = {k: v for k, v in state.items() if k not in ("sort", "filters", "cols")}
+    dropped: list[str] = []
+    if "sort" in state:
+        if _sort_problem(definition, state["sort"]) is None:
+            shown["sort"] = state["sort"]
+        else:
+            dropped.append("sort")
+    kept = []
+    for index, condition in enumerate(state.get("filters", [])):
+        if _filter_problem(definition, condition) is None:
+            kept.append(condition)
+        else:
+            dropped.append(f"filters[{index}]")
+    if kept:
+        shown["filters"] = kept
+    known = _column_names(definition)
+    cols = [c for c in state.get("cols", []) if c in known]
+    dropped += [f"cols.{c}" for c in state.get("cols", []) if c not in known]
+    if cols:
+        shown["cols"] = cols
+    return shown, dropped
+
+
+async def _record_type(
+    agg: AggregatorService, page: str, access: Literal["read", "write"]
+) -> RecordTypeDef:
+    type_id = page.removeprefix(RECORD_TYPE)
+    missing = f"record type not found: {type_id}"
+    row = await agg.cache.get_record_type(type_id) if type_id else None
+    if row is None or row["archived"]:
+        raise NotFoundError(missing)
+    fence_scope.require_project(row["project_id"], access, missing=missing)
+    return RecordTypeDef.from_json(row["schema"])
+
+
+def _require_scope(page: str) -> None:
+    if page != TASKS and not page.startswith(RECORD_TYPE):
+        raise ValidationError(field="scope", reason="must be tasks or record_type:<id>")
+
+
+async def list_views(agg: AggregatorService, page: str) -> list[dict[str, Any]]:
+    """One page's views, oldest first; a record type's views as much as the type still shows."""
+    _require_scope(page)
+    views = await agg.cache.list_saved_views(page)
+    if page == TASKS:
+        return [{**view, "dropped": []} for view in views]
+    definition = await _record_type(agg, page, "read")
+    answered = []
+    for view in views:
+        state, dropped = _still_shown(definition, view["state"])
+        answered.append({**view, "state": state, "dropped": dropped})
+    return answered
+
+
+async def create_view(
+    agg: AggregatorService, page: str, name: str, state: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate and store a view on its page."""
+    _require_scope(page)
     clean = require_text(name, "name").strip()
     if not clean:
         raise ValidationError(field="name", reason="a view needs a name")
     if len(clean) > MAX_NAME:
         raise ValidationError(field="name", reason=f"a name is at most {MAX_NAME} characters")
-    if len(await agg.cache.list_saved_views()) >= MAX_VIEWS:
-        raise ValidationError(field="name", reason=f"at most {MAX_VIEWS} saved views")
-    saved = await agg.cache.save_view(clean, _clean_state(state))
+    if not isinstance(state, dict):
+        raise ValidationError(field="state", reason="must be an object")
+    if page == TASKS:
+        checked = _clean_task_state(state)
+    else:
+        checked = _clean_record_state(await _record_type(agg, page, "write"), state)
+    if len(await agg.cache.list_saved_views(page)) >= MAX_VIEWS:
+        raise ValidationError(field="name", reason=f"at most {MAX_VIEWS} saved views on a page")
+    saved = await agg.cache.save_view(page, clean, checked)
     if saved is None:
         raise ConflictError(f"a view named {clean!r} already exists")
-    return saved
+    return {**saved, "dropped": []}
 
 
 async def delete_view(agg: AggregatorService, view_id: str) -> None:

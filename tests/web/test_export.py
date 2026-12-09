@@ -101,7 +101,11 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
     client.patch(f"/api/v1/items/{first['id']}", json={"assignee": "Sam"}, headers=H)
     pid = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     client.post(f"/api/v1/projects/{pid}/updates", json={"body": "On track"}, headers=H)
-    client.post("/api/v1/saved-views", json={"name": "Mine", "state": {"tab": "all"}}, headers=H)
+    client.post(
+        "/api/v1/saved-views",
+        json={"scope": "tasks", "name": "Mine", "state": {"tab": "all"}},
+        headers=H,
+    )
     body = json.loads(client.get("/api/v1/export", headers=H).body)
     assert list(body) == ["exported_at", "export_version", *export_service.SECTIONS]
     assert body["assignees"] == [{"item_id": first["id"], "assignee": "Sam"}]

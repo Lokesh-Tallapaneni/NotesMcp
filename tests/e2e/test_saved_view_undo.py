@@ -18,7 +18,7 @@ HDR = {"X-Requested-With": "NotesMCP"}
 
 
 def _views(page: Any, base: str) -> list[dict[str, Any]]:
-    answer = page.request.get(f"{base}/api/v1/saved-views", headers=HDR).json()
+    answer = page.request.get(f"{base}/api/v1/saved-views?scope=tasks", headers=HDR).json()
     items: list[dict[str, Any]] = answer["items"]
     return items
 
@@ -31,7 +31,9 @@ def _remove_and_undo(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         state = {"tab": "overdue", "group": "none"}
         page.request.post(
-            f"{base}/api/v1/saved-views", data={"name": "Late work", "state": state}, headers=HDR
+            f"{base}/api/v1/saved-views",
+            data={"scope": "tasks", "name": "Late work", "state": state},
+            headers=HDR,
         )
         page.goto(f"{base}/tasks")
         tab = page.locator("[data-view]", has_text="Late work")

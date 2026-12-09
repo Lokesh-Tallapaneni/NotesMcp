@@ -148,8 +148,9 @@
       search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
-      list: function () { return get("/saved-views"); },
-      save: function (name, state) { return post("/saved-views", { name: name, state: state }); },
+      // A view belongs to one page: "tasks", or "record_type:<id>" for a record type's table.
+      list: function (scope) { return get("/saved-views?scope=" + enc(scope)); },
+      save: function (scope, name, state) { return post("/saved-views", { scope: scope, name: name, state: state }); },
       remove: function (id) { return send("DELETE", "/saved-views/" + enc(id)); }
     },
     settings: {

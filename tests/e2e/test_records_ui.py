@@ -501,6 +501,49 @@ async def test_the_table_sorts_filters_and_picks_columns_and_keeps_them_in_the_u
     assert out["sorted_asc_first"] == "Filler 00"
 
 
+def _saved_views(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        table = f"{world.base_url}/records/{world.project}/Company"
+        page.goto(table + "?sort=name:desc")
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        out["strip_hidden"] = page.locator("#rec-views").is_hidden()
+        page.locator("#rec-save-view").click()
+        page.locator("#vd-name").fill("Z first")
+        page.locator("#vd-save").click()
+        expect(page.locator("#rec-views [data-view]")).to_have_count(1)
+        out["selected_after_save"] = page.locator('#rec-views [aria-selected="true"]').inner_text()
+        page.goto(table)
+        expect(page.locator("#rec-views [data-view]")).to_have_count(1)
+        out["selected_on_plain_url"] = page.locator(
+            '#rec-views [aria-selected="true"]'
+        ).inner_text()
+        page.locator("#rec-views [data-view]").click()
+        expect(page.locator('th[aria-sort="descending"]')).to_have_count(1)
+        out["url"] = page.url.split("?", 1)[1]
+        page.locator("#rec-views [data-view-del]").click()
+        toast = page.locator(".toast.show", has_text="Z first")
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        expect(page.locator("#rec-views")).to_be_hidden()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#rec-views [data-view]")).to_have_count(1)
+        out["back"] = page.locator("#rec-views [data-view]").inner_text()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_table_view_is_saved_opened_removed_and_undone(world: World) -> None:
+    out = await asyncio.to_thread(_saved_views, world)
+    assert out["strip_hidden"] is True
+    assert out["selected_after_save"] == "Z first"
+    assert out["selected_on_plain_url"] == "All"
+    assert out["url"] == "sort=name%3Adesc"
+    assert out["toast"].startswith("Removed view: Z first")
+    assert out["back"] == "Z first"
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}

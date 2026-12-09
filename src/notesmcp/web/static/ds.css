@@ -2364,14 +2364,14 @@ a.title {
   width: min(560px, calc(100vw - 16px));
   padding: 12px;
 }
-.filter-row {
+.filter-line {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   margin-top: 8px;
 }
-.filter-row .field {
+.filter-line .field {
   min-width: 0;
 }
 .filter-value {

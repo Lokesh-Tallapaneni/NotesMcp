@@ -40,6 +40,23 @@
       if (state.q) params.set("q", state.q);
       var text = params.toString();
       return text ? "?" + text : "";
+    },
+    /* A saved view stores the same choices: {sort: "field:dir", filters, cols, q}, empty parts left out. */
+    toView: function (state) {
+      var view = {};
+      if (state.sort) view.sort = state.sort.field + ":" + state.sort.dir;
+      if (state.filters && state.filters.length) view.filters = state.filters.map(function (f) { return { field: f.field, op: f.op, value: f.value }; });
+      if (state.cols && state.cols.length) view.cols = state.cols.slice();
+      if (state.q) view.q = state.q;
+      return view;
+    },
+    /* A view as table state; ``dropped`` is how many of its choices the type no longer has. */
+    fromView: function (view, dropped) {
+      var sort = view.sort ? view.sort.split(":") : null;
+      return {
+        sort: sort ? { field: sort.slice(0, -1).join(":"), dir: sort[sort.length - 1] } : null,
+        filters: (view.filters || []).slice(), cols: view.cols ? view.cols.slice() : null, q: view.q || "", dropped: dropped || 0
+      };
     }
   };
 
@@ -62,14 +79,14 @@
       function option(value, label, on) { return '<option value="' + NM.esc(value) + '"' + (on ? " selected" : "") + ">" + NM.esc(label) + "</option>"; }
       function rowHtml(row, i) {
         var field = fieldNamed(row.field);
-        return '<div class="filter-row" data-row="' + i + '">' +
+        return '<div class="filter-line" data-row="' + i + '">' +
           '<select class="field" data-part="field" aria-label="Field">' + opts.fields.map(function (f) { return option(f.name, f.label, f.name === field.name); }).join("") + "</select>" +
           '<select class="field" data-part="op" aria-label="Condition">' + field.ops.map(function (o) { return option(o, NM.OP_WORDS[o] || o, o === row.op); }).join("") + "</select>" +
           '<span class="filter-value">' + opts.valueHtml(field.name, row.value) + "</span>" +
           '<button type="button" class="btn quiet" data-remove aria-label="Remove this filter">Remove</button></div>';
       }
       function read() {
-        rows = [].map.call(box.querySelectorAll(".filter-row"), function (el) {
+        rows = [].map.call(box.querySelectorAll(".filter-line"), function (el) {
           var name = el.querySelector('[data-part="field"]').value;
           return { field: name, op: el.querySelector('[data-part="op"]').value, value: opts.readValue(name, el) };
         });
@@ -90,17 +107,17 @@
       box.addEventListener("change", function (e) {
         if (e.target.getAttribute("data-part") !== "field") return;
         read();
-        var i = +e.target.closest(".filter-row").getAttribute("data-row");
+        var i = +e.target.closest(".filter-line").getAttribute("data-row");
         rows[i] = blank(fieldNamed(e.target.value));
         paint();
-        box.querySelectorAll(".filter-row")[i].querySelector('[data-part="op"]').focus();
+        box.querySelectorAll(".filter-line")[i].querySelector('[data-part="op"]').focus();
       });
       box.addEventListener("click", function (e) {
         var t = e.target.closest("button");
         if (!t) return;
         read();
-        if (t.hasAttribute("data-add")) { rows.push(blank(opts.fields[0])); paint(); box.querySelectorAll(".filter-row")[rows.length - 1].querySelector("select").focus(); }
-        else if (t.hasAttribute("data-remove")) { rows.splice(+t.closest(".filter-row").getAttribute("data-row"), 1); paint(); (box.querySelector("select") || box.querySelector("[data-add]")).focus(); }
+        if (t.hasAttribute("data-add")) { rows.push(blank(opts.fields[0])); paint(); box.querySelectorAll(".filter-line")[rows.length - 1].querySelector("select").focus(); }
+        else if (t.hasAttribute("data-remove")) { rows.splice(+t.closest(".filter-line").getAttribute("data-row"), 1); paint(); (box.querySelector("select") || box.querySelector("[data-add]")).focus(); }
         else if (t.hasAttribute("data-apply")) { stop(true); resolve(rows.filter(function (r) { return r.value !== "" && r.value !== undefined && r.value !== null; })); }
       });
       box.addEventListener("keydown", function (e) {
