@@ -88,7 +88,9 @@ fun ItemRoute(
     onOpenItem: (String) -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenAttachment: (ItemAttachment) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Drawn at the end of the header: the steps through the list the item was opened from. */
+    headerEnd: (@Composable () -> Unit)? = null
 ) {
     val actionState by actions.state.collectAsStateWithLifecycle()
     val resource by viewModel.state.collectAsStateWithLifecycle()
@@ -154,7 +156,8 @@ fun ItemRoute(
             viewModel = viewModel,
             title = headerTitle(detail),
             onBack = onBack,
-            subtitle = { null }
+            subtitle = { null },
+            headerEnd = headerEnd
         ) { detail ->
             itemContent(detail, onOpenItem, onOpenProject, extras) {
                 ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = { sheet = it })

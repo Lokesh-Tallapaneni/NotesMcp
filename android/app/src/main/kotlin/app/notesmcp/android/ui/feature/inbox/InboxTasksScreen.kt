@@ -18,6 +18,7 @@ import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
@@ -68,8 +69,10 @@ internal fun LazyListScope.inboxTaskRows(inbox: InboxTasks, onOpen: (String) -> 
     item(key = "summary", contentType = "summary") {
         MutedText(pluralStringResource(R.plurals.inbox_need_place, inbox.total, inbox.total))
     }
+    val ids = inbox.tasks.map { it.id }
     items(inbox.tasks.size, key = { inbox.tasks[it].id }, contentType = { "task" }) { index ->
         val task = inbox.tasks[index]
-        ListRow(task.toRowContent(), { onOpen(task.id) }, Modifier.padding(horizontal = Spacing.md))
+        val open = openingFrom(ids, onOpen)
+        ListRow(task.toRowContent(), { open(task.id) }, Modifier.padding(horizontal = Spacing.md))
     }
 }

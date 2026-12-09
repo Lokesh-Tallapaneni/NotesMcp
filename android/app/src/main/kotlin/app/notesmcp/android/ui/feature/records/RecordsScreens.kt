@@ -34,6 +34,7 @@ import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
+import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
@@ -138,7 +139,9 @@ fun RecordTypeRoute(
                     )
                 }
             }
+            val ids = page.rows.map { it.id }
             items(page.rows, key = { "record:${it.id}" }) { row ->
+                val open = openingFrom(ids, onOpenRecord)
                 ListRow(
                     RowContent(
                         row.title,
@@ -148,7 +151,7 @@ fun RecordTypeRoute(
                         },
                         statusSaid = false
                     ),
-                    { if (picking.selecting) batch.toggle(row.id, row.title) else onOpenRecord(row.id) },
+                    { if (picking.selecting) batch.toggle(row.id, row.title) else open(row.id) },
                     Modifier.padding(horizontal = Spacing.md),
                     onLongClick = { batch.toggle(row.id, row.title) },
                     selected = row.id in picking.selected
@@ -188,14 +191,16 @@ fun RecordRoute(
     onOpenRecord: (String) -> Unit,
     onOpenItem: (String) -> Unit,
     onEdit: (RecordDetail) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    headerEnd: (@Composable () -> Unit)? = null
 ) {
     ResourceRoute(
         viewModel,
         stringResource(R.string.record_title),
         modifier,
         onBack,
-        subtitle = { "${it.typeName} · ${it.projectName}" }
+        subtitle = { "${it.typeName} · ${it.projectName}" },
+        headerEnd = headerEnd
     ) { detail ->
         item(key = "heading") { SectionHeader(detail.title) }
         item(key = "edit") {

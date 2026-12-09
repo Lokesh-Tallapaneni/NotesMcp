@@ -32,7 +32,7 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.env.DS_PATH, "utf8"), ctx);
 // ds.js is split across files that load after it, in the order the shell loads them.
 if (process.env.DS_PATH.endsWith("ds.js")) {
-  for (const name of ["api", "live", "charts", "pickers", "capture", "palette", "chrome"]) {
+  for (const name of ["api", "liststeps", "live", "charts", "pickers", "capture", "palette", "chrome"]) {
     const file = process.env.DS_PATH.replace(/ds\.js$/, name + ".js");
     if (fs.existsSync(file)) vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
   }

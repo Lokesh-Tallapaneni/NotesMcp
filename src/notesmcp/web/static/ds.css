@@ -4185,6 +4185,7 @@ h2.palette-head {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
   white-space: nowrap;
 }
 .list-pager .link {

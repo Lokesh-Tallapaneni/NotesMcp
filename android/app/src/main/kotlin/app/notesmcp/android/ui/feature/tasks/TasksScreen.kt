@@ -47,6 +47,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.common.progressiveRowLimit
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -280,6 +281,8 @@ internal fun LazyListScope.taskSections(
     partial: Boolean = false
 ) {
     var left = limit
+    // Every task the list holds, in the order shown, so the page a row opens can step through them.
+    val ids = sections.flatMap { section -> section.rows.map { it.id } }
     sections.forEach { section ->
         if (left <= 0) return
         val heading = section.key
@@ -295,7 +298,7 @@ internal fun LazyListScope.taskSections(
             }
         }
         items(rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
-            TaskListRow(task, batch, onBatch, onOpenItem, rowMotion())
+            TaskListRow(task, batch, onBatch, openingFrom(ids, onOpenItem), rowMotion())
         }
     }
 }

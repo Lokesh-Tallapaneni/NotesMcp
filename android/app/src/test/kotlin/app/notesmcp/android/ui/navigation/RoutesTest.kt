@@ -2,7 +2,9 @@ package app.notesmcp.android.ui.navigation
 
 import app.notesmcp.android.domain.link.DeepLink
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoutesTest {
@@ -74,5 +76,28 @@ class RoutesTest {
         assertEquals(Destination.INSIGHTS, destinationAt("/insights"))
         assertNull(destinationAt("/nowhere"))
         assertNull(destinationAt("upcoming"))
+    }
+
+    @Test
+    fun `a row opened from a list, a record type or the list beside an item names the list to step through`() {
+        assertTrue(BackStack.opensFromList(emptyList(), DetailRoute.Item("i1"), twoPane = false))
+        assertTrue(
+            BackStack.opensFromList(listOf(DetailRoute.RecordType("p1", "Deal")), DetailRoute.Record("r1"), false)
+        )
+        assertTrue(BackStack.opensFromList(listOf(DetailRoute.Item("i1")), DetailRoute.Item("i2"), twoPane = true))
+        assertFalse(BackStack.opensFromList(listOf(DetailRoute.Item("i1")), DetailRoute.Item("i2"), twoPane = false))
+        assertFalse(BackStack.opensFromList(listOf(DetailRoute.Record("r1")), DetailRoute.Record("r2"), false))
+    }
+
+    @Test
+    fun `a step replaces the open item or record and leaves the pages under it`() {
+        val records = listOf(DetailRoute.RecordType("p1", "Deal"), DetailRoute.Record("r1"))
+        assertEquals(
+            listOf(DetailRoute.RecordType("p1", "Deal"), DetailRoute.Record("r2")),
+            BackStack.step(records, "r2")
+        )
+        assertEquals(listOf(DetailRoute.Item("i2")), BackStack.step(listOf(DetailRoute.Item("i1")), "i2"))
+        assertNull(BackStack.step(listOf(DetailRoute.Project("p1")), "i2"))
+        assertNull(BackStack.step(emptyList(), "i2"))
     }
 }

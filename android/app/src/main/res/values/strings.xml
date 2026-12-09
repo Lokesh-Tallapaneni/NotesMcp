@@ -703,6 +703,10 @@
     <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
+    <!-- Stepping through the list a page was opened from; the same words as the web page's pager. -->
+    <string name="list_previous">Previous</string>
+    <string name="list_next">Next</string>
+    <string name="list_position">%1$d of %2$d</string>
     <!-- Records picked and changed together; the same sentences as the web table's batch bar. -->
     <string name="record_batch_set_field">Set field</string>
     <plurals name="record_batch_set_title">

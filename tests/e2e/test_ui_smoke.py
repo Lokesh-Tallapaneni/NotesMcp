@@ -771,6 +771,11 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("dialog", name="Keyboard shortcuts").wait_for()
         out["rows"] = page.locator("#keymap-table tbody tr").count()
         out["has_search"] = page.locator("#keymap-table").get_by_text("Search or jump").count()
+        out["has_steps"] = (
+            page.locator("#keymap-table")
+            .get_by_text("Previous / next in the list you came from")
+            .count()
+        )
         page.keyboard.press("Escape")
         page.get_by_role("dialog", name="Keyboard shortcuts").wait_for(state="hidden")
         page.locator("#filter").focus()
@@ -788,7 +793,8 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
 
 async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
-    assert out["rows"] == 12 and out["has_search"] == 1
+    assert out["rows"] == 13 and out["has_search"] == 1
+    assert out["has_steps"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True
 

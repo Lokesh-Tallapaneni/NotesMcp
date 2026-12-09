@@ -26,6 +26,7 @@ import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -101,12 +102,15 @@ fun LazyListScope.notesContent(
         searchedOnlyLoaded(notes.size, filter, more)
         return
     }
-    NoteGroups.group(shown, today, zone).forEach { (group, inGroup) ->
+    val groups = NoteGroups.group(shown, today, zone)
+    val ids = groups.flatMap { (_, inGroup) -> inGroup.map { it.id } }
+    groups.forEach { (group, inGroup) ->
         item(key = "group-$group", contentType = "section") {
             SectionHeader(stringResource(group.label()), count = inGroup.size.toString())
         }
         items(inGroup.size, key = { "${group.name}:${inGroup[it].id}" }, contentType = { "note" }) { index ->
-            NoteRow(inGroup[index], onClick = { onOpen(inGroup[index].id) })
+            val open = openingFrom(ids, onOpen)
+            NoteRow(inGroup[index], onClick = { open(inGroup[index].id) })
         }
     }
     searchedOnlyLoaded(notes.size, filter, more)

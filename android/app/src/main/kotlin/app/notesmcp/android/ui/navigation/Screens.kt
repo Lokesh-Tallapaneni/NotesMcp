@@ -41,6 +41,7 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecordNotice
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.ListStepper
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
 import app.notesmcp.android.ui.feature.inbox.InboxRoute
@@ -140,7 +141,8 @@ internal fun DetailScreen(
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
                 onOpenProject = { onOpen(DetailRoute.Project(it)) },
-                onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) }
+                onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) },
+                headerEnd = { ListStepper(route.id) }
             )
         }
         is DetailRoute.Attachment -> {
@@ -194,7 +196,8 @@ internal fun DetailScreen(
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
             onOpenItem = { onOpen(DetailRoute.Item(it)) },
-            onEdit = { onOpen(DetailRoute.RecordForm(it.projectId, it.typeName, it.id)) }
+            onEdit = { onOpen(DetailRoute.RecordForm(it.projectId, it.typeName, it.id)) },
+            headerEnd = { ListStepper(route.id) }
         )
         is DetailRoute.RecordForm -> RecordFormRoute(
             viewModel = viewModel(
