@@ -129,3 +129,25 @@ def test_fence_notice_gone_when_local_calls_need_a_key(monkeypatch: pytest.Monke
     assert fence_notice([fenced]) is None
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "0")
     assert fence_notice([fenced]) == FENCE_NOTICE
+
+
+def test_reach_line_on_settings_and_agents(authed_client: TestClient) -> None:
+    client = authed_client
+    acme = _project(client, "Acme")
+    prefix = client.post(
+        P,
+        json={
+            "label": "bot",
+            "projects": [{"project_id": acme, "access": "write"}],
+            "action_groups": ["comments"],
+        },
+        headers=H,
+    ).json()["prefix"]
+    assert _row(client, prefix)["reach"] == "Acme (write) · 2 action groups"
+    agents = client.get("/api/v1/agents/connected-keys", headers=H).json()["items"]
+    assert (
+        next(k for k in agents if k["prefix"] == prefix)["reach"]
+        == "Acme (write) · 2 action groups"
+    )
+    choices = [g["key"] for g in client.get(P, headers=H).json()["group_choices"]]
+    assert choices[0] == "read" and "comments" in choices

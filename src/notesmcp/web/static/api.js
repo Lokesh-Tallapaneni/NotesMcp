@@ -163,6 +163,7 @@
       apiKeys: function () { return allPages("/settings/api-keys", {}, 500); },
       mintApiKey: function (body) { return post("/settings/api-keys", body); },
       revokeApiKey: function (prefix) { return send("DELETE", "/settings/api-keys/" + enc(prefix)); },
+      setKeyLimits: function (prefix, limits) { return send("PATCH", "/settings/api-keys/" + enc(prefix) + "/fence", limits); },
       revokeSessions: function () { return send("DELETE", "/settings/sessions"); },
       masterKey: function () { return get("/settings/master-key"); },
       changeMasterKey: function (body) { return post("/settings/master-key", body); },

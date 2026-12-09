@@ -152,10 +152,18 @@ class ApiKeyRowResponse(WireModel):
     # Empty: the key reaches every project. Null groups: every action its scope allows.
     projects: list[KeyProjectResponse]
     action_groups: list[KeyActionGroupResponse] | None
+    reach: str
+
+
+class KeyGroupChoiceResponse(WireModel):
+    key: str
+    label: str
 
 
 class ApiKeysResponse(PageFields):
     items: list[ApiKeyRowResponse]
+    # The action groups a key may be limited to, in the order the dialog lists them.
+    group_choices: list[KeyGroupChoiceResponse]
     # Set while a fenced key is live and local callers may still skip keys.
     fence_notice: str | None
 

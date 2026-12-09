@@ -16,7 +16,7 @@ from veloce import APIRouter, Body, Request
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.security.actions import all_action_names
+from notesmcp.security.actions import GROUP_LABELS, all_action_names
 from notesmcp.security.middleware import resolve_master_key
 from notesmcp.security.scope import require_person
 from notesmcp.security.settings_store import AppSettings
@@ -46,6 +46,7 @@ from notesmcp.web.schemas import (
     DisconnectSourceResponse,
     EnvOverrideResponse,
     KeyActionGroupResponse,
+    KeyGroupChoiceResponse,
     KeyProjectRequest,
     KeyProjectResponse,
     MasterKeyInfoResponse,
@@ -403,6 +404,7 @@ async def settings_keys_list(
     limits = await key_service.describe_limits(svc, page.window)
     return ApiKeysResponse(
         fence_notice=key_service.fence_notice(keys),
+        group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
         next_cursor=page.next_cursor,
         limit=page.limit,
         total=page.total,
@@ -503,6 +505,7 @@ def _limits_fields(limits: key_service.KeyLimitsView) -> dict[str, Any]:
         "action_groups": None
         if limits["action_groups"] is None
         else [KeyActionGroupResponse.model_validate(g) for g in limits["action_groups"]],
+        "reach": limits["reach"],
     }
 
 

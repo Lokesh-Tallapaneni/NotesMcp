@@ -27,6 +27,7 @@ class KeyLimitsView(TypedDict):
 
     projects: list[dict[str, str]]  # {project_id, path, access}
     action_groups: list[dict[str, str]] | None  # {key, label, state: all | some | none}
+    reach: str  # "Acme > Web (write) · 4 action groups"; empty for a key with no limits
 
 
 async def mint(
@@ -81,16 +82,29 @@ async def describe_limits(
 ) -> dict[str, KeyLimitsView]:
     """Each key's projects by path and its action groups, keyed by prefix."""
     rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
-    return {
-        k.prefix: {
-            "projects": [
-                {"project_id": pid, "path": project_path(pid, rows) or pid, "access": access}
-                for pid, access in k.projects
-            ],
-            "action_groups": None if k.actions is None else _group_states(frozenset(k.actions)),
+    views: dict[str, KeyLimitsView] = {}
+    for k in keys:
+        projects = [
+            {"project_id": pid, "path": project_path(pid, rows) or pid, "access": access}
+            for pid, access in k.projects
+        ]
+        groups = None if k.actions is None else _group_states(frozenset(k.actions))
+        views[k.prefix] = {
+            "projects": projects,
+            "action_groups": groups,
+            "reach": _reach(projects, groups),
         }
-        for k in keys
-    }
+    return views
+
+
+def _reach(projects: list[dict[str, str]], groups: list[dict[str, str]] | None) -> str:
+    """One line naming what a key reaches, the same on the web and on the phone."""
+    parts = [f"{p['path']} ({p['access']})" for p in projects]
+    line = ", ".join(parts)
+    if groups is not None:
+        held = sum(1 for g in groups if g["state"] != "none")
+        line += f"{' · ' if line else ''}{held} action group{'' if held == 1 else 's'}"
+    return line
 
 
 FENCE_NOTICE = (

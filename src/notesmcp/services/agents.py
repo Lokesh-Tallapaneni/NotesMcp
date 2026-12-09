@@ -10,6 +10,7 @@ from notesmcp.agents import messaging
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
+from notesmcp.services import api_keys as key_service
 from notesmcp.services.pagination import PageFields, clip_limit, paged_window, query_fingerprint
 
 if TYPE_CHECKING:
@@ -48,6 +49,8 @@ async def connected_keys(
 ) -> ConnectedKeys:
     """Active API keys with their scope, last use and last change; the sums cover every key."""
     changes = await agg.cache.get_last_change_by_actor()
+    live = [k for k in await ak.list_keys(agg.cache) if k.revoked_at is None and not k.is_expired]
+    limits = await key_service.describe_limits(agg, live)
     day = agg.local_day
     now = day.now()
     today = await agg.cache.list_changes_by_actor_since(day.start_of(day.today()))
@@ -64,9 +67,9 @@ async def connected_keys(
             "status": key_status(k.last_used_at, now),
             "expires_at": k.expires_at,
             "last_change": _last_change(changes.get(k.prefix)),
+            "reach": limits[k.prefix]["reach"],
         }
-        for k in await ak.list_keys(agg.cache)
-        if k.revoked_at is None and not k.is_expired
+        for k in live
     ]
     page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("connected_keys"))
     return {

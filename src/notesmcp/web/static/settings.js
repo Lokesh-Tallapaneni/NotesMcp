@@ -30,7 +30,7 @@
       [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
       '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
-      '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
+      '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each agent key can be limited to some projects and actions when you create it.</p>' +
       '<div class="s-5c9f90e"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
       '<pre class="panel mono s-6b7278c" id="mcp-json">' + NM.esc(json) + '</pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div>';
   }
@@ -98,10 +98,51 @@
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
   function fetchKeys() {
-    return NM.server.settings.apiKeys();
+    return Promise.all([NM.server.settings.apiKeys(), NM.server.projects.all()]).then(function (r) {
+      return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
+    });
+  }
+  /* Limits of an agent key: projects (each read or read and write) and, optionally, action groups.
+     No project rows reach every project; leaving "Only some actions" off allows every action. */
+  var keyData = null;
+  function limitRow(projects, pick) {
+    var write = !pick || pick.access === "write";
+    return '<div class="hstack wrap u-mt-8" data-limit-row><label class="sr-only">Project<select class="field" data-limit-project>' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select></label>" +
+      '<div class="seg" role="group" aria-label="Access"><button type="button" data-access="read" aria-pressed="' + !write + '">Read</button><button type="button" data-access="write" aria-pressed="' + write + '">Read and change</button></div>' +
+      '<button type="button" class="btn quiet" data-limit-remove aria-label="Remove this project">Remove</button></div>';
+  }
+  function limitsFields(d, key) {
+    var held = key && key.action_groups ? key.action_groups.reduce(function (m, g) { m[g.key] = g.state !== "none"; return m; }, {}) : null;
+    return '<fieldset class="s-31706c9" data-limits><legend class="s-22f4c29">Limit what it reaches (optional)</legend>' +
+      '<p class="meta">With no projects listed, the key reaches every project. Anything outside its projects looks missing to it.</p>' +
+      '<div data-limit-rows>' + (key ? key.projects.map(function (p) { return limitRow(d.projects, p); }).join("") : "") + "</div>" +
+      (d.projects.length ? '<button type="button" class="btn quiet u-mt-8" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
+      '<label class="hstack u-mt-12"><input type="checkbox" data-limit-actions' + (held ? " checked" : "") + "> Only some actions</label>" +
+      '<div data-limit-groups' + (held ? "" : " hidden") + ">" + d.group_choices.map(function (g) {
+        var read = g.key === "read";
+        return '<label class="hstack"><input type="checkbox" value="' + NM.esc(g.key) + '"' + (read || (held && held[g.key]) ? " checked" : "") + (read ? " disabled" : "") + "> " + NM.esc(g.label) + (read ? ' <span class="meta">(always on)</span>' : "") + "</label>";
+      }).join("") + "</div></fieldset>";
+  }
+  function readLimits(root) {
+    var projects = Array.prototype.map.call(root.querySelectorAll("[data-limit-row]"), function (row) {
+      return { project_id: row.querySelector("[data-limit-project]").value, access: row.querySelector('[data-access][aria-pressed="true"]').getAttribute("data-access") };
+    });
+    var only = root.querySelector("[data-limit-actions]").checked;
+    var groups = only ? Array.prototype.map.call(root.querySelectorAll("[data-limit-groups] input:checked:not(:disabled)"), function (i) { return i.value; }) : null;
+    return { projects: projects, action_groups: groups };
+  }
+  function editLimits(prefix) {
+    var key = keyData.items.filter(function (k) { return k.prefix === prefix; })[0];
+    if (!key) return;
+    var dlg = $("limits-dialog");
+    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key) +
+      '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
+    dlg.showModal();
   }
   function paintKeys(d) {
+    keyData = d;
     var html = "";
+    if (d.fence_notice) html += '<p class="status-chip" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
     html += '<form id="mint-form" class="panel s-bfac220">' +
       '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off"></label>' +
@@ -109,10 +150,11 @@
       '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
       '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
       KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
-      '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
+      "</fieldset>" + limitsFields(d, null) + '<button class="btn primary" type="submit">Create key</button></form>';
     html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
       var dead = k.revoked_at || k.expired;
-      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
+      var reach = k.reach;
+      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : (k.kind === "agent" ? '<button class="btn quiet" data-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
     pane.innerHTML = html;
   }
@@ -210,6 +252,12 @@
     show(tabs[next].getAttribute("data-tab"));
   });
 
+  // Limits are for agent keys; a person's app key reaches everything its scope allows.
+  document.addEventListener("change", function (e) {
+    var form = e.target.name === "kind" && e.target.closest("#mint-form");
+    if (form) form.querySelector("fieldset[data-limits]").hidden = e.target.value !== "agent";
+  });
+
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "me-form") return;
     e.preventDefault();
@@ -267,6 +315,16 @@
     var pc = e.target.closest("[data-phone-copy]");
     if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
     if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
+    var lim = e.target.closest("[data-limits]");
+    if (lim) { editLimits(lim.getAttribute("data-limits")); return; }
+    var fs = e.target.closest("fieldset[data-limits]");
+    if (fs && e.target.closest("[data-limit-add]")) { fs.querySelector("[data-limit-rows]").insertAdjacentHTML("beforeend", limitRow(keyData.projects, null)); fs.querySelector("[data-limit-row]:last-child select").focus(); return; }
+    if (fs && e.target.closest("[data-limit-remove]")) { e.target.closest("[data-limit-row]").remove(); return; }
+    var acc = fs && e.target.closest("[data-access]");
+    if (acc) { acc.parentNode.querySelectorAll("[data-access]").forEach(function (b) { b.setAttribute("aria-pressed", b === acc ? "true" : "false"); }); return; }
+    if (fs && e.target.matches("[data-limit-actions]")) { fs.querySelector("[data-limit-groups]").hidden = !e.target.checked; return; }
+    var ldlg = $("limits-dialog");
+    if (e.target.closest("[data-limits-cancel]") || e.target === ldlg) { ldlg.close(); return; }
     var r = e.target.closest("[data-revoke]");
     if (r) { confirmRevoke(r.getAttribute("data-label"), r.getAttribute("data-revoke")); return; }
     var dlg = $("revoke-dialog");
@@ -306,7 +364,7 @@
   document.addEventListener("submit", function (e) {
     var f = e.target;
     // Other forms (Sign out in the shell) must still submit.
-    if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "password-form", "master-form"].indexOf(f.id) >= 0)) return;
+    if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "limits-form", "password-form", "master-form"].indexOf(f.id) >= 0)) return;
     e.preventDefault();
     say("");
     if (f.hasAttribute("data-source")) {
@@ -320,7 +378,13 @@
       NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { say("Saved."); }).catch(fail);
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
-      NM.server.settings.mintApiKey({ label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+      var body = { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days };
+      if (body.kind === "agent") Object.assign(body, readLimits(f));
+      NM.server.settings.mintApiKey(body).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+    } else if (f.id === "limits-form") {
+      var save = f.querySelector('[type="submit"]');
+      save.disabled = true;
+      NM.server.settings.setKeyLimits(f.getAttribute("data-prefix"), readLimits(f)).then(function (k) { $("limits-dialog").close(); say("Limits saved for " + k.label + "."); return keys(); }).catch(function (err) { save.disabled = false; fail(err); });
     } else if (f.id === "password-form") {
       var current = f.elements.current ? f.elements.current.value : "";
       NM.server.settings.setSignInPassword({ current: current, new_password: f.elements.new_password.value, confirm: f.elements.confirm.value })

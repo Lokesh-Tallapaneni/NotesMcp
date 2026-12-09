@@ -126,6 +126,7 @@ class ConnectedKeyResponse(WireModel):
     status: str
     expires_at: str | None
     last_change: KeyLastChangeResponse | None
+    reach: str  # the key's projects and action groups in one line; empty: no limits
 
 
 class ConnectedKeysResponse(PageFields):
