@@ -107,17 +107,17 @@
   var keyData = null;
   function limitRow(projects, pick) {
     var write = !pick || pick.access === "write";
-    return '<div class="hstack wrap u-mt-8" data-limit-row><label class="sr-only">Project<select class="field" data-limit-project>' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select></label>" +
+    return '<div class="hstack wrap" data-limit-row><select class="field" data-limit-project aria-label="Project">' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select>" +
       '<div class="seg" role="group" aria-label="Access"><button type="button" data-access="read" aria-pressed="' + !write + '">Read</button><button type="button" data-access="write" aria-pressed="' + write + '">Read and change</button></div>' +
       '<button type="button" class="btn quiet" data-limit-remove aria-label="Remove this project">Remove</button></div>';
   }
   function limitsFields(d, key) {
     var held = key && key.action_groups ? key.action_groups.reduce(function (m, g) { m[g.key] = g.state !== "none"; return m; }, {}) : null;
-    return '<fieldset class="s-31706c9" data-limits><legend class="s-22f4c29">Limit what it reaches (optional)</legend>' +
+    return '<fieldset class="key-limits" data-limits><legend class="s-22f4c29">Limit what it reaches (optional)</legend>' +
       '<p class="meta">With no projects listed, the key reaches every project. Anything outside its projects looks missing to it.</p>' +
       '<div data-limit-rows>' + (key ? key.projects.map(function (p) { return limitRow(d.projects, p); }).join("") : "") + "</div>" +
-      (d.projects.length ? '<button type="button" class="btn quiet u-mt-8" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
-      '<label class="hstack u-mt-12"><input type="checkbox" data-limit-actions' + (held ? " checked" : "") + "> Only some actions</label>" +
+      (d.projects.length ? '<button type="button" class="btn" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
+      '<label class="hstack"><input type="checkbox" data-limit-actions' + (held ? " checked" : "") + "> Only some actions</label>" +
       '<div data-limit-groups' + (held ? "" : " hidden") + ">" + d.group_choices.map(function (g) {
         var read = g.key === "read";
         return '<label class="hstack"><input type="checkbox" value="' + NM.esc(g.key) + '"' + (read || (held && held[g.key]) ? " checked" : "") + (read ? " disabled" : "") + "> " + NM.esc(g.label) + (read ? ' <span class="meta">(always on)</span>' : "") + "</label>";

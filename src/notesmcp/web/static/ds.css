@@ -3971,6 +3971,27 @@ h2.palette-head {
   padding: 12px;
   cursor: pointer;
 }
+/* What an agent key may reach: project rows, then the action groups, one per line. */
+.key-limits {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+}
+.key-limits [data-limit-row],
+.key-limits label.hstack {
+  align-items: center;
+  min-height: 24px;
+}
+.key-limits [data-limit-groups] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 24px;
+}
 
 /* Small layout classes that replace repeated inline styles. */
 .hstack {
