@@ -12,9 +12,12 @@ if TYPE_CHECKING:
 else:
     CacheHost = object
 
+# A key's public view: its row plus its limits (no row in api_key_limits: an unlimited key).
 _PUBLIC_COLUMNS = (
-    "prefix, label, created_at, last_used_at, revoked_at, scope, expires_at, kind, actions, fenced"
+    "k.prefix, k.label, k.created_at, k.last_used_at, k.revoked_at, k.scope, k.expires_at, "
+    "k.kind, l.actions, COALESCE(l.fenced, 0) AS fenced"
 )
+_KEYS_WITH_LIMITS = "api_keys k LEFT JOIN api_key_limits l ON l.key_prefix = k.prefix"
 
 
 class ApiKeysMixin(CacheHost):
@@ -34,47 +37,45 @@ class ApiKeysMixin(CacheHost):
         projects: Sequence[tuple[str, str]] = (),
         actions_json: str | None = None,
     ) -> None:
-        conn = self._require_conn()
-        await conn.execute(
+        await self._require_conn().execute(
             "INSERT INTO api_keys "
-            "(prefix, secret_sha256, label, created_at, scope, expires_at, kind, actions, fenced) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                prefix,
-                secret_sha256,
-                label,
-                created_at,
-                scope,
-                expires_at,
-                kind,
-                actions_json,
-                int(bool(projects)),
-            ),
+            "(prefix, secret_sha256, label, created_at, scope, expires_at, kind) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (prefix, secret_sha256, label, created_at, scope, expires_at, kind),
         )
-        await self._write_key_projects(prefix, projects)
+        await self.replace_api_key_limits(prefix, projects, actions_json)
 
     @writes
-    async def set_api_key_fence(
+    async def set_api_key_limits(
         self, prefix: str, projects: Sequence[tuple[str, str]], actions_json: str | None
     ) -> bool:
-        """Replace a key's project fence and action list; False when no active key has it."""
-        conn = self._require_conn()
-        cur = await conn.execute(
-            "UPDATE api_keys SET actions = ?, fenced = ? WHERE prefix = ? AND revoked_at IS NULL",
-            (actions_json, int(bool(projects)), prefix),
-        )
-        if cur.rowcount == 0:
-            return False
-        await conn.execute("DELETE FROM api_key_projects WHERE key_prefix = ?", (prefix,))
-        await self._write_key_projects(prefix, projects)
+        """Replace an active key's project fence and action list; False when there is none."""
+        async with self._require_conn().execute(
+            "SELECT 1 FROM api_keys WHERE prefix = ? AND revoked_at IS NULL", (prefix,)
+        ) as cur:
+            if await cur.fetchone() is None:
+                return False
+        await self.replace_api_key_limits(prefix, projects, actions_json)
         return True
 
-    async def _write_key_projects(self, prefix: str, projects: Sequence[tuple[str, str]]) -> None:
-        if projects:
-            await self._require_conn().executemany(
-                "INSERT INTO api_key_projects (key_prefix, project_id, access) VALUES (?, ?, ?)",
-                [(prefix, project_id, access) for project_id, access in projects],
-            )
+    @writes
+    async def replace_api_key_limits(
+        self, prefix: str, projects: Sequence[tuple[str, str]], actions_json: str | None
+    ) -> None:
+        """Write a key's limits over whatever it had; no fence and no action list: no row."""
+        conn = self._require_conn()
+        await conn.execute("DELETE FROM api_key_projects WHERE key_prefix = ?", (prefix,))
+        await conn.execute("DELETE FROM api_key_limits WHERE key_prefix = ?", (prefix,))
+        if not projects and actions_json is None:
+            return
+        await conn.execute(
+            "INSERT INTO api_key_limits (key_prefix, actions, fenced) VALUES (?, ?, ?)",
+            (prefix, actions_json, int(bool(projects))),
+        )
+        await conn.executemany(
+            "INSERT INTO api_key_projects (key_prefix, project_id, access) VALUES (?, ?, ?)",
+            [(prefix, project_id, access) for project_id, access in projects],
+        )
 
     async def list_api_key_projects(
         self, prefixes: Sequence[str]
@@ -93,10 +94,10 @@ class ApiKeysMixin(CacheHost):
         return fences
 
     async def get_active_api_key(self, prefix: str) -> dict[str, Any] | None:
-        """The key with ``prefix`` and its secret hash, unless it was revoked."""
+        """The key with ``prefix``, its secret hash and its limits, unless it was revoked."""
         async with self._require_conn().execute(
-            f"SELECT secret_sha256, {_PUBLIC_COLUMNS} FROM api_keys "
-            "WHERE prefix = ? AND revoked_at IS NULL",
+            f"SELECT k.secret_sha256, {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
+            "WHERE k.prefix = ? AND k.revoked_at IS NULL",
             (prefix,),
         ) as cur:
             row = await cur.fetchone()
@@ -111,8 +112,8 @@ class ApiKeysMixin(CacheHost):
     async def list_api_keys(self) -> list[dict[str, Any]]:
         """Every key without its secret hash: active first, newest first."""
         async with self._require_conn().execute(
-            f"SELECT {_PUBLIC_COLUMNS} FROM api_keys "
-            "ORDER BY revoked_at IS NULL DESC, created_at DESC"
+            f"SELECT {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
+            "ORDER BY k.revoked_at IS NULL DESC, k.created_at DESC"
         ) as cur:
             return [dict(r) async for r in cur]
 

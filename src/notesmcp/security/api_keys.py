@@ -310,7 +310,7 @@ async def set_fence(
     actions_json = _checked_actions(
         kind=key.kind, scope=key.scope, actions=actions, known=known_actions
     )
-    await cache.set_api_key_fence(prefix, fence, actions_json)
+    await cache.set_api_key_limits(prefix, fence, actions_json)
     clear_verify_cache(cache)
     logger.info("api_key_fence_set", extra={"prefix": prefix, "fenced_projects": len(fence)})
     return next(k for k in await list_keys(cache) if k.prefix == prefix)
@@ -330,7 +330,7 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
 
 async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) -> Fence:
     """The fence a key's root projects give today, sub-projects created since included."""
-    tree = await cache.project_descendants([pid for pid, _ in roots])
+    tree = await cache.list_project_descendants([pid for pid, _ in roots])
     read: set[str] = set()
     write: set[str] = set()
     for project_id, access in roots:

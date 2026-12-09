@@ -94,7 +94,7 @@ class CatalogMixin(CacheHost):
                 rows.extend([dict(r) async for r in cur])
         return rows
 
-    async def project_descendants(self, ids: Sequence[str]) -> dict[str, frozenset[str]]:
+    async def list_project_descendants(self, ids: Sequence[str]) -> dict[str, frozenset[str]]:
         """Each of ``ids`` with its sub-projects, archived ones too; an unknown id maps to none."""
         conn = self._require_conn()
         tree: dict[str, frozenset[str]] = {}
