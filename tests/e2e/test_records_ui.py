@@ -391,6 +391,7 @@ def _new_field_kinds(world: World) -> dict[str, Any]:
         share = add(page, "share", "percent")
         share.locator('[name="precision"]').select_option("1")
         page.locator("#schema-summary").fill("name, closes, site, price, share")
+        page.locator("#schema-mode").select_option("enforce")
         page.locator("#schema-save").click()
         page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
         page.locator("#rec-new").click()
