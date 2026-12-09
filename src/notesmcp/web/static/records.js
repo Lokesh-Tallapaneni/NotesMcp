@@ -71,14 +71,14 @@
       duplicate_field: who + " is used twice.",
       unknown_target_type: who + " points at a type that does not exist yet.",
       too_large: "That record is too big (" + x + ").",
-      datetime: who + " must be a date and time that exists, such as 2026-12-09 09:30 or “fri 3pm”.",
+      datetime: who + " must be a real date and time, such as 2026-12-09 09:30 or “fri 3pm”.",
       url: who + " must be a web address starting with http:// or https://.",
       email: who + " must be an email address, such as name@example.com.",
       money: who + " must be an amount such as 12.50.",
       currency: who + " must use " + x + ".",
       precision: who + " can show " + x + " decimals.",
       invalid_attribute: who + " cannot have that setting: " + x + ".",
-      filter_needs_currency: who + " can be filtered and sorted only when it has one fixed currency."
+      filter_needs_currency: who + " can be filtered or sorted only with one fixed currency."
     };
     return rules[e.rule] || (who + ": " + e.rule + (x ? " (expected " + x + ")" : "") + ".");
   }

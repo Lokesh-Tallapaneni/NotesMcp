@@ -102,6 +102,37 @@ def test_the_recorded_answer_has_only_fields_the_server_still_sends(
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 
+# A record type with the kinds that carry their own settings (currency, precision).
+DEAL_TYPE = {
+    "name": "Deal",
+    "purpose": "Sales deals",
+    "fields": [
+        {"name": "name", "kind": "text", "required": True},
+        {"name": "closes", "kind": "datetime"},
+        {"name": "site", "kind": "url"},
+        {"name": "contact", "kind": "email"},
+        {"name": "price", "kind": "money", "currency": "EUR", "minimum": 0},
+        {"name": "any_price", "kind": "money"},
+        {"name": "share", "kind": "percent", "precision": 1},
+    ],
+}
+
+
+def test_the_recorded_record_type_has_only_fields_the_server_still_sends(
+    client: TestClient,
+) -> None:
+    project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    made = client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": DEAL_TYPE}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    r = client.get(f"/api/v1/projects/{project}/record-types/Deal", headers=H)
+    assert r.status_code == 200, r.text[:200]
+    recorded = json.loads((FIXTURES / "record_type_deal.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, r.json(), "record_type_deal")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
 def test_the_check_catches_a_renamed_field_at_any_depth() -> None:
     recorded = {"title": "x", "rows": [{"a": 1, "b": 2}], "totals": {"gone": 1}}
     live = {"item_title": "x", "rows": [{"a": 1}], "totals": {}}
