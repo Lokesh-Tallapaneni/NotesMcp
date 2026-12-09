@@ -18,4 +18,4 @@ data class BulkItemResultDto(
 )
 
 @Serializable
-data class BulkItemErrorDto(val code: String, val message: String = "")
+data class BulkItemErrorDto(val code: String, val message: String = "", val details: JsonObject? = null)

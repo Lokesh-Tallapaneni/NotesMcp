@@ -14,6 +14,8 @@ import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.domain.record.RecordBatchAction
+import app.notesmcp.android.domain.record.RecordRefusal
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -31,6 +33,7 @@ class RecordEditorTest {
     private var canWrite = true
     private var online = true
     private val saved = mutableListOf<String>()
+    private val batched = mutableListOf<String>()
     private lateinit var editor: RecordEditor
 
     private val dispatchers = object : AppDispatchers {
@@ -57,8 +60,13 @@ class RecordEditorTest {
             override fun apiKey(): String = "nmcp_abc.secret"
         }
         val api = RecordsApi(ApiClient(OkHttpClient(), connection, dispatchers))
-        editor =
-            DefaultRecordEditor(api, { canWrite }, { online }, { project, type, id -> saved += "$project/$type/$id" })
+        editor = DefaultRecordEditor(
+            api,
+            { canWrite },
+            { online },
+            { project, type, id -> saved += "$project/$type/$id" },
+            { project, type -> batched += "$project/$type" }
+        )
     }
 
     @After
@@ -134,6 +142,52 @@ class RecordEditorTest {
         val error = editor.save("p1", job, emptyMap(), null).errorOrNull()
         assertTrue(error is AppError.RecordRejected)
         assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `a batch sends the ids and the field, keeps what each had and says why one was refused`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"matched":2,"applied":1,"skipped":1,"results":[""" +
+                    """{"id":"r1","ok":true,"previous":{"stage":"Lead"}},""" +
+                    """{"id":"r2","ok":false,"error":{"code":"record_invalid","message":"x",""" +
+                    """"details":{"errors":[{"path":"stage","rule":"one_of","options":["Lead","Won"]}]}}}]}"""
+            )
+        )
+        val result = editor.bulk("p1", "Deal", RecordBatchAction.SetField("stage", "Won"), listOf("r1", "r2"))
+        val batch = (result as AppResult.Success).value
+        assertEquals(mapOf("r1" to mapOf("stage" to "Lead")), batch.changed)
+        assertEquals("r2", batch.refused.single().id)
+        assertTrue(batch.refused.single().message, batch.refused.single().message.contains("Lead"))
+        val request = server.takeRequest()
+        assertTrue(request.path!!.endsWith("/records/bulk"))
+        val body = request.body.readUtf8()
+        assertTrue(body, body.contains("\"action\":\"set_field\""))
+        assertTrue(body, body.contains("\"ids\":[\"r1\",\"r2\"]"))
+        assertTrue(body, body.contains("\"field\":\"stage\",\"value\":\"Won\""))
+        assertEquals(listOf("p1/Deal"), batched)
+    }
+
+    @Test
+    fun `a batch that changed nothing refreshes nothing and a plain refusal keeps the server's message`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"matched":1,"applied":0,"skipped":1,"results":[""" +
+                    """{"id":"r1","ok":false,"error":{"code":"conflict","message":"Deal r1 is in use."}}]}"""
+            )
+        )
+        val batch = (editor.bulk("p1", "Deal", RecordBatchAction.Delete, listOf("r1")) as AppResult.Success).value
+        assertEquals(listOf(RecordRefusal("r1", "Deal r1 is in use.")), batch.refused)
+        assertTrue(batched.isEmpty())
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"action\":\"delete\""))
+    }
+
+    @Test
+    fun `a batch offline is refused before anything is sent`() = runTest {
+        online = false
+        val error = editor.bulk("p1", "Deal", RecordBatchAction.Archive, listOf("r1")).errorOrNull()
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE), error)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

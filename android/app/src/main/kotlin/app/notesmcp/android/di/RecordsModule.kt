@@ -30,7 +30,8 @@ class RecordsModule(
         api,
         canWrite = { session.account.value?.canWrite == true },
         isOnline = { connectivity.isOnline },
-        afterSave = repository::refreshAfterWrite
+        afterSave = repository::refreshAfterWrite,
+        afterBatch = repository::refreshType
     )
 
     /** What the page after the record form says once ("Added Job: Backend"). */

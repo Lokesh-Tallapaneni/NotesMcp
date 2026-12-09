@@ -703,6 +703,57 @@
     <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
+    <!-- Records picked and changed together; the same sentences as the web table's batch bar. -->
+    <string name="record_batch_set_field">Set field</string>
+    <plurals name="record_batch_set_title">
+        <item quantity="one">Set a field on %1$d record</item>
+        <item quantity="other">Set a field on %1$d records</item>
+    </plurals>
+    <plurals name="record_batch_set_go">
+        <item quantity="one">Set on %1$d record</item>
+        <item quantity="other">Set on %1$d records</item>
+    </plurals>
+    <string name="record_batch_clear_hint">Leave it empty to clear it on every record.</string>
+    <plurals name="record_batch_delete_title">
+        <item quantity="one">Delete %1$d record for good?</item>
+        <item quantity="other">Delete %1$d records for good?</item>
+    </plurals>
+    <string name="record_batch_delete_message">This cannot be undone. A record that others point at is skipped and stays selected.</string>
+    <plurals name="record_batch_delete_go">
+        <item quantity="one">Delete %1$d record</item>
+        <item quantity="other">Delete %1$d records</item>
+    </plurals>
+    <string name="record_batch_archived_one">Archived: %1$s</string>
+    <plurals name="record_batch_archived">
+        <item quantity="one">Archived %1$d record</item>
+        <item quantity="other">Archived %1$d records</item>
+    </plurals>
+    <string name="record_batch_restored_one">Restored: %1$s</string>
+    <plurals name="record_batch_restored">
+        <item quantity="one">Restored %1$d record</item>
+        <item quantity="other">Restored %1$d records</item>
+    </plurals>
+    <string name="record_batch_deleted_one">Deleted: %1$s</string>
+    <plurals name="record_batch_deleted">
+        <item quantity="one">Deleted %1$d record</item>
+        <item quantity="other">Deleted %1$d records</item>
+    </plurals>
+    <string name="record_batch_set_one">Set %1$s to %2$s: %3$s</string>
+    <plurals name="record_batch_set">
+        <item quantity="one">Set %2$s to %3$s on %1$d record</item>
+        <item quantity="other">Set %2$s to %3$s on %1$d records</item>
+    </plurals>
+    <string name="record_batch_cleared_one">Cleared %1$s: %2$s</string>
+    <plurals name="record_batch_cleared">
+        <item quantity="one">Cleared %2$s on %1$d record</item>
+        <item quantity="other">Cleared %2$s on %1$d records</item>
+    </plurals>
+    <plurals name="record_batch_refused">
+        <item quantity="one">; %1$d could not be changed. It is still selected.</item>
+        <item quantity="other">; %1$d could not be changed. They are still selected.</item>
+    </plurals>
+    <string name="record_batch_none">Could not change them: %1$s</string>
+    <string name="record_batch_nothing">Nothing matched</string>
     <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
     <string name="batch_priority">Priority</string>
     <string name="notes_group_pinned">Pinned</string>

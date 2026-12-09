@@ -334,10 +334,13 @@ List tools accept `compact=true` for a short body preview, and `find_items` page
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add four tools to the `full` set:
+fields, references between records and a unique key) add five tools to the `full` set:
 `record_types` (what types exist, then one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
-`link_record` (link a record to a note or task). A rule break is a `record_invalid` error whose
+`link_record` (link a record to a note or task) and `bulk_records` (one change to many records of a
+type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
+answers on its own, a refused one is left whole with its reason, and `previous` says what a change
+replaced so it can be put back). A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
@@ -350,7 +353,9 @@ its `currency`, and only such a field can be filtered or sorted); a percent is a
 sorts by a header, filters through a popover, picks its columns and keeps all of it in the URL;
 Android sorts and filters the list from the same lists. The table's choices can be saved as a
 named view (`/api/v1/saved-views` with `scope=record_type:<id>`), shown as tabs on the web and,
-read-only, on Android.
+read-only, on Android. Rows are picked (a checkbox, Shift for a range, X on the focused row; a long
+press on Android) and changed together; a delete asks first with the count, a record that others
+point at is skipped, and the other changes offer Undo.
 `NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
 with the 422 `page_too_large`, whose message names the filter or limit to add, unless the
 call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are

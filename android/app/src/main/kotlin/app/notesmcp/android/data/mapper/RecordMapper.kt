@@ -1,5 +1,7 @@
 package app.notesmcp.android.data.mapper
 
+import app.notesmcp.android.data.remote.ErrorMapper
+import app.notesmcp.android.data.remote.dto.BulkResultDto
 import app.notesmcp.android.data.remote.dto.RecordFieldDefDto
 import app.notesmcp.android.data.remote.dto.RecordHitDto
 import app.notesmcp.android.data.remote.dto.RecordPageDto
@@ -9,6 +11,7 @@ import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
 import app.notesmcp.android.data.remote.dto.RecordTypeDto
 import app.notesmcp.android.data.remote.dto.RecordWriteDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.format.RecordValueText
 import app.notesmcp.android.domain.model.RecordCell
 import app.notesmcp.android.domain.model.RecordDetail
@@ -25,6 +28,8 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.model.RecordTypeSummary
 import app.notesmcp.android.domain.model.RecordViolation
 import app.notesmcp.android.domain.model.RecordsOverview
+import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordRefusal
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.serialization.json.JsonArray
@@ -120,6 +125,21 @@ private fun plainValue(value: JsonElement): Any? = when (value) {
     is JsonObject -> value.mapValues { (_, inner) -> plainValue(inner) }
     is JsonPrimitive -> value.booleanOrNull ?: value.longOrNull ?: value.doubleOrNull ?: value.content
 }
+
+/** A batch's answer: what each changed record had before, and why each refused one was left alone. */
+fun BulkResultDto.toRecordBatch(): RecordBatchResult = RecordBatchResult(
+    changed = results.filter { it.ok }.associate { row ->
+        row.id to row.previous.orEmpty().mapValues { (_, value) -> plainValue(value) }
+    },
+    refused = results.filterNot { it.ok }.map { row ->
+        val error = row.error
+        val rule = error?.details?.let(ErrorMapper::ruleErrors)?.first()
+        RecordRefusal(
+            row.id,
+            rule?.let(RecordSentences::say) ?: error?.message?.ifBlank { null } ?: error?.code.orEmpty()
+        )
+    }
+)
 
 fun RecordSearchDto.toHits(): List<RecordHit> = rows.map { it.toHit() }
 

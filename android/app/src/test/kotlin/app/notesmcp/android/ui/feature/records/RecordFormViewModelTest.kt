@@ -12,6 +12,8 @@ import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.domain.record.RecordBatchAction
+import app.notesmcp.android.domain.record.RecordBatchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -55,6 +57,13 @@ class RecordFormViewModelTest {
         }
 
         override suspend fun pick(projectId: String, typeName: String, text: String) = AppResult.Success(matches)
+
+        override suspend fun bulk(
+            projectId: String,
+            typeName: String,
+            action: RecordBatchAction,
+            ids: List<String>
+        ): AppResult<RecordBatchResult> = AppResult.Success(RecordBatchResult(emptyMap(), emptyList()))
     }
 
     private fun detail() = RecordDetail(

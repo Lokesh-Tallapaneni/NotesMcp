@@ -155,6 +155,13 @@ class RecordsRepository(
         overview().refresh()
     }
 
+    /** After a batch: the type's list (as shown and unfiltered) and the overview counts are read again. */
+    suspend fun refreshType(projectId: String, typeName: String) {
+        rows(projectId, typeName).refresh()
+        shown["$projectId:$typeName"]?.takeIf { !it.isDefault }?.let { rows(projectId, typeName, it).refresh() }
+        overview().refresh()
+    }
+
     /** Matches are not saved: a search is asked fresh each time. */
     override suspend fun find(text: String, cursor: String?): AppResult<RecordMatches> =
         when (val result = api.search(text, cursor)) {

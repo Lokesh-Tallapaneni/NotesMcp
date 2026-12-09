@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.records
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -86,8 +88,11 @@ fun RecordTypeRoute(
     onBack: () -> Unit,
     onOpenRecord: (String) -> Unit,
     onAdd: () -> Unit,
+    batch: RecordBatchViewModel,
     modifier: Modifier = Modifier
 ) {
+    val picking by batch.state.collectAsStateWithLifecycle()
+    BackHandler(enabled = picking.selecting, onBack = batch::clear)
     val definitionState by definition.state.collectAsStateWithLifecycle()
     WhileVisible(definition) { definition.keepFresh() }
     val type = (definitionState as? ResourceState.Content)?.value
@@ -107,9 +112,11 @@ fun RecordTypeRoute(
             onBack = onBack,
             above = type?.let {
                 {
-                    Column {
-                        RecordViewTabs(savedViews, it, query, change)
-                        RecordTableControls(it, query, change) { open -> sheet = open }
+                    RecordSelectionArea(picking, batch, it) {
+                        Column {
+                            RecordViewTabs(savedViews, it, query, change)
+                            RecordTableControls(it, query, change) { open -> sheet = open }
+                        }
                     }
                 }
             }
@@ -141,8 +148,10 @@ fun RecordTypeRoute(
                         },
                         statusSaid = false
                     ),
-                    { onOpenRecord(row.id) },
-                    Modifier.padding(horizontal = Spacing.md)
+                    { if (picking.selecting) batch.toggle(row.id, row.title) else onOpenRecord(row.id) },
+                    Modifier.padding(horizontal = Spacing.md),
+                    onLongClick = { batch.toggle(row.id, row.title) },
+                    selected = row.id in picking.selected
                 )
             }
             if (page.hasMore) {
@@ -164,7 +173,10 @@ fun RecordTypeRoute(
             val close = { sheet = null }
             RecordSortSheet(sheet == RecordTableSheet.SORT, it, query, change, close)
             RecordFilterSheet(sheet == RecordTableSheet.FILTER, it, query, change, close)
+            RecordSetFieldSheet(picking, it, batch)
         }
+        RecordDeleteConfirm(picking, batch)
+        RecordBatchToast(picking, batch, Modifier.align(Alignment.BottomCenter))
     }
 }
 

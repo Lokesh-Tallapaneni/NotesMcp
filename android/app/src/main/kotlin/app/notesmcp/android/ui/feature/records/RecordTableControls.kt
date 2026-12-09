@@ -237,7 +237,7 @@ fun RecordFilterSheet(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChipChoice(
+internal fun ChipChoice(
     choices: List<String>,
     chosen: String,
     label: @Composable (String) -> String,

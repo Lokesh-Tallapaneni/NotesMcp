@@ -1,6 +1,7 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.dto.BulkResultDto
 import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordSearchDto
@@ -95,6 +96,28 @@ class RecordsApi(private val client: ApiClient) {
             put("values", JsonObject(values.mapValues { (_, value) -> jsonOf(value) }))
         }
         return client.post(Endpoints.RECORDS, body.toString(), strategy = RecordWriteDto.serializer())
+    }
+
+    /** One change to the records [ids] of a type; a result per record, the refused ones left as they were. */
+    suspend fun bulk(
+        projectId: String,
+        typeName: String,
+        action: String,
+        ids: List<String>,
+        field: String? = null,
+        value: Any? = null
+    ): AppResult<BulkResultDto> {
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            put("type_name", typeName)
+            put("action", action)
+            put("ids", JsonArray(ids.map(::JsonPrimitive)))
+            field?.let {
+                put("field", it)
+                put("value", jsonOf(value))
+            }
+        }
+        return client.post(Endpoints.RECORDS_BULK, body.toString(), strategy = BulkResultDto.serializer())
     }
 
     /** A few records of one type matching [text], for a reference field's picker. */

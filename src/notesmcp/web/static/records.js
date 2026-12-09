@@ -510,7 +510,7 @@
     bad.forEach(function (r) { pick.ids.add(r.id); pick.why[r.id] = rowWhy(r.error); });
     loadRows(true, true);
     if (!out.matched) { NM.toast("Nothing matched"); return; }
-    if (!ok.length) { NM.toast("Could not " + done.verb + ": " + rowWhy(bad[0].error) + (bad.length > 1 ? " (" + plural(bad.length, "record") + ")" : "")); return; }
+    if (!ok.length) { NM.toast("Could not change them: " + rowWhy(bad[0].error)); return; }
     var title = onlyTitle(ok);
     var text = title && !bad.length ? done.past + ": " + NM.plainTitle(title) : done.past + (done.on ? " on " : " ") + plural(ok.length, "record");
     if (bad.length) text += "; " + bad.length + " could not be changed. " + (bad.length === 1 ? "It is" : "They are") + " still selected.";
@@ -523,7 +523,7 @@
   }
   function bulkArchive(button) {
     runBulk({ action: "archive" }, button).then(function (out) {
-      reportBulk(out, { past: "Archived", verb: "archive" }, function (ok) {
+      reportBulk(out, { past: "Archived" }, function (ok) {
         var back = ok.filter(function (r) { return r.previous && !r.previous.archived; }).map(function (r) { return r.id; });
         return back.length ? NM.server.records.bulk({ project_id: projectId, type_name: tab.def.name, action: "restore", ids: back }) : Promise.resolve();
       });
@@ -531,13 +531,13 @@
   }
   function askBulkDelete() {
     var n = pickedCount();
-    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected, with the records that use it named.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
+    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
     dlg.showModal();
   }
   function bulkDelete() {
     runBulk({ action: "delete" }, $("bulk-delete-go")).then(function (out) {
       dlg.close();
-      reportBulk(out, { past: "Deleted", verb: "delete" }, null);
+      reportBulk(out, { past: "Deleted" }, null);
     }).catch(function (err) { $("record-form-error").textContent = err.message || "Could not delete."; });
   }
   // A field a batch can set: one value per record (not a list, an object or several references).
@@ -565,7 +565,7 @@
     runBulk({ action: "set_field", field: f.name, value: value }, $("bulk-set-go")).then(function (out) {
       dlg.close();
       var past = value === null ? "Cleared " + human(f.name) : "Set " + human(f.name) + " to " + shown;
-      reportBulk(out, { past: past, on: true, verb: "set " + human(f.name).toLowerCase() }, function (ok) {
+      reportBulk(out, { past: past, on: true }, function (ok) {
         // Each record gets back the value it had: one call per distinct old value.
         var groups = {};
         ok.forEach(function (r) { var key = JSON.stringify(r.previous ? r.previous[f.name] : null); (groups[key] = groups[key] || []).push(r.id); });

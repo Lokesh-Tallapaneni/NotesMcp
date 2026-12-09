@@ -50,7 +50,7 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What a field's input needs from the form: the search results and the two things a person can do. */
-private class FormHandle(
+internal class FormHandle(
     val matches: Map<String, List<RecordRef>>,
     val edit: (path: List<String>, input: FieldInput) -> Unit,
     val search: (field: String, text: String) -> Unit,
@@ -118,7 +118,7 @@ private fun RecordFormBody(
 
 /** One field's input, chosen by the field's kind; [path] is where the input sits (inside a group, deeper). */
 @Composable
-private fun FieldEditor(
+internal fun FieldEditor(
     field: RecordFieldDef,
     path: List<String>,
     input: FieldInput?,
