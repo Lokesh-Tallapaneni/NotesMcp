@@ -1676,3 +1676,39 @@ def test_snooze_choices_match_the_phone(case: dict[str, Any]) -> None:
         extra=("pickers.js",),
     )
     assert got == [{"label": c["label"], "until": c["until"]} for c in case["choices"]]
+
+
+def test_a_table_state_survives_the_url_round_trip() -> None:
+    state = {
+        "sort": {"field": "amount", "dir": "desc"},
+        "filters": [
+            {"field": "stage", "op": "eq", "value": "Won: big"},
+            {"field": "amount", "op": "gt", "value": "10000"},
+        ],
+        "cols": ["name", "amount"],
+        "q": "acme & co",
+    }
+    out = run_ds(
+        f"(function () {{ var s = {json.dumps(state)}; var url = NM.tableState.write(s);"
+        " return [url, NM.tableState.read(url, ['name', 'amount', 'stage'])]; }})()"
+    )
+    url, back = out
+    assert url.startswith("?sort=amount%3Adesc&f=stage%3Aeq%3AWon%3A+big&f=amount%3Agt%3A10000")
+    assert back == {**state, "dropped": 0}
+
+
+def test_a_table_state_drops_what_the_type_no_longer_has() -> None:
+    back = run_ds(
+        "NM.tableState.read('?sort=gone:asc&f=gone:eq:x&f=stage:like:x&f=stage:eq:new&cols=gone,name&q=', ['name', 'stage'])"
+    )
+    assert back == {
+        "sort": None,
+        "filters": [{"field": "stage", "op": "eq", "value": "new"}],
+        "cols": ["name"],
+        "q": "",
+        "dropped": 4,
+    }
+
+
+def test_an_empty_table_state_writes_nothing() -> None:
+    assert run_ds("NM.tableState.write({sort: null, filters: [], cols: null, q: ''})") == ""

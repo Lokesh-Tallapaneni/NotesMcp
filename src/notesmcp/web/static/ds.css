@@ -2360,6 +2360,66 @@ a.title {
   border-radius: var(--r-panel);
   box-shadow: var(--shadow);
 }
+.filter-menu {
+  width: min(560px, calc(100vw - 16px));
+  padding: 12px;
+}
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+.filter-row .field {
+  min-width: 0;
+}
+.filter-value {
+  display: inline-flex;
+  flex: 1 1 140px;
+  gap: 4px;
+  align-items: center;
+}
+.filter-value .field {
+  width: 100%;
+}
+/* The records table's controls: filter, columns, the active filters as chips, and a sort picker on a phone. */
+.rec-tools {
+  margin-bottom: 8px;
+}
+.rec-tools .pill.is-error {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+.rec-sort-phone {
+  display: none;
+}
+@media (max-width: 600px) {
+  .rec-sort-phone {
+    display: inline-flex;
+  }
+}
+th .sort-btn {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+th .sort-btn .sort-mark {
+  color: var(--ink-3);
+}
+.columns-menu label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
 .date-menu {
   width: 280px;
   padding: 12px;

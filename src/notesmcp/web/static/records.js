@@ -78,6 +78,9 @@
       currency: who + " must use " + x + ".",
       precision: who + " can show " + x + " decimals.",
       invalid_attribute: who + " cannot have that setting: " + x + ".",
+      invalid_value: who + " must be " + x + ".",
+      invalid_operator: who + " cannot be compared that way.",
+      invalid_sort: "“" + (e.received || e.path) + "” cannot be sorted: sort by " + x + ".",
       filter_needs_currency: who + " can be filtered or sorted only with one fixed currency."
     };
     return rules[e.rule] || (who + ": " + e.rule + (x ? " (expected " + x + ")" : "") + ".");
@@ -171,46 +174,196 @@
   }
 
   /* ---------------- one type's table ---------------- */
-  var tab = { def: null, next: null, total: 0, q: "", seq: 0, rows: [] };
+  // ``view`` is what the URL holds: sort, filters, columns and search (NM.tableState).
+  var tab = { def: null, next: null, total: 0, seq: 0, rows: [], view: null, filterErrors: {}, refTitles: {} };
 
   function showTable() {
     NM.server.records.type(projectId, typeName).then(function (def) {
       tab.def = def;
+      tab.view = NM.tableState.read(window.location.search, (def.fields || []).map(function (f) { return f.name; }));
+      // A link made before the schema changed may name a filter or sort the type no longer offers.
+      var offered = tab.view.filters.filter(function (f) { return (def.filterable[f.field] || []).indexOf(f.op) >= 0; });
+      tab.view.dropped += tab.view.filters.length - offered.length;
+      tab.view.filters = offered;
+      if (tab.view.sort && def.sortable.indexOf(tab.view.sort.field) < 0) { tab.view.sort = null; tab.view.dropped++; }
       titleEl.textContent = def.name;
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(def.name.toLowerCase()) + '" aria-label="Search records" autocomplete="off">' +
         '<button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
-      $("rec-q").addEventListener("input", debounce(function () { tab.q = $("rec-q").value.trim(); loadRows(true); }, 200));
+      $("rec-q").value = tab.view.q;
+      $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
       $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
+      body.insertAdjacentHTML("beforebegin", '<div id="rec-tools" class="rec-tools hstack wrap"></div>');
+      paintTools();
       loadRows(true);
     }).catch(function (e) { notFound(e, "Record type"); });
   }
 
+  /* ---------------- the table's sort, filters and columns ---------------- */
+  function shownColumns(def) { return tab.view && tab.view.cols ? tab.view.cols : columnsOf(def); }
+  function filterFields(def) {
+    return Object.keys(def.filterable).map(function (name) { return { name: name, label: human(name), ops: def.filterable[name] }; });
+  }
+  // A filter keeps its value as text (as the URL does); the request sends the type each kind compares.
+  function sentValue(f, text) {
+    if (f.kind === "boolean") return text === "true";
+    if (["number", "percent", "money"].indexOf(f.kind) >= 0) return isNaN(Number(text)) ? text : Number(text);
+    return text;
+  }
+  function filterValueText(f, text) {
+    if (f.kind === "boolean") return text === "true" ? "Yes" : "No";
+    if (f.kind === "reference") return tab.refTitles[text] || "a chosen record";
+    if (f.kind === "money") return moneyText({ amount: text, currency: f.currency });
+    if (f.kind === "percent" || f.kind === "datetime") return kindCell(sentValue(f, text), f, true) || text;
+    return text;
+  }
+  function filterValueHtml(name, value) {
+    var f = fieldOf(tab.def, name), v = value === undefined || value === null ? "" : String(value);
+    var input = function (type, shown, extra) { return '<input class="field" type="' + type + '" data-filter-value value="' + esc(shown) + '" aria-label="Value"' + (extra || "") + ">"; };
+    if (f.kind === "enum") return '<select class="field" data-filter-value aria-label="Value">' + (f.options || []).map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+    if (f.kind === "boolean") return '<select class="field" data-filter-value aria-label="Value"><option value="true">Yes</option><option value="false"' + (v === "false" ? " selected" : "") + ">No</option></select>";
+    if (f.kind === "reference") {
+      // The records it can point at, filled once they arrive; a value from the URL stays chosen meanwhile.
+      var sel = '<select class="field" data-filter-value data-ref-target="' + esc(f.target_type) + '" aria-label="Value">' + (v ? '<option value="' + esc(v) + '" selected>' + esc(tab.refTitles[v] || "Loading…") + "</option>" : "") + "</select>";
+      setTimeout(function () { fillReferenceChoices(f.target_type, v); }, 0);
+      return sel;
+    }
+    if (f.kind === "number" || f.kind === "money") return input("number", v, ' step="any"');
+    if (f.kind === "percent") return input("number", v === "" ? "" : String(Math.round(Number(v) * 1e6) / 1e4), ' step="any"') + '<span aria-hidden="true">%</span>';
+    if (f.kind === "date") return input("date", v);
+    if (f.kind === "datetime") return input("datetime-local", v ? whenInput(v).replace(" ", "T") : "");
+    return input("text", v, ' autocomplete="off"');
+  }
+  function readFilterValue(name, row) {
+    var f = fieldOf(tab.def, name), el = row.querySelector("[data-filter-value]"), raw = el ? el.value.trim() : "";
+    if (raw === "") return "";
+    if (f.kind === "percent") return isNaN(Number(raw)) ? raw : String(Number((Number(raw) / 100).toFixed(10)));
+    if (f.kind === "datetime") return NM.atInZone(raw.slice(0, 10), +raw.slice(11, 13), +raw.slice(14, 16)).toISOString().replace(".000Z", "Z");
+    if (f.kind === "reference") { var opt = el.options[el.selectedIndex]; if (opt) tab.refTitles[raw] = opt.textContent; }
+    return raw;
+  }
+  function fillReferenceChoices(target, chosen) {
+    NM.server.records.find({ project_id: projectId, type_name: target, limit: 100, fit: true }).then(function (r) {
+      r.items.forEach(function (row) { tab.refTitles[row.id] = rowTitle(row); });
+      [].forEach.call(document.querySelectorAll('#filter-menu [data-ref-target="' + target + '"]'), function (sel) {
+        var keep = sel.value || chosen;
+        sel.innerHTML = r.items.map(function (row) { return '<option value="' + esc(row.id) + '"' + (row.id === keep ? " selected" : "") + ">" + esc(rowTitle(row)) + "</option>"; }).join("");
+      });
+    }).catch(fail);
+  }
+  function remember() { history.replaceState(history.state, "", window.location.pathname + NM.tableState.write(tab.view)); }
+
+  function paintTools() {
+    var def = tab.def, view = tab.view, host = $("rec-tools");
+    var count = view.filters.length;
+    var sortChoices = '<option value="">No sort</option>' + def.sortable.map(function (name) {
+      return ["asc", "desc"].map(function (dir) {
+        var on = view.sort && view.sort.field === name && view.sort.dir === dir;
+        return '<option value="' + esc(name) + ":" + dir + '"' + (on ? " selected" : "") + ">" + esc(human(name)) + (dir === "asc" ? " ↑" : " ↓") + "</option>";
+      }).join("");
+    }).join("");
+    host.innerHTML = (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
+      '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>' +
+      (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
+      view.filters.map(function (filter, i) {
+        var f = fieldOf(def, filter.field), error = tab.filterErrors[i];
+        var text = NM.filterSentence(human(filter.field), filter.op, filterValueText(f, filter.value));
+        return '<span class="pill' + (error ? " is-error" : "") + '" data-filter-chip="' + i + '"' + (error ? ' title="' + esc(error) + '"' : "") + ">" + esc(error ? text + ": " + error : text) +
+          '<button type="button" data-unfilter="' + i + '" aria-label="Remove filter ' + esc(text) + '">×</button></span>';
+      }).join("") +
+      (view.dropped ? '<span class="pill" role="status" id="rec-dropped">' + plural(view.dropped, "saved setting") + " no longer " + (view.dropped === 1 ? "applies" : "apply") + '<button type="button" data-undrop aria-label="Dismiss">×</button></span>' : "");
+  }
+
+  function setFilters(filters) {
+    tab.view.filters = filters;
+    tab.filterErrors = {};
+    remember(); paintTools(); loadRows(true);
+  }
+  function openFilters() {
+    NM.editFilters($("rec-filter"), { fields: filterFields(tab.def), filters: tab.view.filters, valueHtml: filterValueHtml, readValue: readFilterValue })
+      .then(function (filters) { if (filters) setFilters(filters); });
+  }
+  function setSort(sort) { tab.view.sort = sort; remember(); paintTools(); loadRows(true); }
+  // Header buttons go ascending, descending, then back to no sort.
+  function cycleSort(name) {
+    var now = tab.view.sort;
+    if (!now || now.field !== name) setSort({ field: name, dir: "asc" });
+    else if (now.dir === "asc") setSort({ field: name, dir: "desc" });
+    else setSort(null);
+  }
+  function openColumns(anchor) {
+    var def = tab.def, shown = shownColumns(def);
+    var box = document.createElement("div");
+    box.id = "columns-menu"; box.className = "menu columns-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Columns");
+    box.innerHTML = '<div class="menu-head">Columns</div>' + (def.fields || []).filter(function (f) { return f.kind !== "object"; }).map(function (f) {
+      return '<label><input type="checkbox" value="' + esc(f.name) + '"' + (shown.indexOf(f.name) >= 0 ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
+    }).join("") + '<div class="dialog-actions"><button type="button" class="btn quiet" data-cols-reset>Default</button></div>';
+    var stop = NM.popover(box, { anchor: anchor, arrows: false, at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; } });
+    box.addEventListener("change", function () {
+      var picked = [].filter.call(box.querySelectorAll("input:checked"), function () { return true; }).map(function (el) { return el.value; });
+      // A table keeps at least one column: the last box cannot be unticked.
+      if (!picked.length) { box.querySelector("input").checked = true; return; }
+      var order = (def.fields || []).map(function (f) { return f.name; });
+      picked.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
+      tab.view.cols = picked.join(",") === columnsOf(def).join(",") ? null : picked;
+      remember(); loadRows(true);
+    });
+    box.querySelector("[data-cols-reset]").addEventListener("click", function () { tab.view.cols = null; remember(); stop(true); loadRows(true); });
+  }
+  function rowsQuery(reset) {
+    var def = tab.def, view = tab.view;
+    return {
+      project_id: projectId, type_name: def.name, limit: 25, cursor: reset ? null : tab.next, q: view.q || null, fit: true,
+      fields: view.cols ? shownColumns(def) : null,
+      order_by: view.sort ? view.sort.field : null, order: view.sort ? view.sort.dir : "asc",
+      filters: view.filters.length ? view.filters.map(function (filter) { return { field: filter.field, op: filter.op, value: sentValue(fieldOf(def, filter.field), filter.value) }; }) : null
+    };
+  }
+
   function loadRows(reset) {
     var mine = ++tab.seq;
-    NM.server.records.find({ project_id: projectId, type_name: tab.def.name, limit: 25, cursor: reset ? null : tab.next, q: tab.q || null, fit: true }).then(function (r) {
+    remember();
+    // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
+    body.classList.add("is-searching"); body.setAttribute("aria-busy", "true");
+    var settle = function () { if (mine === tab.seq) { body.classList.remove("is-searching"); body.setAttribute("aria-busy", "false"); } };
+    NM.server.records.find(rowsQuery(reset)).then(function (r) {
       if (mine !== tab.seq) return;
+      settle();
       tab.rows = reset ? r.items : tab.rows.concat(r.items);
       tab.next = r.next_cursor;
       tab.total = r.total;
       paintTable(null);
     }).catch(function (e) {
       if (mine !== tab.seq) return;
+      settle();
       if (e.code === "page_too_large") { tab.rows = []; tab.next = null; tab.total = e.details.total; paintTable(e.details.reason); return; }
+      var errors = errorsOf(e).filter(function (x) { return /^filters\[\d+\]/.test(String(x.path)); });
+      if (errors.length) {
+        // A filter the server refuses turns its chip red with the reason; the rows stay as they were.
+        errors.forEach(function (x) { tab.filterErrors[+/\d+/.exec(x.path)[0]] = say(Object.assign({}, x, { path: tab.view.filters[+/\d+/.exec(x.path)[0]].field })); });
+        paintTools();
+        return;
+      }
       fail(e);
     });
   }
 
   function paintTable(tooBig) {
-    var def = tab.def, cols = columnsOf(def);
+    var def = tab.def, cols = shownColumns(def), view = tab.view;
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
     var panel = $("rec-violations-panel") ? $("rec-violations-panel").outerHTML : "";
     var note = def.violations ? '<div class="u-pad-16"><button type="button" class="btn quiet" id="rec-violations">' + breaking(def.violations) + "</button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
     if (tooBig) { body.innerHTML = note + '<div class="empty">' + esc(tooBig) + "</div>"; return; }
     if (!tab.rows.length) {
-      body.innerHTML = note + '<div class="empty">' + (tab.q ? "Nothing matches “" + esc(tab.q) + "”." : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
+      var narrowed = view.q || view.filters.length;
+      body.innerHTML = note + '<div class="empty">' + (narrowed ? (view.q ? "Nothing matches “" + esc(view.q) + "”" + (view.filters.length ? " with these filters." : ".") : "No records match these filters.") : "No " + esc(def.name.toLowerCase()) + " records yet. Add the first one.") + "</div>";
       return;
     }
-    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(human(c)) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid"><thead><tr>' + cols.map(function (c) {
+      if (def.sortable.indexOf(c) < 0) return "<th>" + esc(human(c)) + "</th>";
+      var dir = view.sort && view.sort.field === c ? view.sort.dir : "";
+      var mark = dir === "asc" ? "↑" : dir === "desc" ? "↓" : "";
+      return '<th aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
+    }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
         return '<tr data-id="' + esc(row.id) + '">' + cols.map(function (c, i) {
           var text = cell(row[c], fieldOf(def, c), i === 0);
@@ -578,7 +731,13 @@
   /* ---------------- wiring ---------------- */
   document.addEventListener("click", function (e) {
     var t = e.target;
-    if (t.id === "rec-more") loadRows(false);
+    var sortBtn = t.closest && t.closest("[data-sort]"), unfilter = t.closest && t.closest("[data-unfilter]");
+    if (sortBtn) cycleSort(sortBtn.getAttribute("data-sort"));
+    else if (unfilter) { var rest = tab.view.filters.slice(); rest.splice(+unfilter.getAttribute("data-unfilter"), 1); setFilters(rest); }
+    else if (t.closest && t.closest("[data-undrop]")) { tab.view.dropped = 0; paintTools(); }
+    else if (t.id === "rec-filter") openFilters();
+    else if (t.id === "rec-columns") openColumns(t);
+    else if (t.id === "rec-more") loadRows(false);
     else if (t.id === "rec-violations") showViolations();
     else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, after: showRecord }); }
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
@@ -587,6 +746,7 @@
     else if (t.closest && t.closest("[data-remove-field]")) { t.closest("tr").remove(); }
   });
   document.addEventListener("change", function (e) {
+    if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }
     var tr = e.target.closest && e.target.closest("[data-field-row]");
     if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });

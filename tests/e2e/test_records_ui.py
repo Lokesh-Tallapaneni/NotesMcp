@@ -429,6 +429,76 @@ async def test_the_new_field_kinds_from_editor_to_table(world: World) -> None:
     assert out["link"] == "noopener noreferrer"
 
 
+def _sort_filter_columns(world: World) -> dict[str, Any]:
+    def names(page: Any) -> list[str]:
+        cells = page.locator("#records-body tbody tr td:first-child")
+        return [str(t).strip() for t in cells.all_inner_texts()]
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        table = f"{world.base_url}/records/{world.project}/Company"
+        page.goto(table)
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        name_header = page.locator('th [data-sort="name"]')
+        name_header.click()
+        name_header = page.locator('th [data-sort="name"]')
+        name_header.click()
+        expect(page.locator('th[aria-sort="descending"]')).to_have_count(1)
+        out["first_desc"] = names(page)[0]
+        page.locator("#rec-filter").click()
+        menu = page.locator("#filter-menu")
+        expect(menu).to_be_visible()
+        out["ops"] = menu.locator('[data-part="op"] option').all_inner_texts()
+        menu.locator("[data-filter-value]").fill("Filler 1")
+        menu.locator("[data-apply]").click()
+        expect(page.locator("#sub")).to_contain_text("10 records")
+        out["chip"] = page.locator("[data-filter-chip]").inner_text()
+        out["filter_button"] = page.locator("#rec-filter").inner_text()
+        page.locator("#rec-columns").click()
+        page.locator('#columns-menu input[value="website"]').check()
+        page.keyboard.press("Escape")
+        expect(page.locator("#records-body thead th")).to_have_count(2)
+        out["url"] = page.url.split("?", 1)[1]
+        page.reload()
+        expect(page.locator("#sub")).to_contain_text("10 records")
+        out["after_reload"] = {
+            "headers": page.locator("#records-body thead th").all_inner_texts(),
+            "first": names(page)[0],
+            "chip": page.locator("[data-filter-chip]").inner_text(),
+        }
+        page.locator("[data-unfilter]").click()
+        expect(page.locator("#sub")).to_contain_text("30 records")
+        page.locator("#rec-more").click()
+        expect(page.locator("#records-body tbody tr")).to_have_count(30)
+        out["paged_last"] = names(page)[-1]
+        page.goto(table + "?f=gone:eq:x&sort=name:asc")
+        expect(page.locator("#rec-dropped")).to_be_visible()
+        out["dropped"] = page.locator("#rec-dropped").inner_text()
+        out["sorted_asc_first"] = names(page)[0]
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_table_sorts_filters_and_picks_columns_and_keeps_them_in_the_url(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_sort_filter_columns, world)
+    assert out["first_desc"] == "Stripe"
+    assert out["ops"] == ["contains", "is", "is not"]
+    assert out["chip"].startswith("Name contains Filler 1")
+    assert out["filter_button"] == "Filter · 1"
+    assert out["url"] == "sort=name%3Adesc&f=name%3Acontains%3AFiller+1&cols=name%2Cwebsite"
+    assert out["after_reload"] == {
+        "headers": ["Name↓", "Website"],
+        "first": "Filler 19",
+        "chip": out["chip"],
+    }
+    assert out["paged_last"] == "Filler 00"
+    assert out["dropped"].startswith("1 saved setting no longer applies")
+    assert out["sorted_asc_first"] == "Filler 00"
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
