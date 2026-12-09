@@ -214,6 +214,10 @@ class ReadMapperTest {
         // Each key says whether it is an AI tool or a person's app, as the server sends it.
         assertEquals(ActorKind.AGENT, agents.keys.single { it.label == "Claude agent (test)" }.kind)
         assertEquals(ActorKind.PERSON, agents.keys.single { it.label == "Android app (test)" }.kind)
+        // A key limited to some projects and actions carries the server's one-line summary; others none.
+        val claude = agents.keys.single { it.label == "Claude agent (test)" }
+        assertEquals("Payments revamp (write) · 3 action groups", claude.reach)
+        assertEquals("", agents.keys.single { it.label == "Android app (test)" }.reach)
         assertTrue(agents.rules.isNotEmpty())
         val page = parse("graph", GraphPageDto.serializer())
         val graph = GraphDto(nodes = page.items, blocks = page.blocks).toGraph()

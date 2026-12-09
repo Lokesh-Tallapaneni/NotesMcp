@@ -261,7 +261,9 @@ data class AgentKeyDto(
     @SerialName("last_used_at") val lastUsedAt: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
     /** "agent" (an AI tool, its changes can be held for review) or "person". */
-    val kind: String? = null
+    val kind: String? = null,
+    /** The projects and action groups the key is limited to, in one line; empty for a key with no limits. */
+    val reach: String = ""
 )
 
 @Serializable

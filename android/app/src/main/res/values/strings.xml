@@ -431,6 +431,7 @@
     <string name="agents_key_ai">AI tool</string>
     <string name="agents_key_person">Person app</string>
     <string name="agents_last_used">last used %1$s</string>
+    <string name="agents_reaches">Reaches %1$s</string>
 
     <!-- Insights, map, tree, upcoming -->
     <string name="insights_title">Insights</string>

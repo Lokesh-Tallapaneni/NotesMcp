@@ -201,7 +201,8 @@ data class AgentKey(
     val changesWeek: Int,
     val lastUsedAt: String?,
     val expiresAt: String?,
-    val kind: ActorKind = ActorKind.UNKNOWN
+    val kind: ActorKind = ActorKind.UNKNOWN,
+    val reach: String = ""
 )
 
 data class AgentRule(val rule: String, val label: String, val enabled: Boolean)

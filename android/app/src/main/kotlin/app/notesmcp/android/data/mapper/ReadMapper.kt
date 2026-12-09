@@ -270,7 +270,8 @@ fun AgentKeysDto.toKeys(): List<AgentKey> = keys.map {
         it.changesWeek,
         it.lastUsedAt,
         it.expiresAt,
-        ActorKind.parse(it.kind)
+        ActorKind.parse(it.kind),
+        it.reach
     )
 }
 
