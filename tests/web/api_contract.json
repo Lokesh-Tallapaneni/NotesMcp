@@ -611,6 +611,7 @@
    "body": [],
    "response": [
     "fields",
+    "filterable",
     "id",
     "key_fields",
     "mode",
@@ -618,6 +619,7 @@
     "purpose",
     "records",
     "shown_fields",
+    "sortable",
     "summary_fields",
     "version",
     "violations"
