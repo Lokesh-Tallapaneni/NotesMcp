@@ -4204,6 +4204,13 @@ h2.palette-head {
   display: block;
   margin-bottom: 4px;
 }
+/* The records page draws its board without the table's panel frame around the columns. */
+#records-body.is-board {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
 /* A board: columns side by side that scroll sideways inside it, so the page never widens. */
 .board {
   display: flex;

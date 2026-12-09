@@ -50,8 +50,11 @@
       title: plain,
       card: function (t) {
         var src = NM.srcTag(t.source, t.ref);
+        // The column already says Doing, so its tag is not repeated on the card.
+        var rest = Object.assign({}, t, { tag_names: (t.tag_names || []).filter(function (n) { return String(n).toLowerCase() !== DOING; }) });
+        var line = [ctx.subline(rest), src].filter(Boolean).join(" · ");
         return '<a class="title" href="/item/' + encodeURIComponent(t.id) + '" draggable="false">' + NM.title(t.title, "(untitled)") + "</a>" +
-          '<span class="board-badges meta">' + [ctx.subline(t), src].filter(Boolean).join(" · ") + "</span>";
+          (line ? '<span class="board-badges meta">' + line + "</span>" : "");
       },
       refuse: refuse,
       move: move,

@@ -192,7 +192,7 @@
       if (tab.view.sort && def.sortable.indexOf(tab.view.sort.field) < 0) { tab.view.sort = null; tab.view.dropped++; }
       titleEl.textContent = def.name;
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(def.name.toLowerCase()) + '" aria-label="Search records" autocomplete="off">' +
-        '<button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
+        '<span id="rec-layout"></span><button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
       $("rec-q").value = tab.view.q;
       $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
       $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
@@ -270,7 +270,10 @@
     var enums = enumFields(def), onBoard = !!boardField();
     var layout = enums.length ? '<div class="seg" role="group" aria-label="Layout"><button type="button" data-layout="table" aria-pressed="' + !onBoard + '">Table</button><button type="button" data-layout="board" aria-pressed="' + onBoard + '">Board</button></div>' : "";
     var groupBy = onBoard && enums.length > 1 ? '<select class="field" id="rec-group" aria-label="Board columns by">' + enums.map(function (f) { return '<option value="' + esc(f.name) + '"' + (f.name === boardField() ? " selected" : "") + ">By " + esc(human(f.name)) + "</option>"; }).join("") + "</select>" : "";
-    host.innerHTML = layout + groupBy + (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
+    // The layout sits with the page's actions, so a phone's tool row stays one line above the rows.
+    $("rec-layout").innerHTML = layout;
+    body.classList.toggle("is-board", onBoard);
+    host.innerHTML = groupBy + (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
       (onBoard ? "" : '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>') +
       '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save view</button>" +
       (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
