@@ -28,6 +28,7 @@ from notesmcp.services.items import Planning
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
     AgentContextResponse,
+    AgentLimitsResponse,
     BulkItemError,
     BulkItemResultResponse,
     BulkResultResponse,
@@ -236,6 +237,7 @@ async def serialize_agent_context(
             sources_unconfigured=ctx.counts.sources_unconfigured,
         ),
         partial=ctx.partial,
+        limits=None if ctx.limits is None else AgentLimitsResponse.model_validate(ctx.limits),
     )
 
 

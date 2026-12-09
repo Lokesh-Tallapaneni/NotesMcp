@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
@@ -12,7 +12,7 @@ from notesmcp.credentials.trial import trial_health_check
 from notesmcp.providers.contract import HealthCheck
 from notesmcp.security import api_keys as ak
 from notesmcp.security.actions import ACTION_GROUPS, GROUP_LABELS, expand_groups
-from notesmcp.security.scope import KINDS, require_person
+from notesmcp.security.scope import KINDS, current_actor, require_person
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.services._shared import project_path
 
@@ -82,19 +82,30 @@ async def describe_limits(
 ) -> dict[str, KeyLimitsView]:
     """Each key's projects by path and its action groups, keyed by prefix."""
     rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
-    views: dict[str, KeyLimitsView] = {}
-    for k in keys:
-        projects = [
-            {"project_id": pid, "path": project_path(pid, rows) or pid, "access": access}
-            for pid, access in k.projects
-        ]
-        groups = None if k.actions is None else _group_states(frozenset(k.actions))
-        views[k.prefix] = {
-            "projects": projects,
-            "action_groups": groups,
-            "reach": _reach(projects, groups),
-        }
-    return views
+    return {k.prefix: _limits_view(k.projects, k.actions, rows) for k in keys}
+
+
+async def caller_limits(agg: AggregatorService) -> KeyLimitsView | None:
+    """What the calling key is limited to, or None when it reaches everything its scope allows."""
+    actor = current_actor()
+    if actor is None or (actor.fence is None and actor.actions is None):
+        return None
+    rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
+    roots = actor.fence.roots if actor.fence is not None else ()
+    return _limits_view(roots, actor.actions, rows)
+
+
+def _limits_view(
+    projects: Iterable[tuple[str, str]],
+    actions: Iterable[str] | None,
+    rows: dict[str, dict[str, Any]],
+) -> KeyLimitsView:
+    shown = [
+        {"project_id": pid, "path": project_path(pid, rows) or pid, "access": access}
+        for pid, access in projects
+    ]
+    groups = None if actions is None else _group_states(frozenset(actions))
+    return {"projects": shown, "action_groups": groups, "reach": _reach(shown, groups)}
 
 
 def _reach(projects: list[dict[str, str]], groups: list[dict[str, str]] | None) -> str:

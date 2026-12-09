@@ -187,6 +187,17 @@ Keys minted before kinds existed are agents. An agent's change can be accepted o
 other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
 key. `GET /api/v1/agents/whoami` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
 
+An agent key can also be limited to some projects and actions (the Limit section when you create
+it in Settings, or Edit limits later; `projects` and `action_groups` in
+`POST /api/v1/settings/api-keys`, replaced with `PATCH /api/v1/settings/api-keys/{prefix}/fence`).
+Each project is Read or Read and change and covers its sub-projects, including ones made later.
+Anything outside them, and every server-wide route (sources, settings, export), is reported to
+the key as not found; a tool outside its action groups is missing from its MCP tool list and
+refused over REST with `403 action_not_allowed`. Read is always included. `get_agent_context`
+returns the key's `limits` so an agent knows what it can reach. A loopback caller with no key
+still sees everything, so set `NOTESMCP_REQUIRE_AUTH=1` when limits must hold for local agents;
+Settings warns while a limited key is live and that is off.
+
 Every item change records the key label and request id: the item page says "Edited by claude-laptop",
 the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
 connected keys with their last activity.

@@ -122,3 +122,22 @@ async def test_key_without_action_list_sees_todays_set() -> None:
     keyed = await _listed(svc, *await _mint(svc, groups=None))
     unfiltered = await list_tool_names(await _initialized(MCPServer(create_app(service=svc))))
     assert keyed == unfiltered
+
+
+def test_agent_context_names_what_a_fenced_key_reaches() -> None:
+    svc = asyncio.run(make_service())
+    acme = asyncio.run(svc.create_project("Acme"))
+    client = _client(*asyncio.run(_mint(svc, groups=["comments"], fenced_to=str(acme.id))))
+    briefing = client.get("/api/v1/agent-context").json()
+    limits = briefing["limits"]
+    assert limits["projects"] == [{"project_id": str(acme.id), "path": "Acme", "access": "write"}]
+    assert limits["reach"] == "Acme (write) · 2 action groups"
+    assert briefing["sources"] == []
+
+
+def test_agent_context_has_no_limits_for_an_open_key() -> None:
+    svc = asyncio.run(make_service())
+    client = _client(*asyncio.run(_mint(svc, groups=None)))
+    briefing = client.get("/api/v1/agent-context").json()
+    assert briefing["limits"] is None
+    assert briefing["sources"] != []
