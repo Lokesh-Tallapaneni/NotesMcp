@@ -154,7 +154,7 @@
     html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
-      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : (k.kind === "agent" ? '<button class="btn quiet" data-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
+      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
     pane.innerHTML = html;
   }
@@ -315,8 +315,8 @@
     var pc = e.target.closest("[data-phone-copy]");
     if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
     if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
-    var lim = e.target.closest("[data-limits]");
-    if (lim) { editLimits(lim.getAttribute("data-limits")); return; }
+    var lim = e.target.closest("[data-edit-limits]");
+    if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
     var fs = e.target.closest("fieldset[data-limits]");
     if (fs && e.target.closest("[data-limit-add]")) { fs.querySelector("[data-limit-rows]").insertAdjacentHTML("beforeend", limitRow(keyData.projects, null)); fs.querySelector("[data-limit-row]:last-child select").focus(); return; }
     if (fs && e.target.closest("[data-limit-remove]")) { e.target.closest("[data-limit-row]").remove(); return; }
