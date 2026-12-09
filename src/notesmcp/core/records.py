@@ -385,7 +385,7 @@ def _check_field(field: FieldDef, path: str, errors: list[RecordError]) -> None:
         if getattr(field, attribute) is not None and kind is not owner:
             errors.append(_error(path, "invalid_attribute", f"{attribute} only on {owner}", kind))
     if field.currency is not None and field.currency not in record_values.CURRENCIES:
-        errors.append(_error(path, "currency", "an ISO 4217 code such as EUR", field.currency))
+        errors.append(_error(path, "currency", record_values.CURRENCY_EXAMPLE, field.currency))
     if field.precision is not None and not 0 <= field.precision <= record_values.MAX_PRECISION:
         errors.append(
             _error(path, "precision", f"0 to {record_values.MAX_PRECISION}", field.precision)

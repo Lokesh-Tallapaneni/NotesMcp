@@ -70,18 +70,61 @@
       invalid_key_field: "“" + (e.received || e.path) + "” cannot be part of the key: it must be a required plain field.",
       duplicate_field: who + " is used twice.",
       unknown_target_type: who + " points at a type that does not exist yet.",
-      too_large: "That record is too big (" + x + ")."
+      too_large: "That record is too big (" + x + ").",
+      datetime: who + " must be a date and time that exists, such as 2026-12-09 09:30 or “fri 3pm”.",
+      url: who + " must be a web address starting with http:// or https://.",
+      email: who + " must be an email address, such as name@example.com.",
+      money: who + " must be an amount such as 12.50.",
+      currency: who + " must use " + x + ".",
+      precision: who + " can show " + x + " decimals.",
+      invalid_attribute: who + " cannot have that setting: " + x + ".",
+      filter_needs_currency: who + " can be filtered and sorted only when it has one fixed currency."
     };
     return rules[e.rule] || (who + ": " + e.rule + (x ? " (expected " + x + ")" : "") + ".");
   }
   function errorsOf(err) { return (err && err.details && err.details.errors) || []; }
 
-  function cell(v) {
+  /* A value as a row or the record page shows it; ``f`` (when known) picks the kind's format, and
+     ``plain`` leaves links out (the first column is already a link to the record). */
+  function cell(v, f, plain) {
     if (v === undefined || v === null) return "";
+    var shown = f ? kindCell(v, f, plain) : null;
+    if (shown !== null) return shown;
     if (Array.isArray(v)) return esc(v.join(", "));
     if (typeof v === "object") return v.count !== undefined ? esc(v.count + (v.preview && v.preview.length ? ": " + v.preview.join(", ") : "")) : esc(JSON.stringify(v));
     if (typeof v === "boolean") return v ? "Yes" : "No";
     return esc(String(v));
+  }
+  var formats = {};
+  function formatOf(key, options) { return formats[key] || (formats[key] = new Intl.NumberFormat(undefined, options)); }
+  function moneyText(v) {
+    var n = Number(v.amount);
+    try { return formatOf("c:" + v.currency, { style: "currency", currency: v.currency }).format(n); } catch (x) { return v.amount + " " + v.currency; }
+  }
+  function whenText(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return iso;
+    return new Intl.DateTimeFormat(undefined, { timeZone: NM.zoneId(), weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+  }
+  // "2026-12-09 10:30" on the server's clock: what the form shows, and reads back the same.
+  function whenInput(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? iso : NM.ymdIn(NM.zoneId(), d) + " " + NM.clockIn(d);
+  }
+  function kindCell(v, f, plain) {
+    if (f.kind === "datetime" && typeof v === "string") return esc(whenText(v));
+    if (f.kind === "percent" && typeof v === "number") {
+      var digits = f.precision === undefined ? 2 : f.precision;
+      return esc(formatOf("p:" + digits, { style: "percent", maximumFractionDigits: digits }).format(v));
+    }
+    if (f.kind === "money" && v && typeof v === "object" && v.amount !== undefined) return esc(moneyText(v));
+    if (f.kind === "url" && typeof v === "string") {
+      var shown = v.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+      if (shown.length > 48) shown = shown.slice(0, 47) + "…";
+      return plain ? esc(shown) : '<a class="link" href="' + esc(v) + '" target="_blank" rel="noopener noreferrer">' + esc(shown) + "</a>";
+    }
+    if (f.kind === "email" && typeof v === "string") return plain ? esc(v) : '<a class="link" href="mailto:' + esc(v) + '">' + esc(v) + "</a>";
+    return null;
   }
   function rowTitle(row) {
     var keys = Object.keys(row);
@@ -170,7 +213,7 @@
     body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(human(c)) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
         return '<tr data-id="' + esc(row.id) + '">' + cols.map(function (c, i) {
-          var text = cell(row[c]);
+          var text = cell(row[c], fieldOf(def, c), i === 0);
           return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
@@ -205,6 +248,17 @@
       input = '<input class="field" type="number" step="any" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
     } else if (f.kind === "date") {
       input = '<input class="field" type="date" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
+    } else if (f.kind === "datetime") {
+      input = '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(v ? whenInput(String(v)) : "") + '" placeholder="2026-12-09 09:30, or fri 3pm" autocomplete="off" aria-describedby="' + id + '-help"><p class="meta" id="' + id + '-help">A date and time on the server’s clock (' + esc(NM.zoneId()) + "), or words such as “tomorrow 9am”.</p>";
+    } else if (f.kind === "url" || f.kind === "email") {
+      input = '<input class="field" type="' + f.kind + '" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '" autocomplete="off" placeholder="' + (f.kind === "url" ? "https://" : "name@example.com") + '">';
+    } else if (f.kind === "percent") {
+      var pct = v === "" ? "" : String(Math.round(Number(v) * 1e6) / 1e4);
+      input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(pct) + '" autocomplete="off"><span aria-hidden="true">%</span></span>';
+    } else if (f.kind === "money") {
+      var amount = v && v.amount !== undefined ? v.amount : "", held = (v && v.currency) || f.currency || "";
+      var pick = f.currency ? '<span class="meta">' + esc(f.currency) + "</span>" : '<input class="field" type="text" name="' + esc(name) + '#currency" value="' + esc(held) + '" maxlength="3" size="4" placeholder="EUR" aria-label="' + esc(human(f.name)) + ' currency" autocomplete="off">';
+      input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(amount) + '" placeholder="12.50" autocomplete="off">' + pick + "</span>";
     } else if (f.kind === "list" && !isRef(f)) {
       input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
     } else if (isRef(f)) {
@@ -253,7 +307,20 @@
     }
     if (raw === "") return undefined;
     if (f.kind === "number") return isNaN(Number(raw)) ? raw : Number(raw);
-    return raw;
+    if (f.kind === "percent") {
+      var n = Number(raw.replace(",", ".").replace("%", "").trim());
+      return isNaN(n) ? raw : Number((n / 100).toFixed(10));
+    }
+    if (f.kind === "money") {
+      // The form takes "12,50" as typed in many locales; the API itself stays strict.
+      var amount = raw.trim();
+      if (amount.indexOf(".") < 0) amount = amount.replace(",", ".");
+      var cur = scope.elements[name + "#currency"];
+      var money = { amount: amount };
+      if (cur && cur.value.trim()) money.currency = cur.value.trim().toUpperCase();
+      return money;
+    }
+    return ["datetime", "url", "email"].indexOf(f.kind) >= 0 ? raw.trim() : raw;
   }
 
   function collect() {
@@ -336,8 +403,8 @@
     if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return "";
     if (isRef(f)) return (page.references[f.name] || []).map(function (r) { return '<a href="' + recordUrl(r.id) + '">' + esc(r.title) + "</a>" + (r.archived ? ' <span class="meta">(archived)</span>' : ""); }).join(", ");
     if (f.kind === "list") return '<span class="chips">' + v.map(function (x) { return '<span class="chip">' + esc(String(x)) + "</span>"; }).join("") + "</span>";
-    if (f.kind === "object") return Object.keys(v).map(function (k) { return '<div><span class="meta">' + esc(human(k)) + "</span> " + cell(v[k]) + "</div>"; }).join("");
-    return cell(v);
+    if (f.kind === "object") return Object.keys(v).map(function (k) { return '<div><span class="meta">' + esc(human(k)) + "</span> " + cell(v[k], fieldOf(f, k)) + "</div>"; }).join("");
+    return cell(v, f);
   }
 
   function showRecord() {
@@ -385,7 +452,7 @@
 
   /* ---------------- the schema editor ---------------- */
   var schema = { def: null, typeId: "", types: [] };
-  var KINDS = ["text", "number", "boolean", "date", "enum", "list", "reference", "object"];
+  var KINDS = ["text", "number", "boolean", "date", "datetime", "url", "email", "money", "percent", "enum", "list", "reference", "object"];
   var ITEM_KINDS = ["text", "number", "boolean", "date"];
 
   // A type being created can point at itself, so its typed name is offered too.
@@ -397,6 +464,8 @@
   function detailsHtml(f) {
     if (f.kind === "text") return '<input class="field" type="number" min="1" name="max_length" placeholder="Max length" aria-label="Max length" value="' + esc(f.max_length || "") + '"><label class="hstack"><input type="checkbox" name="long"' + (f.long ? " checked" : "") + "> Long text</label>";
     if (f.kind === "number") return '<input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '"><input class="field" type="number" step="any" name="maximum" placeholder="Maximum" aria-label="Maximum" value="' + esc(f.maximum === undefined ? "" : f.maximum) + '">';
+    if (f.kind === "money") return '<input class="field" type="text" name="currency" maxlength="3" size="4" placeholder="Any currency" aria-label="Currency (leave empty for any)" value="' + esc(f.currency || "") + '"><input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '">';
+    if (f.kind === "percent") return '<select class="field" name="precision" aria-label="Decimals shown">' + [0, 1, 2, 3, 4].map(function (n) { return '<option value="' + n + '"' + ((f.precision === undefined ? 2 : f.precision) === n ? " selected" : "") + ">" + plural(n, "decimal") + "</option>"; }).join("") + "</select>";
     if (f.kind === "enum") return '<input class="field" type="text" name="options" placeholder="Options, comma separated" aria-label="Options" value="' + esc((f.options || []).join(", ")) + '">';
     if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + referenceTargets().map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
     if (f.kind === "list") return '<select class="field" name="item_kind" aria-label="Item kind">' + ITEM_KINDS.map(function (k) { return '<option value="' + k + '"' + (f.item && f.item.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select>";
@@ -423,6 +492,8 @@
     var num = function (n, whole) { var el = q(n); if (!el) return; if (el.value === "") delete f[n]; else f[n] = whole ? parseInt(el.value, 10) : Number(el.value); };
     if (kind === "text") { num("max_length", true); if (q("long").checked) f.long = true; else delete f.long; }
     if (kind === "number") { num("minimum"); num("maximum"); }
+    if (kind === "money") { var c = q("currency").value.trim().toUpperCase(); if (c) f.currency = c; else delete f.currency; num("minimum"); }
+    if (kind === "percent") f.precision = parseInt(q("precision").value, 10);
     if (kind === "enum") f.options = q("options").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
     if (kind === "reference") { f.target_type = q("target_type").value; if (q("many").checked) f.many = true; else delete f.many; }
     if (kind === "list") f.item = { name: "item", kind: q("item_kind").value };

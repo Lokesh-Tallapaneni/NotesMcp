@@ -54,7 +54,7 @@ async def _write(agg: AggregatorService, project: str, **values: Any) -> dict[st
 async def _refused(agg: AggregatorService, project: str, **values: Any) -> list[dict[str, Any]]:
     with pytest.raises(RecordValidationError) as caught:
         await _write(agg, project, **values)
-    return list(caught.value.details["errors"])
+    return list(caught.value.errors)
 
 
 async def test_a_datetime_without_an_offset_is_read_in_the_server_zone(
@@ -179,7 +179,7 @@ async def test_money_without_a_fixed_currency_cannot_be_filtered_or_sorted(
     ):
         with pytest.raises(RecordValidationError) as caught:
             await _names(agg, project, **kwargs)
-        assert caught.value.details["errors"][0]["rule"] == "filter_needs_currency"
+        assert caught.value.errors[0]["rule"] == "filter_needs_currency"
 
 
 @pytest.mark.parametrize(

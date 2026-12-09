@@ -369,6 +369,65 @@ async def test_the_editor_adds_enum_reference_and_list_fields(world: World) -> N
     ]
 
 
+def _new_field_kinds(world: World) -> dict[str, Any]:
+    def add(page: Any, name: str, kind: str) -> Any:
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill(name)
+        row.locator('[name="kind"]').select_option(kind)
+        return row
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Deal")
+        add(page, "name", "text")
+        add(page, "closes", "datetime")
+        add(page, "site", "url")
+        add(page, "contact", "email")
+        price = add(page, "price", "money")
+        price.locator('[name="currency"]').fill("eur")
+        share = add(page, "share", "percent")
+        share.locator('[name="precision"]').select_option("1")
+        page.locator("#schema-summary").fill("name, closes, site, price, share")
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
+        page.locator("#rec-new").click()
+        form = page.locator("#record-form")
+        expect(form).to_be_visible()
+        form.locator('[name="name"]').fill("Acme renewal")
+        form.locator('[name="closes"]').fill("2026-12-09 10:30")
+        form.locator('[name="site"]').fill("https://Acme.example.com/deals/")
+        form.locator('[name="contact"]').fill("ann")
+        form.locator('[name="price"]').fill("12,50")
+        form.locator('[name="share"]').fill("25")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-error-for="contact"]')).to_contain_text("email address")
+        out["email_error"] = page.locator('[data-error-for="contact"]').inner_text()
+        form.locator('[name="contact"]').fill("ann@example.com")
+        page.locator("#record-save").click()
+        expect(page.locator("#record-dialog")).not_to_be_visible()
+        row = page.locator("#records-body table.grid tbody tr").first
+        out["cells"] = row.locator("td").evaluate_all("tds => tds.map(td => td.innerText.trim())")
+        out["link"] = row.locator("a[target=_blank]").get_attribute("rel")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_new_field_kinds_from_editor_to_table(world: World) -> None:
+    out = await asyncio.to_thread(_new_field_kinds, world)
+    assert out["email_error"] == "Contact must be an email address, such as name@example.com."
+    name, closes, site, price, share = out["cells"]
+    assert name == "Acme renewal"
+    assert "10:30" in closes and "Dec" in closes
+    assert site == "acme.example.com/deals"
+    assert "12.50" in price and ("€" in price or "EUR" in price)
+    assert share == "25.0%"
+    assert out["link"] == "noopener noreferrer"
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}

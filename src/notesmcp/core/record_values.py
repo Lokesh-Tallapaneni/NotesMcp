@@ -19,6 +19,7 @@ MAX_URL_CHARS: Final = 2048
 MAX_EMAIL_CHARS: Final = 254
 MAX_PRECISION: Final = 4
 DATETIME_EXAMPLE: Final = "a date and time with an offset, such as 2026-12-09T09:30:00Z"
+CURRENCY_EXAMPLE: Final = "a three-letter currency code such as EUR"
 MONEY_EXAMPLE: Final = '{"amount": "12.50", "currency": "EUR"}'
 
 _AMOUNT: Final = re.compile(r"-?\d{1,15}(\.\d{1,6})?")
@@ -283,7 +284,7 @@ def check_money(
         if fixed_currency is not None and currency != fixed_currency:
             raise RuleError("currency", fixed_currency)
         if currency not in CURRENCIES:
-            raise RuleError("currency", "an ISO 4217 currency code such as EUR")
+            raise RuleError("currency", CURRENCY_EXAMPLE)
         number = Decimal(amount)
         if minimum is not None and number < Decimal(str(minimum)):
             raise RuleError("minimum", minimum)
@@ -296,6 +297,7 @@ def check_money(
 
 __all__ = [
     "CURRENCIES",
+    "CURRENCY_EXAMPLE",
     "DATETIME_EXAMPLE",
     "MAX_PRECISION",
     "MONEY_EXAMPLE",
