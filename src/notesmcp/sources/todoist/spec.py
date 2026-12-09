@@ -45,7 +45,7 @@ TODOIST_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_todoist,
-    capabilities=REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT},
+    capabilities=REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT, Capability.PEOPLE},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
 )
 SPEC = TODOIST_SPEC

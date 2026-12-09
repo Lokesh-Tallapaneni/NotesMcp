@@ -24,17 +24,24 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
+from notesmcp.core.mentions import find_mentions, mention_token
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SyncResult
+from notesmcp.providers.contract import (
+    Comment,
+    HealthCheck,
+    ProjectPerson,
+    RemoteHit,
+    SyncResult,
+)
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
@@ -147,6 +154,7 @@ class NotionSource(BaseSource):
         self._body_prop: str = "Body"
         self._done: _DoneProperty | None = None
         self._schema_warnings: tuple[str, ...] = ()
+        self._people_warning: str | None = None
         self._due_prop: str = "Due"
         # Conventional names; the schema-discovery in _ensure_open will
         # override these with the actual property names of the configured
@@ -225,7 +233,38 @@ class NotionSource(BaseSource):
         return self._client
 
     def status_warnings(self) -> tuple[str, ...]:
+        if self._people_warning:
+            return (*self._schema_warnings, self._people_warning)
         return self._schema_warnings
+
+    async def list_people(self, *, project_external_id: str) -> list[ProjectPerson]:
+        """Everyone in the workspace (Notion has no per-database members); bots are left out.
+
+        Without the integration's "Read user information" capability Notion answers 403: the
+        list is empty and the source card says what to turn on.
+        """
+        await self._ensure_open()
+        people: list[ProjectPerson] = []
+        cursor: str | None = None
+        while True:
+            path = "/v1/users?page_size=100" + (f"&start_cursor={quote(cursor)}" if cursor else "")
+            resp = await self._client.get(path)
+            if resp.status_code == 403:
+                self._people_warning = _NO_USER_ACCESS
+                return []
+            self._client.require_ok(resp, "notion users")
+            body = self._client.parse_json(resp, expect=(200,), what="users")
+            if not isinstance(body, dict):
+                raise AdapterError(backend=self.name, message="users: expected an object")
+            people.extend(_person(u) for u in body.get("results") or [] if _is_person(u))
+            following = body.get("next_cursor") if body.get("has_more") else None
+            if following and following == cursor:
+                raise AdapterError(backend=self.name, message="users: the next page repeats")
+            cursor = following
+            if not cursor:
+                break
+        self._people_warning = None
+        return people
 
     @property
     def identity(self) -> str:
@@ -812,7 +851,7 @@ def _relation_refs(props: dict[str, Any], prop_name: str | None) -> frozenset[It
 
 def _plain_title(prop: dict[str, Any]) -> str:
     runs = prop.get("title") or []
-    return "".join(_run_text(r) for r in runs)
+    return "".join(_plain_run_text(r) for r in runs)
 
 
 def _plain_rich_text(prop: dict[str, Any]) -> str:
@@ -820,7 +859,45 @@ def _plain_rich_text(prop: dict[str, Any]) -> str:
     return "".join(_run_text(r) for r in runs)
 
 
+_NO_USER_ACCESS = (
+    "Notion can't list people: give the integration 'Read user information including email "
+    "addresses' to assign and mention."
+)
+
+
+def _is_person(user: object) -> bool:
+    return isinstance(user, dict) and user.get("type") == "person" and bool(user.get("id"))
+
+
+def _person(user: dict[str, Any]) -> ProjectPerson:
+    email = (user.get("person") or {}).get("email")
+    return ProjectPerson(
+        person_id=str(user["id"]),
+        display_name=str(user.get("name") or email or user["id"]),
+        detail=str(email) if email else None,
+    )
+
+
+def _user_mention_token(run: dict[str, Any]) -> str | None:
+    """A user mention run as the stored ``@[Name](person:id)`` token; None for other runs."""
+    mention = run.get("mention") or {}
+    if run.get("type") != "mention" or mention.get("type") != "user":
+        return None
+    user_id = str((mention.get("user") or {}).get("id") or "")
+    name = str(run.get("plain_text") or "").removeprefix("@")
+    try:
+        return mention_token(name, user_id)
+    except ValidationError:
+        return None
+
+
 def _run_text(run: dict[str, Any]) -> str:
+    """A body or comment run: a user mention becomes its token, anything else its text."""
+    token = _user_mention_token(run)
+    return token if token is not None else _plain_run_text(run)
+
+
+def _plain_run_text(run: dict[str, Any]) -> str:
     txt = run.get("plain_text")
     if txt is not None:
         return str(txt)
@@ -830,10 +907,23 @@ def _run_text(run: dict[str, Any]) -> str:
 _TEXT_CHUNK = 2000  # Notion refuses a text object whose content is longer
 
 
-def _rich_text(text: str) -> list[dict[str, Any]]:
-    """``text`` as rich-text objects of at most 2,000 characters each."""
-    chunks = [text[i : i + _TEXT_CHUNK] for i in range(0, len(text), _TEXT_CHUNK)] or [""]
+def _text_runs(text: str) -> list[dict[str, Any]]:
+    chunks = [text[i : i + _TEXT_CHUNK] for i in range(0, len(text), _TEXT_CHUNK)]
     return [{"type": "text", "text": {"content": chunk}} for chunk in chunks]
+
+
+def _rich_text(text: str) -> list[dict[str, Any]]:
+    """``text`` as rich-text objects of at most 2,000 characters each; mentions as user runs."""
+    runs: list[dict[str, Any]] = []
+    last = 0
+    for found in find_mentions(text):
+        runs.extend(_text_runs(text[last : found.start]))
+        runs.append(
+            {"type": "mention", "mention": {"type": "user", "user": {"id": found.person_id}}}
+        )
+        last = found.end
+    runs.extend(_text_runs(text[last:]))
+    return runs or [{"type": "text", "text": {"content": ""}}]
 
 
 def _parse_due(prop: dict[str, Any], zone: tzinfo) -> datetime | None:
@@ -905,6 +995,6 @@ def _comment(raw: dict[str, Any]) -> Comment:
     author = raw.get("created_by") or {}
     return Comment(
         author=str(author.get("name") or author.get("id") or "unknown"),
-        body="".join(str(t.get("plain_text") or "") for t in raw.get("rich_text", [])),
+        body="".join(_run_text(t) for t in raw.get("rich_text", []) if isinstance(t, dict)),
         created_at=str(raw.get("created_time") or ""),
     )

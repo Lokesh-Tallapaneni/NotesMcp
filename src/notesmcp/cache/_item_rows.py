@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from notesmcp.cache._project_people import index_mentions
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import (
+    SYNCED_ASSIGNEE_ID_SQL,
     SYNCED_ASSIGNEE_SQL,
     contains_pattern,
     fold_function,
@@ -33,7 +35,10 @@ Projection = Literal["row", "summary", "title", "count", "count_by_project"]
 LOCAL_ASSIGNEE = (
     "(SELECT assignee FROM item_assignees a WHERE a.item_id = items.id) AS local_assignee"
 )
-ASSIGNEES = LOCAL_ASSIGNEE + ", " + SYNCED_ASSIGNEE_SQL.format(p="items.") + " AS synced_assignee"
+ASSIGNEES = (
+    f"{LOCAL_ASSIGNEE}, {SYNCED_ASSIGNEE_SQL.format(p='items.')} AS synced_assignee, "
+    f"{SYNCED_ASSIGNEE_ID_SQL.format(p='items.')} AS synced_assignee_id"
+)
 SUMMARY_COLUMNS = (
     "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
     "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
@@ -232,6 +237,8 @@ class ItemRowsMixin(CacheHost):
             if row is None:
                 raise RuntimeError(f"upsert stored no row for {key[0]}:{key[1]}")
             item_id = str(row[0])
+            if written and (before is None or before.get("body") != body):
+                index_mentions(conn, item_id, body)
             after = None
             if written and before is not None:
                 changed = conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (item_id,))
@@ -268,6 +275,7 @@ class ItemRowsMixin(CacheHost):
         tags: tuple[str, ...] = (),
         blocked: bool = False,
         assignee: str | None = None,
+        mention: str | None = None,
         mine_name: str | None = None,
         item_type: str | None = None,
         state: str | None = None,
@@ -343,6 +351,7 @@ class ItemRowsMixin(CacheHost):
             tags=tags,
             blocked=blocked,
             assignee=assignee,
+            mention=mention,
             mine_name=mine_name,
             item_type=item_type,
             state=state,

@@ -20,6 +20,7 @@ from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResul
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.scheduled_jobs import ScheduledJobs
 from notesmcp.aggregator.sync import SHUTDOWN_DRAIN_SECS, SyncCollaborator
@@ -83,6 +84,7 @@ class AggregatorService:
             context=self._hook_context,
             coalesce=self._events.coalesce_item_changes,
         )
+        self._people = PeopleCollaborator(cache=cache, sources=self._sources, clock=clock)
         self._sync = SyncCollaborator(
             cache=cache,
             sources=self._sources,
@@ -92,6 +94,7 @@ class AggregatorService:
             locks=self._locks,
             events=self._events,
             hooks=self._hooks,
+            people=self._people,
         )
         self._writes = WritesCollaborator(
             cache=cache,
@@ -100,6 +103,7 @@ class AggregatorService:
             zone=self._local_day.zone,
             locks=self._locks,
             sync=self._sync,
+            people=self._people,
             idempotency_ttl=timedelta(days=settings.idempotency_ttl_days),
             body_hooks=self._hooks.run_inline,
         )
@@ -199,7 +203,10 @@ class AggregatorService:
 
     def extension_failures(self) -> dict[str, dict[str, int]]:
         """How often each hook and scheduled job has failed since start, for ``/metrics``."""
-        return {"hooks": dict(self._hooks.failures), "jobs": dict(self._jobs.failures)}
+        return {
+            "hooks": dict(self._hooks.failures),
+            "jobs": dict(self._jobs.failures + self._people.failures),
+        }
 
     def follow_up_failures(self) -> int:
         """Completed repeating tasks whose next copy could not be made since start."""
@@ -325,6 +332,10 @@ class AggregatorService:
     # --- sync delegates -------------------------------------------------
 
     sync_source = Delegate("_sync", SyncCollaborator.sync_source)
+    refresh_people = Delegate("_people", PeopleCollaborator.refresh_source)
+    ensure_people_fresh = Delegate("_people", PeopleCollaborator.ensure_fresh)
+    people_for_item = Delegate("_people", PeopleCollaborator.people_for_item)
+    people_for_project = Delegate("_people", PeopleCollaborator.people_for_project)
 
     sync_all = Delegate("_sync", SyncCollaborator.sync_all)
 

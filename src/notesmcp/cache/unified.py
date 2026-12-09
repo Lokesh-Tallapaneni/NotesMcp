@@ -37,6 +37,7 @@ from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
+from notesmcp.cache._project_people import ProjectPeopleMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
@@ -49,8 +50,12 @@ from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
+from notesmcp.core.mentions import mentioned_ids
 
 logger = logging.getLogger(__name__)
+
+# The migration after which the bodies already cached are indexed for mention: searches.
+_MENTION_BACKFILL_VERSION = 47
 
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BACKEND = "unified_cache"
@@ -81,6 +86,7 @@ class UnifiedCache(
     AgentRulesMixin,
     ItemRowsMixin,
     PinsMixin,
+    ProjectPeopleMixin,
     ProjectUpdatesMixin,
     PlansMixin,
     PrioritiesMixin,
@@ -134,6 +140,18 @@ class UnifiedCache(
             await self._run_migration_0002(sql)
         else:
             await super()._run_migration_sql(version, sql)
+        if version == _MENTION_BACKFILL_VERSION:
+            await self._index_cached_mentions()
+
+    async def _index_cached_mentions(self) -> None:
+        """Index who every cached body mentions; later writes keep the index current."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT id, body FROM items WHERE body LIKE '%@%'") as cur:
+            rows = [(str(r[0]), str(r[1] or "")) async for r in cur]
+        await conn.executemany(
+            "INSERT OR IGNORE INTO item_mentions (item_id, person_id) VALUES (?, ?)",
+            [(item_id, pid) for item_id, body in rows for pid in sorted(mentioned_ids(body))],
+        )
 
     async def _align_legacy_unified_columns(self) -> None:
         """Add unified-schema columns to legacy items/projects tables in-place.

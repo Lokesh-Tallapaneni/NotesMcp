@@ -95,6 +95,7 @@ def serialize_item(
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
         assignee=item.assignee,
+        assignee_id=item.assignee_id,
         pinned=pinned_at is not None,
         pinned_at=pinned_at,
         tag_names=sorted(tag_names) if tag_names is not None else None,

@@ -1,6 +1,7 @@
-/* The body editor shared by the Notes page and the item page: an insert toolbar ([[ link, checkbox, #, @) and the
- * [[ picker that suggests items and offers to create a note. attach() wires one textarea; toolsHtml() draws the
- * toolbar that acts on the textarea with the given id. */
+/* The body editor shared by the Notes page and the item page: an insert toolbar ([[ link, checkbox, #, @), the
+ * [[ picker that suggests items and offers to create a note, and the @ picker for the project's people (when
+ * attach() is given opts.people, a function answering the people list). toolsHtml() draws the toolbar for the
+ * textarea with the given id. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
@@ -20,68 +21,97 @@
     if (area) { e.preventDefault(); insertAtCursor(area, b.getAttribute("data-insert")); }
   });
 
-  /* ---------------- link picker: typing [[ suggests items and offers to create a note ---------------- */
-  var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0 };
-  function closePicker() { if (picker.box) { picker.box.remove(); picker.box = null; } picker.opts = []; picker.start = -1; }
+  /* A stored mention is @[Name](person:id) (core/mentions.py); these write and read it. */
+  NM.canMention = function (p) { return !/[\]\n]/.test(p.name) && !/[)\n]/.test(p.id) && !!p.name && !!p.id; };
+  NM.mentionToken = function (p) { return "@[" + p.name + "](person:" + p.id + ")"; };
+  NM.mentionNames = function (text) { return String(text == null ? "" : text).replace(/@\[([^\]\n]+)\]\(person:[^)\n]+\)/g, "@$1"); };
+
+  /* ---------------- pickers: [[ suggests items (or a new note); @ suggests the project's people ---------------- */
+  var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0, area: null };
+  var HEADS = { link: "Link to an item or note", mention: "Mention someone" };
+  function closePicker() { if (picker.box) { picker.box.remove(); picker.box = null; } picker.opts = []; picker.start = -1; picker.area = null; }
   function openTrigger(area) {
-    var upto = area.value.slice(0, area.selectionStart), start = upto.lastIndexOf("[[");
-    if (start === -1) return null;
-    var typed = upto.slice(start + 2);
-    return /[\]\n]/.test(typed) ? null : { start: start, query: typed };
+    var upto = area.value.slice(0, area.selectionStart);
+    var link = upto.lastIndexOf("[["), at = upto.search(/(^|[\s(])@[^@\n]*$/);
+    if (at !== -1 && upto.charAt(at) !== "@") at += 1;
+    if (at > link) {
+      var who = upto.slice(at + 1);
+      // "@[" is an inserted mention; a long run is ordinary text that happens to follow an @.
+      return /^\[|[\])\n]/.test(who) || who.length > 40 ? null : { kind: "mention", start: at, query: who };
+    }
+    if (link === -1) return null;
+    var typed = upto.slice(link + 2);
+    return /[\]\n]/.test(typed) ? null : { kind: "link", start: link, query: typed };
   }
-  function paintPicker(area) {
-    if (!picker.box) { picker.box = document.createElement("div"); picker.box.className = "menu"; picker.box.setAttribute("role", "listbox"); picker.box.setAttribute("aria-label", "Link to an item or note"); document.body.appendChild(picker.box); }
+  function paintPicker(area, kind) {
+    if (!picker.box) { picker.box = document.createElement("div"); picker.box.className = "menu"; picker.box.setAttribute("role", "listbox"); document.body.appendChild(picker.box); }
+    picker.box.setAttribute("aria-label", HEADS[kind]);
+    picker.area = area;
     var r = area.getBoundingClientRect();
     picker.box.style.left = r.left + 12 + "px"; picker.box.style.top = Math.min(window.innerHeight - 260, r.bottom - 6) + "px";
-    picker.box.innerHTML = '<div class="menu-head">Link to an item or note</div>' + picker.opts.map(function (o, i) {
+    picker.box.innerHTML = '<div class="menu-head">' + HEADS[kind] + "</div>" + picker.opts.map(function (o, i) {
       return '<button type="button" role="option" class="menu-item' + (i === picker.at ? " s-120fda6" : "") + '" data-pick-i="' + i + '" aria-selected="' + (i === picker.at) + '"><span>' + NM.esc(o.label) + '</span><span class="meta">' + NM.esc(o.detail || "") + "</span></button>";
     }).join("");
+  }
+  function show(area, kind, opts) {
+    picker.opts = opts; picker.at = 0;
+    if (!opts.length) { closePicker(); return; }
+    paintPicker(area, kind);
   }
   function suggest(area, query) {
     var mine = ++picker.seq;
     var make = function (items) {
       if (mine !== picker.seq) return;
-      var opts = items.slice(0, 6).map(function (i) { return { label: i.title, detail: i.is_task ? "Task" : "Note", insert: i.title }; });
+      var opts = items.slice(0, 6).map(function (i) { return { label: i.title, detail: i.is_task ? "Task" : "Note", insert: "[[" + i.title + "]]" }; });
       var exact = items.some(function (i) { return i.title.toLowerCase() === query.toLowerCase(); });
-      if (query.trim() && !exact) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: query.trim(), create: true });
-      picker.opts = opts; picker.at = 0;
-      if (!opts.length) { closePicker(); return; }
-      paintPicker(area);
+      if (query.trim() && !exact) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
+      show(area, "link", opts);
     };
     if (!query.trim()) { make([]); return; }
     NM.server.queries.search(query, 8, "off").then(function (d) { make(d.items); }).catch(function () { closePicker(); });
+  }
+  function suggestPeople(area, query, people) {
+    var mine = ++picker.seq, q = query.trim().toLowerCase();
+    people().then(function (r) {
+      if (mine !== picker.seq) return;
+      var opts = r.items.filter(function (p) {
+        return NM.canMention(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1 || (p.detail || "").toLowerCase().indexOf(q) !== -1);
+      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, insert: NM.mentionToken(p) + " " }; });
+      show(area, "mention", opts);
+    }).catch(function () { closePicker(); });
   }
   function choose(area, i, opts) {
     var o = picker.opts[i], trig = openTrigger(area);
     if (!o || !trig) { closePicker(); return Promise.resolve(); }
     var after = area.value.slice(area.selectionStart);
     var done = function () {
-      var text = "[[" + o.insert + "]]";
-      area.value = area.value.slice(0, trig.start) + text + after;
-      area.selectionStart = area.selectionEnd = trig.start + text.length;
+      area.value = area.value.slice(0, trig.start) + o.insert + after;
+      area.selectionStart = area.selectionEnd = trig.start + o.insert.length;
       closePicker(); area.focus();
+      area.dispatchEvent(new Event("input", { bubbles: true }));
     };
     if (!o.create) { done(); return Promise.resolve(); }
-    return NM.server.items.create({ title: o.insert, is_task: false }).then(function () { NM.toast(NM.addedText({ title: o.insert, is_task: false })); done(); if (opts && opts.onCreated) opts.onCreated(); }).catch(function (e) { closePicker(); NM.reportError(e); });
+    return NM.server.items.create({ title: o.create, is_task: false }).then(function () { NM.toast(NM.addedText({ title: o.create, is_task: false })); done(); if (opts && opts.onCreated) opts.onCreated(); }).catch(function (e) { closePicker(); NM.reportError(e); });
   }
   function attachPicker(area, opts) {
+    var people = opts && opts.people;
     area.addEventListener("input", function () {
       var t = openTrigger(area);
-      if (!t) { closePicker(); return; }
+      if (!t || (t.kind === "mention" && !people)) { if (picker.area === area || !picker.area) closePicker(); return; }
       clearTimeout(picker.timer);
-      picker.timer = setTimeout(function () { suggest(area, t.query); }, 120);
+      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query); else suggestPeople(area, t.query, people); }, 120);
     });
     area.addEventListener("keydown", function (e) {
-      if (!picker.box) return;
+      if (!picker.box || picker.area !== area) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePicker(); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); picker.at = (picker.at + 1) % picker.opts.length; paintPicker(area); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); picker.at = (picker.at - 1 + picker.opts.length) % picker.opts.length; paintPicker(area); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); picker.at = (picker.at + 1) % picker.opts.length; paintPicker(area, openTrigger(area).kind); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); picker.at = (picker.at - 1 + picker.opts.length) % picker.opts.length; paintPicker(area, openTrigger(area).kind); }
       else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(area, picker.at, opts); }
     });
-    area.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== area) closePicker(); }, 150); });
+    area.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== area && picker.area === area) closePicker(); }, 150); });
     document.addEventListener("mousedown", function (e) {
       var b = e.target.closest && e.target.closest("[data-pick-i]");
-      if (b && picker.box) { e.preventDefault(); choose(area, parseInt(b.getAttribute("data-pick-i"), 10), opts); }
+      if (b && picker.box && picker.area === area) { e.preventDefault(); choose(area, parseInt(b.getAttribute("data-pick-i"), 10), opts); }
     });
   }
 

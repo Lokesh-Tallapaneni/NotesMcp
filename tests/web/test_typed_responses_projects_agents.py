@@ -98,7 +98,6 @@ def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, A
         "archive_retention_days",
         "env_var",
     }
-    assert names(spec, "/queries/assignees") == {"assignees"}
     assert names(spec, "/dates/parse") == {"date", "iso", "days_from_today"}
 
 
@@ -130,7 +129,6 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         "archive_retention_days",
         "env_var",
     }
-    assert client.get(f"{API}/queries/assignees", headers=H).json() == {"assignees": []}
     empty = client.get(f"{API}/dates/parse?text=", headers=H)
     assert empty.status_code == 422
     assert empty.json()["details"] == {"field": "text", "reason": "type a date"}

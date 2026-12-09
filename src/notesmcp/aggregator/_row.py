@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.core.ids import ItemId, ProjectId, TagId
-from notesmcp.core.models import Item, Project, Tag
+from notesmcp.core.models import Item, Project, Tag, is_local
 
 
 def iso_to_dt(value: object) -> datetime | None:
@@ -46,12 +46,20 @@ def row_to_item(row: dict[str, Any]) -> Item:
         parent_id=ItemId(str(row["parent_item_id"])) if row.get("parent_item_id") else None,
         is_placeholder=bool(row.get("is_placeholder", 0)),
         assignee=row_assignee(row),
+        assignee_id=row_assignee_id(row),
     )
 
 
 def row_assignee(row: dict[str, Any]) -> str | None:
     """The local assignee, else the one the item's source gave it (the synced_assignee column)."""
     return row.get("local_assignee") or row.get("synced_assignee") or None
+
+
+def row_assignee_id(row: dict[str, Any]) -> str | None:
+    """The id an assignee write takes for the item's assignee (a local item's name)."""
+    if is_local(str(row["source"])):
+        return row.get("local_assignee") or None
+    return row.get("synced_assignee_id") or row.get("local_assignee") or None
 
 
 def row_to_project(row: dict[str, Any]) -> Project:

@@ -4,13 +4,15 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
+import app.notesmcp.android.data.mapper.toDomain
 import app.notesmcp.android.data.remote.PeopleApi
-import app.notesmcp.android.data.remote.dto.AssigneesDto
 import app.notesmcp.android.data.remote.dto.MeDto
+import app.notesmcp.android.data.remote.dto.ProjectPeopleDto
+import app.notesmcp.android.domain.model.ProjectPeople
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.Json
 
-/** My name (for "Assigned to me") and recent assignee names, saved like other answers so they work offline. */
+/** My name (for "Assigned to me") and each project's people, saved like other answers so they work offline. */
 class PeopleRepository(
     private val api: PeopleApi,
     private val snapshots: SnapshotDao,
@@ -26,16 +28,16 @@ class PeopleRepository(
         work
     )
 
-    /** Names used lately on this server, newest first, for suggestions. */
-    fun recent(): Resource<List<String>> = DispatchedResource(
+    /** The people an item of [projectId] can be assigned to or mention, kept per project for offline use. */
+    fun forProject(projectId: String): Resource<ProjectPeople> = DispatchedResource(
         CachedResource(
-            "assignees",
-            AssigneesDto.serializer(),
+            "people-$projectId",
+            ProjectPeopleDto.serializer(),
             snapshots,
             json,
             clock,
-            { api.recentAssignees() },
-            toDomain = { it.assignees }
+            { api.projectPeople(projectId) },
+            toDomain = { it.toDomain() }
         ),
         work
     )

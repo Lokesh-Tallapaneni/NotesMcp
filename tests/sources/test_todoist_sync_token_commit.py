@@ -49,10 +49,11 @@ class _FakeTodoist:
 
     def __call__(self, request: httpx.Request) -> Response:
         body = request.content.decode()
-        if "user" in body:
-            return Response(200, json={"user": {}, "sync_token": "open-token"})
+        # The full sync reads projects (and the user); the opening probe reads only the user.
         if "projects" in body:
             return self.full_syncs.pop(0)
+        if "user" in body:
+            return Response(200, json={"user": {}, "sync_token": "open-token"})
         token = body.split("sync_token=")[1].split("&")[0]
         self.asked_from.append(token)
         if token == "T1" and self.completion_in_delta:

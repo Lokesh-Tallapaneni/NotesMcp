@@ -39,6 +39,7 @@ class Capability(StrEnum):
     WEBHOOK = "webhook"
     ATTACHMENTS = "attachments"
     FETCH_ATTACHMENT = "fetch_attachment"
+    PEOPLE = "people"
 
 
 # The verbs a provider must implement when it declares a capability (the capability Protocols
@@ -59,6 +60,7 @@ CAPABILITY_VERBS: Mapping[Capability, tuple[str, ...]] = MappingProxyType(
         Capability.WEBHOOK: ("handle_webhook",),
         Capability.ATTACHMENTS: ("extract_attachments",),
         Capability.FETCH_ATTACHMENT: ("fetch_attachment", "check_attachment_id"),
+        Capability.PEOPLE: ("list_people",),
     }
 )
 

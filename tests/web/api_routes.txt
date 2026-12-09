@@ -3,6 +3,7 @@ DELETE /api/v1/archive/items
 DELETE /api/v1/attachments/{attachment_id}
 DELETE /api/v1/dependencies/{blocker_id}/{blocked_id}
 DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}
+DELETE /api/v1/projects/{project_id}/people/{person_id}
 DELETE /api/v1/record-history/failures/{failure_id}
 DELETE /api/v1/records/{record_id}
 DELETE /api/v1/records/{record_id}/links/{item_id}/{link_type}
@@ -48,10 +49,10 @@ GET /api/v1/items/{item_id}/relationships
 GET /api/v1/media
 GET /api/v1/projects
 GET /api/v1/projects/{project_id}
+GET /api/v1/projects/{project_id}/people
 GET /api/v1/projects/{project_id}/record-types/{type_name}
 GET /api/v1/projects/{project_id}/updates
 GET /api/v1/queries/agent-context
-GET /api/v1/queries/assignees
 GET /api/v1/queries/find-items
 GET /api/v1/queries/recent-activity
 GET /api/v1/queries/review
@@ -144,6 +145,7 @@ POST /api/v1/items/{item_id}/duplicate
 POST /api/v1/links
 POST /api/v1/projects
 POST /api/v1/projects/{project_id}/archive
+POST /api/v1/projects/{project_id}/people
 POST /api/v1/projects/{project_id}/restore
 POST /api/v1/projects/{project_id}/updates
 POST /api/v1/record-types

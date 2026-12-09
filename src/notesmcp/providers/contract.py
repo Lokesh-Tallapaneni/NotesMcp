@@ -175,6 +175,46 @@ class CommentReadableSource(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProjectPerson:
+    """Someone a source lets you assign or mention in one of its projects.
+
+    ``person_id`` is what an assignee write and a mention token carry (a login, a user id, an
+    email); ``detail`` tells two people with the same name apart; ``native_id`` is any other id
+    the source needs to write a mention (an identity GUID, say).
+    """
+
+    person_id: str
+    display_name: str
+    detail: str | None = None
+    native_id: str | None = None
+
+
+@runtime_checkable
+class PeopleSource(Protocol):
+    """A source that lists the people of a project.
+
+    A source declaring it also writes stored ``@[Name](person:id)`` tokens (core/mentions.py) in
+    bodies and comments as its own mentions, and reads its mentions back as tokens.
+    """
+
+    # Why nobody can be assigned when a project lists no one ("Only shared ... can assign.").
+    people_unavailable_note: str | None
+
+    async def list_people(self, *, project_external_id: str) -> list[ProjectPerson]:
+        """Everyone who can be assigned in the project, as the provider lists them now."""
+        ...
+
+    def body_as_read_back(self, body: str) -> str:
+        """``body`` as the next sync reads it back, so a written body is cached in that form."""
+        ...
+
+
+def people_capable(source: object, name: str) -> TypeGuard[PeopleSource]:
+    """The registry declares people for ``name`` and ``source`` implements it."""
+    return lookup.has_capability(name, Capability.PEOPLE) and isinstance(source, PeopleSource)
+
+
 class RemoteWriter(Protocol):
     """Every remote write verb; a source implements those its spec's capabilities declare.
 
@@ -231,6 +271,8 @@ __all__ = [
     "Comment",
     "CommentReadableSource",
     "HealthCheck",
+    "PeopleSource",
+    "ProjectPerson",
     "RemoteHit",
     "RemoteSearchableSource",
     "RemoteWriter",
@@ -240,5 +282,6 @@ __all__ = [
     "SyncState",
     "WebhookAcceptingSource",
     "WebhookResult",
+    "people_capable",
     "searchable",
 ]

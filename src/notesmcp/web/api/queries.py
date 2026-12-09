@@ -7,7 +7,6 @@ from veloce import APIRouter
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
-from notesmcp.services import items as item_service
 from notesmcp.services.agent_context import agent_context
 from notesmcp.services.changes import activity_page
 from notesmcp.services.guards import require_source
@@ -20,7 +19,6 @@ from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
-    AssigneesResponse,
     ItemResponse,
     ItemsListResponse,
     RecentActivityResponse,
@@ -218,14 +216,6 @@ async def summarize_items(
     require_source(agg, source)
     rows = await agg.summarize(group_by, source=source, is_task=is_task)
     return SummaryResponse(group_by=group_by, rows=[SummaryRowResponse(**r) for r in rows])
-
-
-@router.get("/assignees")
-async def assignees(
-    agg: Agg,
-) -> AssigneesResponse:
-    """Names given to local items lately, newest first (suggestions for the assignee field)."""
-    return AssigneesResponse(**await item_service.recent_assignees(agg))
 
 
 @router.get(

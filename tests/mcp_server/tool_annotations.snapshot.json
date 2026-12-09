@@ -221,6 +221,12 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
+  "list_project_people": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
   "list_projects": {
     "readOnlyHint": true,
     "destructiveHint": false,

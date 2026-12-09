@@ -43,6 +43,9 @@ class ItemResponse(WireModel):
     tag_names: list[str] | None = None
     # Local items: free text; synced items: the source's assignee name; null when unassigned.
     assignee: str | None = None
+    # What to send back as ``assignee`` for the same person (a login, user id or email on synced
+    # items, the name on local ones); null when unassigned.
+    assignee_id: str | None = None
     # Pinned to the top of the Notes list; filled on item reads and writes, false elsewhere.
     pinned: bool = False
     # When it was pinned (newest pin first in the Pinned group); left out when not pinned.

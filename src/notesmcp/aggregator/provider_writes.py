@@ -17,7 +17,9 @@ from notesmcp.aggregator._idempotency import (
 from notesmcp.aggregator._row import (
     row_to_item,
 )
+from notesmcp.cache import StoredPerson
 from notesmcp.core.errors import (
+    ConflictError,
     ValidationError,
 )
 from notesmcp.core.ids import (
@@ -30,7 +32,7 @@ from notesmcp.core.models import (
     validate_assignee,
     validate_comment_body,
 )
-from notesmcp.providers.contract import Comment, searchable
+from notesmcp.providers.contract import Comment, people_capable, searchable
 
 if TYPE_CHECKING:
     pass
@@ -86,6 +88,7 @@ class ProviderWrites(WriteBase):
         body = validate_comment_body(body)
         row = await self._require_item(str(item_id))
         self._require_provider_item(row, "add_comment")
+        await self._check_mentions(row, body, "body")
         await self._guard_row(row, "add_comment")
         key = validate_idempotency_key(idempotency_key) if idempotency_key is not None else None
         request_hash = _fingerprint({"item_id": str(item_id), "body": body})
@@ -126,6 +129,9 @@ class ProviderWrites(WriteBase):
             return await self._set_local_assignee(item_id, assignee)
         self._require_provider_item(row, "set_assignee")
         name = validate_assignee(assignee)
+        person = await self._listed_person(row, name)
+        if person is not None:
+            name = person.person_id
         now = self._clock()
         source = self._sources.get(str(row["source"]))
         is_me = bool(name) and source is not None and source.identity_matches(name or "")
@@ -139,14 +145,58 @@ class ProviderWrites(WriteBase):
             remote_kwargs={"assignee": name},
             expected_updated_at=expected_updated_at,
         )
-        # The source took it: show it now, as labels are; the item's next sync replaces it.
-        await self._cache.set_assignee(str(item_id), name)
+        # The source took it: show it now in the cached payload, which the next sync rewrites.
+        # A synced item keeps no override beside it, or upstream reassignments would never show.
+        await self._cache.set_assignee(str(item_id), None)
+        await self._cache.set_payload_assignee(
+            str(item_id), person.display_name if person else name, name
+        )
         updated = await self._read_back(str(item_id), "after setting the assignee")
         return await self._enrich(row_to_item(updated))
+
+    async def _listed_person(self, row: dict[str, Any], name: str | None) -> StoredPerson | None:
+        """The person of the item's project that a synced assignee names.
+
+        A source that lists people takes only them: an id missing from the stored list is looked
+        up once more at the source, then refused before anything is written.
+        """
+        source = str(row["source"])
+        project_id = row.get("project_id")
+        if name is None or not project_id or not people_capable(self._sources.get(source), source):
+            return None
+        found = await self._match_person(str(row["id"]), name)
+        if found is None:
+            await self._people.refresh_project(str(project_id))
+            found = await self._match_person(str(row["id"]), name)
+        if found is None:
+            raise ValidationError(
+                field="assignee",
+                reason=(
+                    f"{name!r} is not one of this project's people; list them with "
+                    f"GET /projects/{project_id}/people and pass a person's id."
+                ),
+            )
+        return found
+
+    async def _join_local_people(self, item_id: str, name: str) -> None:
+        """A name given to a local item joins its project's People list."""
+        row = await self._cache.get_item_row(item_id)
+        project_id = row.get("project_id") if row else None
+        if not project_id or set(name) & {"]", ")"}:
+            return
+        listed = await self._cache.list_project_people(str(project_id))
+        if any(p.person_id.lower() == name.lower() for p in listed):
+            return
+        try:
+            await self._cache.add_local_person(str(project_id), name)
+        except ConflictError:
+            return  # another write added the same name first
 
     async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
         """A local item's assignee is free text kept beside it; empty clears it."""
         name = validate_assignee(assignee)
+        if name is not None:
+            await self._join_local_people(str(item_id), name)
         if (await self._cache.get_assignees([str(item_id)])).get(str(item_id)) == name:
             # Unchanged: the version stays, so another client's If-Match still holds.
             return await self._enrich(row_to_item(await self._read_back(str(item_id), "assignee")))
@@ -187,6 +237,8 @@ class ProviderWrites(WriteBase):
             if op == "set_assignee" and is_local(str(row["source"])):
                 validate_assignee(assignee)
                 continue
+            if op == "set_assignee":
+                await self._listed_person(row, validate_assignee(assignee))
             self._require_provider_item(row, op)
             await self._guard_row(row, op)
         self._check_expected(row, expected_updated_at)

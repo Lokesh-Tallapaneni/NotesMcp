@@ -29,7 +29,19 @@ _YES = frozenset({"yes", "true", "1"})
 _NO = frozenset({"no", "false", "0"})
 _DUE = frozenset({"today", "overdue", "week", "none"})
 _KEYS = frozenset(
-    {"source", "project", "is", "assignee", "type", "state", "due", "tag", "done", "assigned"}
+    {
+        "source",
+        "project",
+        "is",
+        "assignee",
+        "type",
+        "state",
+        "due",
+        "tag",
+        "done",
+        "assigned",
+        "mention",
+    }
 )
 
 
@@ -41,6 +53,7 @@ class ParsedQuery:
     tags: tuple[str, ...] = ()
     flags: frozenset[str] = field(default_factory=frozenset)
     assignee: str | None = None
+    mention: str | None = None
     type: str | None = None
     state: str | None = None
     due: str | None = None
@@ -53,6 +66,7 @@ class ParsedQuery:
             or self.tags
             or self.flags
             or self.assignee
+            or self.mention
             or self.type
             or self.state
             or self.due
@@ -73,6 +87,7 @@ class ParsedQuery:
             blocked="blocked" in flags,
             assigned_to_me=True if (self.assignee or "").lower() == "me" else None,
             assignee=None if (self.assignee or "me").lower() == "me" else self.assignee,
+            mention=self.mention.lstrip("@") if self.mention else None,
             item_type=self.type,
             state=self.state,
             # Overdue means the due DAY has passed (like the task status), not just the due time.
@@ -187,6 +202,7 @@ def parse_search_query(raw: str) -> ParsedQuery:
         tags=tuple(tags),
         flags=frozenset(flags),
         assignee=values.get("assignee"),
+        mention=values.get("mention"),
         type=values.get("type"),
         state=values.get("state"),
         due=values.get("due"),

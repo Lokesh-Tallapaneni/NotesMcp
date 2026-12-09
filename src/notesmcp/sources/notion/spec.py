@@ -68,7 +68,7 @@ NOTION_SPEC = ProviderSpec(
     load_source=load_notion,
     load_settings=load_notion_settings,
     capabilities=REMOTE_EDITS
-    | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS},
+    | {Capability.MARK_UNDONE, Capability.SET_BODY, Capability.ATTACHMENTS, Capability.PEOPLE},
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=50),
 )
 SPEC = NOTION_SPEC

@@ -27,12 +27,19 @@ import httpx
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.limits import MAX_REMOTE_ATTACHMENT_BYTES
+from notesmcp.core.mentions import Mention, find_mentions, mention_token, replace_mentions
 from notesmcp.core.models import LinkType
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.context import ProviderContext
-from notesmcp.providers.contract import Comment, HealthCheck, RemoteHit, SyncResult
+from notesmcp.providers.contract import (
+    Comment,
+    HealthCheck,
+    ProjectPerson,
+    RemoteHit,
+    SyncResult,
+)
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
@@ -167,6 +174,8 @@ class AzureSource(BaseSource):
             request_timeout=ctx.settings.request_timeout,
         )
         self._opened = False
+        # uniqueName -> identity GUID, from the last team listing; a mention link needs the GUID.
+        self._identity_ids: dict[str, str] = {}
         self._done_states: frozenset[str] = _DEFAULT_DONE_STATES
         # Write-path state: only set once the probe in _load_done_states succeeds.
         # Left None on probe failure so mark_done raises loudly instead of falling
@@ -320,14 +329,14 @@ class AzureSource(BaseSource):
         # api-version doesn't double-up in the query string.
         resp = await self._client.post_json(
             f"/wit/workItems/{external_id}/comments",
-            json={"text": body},
+            json={"text": await self._mention_links(body)},
             params={"api-version": "7.1-preview.4"},
         )
         self._client.require_ok(resp, "azure comment")
         created = self._client.parse_json(resp, expect=(200, 201), what="comment")
         if not isinstance(created, dict):
             raise AdapterError(backend=self.name, message="comment: expected an object")
-        return _comment(created)
+        return _comment(created, self._identity_ids)
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -531,7 +540,58 @@ class AzureSource(BaseSource):
             what="comments",
             status_map={404: NotFoundError(f"azure work item not found: {external_id}")},
         )
-        return [_comment(c) for c in reversed(body.get("comments", [])[:limit])]
+        return [_comment(c, self._identity_ids) for c in reversed(body.get("comments", [])[:limit])]
+
+    async def list_people(self, *, project_external_id: str) -> list[ProjectPerson]:
+        """Members of every team in the project, once each; groups are left out."""
+        await self._ensure_open()
+        base = f"https://dev.azure.com/{self._org}/_apis/projects/{self._project}/teams"
+        people: dict[str, ProjectPerson] = {}
+        for team_id in await self._paged_ids(base):
+            for member in await self._paged(f"{base}/{team_id}/members"):
+                who = member.get("identity") or {}
+                unique = str(who.get("uniqueName") or "")
+                if not unique or who.get("isContainer") or unique in people:
+                    continue
+                people[unique] = ProjectPerson(
+                    person_id=unique,
+                    display_name=str(who.get("displayName") or unique),
+                    detail=unique,
+                    native_id=str(who.get("id") or "") or None,
+                )
+        self._identity_ids = {
+            p.person_id: p.native_id for p in people.values() if p.native_id is not None
+        }
+        return list(people.values())
+
+    async def _paged_ids(self, url: str) -> list[str]:
+        return [str(t["id"]) for t in await self._paged(url) if t.get("id")]
+
+    async def _paged(self, url: str) -> list[dict[str, Any]]:
+        """Every entry of a ``$top``/``$skip`` list."""
+        found: list[dict[str, Any]] = []
+        while True:
+            resp = await self._client.get(url, params={"$top": _PAGE, "$skip": len(found)})
+            body = self._client.parse_json(resp, what="teams")
+            page = [v for v in body.get("value") or [] if isinstance(v, dict)]
+            found.extend(page)
+            if len(page) < _PAGE:
+                return found
+
+    async def _mention_links(self, text: str) -> str:
+        """Stored tokens as Azure mention links, which notify the person."""
+        mentioned = {m.person_id for m in find_mentions(text)}
+        if mentioned - self._identity_ids.keys():
+            await self.list_people(project_external_id=f"{self._org}/{self._project}")
+
+        def render(found: Mention) -> str:
+            guid = self._identity_ids.get(found.person_id)
+            name = html.escape(found.name)
+            if guid is None:
+                return f"@{name}"
+            return f'<a href="#" data-vss-mention="version:2.0,{guid}">@{name}</a>'
+
+        return replace_mentions(text, render)
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live title search with WIQL ``CONTAINS``; a numeric query also matches the id."""
@@ -746,13 +806,34 @@ _BLOCK_END = re.compile(r"<br\s*/?>|</(?:p|div|li|h[1-6]|tr)>", re.IGNORECASE)
 _TAG = re.compile(r"<[^>]+>")
 
 
-def _comment(raw: dict[str, Any]) -> Comment:
+_PAGE = 100
+_MENTION_LINK = re.compile(
+    r'<a\b[^>]*data-vss-mention="version:[\d.]+,([0-9a-fA-F-]+)"[^>]*>@?([^<]*)</a>'
+)
+
+
+def _comment(raw: dict[str, Any], identity_ids: Mapping[str, str]) -> Comment:
     """One work-item comment, as listed or as answered when created."""
     return Comment(
         author=str((raw.get("createdBy") or {}).get("displayName") or "unknown"),
-        body=_comment_text(str(raw.get("text") or "")),
+        body=_comment_text(_mention_tokens(str(raw.get("text") or ""), identity_ids)),
         created_at=str(raw.get("createdDate") or ""),
     )
+
+
+def _mention_tokens(raw: str, identity_ids: Mapping[str, str]) -> str:
+    """Azure mention links back to stored tokens; an unknown identity stays as its "@Name"."""
+    by_guid = {guid.lower(): unique for unique, guid in identity_ids.items()}
+
+    def token(found: re.Match[str]) -> str:
+        name = html.unescape(found.group(2)).strip()
+        unique = by_guid.get(found.group(1).lower())
+        try:
+            return html.escape(mention_token(name, unique)) if unique else f"@{found.group(2)}"
+        except ValidationError:
+            return f"@{found.group(2)}"
+
+    return _MENTION_LINK.sub(token, raw)
 
 
 def _comment_text(raw: str) -> str:

@@ -13,6 +13,7 @@ import pytest
 from notesmcp.aggregator.events import EventBus
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -62,6 +63,7 @@ async def _sync(cache: UnifiedCache, outcome: str) -> None:
         locks=LockRegistry(),
         events=EventBus(),
         hooks=HookRunner((), context=_no_hook_context, coalesce=nullcontext),
+        people=PeopleCollaborator(cache=None, sources={}),  # type: ignore[arg-type]
     )
     await collab.sync_source("github")
 

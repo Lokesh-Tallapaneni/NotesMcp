@@ -8,6 +8,7 @@ from veloce import APIRouter, Body, Request
 
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.paths import API_PREFIX
+from notesmcp.services import people as people_service
 from notesmcp.services import projects as projects_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
@@ -21,6 +22,8 @@ from notesmcp.web.api._responses import (
 )
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
+    PersonResponse,
+    ProjectPeopleResponse,
     ProjectResponse,
     ProjectRestoreResponse,
     ProjectsListResponse,
@@ -185,6 +188,43 @@ async def restore_project(
         **serialize_project(found.project, found.target_at).model_dump(),
         moved_to_root=moved_to_root,
     )
+
+
+@router.get(
+    "/{project_id}/people",
+    expose_as_mcp_tool=True,
+    summary="List project people",
+    mcp_description=(
+        "People who can be assigned or @mentioned in this project. Pass a person's id as an "
+        "item's assignee, or mention them in a body or comment as @[Name](person:id)."
+    ),
+)
+async def list_project_people(svc: Agg, project_id: str) -> ProjectPeopleResponse:
+    """The project's people; ``can_assign`` false with a ``note`` when its items cannot be."""
+    return ProjectPeopleResponse.model_validate(
+        await people_service.list_project_people(svc, project_id)
+    )
+
+
+# HTTP-only: a local project's People list is kept from its page.
+@router.post("/{project_id}/people", dependencies=[needs_scope("write")], status_code=201)
+async def add_project_person(
+    svc: Agg,
+    project_id: str,
+    name: Annotated[str, Body(embed=True)],
+) -> PersonResponse:
+    """Add a name to a local project's people; 409 when it is there in any case."""
+    return PersonResponse.model_validate(
+        await people_service.add_local_person(svc, project_id, name)
+    )
+
+
+@router.delete(
+    "/{project_id}/people/{person_id}", dependencies=[needs_scope("write")], status_code=204
+)
+async def remove_project_person(svc: Agg, project_id: str, person_id: str) -> None:
+    """Remove a name from a local project's people; items assigned to it keep the name."""
+    await people_service.remove_local_person(svc, project_id, person_id)
 
 
 @ui_router.get("/{project_id}/view")

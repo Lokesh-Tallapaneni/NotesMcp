@@ -1,6 +1,7 @@
 """Async SQLite-backed unified cache for the multi-source aggregator."""
 
+from notesmcp.cache._project_people import StoredPerson
 from notesmcp.cache._types import IdempotencyRecord
 from notesmcp.cache.unified import UnifiedCache
 
-__all__ = ["IdempotencyRecord", "UnifiedCache"]
+__all__ = ["IdempotencyRecord", "StoredPerson", "UnifiedCache"]

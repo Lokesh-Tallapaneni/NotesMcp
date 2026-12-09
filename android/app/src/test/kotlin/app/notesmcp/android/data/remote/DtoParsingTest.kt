@@ -6,6 +6,7 @@ import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectPeopleDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
@@ -30,6 +31,15 @@ class DtoParsingTest {
         assertEquals(5, page.items.size)
         assertNotNull(page.nextCursor)
         assertEquals("local", page.items.first().source)
+    }
+
+    @Test
+    fun `project people parse with what the project allows`() {
+        val people = parse("projects_people", ProjectPeopleDto.serializer())
+        assertEquals(listOf("Ana Lima", "Sam Okafor"), people.items.map { it.name })
+        assertTrue(people.canAssign)
+        assertTrue(people.canAdd)
+        assertNull(people.note)
     }
 
     @Test

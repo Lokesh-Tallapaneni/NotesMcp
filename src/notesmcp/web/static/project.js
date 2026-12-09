@@ -94,6 +94,39 @@
     },
   });
   var load = refresh.load;
+  // Local projects keep their own People list (the assignee picker reads it); a source lists its own.
+  function people() {
+    return NM.server.projects.people(pid).then(function (r) {
+      $("people-sec").hidden = !r.can_add;
+      $("people").innerHTML = r.items.map(function (p) {
+        return '<div class="row s-9efc871"><span class="grow">' + NM.esc(p.name) + '</span><button type="button" class="btn quiet" data-rm-person="' + NM.esc(p.id) + '" data-name="' + NM.esc(p.name) + '" aria-label="Remove ' + NM.esc(p.name) + '">Remove</button></div>';
+      }).join("");
+    }).catch(function () { $("people-sec").hidden = true; });
+  }
+  function addPerson(name) {
+    return NM.server.projects.addPerson(pid, name).then(function (p) { return people().then(function () { return p; }); });
+  }
+  people();
+  $("add-person").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = $("add-person-input"), name = input.value.trim();
+    if (!name) return;
+    $("add-person-err").textContent = "";
+    addPerson(name).then(function (p) {
+      input.value = "";
+      NM.toast("Added to People: " + p.name, function () { return NM.server.projects.removePerson(pid, p.id).then(people); });
+    }).catch(function (err) { $("add-person-err").textContent = err.message; });
+  });
+  $("people").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-rm-person]");
+    if (!btn) return;
+    var name = btn.getAttribute("data-name");
+    btn.disabled = true;
+    NM.server.projects.removePerson(pid, btn.getAttribute("data-rm-person")).then(function () {
+      NM.toast("Removed from People: " + name, function () { return addPerson(name); });
+      return people();
+    }).catch(function (err) { btn.disabled = false; NM.toast(err.message); });
+  });
   var dlg = $("update-dialog");
   document.addEventListener("click", function (e) {
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
