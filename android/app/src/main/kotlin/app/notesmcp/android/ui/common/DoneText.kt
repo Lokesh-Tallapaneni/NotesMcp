@@ -15,6 +15,9 @@ fun namedDoneText(action: ItemAction, title: String): String? {
             return stringResource(R.string.toast_snoozed_until, dayText(it), title)
         }
     }
+    if (action is ItemAction.SetAssignee && action.name != null) {
+        return stringResource(R.string.toast_assigned, action.name, title)
+    }
     return action.namedDoneRes()?.let { stringResource(it, title) }
 }
 
@@ -29,5 +32,6 @@ fun ItemAction.namedDoneRes(): Int? = when (this) {
     ItemAction.Restore -> R.string.toast_restored
     ItemAction.Pin -> R.string.toast_pinned
     ItemAction.Unpin -> R.string.toast_unpinned
+    is ItemAction.SetAssignee -> if (name == null) R.string.toast_unassigned else R.string.toast_assigned
     else -> null
 }

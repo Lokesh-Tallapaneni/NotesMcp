@@ -667,6 +667,8 @@
     <string name="toast_unsnoozed">Back in your list: %1$s</string>
     <string name="toast_pinned">Pinned: %1$s</string>
     <string name="toast_unpinned">Unpinned: %1$s</string>
+    <string name="toast_assigned">Assigned to %1$s: %2$s</string>
+    <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
     <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
