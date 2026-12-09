@@ -1701,7 +1701,22 @@ def test_a_table_state_survives_the_url_round_trip() -> None:
     out = run_ds(expression, extra=TABLES)
     url, back = out
     assert url.startswith("?sort=amount%3Adesc&f=stage%3Aeq%3AWon%3A+big&f=amount%3Agt%3A10000")
-    assert back == {**state, "dropped": 0}
+    assert back == {**state, "dropped": 0, "layout": "table", "by": None}
+
+
+def test_a_board_layout_and_its_field_ride_in_the_url_and_a_saved_view() -> None:
+    expression = (
+        "(function () { var s = {sort: null, filters: [], cols: null, q: '', layout: 'board', by: 'stage'};"
+        " var url = NM.tableState.write(s); var view = NM.tableState.toView(s);"
+        " return [url, NM.tableState.read(url, ['stage']), view, NM.tableState.fromView(view),"
+        " NM.tableState.read('?layout=board&by=gone', ['stage'])]; })()"
+    )
+    url, back, view, again, gone = run_ds(expression, extra=TABLES)
+    assert url == "?layout=board&by=stage"
+    assert (back["layout"], back["by"], back["dropped"]) == ("board", "stage", 0)
+    assert view == {"layout": "board", "group": "stage"}
+    assert (again["layout"], again["by"]) == ("board", "stage")
+    assert (gone["layout"], gone["by"], gone["dropped"]) == ("board", None, 1)
 
 
 def test_a_table_state_drops_what_the_type_no_longer_has() -> None:
@@ -1715,6 +1730,8 @@ def test_a_table_state_drops_what_the_type_no_longer_has() -> None:
         "cols": ["name"],
         "q": "",
         "dropped": 4,
+        "layout": "table",
+        "by": None,
     }
 
 

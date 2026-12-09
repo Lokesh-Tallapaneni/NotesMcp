@@ -89,10 +89,9 @@ async def test_set_assignee_none_clears(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_set_remote_status_raises_not_implemented(cache: UnifiedCache) -> None:
-    src = _make_source(cache)
-    with pytest.raises(NotImplementedError):
-        await src.set_remote_status(external_id="t-42", external_url=None, status="any")
+async def test_todoist_has_no_status_write_to_offer(cache: UnifiedCache) -> None:
+    # Open and done are its only states; a status write is refused before it reaches the source.
+    assert not hasattr(_make_source(cache), "set_remote_status")
 
 
 @pytest.mark.asyncio

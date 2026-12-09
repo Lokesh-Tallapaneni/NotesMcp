@@ -152,14 +152,15 @@ def _task_board(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         card.focus()
         page.keyboard.press("Shift+ArrowRight")
         expect(page.locator(".toast").last).to_contain_text("Doing: plan the launch")
-        item = page.request.get(f"{base}/api/v1/items/{ids['plan']}").json()
+        item = page.request.get(f"{base}/api/v1/items/{ids['plan']}").json()["item"]
         out["tagged"] = "doing" in [t.lower() for t in item.get("tag_names") or []]
         page.keyboard.press("Shift+ArrowRight")
         expect(page.locator(".toast").last).to_contain_text("Completed: plan the launch")
-        out["done"] = page.request.get(f"{base}/api/v1/items/{ids['plan']}").json()["done"]
+        out["done"] = page.request.get(f"{base}/api/v1/items/{ids['plan']}").json()["item"]["done"]
         page.locator(".toast").last.get_by_role("button", name="Undo").click()
         page.wait_for_timeout(500)
-        out["reopened"] = not page.request.get(f"{base}/api/v1/items/{ids['plan']}").json()["done"]
+        again = page.request.get(f"{base}/api/v1/items/{ids['plan']}").json()["item"]
+        out["reopened"] = not again["done"]
         browser.close()
         out["errors"] = errors
     return out
