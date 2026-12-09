@@ -62,7 +62,6 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "settings_sources",
         "source_attachment",
         "sync_sources",
-        "webhook_receiver",
     }
 )
 
@@ -99,7 +98,6 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "list_updates",
             "parse_date",
             "record_failures",
-            "record_types_overview",
             "record_versions",
             "record_violations",
             "remote_image",
