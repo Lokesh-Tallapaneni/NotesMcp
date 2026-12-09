@@ -496,7 +496,7 @@ async def find_records(
         if order not in ("asc", "desc"):
             raise RecordValidationError.single("order", "invalid_order", "asc or desc", order)
         descending = order == "desc"
-        _check_names(definition, fields or [], "fields")
+        _check_names(definition, [n for n in fields or [] if n != VERSION_FIELD], "fields")
         conditions = _check_filters(definition, filters)
         words = (q or "").strip()
         text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
