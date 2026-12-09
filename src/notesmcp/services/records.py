@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core import limits
 from notesmcp.core.clock import LocalDay
@@ -332,20 +333,47 @@ async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[st
     return record
 
 
-async def archive_record(agg: AggregatorService, record_id: str, archived: bool) -> dict[str, Any]:
-    """Hide a record from default reads (or bring it back); references to it stay valid."""
+async def guard_record(agg: AggregatorService, op: str, target: str) -> None:
+    """Hold an agent's record archive or delete when the owner's rule says so."""
+    await guard(agg.cache, op, item_id=target, synced=False, is_note=False)
+
+
+async def archive_record(
+    agg: AggregatorService,
+    record_id: str,
+    archived: bool,
+    *,
+    expected_updated_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Hide a record from default reads (or bring it back); references to it stay valid.
+
+    ``expected_updated_at`` refuses the change with a stale-write 409 if the record changed since.
+    """
     await _require_any_record(agg, record_id)
-    await agg.cache.set_record_archived(record_id, archived)
+    if archived:
+        await guard_record(agg, "archive_record", f"record:{record_id}")
+    async with agg.cache.transaction():
+        record = await _require_any_record(agg, record_id)
+        check_expected(record, expected_updated_at, "record")
+        if bool(record["archived"]) != archived:
+            await agg.cache.set_record_archived(record_id, archived)
     return await _require_any_record(agg, record_id)
+
+
+async def referrer_refusal(agg: AggregatorService, record_id: str) -> ConflictError | None:
+    """Why ``record_id`` cannot be deleted yet (the records still pointing at it), or None."""
+    rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
+    return await _used_by(agg, rows, total) if total else None
 
 
 async def delete_record(agg: AggregatorService, record_id: str) -> None:
     """Delete a record nothing points at; otherwise name the records that do."""
     await _require_any_record(agg, record_id)
+    await guard_record(agg, "delete_record", f"record:{record_id}")
     async with agg.cache.transaction():
-        rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
-        if total:
-            raise await _used_by(agg, rows, total)
+        refusal = await referrer_refusal(agg, record_id)
+        if refusal is not None:
+            raise refusal
         await agg.cache.delete_record(record_id)
 
 

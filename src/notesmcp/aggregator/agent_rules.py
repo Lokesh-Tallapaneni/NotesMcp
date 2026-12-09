@@ -14,7 +14,16 @@ HOLD_SYNCED_EDITS = "hold_synced_edits"
 HOLD_DELETES = "hold_deletes"
 AGENTS_CREATE_NOTES = "agents_create_notes"
 # Operations the "hold deletes and archives" rule covers.
-DELETE_OPS = frozenset({"archive_item", "delete_tag", "archive_project"})
+DELETE_OPS = frozenset(
+    {
+        "archive_item",
+        "delete_tag",
+        "archive_project",
+        "archive_record",
+        "delete_record",
+        "archive_record_type",
+    }
+)
 
 # rule -> (default, what it does when it holds)
 RULES: dict[str, tuple[bool, str]] = {

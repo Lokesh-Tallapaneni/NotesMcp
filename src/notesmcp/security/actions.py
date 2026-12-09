@@ -132,7 +132,14 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
     "complete": frozenset({COMPLETE_ITEM}),
     "comments": frozenset({"create_comment"}),
     "records_data": frozenset(
-        {"dismiss_record_failure", "link_record", "restore_record", "unlink_record", "write_record"}
+        {
+            "bulk_records",
+            "dismiss_record_failure",
+            "link_record",
+            "restore_record",
+            "unlink_record",
+            "write_record",
+        }
     ),
     "record_schemas": frozenset(
         {
@@ -189,6 +196,12 @@ _BULK_ACTIONS: Final = {
     "archive": ARCHIVE_ITEM,
     "restore": ARCHIVE_ITEM,
 }
+# A bulk record action needs the action of the single change it repeats.
+_BULK_RECORD_ACTIONS: Final = {
+    "archive": "archive_record",
+    "restore": "restore_record",
+    "delete": "delete_record",
+}
 
 
 def expand_groups(groups: Iterable[str]) -> frozenset[str]:
@@ -210,6 +223,8 @@ def actions_for(name: str, arguments: Mapping[str, Any]) -> frozenset[str]:
         return frozenset(needed)
     if name == "bulk_update_items":
         return frozenset({_BULK_ACTIONS.get(str(arguments.get("action")), name)})
+    if name == "bulk_records":
+        return frozenset({_BULK_RECORD_ACTIONS.get(str(arguments.get("action")), name)})
     return frozenset({name})
 
 

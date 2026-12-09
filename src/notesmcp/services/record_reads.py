@@ -425,6 +425,31 @@ def _rows_that_fit(page: Callable[[int], dict[str, Any]], count: int, cap: int) 
     return min(low, count)
 
 
+async def matching_records(
+    agg: AggregatorService,
+    handle: TypeHandle,
+    filters: Sequence[RecordFilter],
+    q: str | None,
+    *,
+    include_archived: bool,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """The stored records of one type that match ``filters`` and ``q``, as ``find_records`` reads
+    them, oldest first; at most ``limit``."""
+    definition = handle.definition
+    words = (q or "").strip()
+    text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
+    rows, _ = await agg.cache.list_records(
+        handle.row["id"],
+        filters=_check_filters(definition, filters),
+        sort=None,
+        limit=limit,
+        include_archived=include_archived,
+        search=(words, text_fields) if words else None,
+    )
+    return rows
+
+
 async def find_records(
     agg: AggregatorService,
     project_id: str,

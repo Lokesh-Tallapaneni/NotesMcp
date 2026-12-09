@@ -14,6 +14,8 @@ class BulkItemError(WireModel):
 
     code: str
     message: str
+    # A record's rule breaks or the records still using it; left out when there is nothing.
+    details: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class BulkItemResultResponse(WireModel):

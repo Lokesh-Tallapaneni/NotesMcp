@@ -47,6 +47,8 @@ class BulkItemResult:
     ok: bool
     error: str | None = None
     message: str | None = None
+    # The refusal's structured context (a record's rule breaks, the records still using it).
+    details: dict[str, Any] | None = None
     # The changed field's value before the change, so a caller can put it back.
     previous: dict[str, Any] | None = None
     # Completing a repeating task: when the copy it made is due (ISO).

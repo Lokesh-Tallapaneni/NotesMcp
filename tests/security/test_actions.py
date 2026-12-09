@@ -64,3 +64,16 @@ def test_update_item_needs_an_action_per_kind_of_field(
 )
 def test_bulk_action_names_its_own_action(action: str, needed: str) -> None:
     assert actions_for("bulk_update_items", {"action": action, "ids": []}) == {needed}
+
+
+@pytest.mark.parametrize(
+    ("action", "needed"),
+    [
+        ("set_field", "bulk_records"),
+        ("archive", "archive_record"),
+        ("restore", "restore_record"),
+        ("delete", "delete_record"),
+    ],
+)
+def test_a_bulk_record_action_needs_the_single_action_it_repeats(action: str, needed: str) -> None:
+    assert actions_for("bulk_records", {"action": action, "ids": []}) == {needed}

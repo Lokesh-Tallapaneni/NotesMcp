@@ -9,6 +9,7 @@ from typing import Any, Literal, NoReturn
 from pydantic import BaseModel
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.agent_rules import guard
 from notesmcp.core import limits
 from notesmcp.core.errors import (
     ConfirmRequiredError,
@@ -379,6 +380,13 @@ async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
     then resolve to nothing, or to a new type that takes the name.
     """
     target = await _require_row(agg, type_id)
+    await guard(
+        agg.cache,
+        "archive_record_type",
+        item_id=f"record_type:{type_id}",
+        synced=False,
+        is_note=False,
+    )
     pointing = [
         {"type": other["name"], "field": path}
         for other in await agg.cache.list_record_types(target["project_id"])
