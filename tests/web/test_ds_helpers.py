@@ -1634,6 +1634,9 @@ def test_every_popover_shares_one_dismissal() -> None:
     pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
     assert pickers.count('addEventListener("mousedown", away, true)') == 1
     assert pickers.count("NM.popover(") == 2
+    # The filter popover lives with the table controls and goes through NM.popover too.
+    tables = (DS.parent / "tables.js").read_text(encoding="utf-8")
+    assert "mousedown" not in tables and tables.count("NM.popover(") == 1
 
 
 def test_a_credential_save_names_the_values_it_removed() -> None:
@@ -1678,6 +1681,9 @@ def test_snooze_choices_match_the_phone(case: dict[str, Any]) -> None:
     assert got == [{"label": c["label"], "until": c["until"]} for c in case["choices"]]
 
 
+TABLES = ("tables.js",)
+
+
 def test_a_table_state_survives_the_url_round_trip() -> None:
     state = {
         "sort": {"field": "amount", "dir": "desc"},
@@ -1688,10 +1694,11 @@ def test_a_table_state_survives_the_url_round_trip() -> None:
         "cols": ["name", "amount"],
         "q": "acme & co",
     }
-    out = run_ds(
-        f"(function () {{ var s = {json.dumps(state)}; var url = NM.tableState.write(s);"
-        " return [url, NM.tableState.read(url, ['name', 'amount', 'stage'])]; }})()"
+    expression = (
+        "(function () { var s = " + json.dumps(state) + "; var url = NM.tableState.write(s);"
+        " return [url, NM.tableState.read(url, ['name', 'amount', 'stage'])]; })()"
     )
+    out = run_ds(expression, extra=TABLES)
     url, back = out
     assert url.startswith("?sort=amount%3Adesc&f=stage%3Aeq%3AWon%3A+big&f=amount%3Agt%3A10000")
     assert back == {**state, "dropped": 0}
@@ -1699,7 +1706,8 @@ def test_a_table_state_survives_the_url_round_trip() -> None:
 
 def test_a_table_state_drops_what_the_type_no_longer_has() -> None:
     back = run_ds(
-        "NM.tableState.read('?sort=gone:asc&f=gone:eq:x&f=stage:like:x&f=stage:eq:new&cols=gone,name&q=', ['name', 'stage'])"
+        "NM.tableState.read('?sort=gone:asc&f=gone:eq:x&f=stage:like:x&f=stage:eq:new&cols=gone,name&q=', ['name', 'stage'])",
+        extra=TABLES,
     )
     assert back == {
         "sort": None,
@@ -1711,4 +1719,7 @@ def test_a_table_state_drops_what_the_type_no_longer_has() -> None:
 
 
 def test_an_empty_table_state_writes_nothing() -> None:
-    assert run_ds("NM.tableState.write({sort: null, filters: [], cols: null, q: ''})") == ""
+    assert (
+        run_ds("NM.tableState.write({sort: null, filters: [], cols: null, q: ''})", extra=TABLES)
+        == ""
+    )

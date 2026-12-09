@@ -312,7 +312,7 @@
   function rowsQuery(reset) {
     var def = tab.def, view = tab.view;
     return {
-      project_id: projectId, type_name: def.name, limit: 25, cursor: reset ? null : tab.next, q: view.q || null, fit: true,
+      project_id: projectId, type_name: def.name, limit: 25, cursor: reset ? null : tab.next, q: view.q || null,
       fields: view.cols ? shownColumns(def) : null,
       order_by: view.sort ? view.sort.field : null, order: view.sort ? view.sort.dir : "asc",
       filters: view.filters.length ? view.filters.map(function (filter) { return { field: filter.field, op: filter.op, value: sentValue(fieldOf(def, filter.field), filter.value) }; }) : null
@@ -325,7 +325,7 @@
     // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
     body.classList.add("is-searching"); body.setAttribute("aria-busy", "true");
     var settle = function () { if (mine === tab.seq) { body.classList.remove("is-searching"); body.setAttribute("aria-busy", "false"); } };
-    NM.server.records.find(rowsQuery(reset)).then(function (r) {
+    NM.server.records.find(Object.assign(rowsQuery(reset), { fit: true })).then(function (r) {
       if (mine !== tab.seq) return;
       settle();
       tab.rows = reset ? r.items : tab.rows.concat(r.items);

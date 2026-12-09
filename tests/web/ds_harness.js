@@ -24,7 +24,7 @@ Object.assign(document.body.attrs, JSON.parse(process.env.DS_BODY_ATTRS || "{}")
 const window = { addEventListener: on, assigned: [],
   location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };
 const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,
-  JSON, Math, crypto: globalThis.crypto, listeners, AbortController,
+  JSON, Math, crypto: globalThis.crypto, listeners, AbortController, URLSearchParams,
   sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
 ctx.globalThis = ctx;

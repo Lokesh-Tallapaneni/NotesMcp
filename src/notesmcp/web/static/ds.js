@@ -1197,43 +1197,4 @@
   };
   /* "⌘K" on a Mac, "Ctrl K" everywhere else. */
   NM.keyLabel = function (key, nav) { return NM.isMac(nav) ? "⌘" + key : "Ctrl " + key; };
-
-  /* A table's sort, filters, columns and search as a query string, so reload, back and a shared link
-     show the same table: ?sort=amount:desc&f=stage:eq:Won&cols=name,amount&q=acme. ``read`` keeps only
-     the parts that name one of ``fields`` and counts the rest in ``dropped``. */
-  NM.FILTER_OPS = ["eq", "ne", "lt", "lte", "gt", "gte", "contains"];
-  NM.tableState = {
-    read: function (search, fields) {
-      var params = new URLSearchParams(search || ""), known = function (name) { return fields.indexOf(name) >= 0; };
-      var state = { sort: null, filters: [], cols: null, q: params.get("q") || "", dropped: 0 };
-      var sort = (params.get("sort") || "").split(":");
-      if (sort[0]) {
-        if (known(sort[0])) state.sort = { field: sort[0], dir: sort[1] === "desc" ? "desc" : "asc" };
-        else state.dropped++;
-      }
-      params.getAll("f").forEach(function (raw) {
-        var first = raw.indexOf(":"), second = raw.indexOf(":", first + 1);
-        if (first < 0 || second < 0) { state.dropped++; return; }
-        var filter = { field: raw.slice(0, first), op: raw.slice(first + 1, second), value: raw.slice(second + 1) };
-        if (known(filter.field) && NM.FILTER_OPS.indexOf(filter.op) >= 0) state.filters.push(filter);
-        else state.dropped++;
-      });
-      if (params.get("cols")) {
-        var cols = params.get("cols").split(",").filter(Boolean);
-        state.cols = cols.filter(known);
-        if (state.cols.length < cols.length) state.dropped++;
-        if (!state.cols.length) state.cols = null;
-      }
-      return state;
-    },
-    write: function (state) {
-      var params = new URLSearchParams();
-      if (state.sort) params.set("sort", state.sort.field + ":" + state.sort.dir);
-      (state.filters || []).forEach(function (f) { params.append("f", f.field + ":" + f.op + ":" + f.value); });
-      if (state.cols && state.cols.length) params.set("cols", state.cols.join(","));
-      if (state.q) params.set("q", state.q);
-      var text = params.toString();
-      return text ? "?" + text : "";
-    }
-  };
 })();
