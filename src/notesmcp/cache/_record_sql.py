@@ -42,6 +42,10 @@ def where_sql(
         clauses.append("archived = 0")
     for field, op, value in filters:
         column, column_params = _column(field)
+        if op == "is_empty":
+            clauses.append(f"{column} IS NULL")
+            params.extend(column_params)
+            continue
         if op == "contains":
             clauses.append(f"instr(ulower({column}), ulower(?)) > 0")
         elif op == "ne":

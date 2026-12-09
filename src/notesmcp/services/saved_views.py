@@ -25,7 +25,9 @@ RECORD_TYPE = "record_type:"
 TABS = {"all", "overdue", "today", "waiting", "nodue"}
 GROUPS = {"project", "status", "due", "none"}
 ORDERS = {"default", "due", "priority", "title"}
-RECORD_KEYS = ("sort", "filters", "cols", "q")
+RECORD_KEYS = ("sort", "filters", "cols", "q", "layout", "group")
+RECORD_LAYOUTS = {"table", "board"}
+TASK_LAYOUTS = {"list", "board"}
 DIRECTIONS = ("asc", "desc")
 
 
@@ -45,9 +47,14 @@ def _text(value: Any, field: str) -> str:
 
 def _clean_task_state(raw: dict[str, Any]) -> dict[str, Any]:
     """The choices the Tasks page understands; any other key is refused."""
-    _refuse_unknown(raw, {"tab", "group", "order", "mine", "showDone", "q", "source"})
+    _refuse_unknown(raw, {"tab", "group", "order", "mine", "showDone", "q", "source", "layout"})
     state: dict[str, Any] = {}
-    for key, allowed in (("tab", TABS), ("group", GROUPS), ("order", ORDERS)):
+    for key, allowed in (
+        ("tab", TABS),
+        ("group", GROUPS),
+        ("order", ORDERS),
+        ("layout", TASK_LAYOUTS),
+    ):
         if key in raw:
             if raw[key] not in allowed:
                 raise ValidationError(
@@ -86,6 +93,14 @@ def _filter_problem(definition: RecordTypeDef, condition: Any) -> str | None:
     value = condition["value"]
     if not isinstance(value, str) or not value or len(value) > MAX_TEXT:
         return f"its value must be text of 1 to {MAX_TEXT} characters"
+    return None
+
+
+def _group_problem(definition: RecordTypeDef, group: Any) -> str | None:
+    """Why ``group`` cannot lay a board out: a board's columns are one enum field's options."""
+    field = definition.field(group) if isinstance(group, str) else None
+    if field is None or field.kind is not FieldKind.ENUM:
+        return f"must name an enum field of {definition.name}"
     return None
 
 
@@ -130,6 +145,15 @@ def _clean_record_state(definition: RecordTypeDef, raw: dict[str, Any]) -> dict[
         state["cols"] = cols
     if raw.get("q"):
         state["q"] = _text(raw["q"], "state.q")
+    if "layout" in raw:
+        if raw["layout"] not in RECORD_LAYOUTS:
+            raise ValidationError(field="state.layout", reason="must be table or board")
+        state["layout"] = raw["layout"]
+    if "group" in raw:
+        problem = _group_problem(definition, raw["group"])
+        if problem:
+            raise ValidationError(field="state.group", reason=problem)
+        state["group"] = raw["group"]
     return state
 
 
@@ -137,7 +161,8 @@ def _still_shown(
     definition: RecordTypeDef, state: dict[str, Any]
 ) -> tuple[dict[str, Any], list[str]]:
     """The part of a stored state the type can still show, and the paths of what it cannot."""
-    shown: dict[str, Any] = {k: v for k, v in state.items() if k not in ("sort", "filters", "cols")}
+    checked = ("sort", "filters", "cols", "group")
+    shown: dict[str, Any] = {k: v for k, v in state.items() if k not in checked}
     dropped: list[str] = []
     if "sort" in state:
         if _sort_problem(definition, state["sort"]) is None:
@@ -157,6 +182,12 @@ def _still_shown(
     dropped += [f"cols.{c}" for c in state.get("cols", []) if c not in known]
     if cols:
         shown["cols"] = cols
+    if "group" in state:
+        # A board grouped by a field that is gone shows as the table until another is picked.
+        if _group_problem(definition, state["group"]) is None:
+            shown["group"] = state["group"]
+        else:
+            dropped.append("group")
     return shown, dropped
 
 

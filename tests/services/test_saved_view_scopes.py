@@ -82,6 +82,9 @@ async def test_the_same_name_can_live_on_two_pages_but_not_twice_on_one(
         ("record", {"cols": ["name", "gone"]}, "state.cols"),
         ("record", {"cols": []}, "state.cols"),
         ("record", {"q": 5}, "state.q"),
+        ("record", {"layout": "kanban"}, "state.layout"),
+        ("record", {"group": "name"}, "state.group"),
+        ("tasks", {"layout": "kanban"}, "layout"),
     ],
 )
 async def test_a_state_the_page_cannot_show_is_refused(
@@ -91,6 +94,17 @@ async def test_a_state_the_page_cannot_show_is_refused(
     with pytest.raises(ValidationError) as caught:
         await saved_views.create_view(agg, lead if scope == "record" else scope, "V", state)
     assert caught.value.field == field
+
+
+async def test_a_board_keeps_its_layout_and_the_enum_it_groups_by(agg: AggregatorService) -> None:
+    _, lead = await _lead_scope(agg)
+    board = {"layout": "board", "group": "stage", "q": "acme"}
+    await saved_views.create_view(agg, lead, "Pipeline", board)
+    await saved_views.create_view(agg, "tasks", "Doing", {"group": "status", "layout": "board"})
+    (view,) = await saved_views.list_views(agg, lead)
+    (tasks,) = await saved_views.list_views(agg, "tasks")
+    assert (view["state"], view["dropped"]) == (board, [])
+    assert tasks["state"] == {"group": "status", "layout": "board"}
 
 
 async def test_more_than_ten_filters_are_refused(agg: AggregatorService) -> None:
@@ -131,6 +145,8 @@ async def test_a_view_reports_what_the_type_no_longer_has(agg: AggregatorService
                 {"field": "stage", "op": "eq", "value": "won"},
             ],
             "cols": ["name", "stage"],
+            "layout": "board",
+            "group": "stage",
         },
     )
     type_id = lead.split(":", 1)[1]
@@ -140,8 +156,9 @@ async def test_a_view_reports_what_the_type_no_longer_has(agg: AggregatorService
     assert view["state"] == {
         "filters": [{"field": "name", "op": "contains", "value": "a"}],
         "cols": ["name"],
+        "layout": "board",
     }
-    assert view["dropped"] == ["sort", "filters[1]", "cols.stage"]
+    assert view["dropped"] == ["sort", "filters[1]", "cols.stage", "group"]
 
 
 async def test_an_archived_type_has_no_views_to_show(agg: AggregatorService) -> None:

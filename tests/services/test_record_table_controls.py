@@ -114,3 +114,29 @@ async def test_ne_also_matches_a_record_without_the_value(agg: AggregatorService
     eq = [RecordFilter(field="stage", op="eq", value="won")]
     assert sorted(await _names(agg, project, filters=ne)) == ["blank", "new"]
     assert await _names(agg, project, filters=eq) == ["won"]
+
+
+async def test_is_empty_matches_a_record_without_the_value_and_ignores_any_value(
+    agg: AggregatorService,
+) -> None:
+    project = await _project(agg)
+    await _write(agg, project, name="won", stage="won")
+    await _write(agg, project, name="blank")
+    await _write(agg, project, name="cheap", price={"amount": "1.00", "currency": "EUR"})
+    empty = [RecordFilter(field="stage", op="is_empty", value="anything")]
+    assert sorted(await _names(agg, project, filters=empty)) == ["blank", "cheap"]
+    no_price = [RecordFilter(field="price", op="is_empty", value=None)]
+    assert sorted(await _names(agg, project, filters=no_price)) == ["blank", "won"]
+
+
+async def test_a_row_carries_its_version_only_when_asked(agg: AggregatorService) -> None:
+    project = await _project(agg)
+    await _write(agg, project, name="a", stage="new")
+    plain = await record_reads.find_records(agg, project, "Lead", fields=["name"])
+    versioned = await record_reads.find_records(
+        agg, project, "Lead", fields=["name", "stage", "updated_at"]
+    )
+    full = await record_reads.find_records(agg, project, "Lead", record_id=plain["items"][0]["id"])
+    assert "updated_at" not in plain["items"][0]
+    assert versioned["items"][0]["updated_at"] == full["items"][0]["updated_at"]
+    assert versioned["items"][0]["stage"] == "new"

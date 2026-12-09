@@ -45,7 +45,9 @@ TODOIST_SPEC = ProviderSpec(
         ),
     ),
     load_source=load_todoist,
-    capabilities=REMOTE_EDITS | {Capability.MARK_UNDONE, Capability.SET_REPEAT, Capability.PEOPLE},
+    # Todoist has no status beyond open and done, so a status write is never offered.
+    capabilities=(REMOTE_EDITS - {Capability.SET_STATUS})
+    | {Capability.MARK_UNDONE, Capability.SET_REPEAT, Capability.PEOPLE},
     sync=SyncPolicy(stale_secs=600, ratelimit_floor=50),
 )
 SPEC = TODOIST_SPEC

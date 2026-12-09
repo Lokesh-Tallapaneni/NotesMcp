@@ -57,14 +57,16 @@ _FILTERABLE = frozenset(
         FieldKind.PERCENT,
     }
 )
-_OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains"})
+# Not a field: named in ``fields``, a compact row carries the version a write checks against.
+VERSION_FIELD = "updated_at"
+_OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"})
 # What a filter value must be for the fields stored as text.
 _TEXT_LIKE = {
     FieldKind.DATE: "a date",
     FieldKind.REFERENCE: "a record id",
     FieldKind.DATETIME: DATETIME_EXAMPLE,
 }
-Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains"]
+Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"]
 
 
 def _is_reference(field: FieldDef | None) -> bool:
@@ -168,6 +170,10 @@ class _Reader:
         clipped: list[str] = []
         for name in names:
             field, value = definition.field(name), record["data"].get(name)
+            if field is None and name == VERSION_FIELD:
+                # For a client that writes the row back without overwriting a newer change.
+                row[name] = record["updated_at"]
+                continue
             if field is None or value is None:
                 continue
             if _is_reference(field):
@@ -310,9 +316,14 @@ def _check_filters(
             raise RecordValidationError.single(
                 f"{where}.op",
                 "invalid_operator",
-                "eq, ne, lt, lte, gt, gte, or contains on text, a web address or an email",
+                "eq, ne, lt, lte, gt, gte, is_empty, "
+                "or contains on text, a web address or an email",
                 condition.op,
             )
+        if condition.op == "is_empty":
+            # A record without the field, or with null, has no value; the board's "No value" column.
+            checked.append((_compared(field, f"{where}.field"), "is_empty", None))
+            continue
         if not isinstance(condition.value, str | int | float | bool):
             raise RecordValidationError.single(
                 f"{where}.value",

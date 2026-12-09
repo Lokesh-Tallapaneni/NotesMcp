@@ -4,14 +4,15 @@
   "use strict";
   var NM = (window.NM = window.NM || {});
 
-  /* A table's sort, filters, columns and search as a query string, so reload, back and a shared link
-     show the same table: ?sort=amount:desc&f=stage:eq:Won&cols=name,amount&q=acme. ``read`` keeps only
+  /* A table's sort, filters, columns, search and layout as a query string, so reload, back and a shared
+     link show the same table: ?sort=amount:desc&f=stage:eq:Won&cols=name,amount&q=acme&layout=board&by=stage. ``read`` keeps only
      the parts that name one of ``fields`` and counts the rest in ``dropped``. */
   NM.FILTER_OPS = ["eq", "ne", "lt", "lte", "gt", "gte", "contains"];
   NM.tableState = {
     read: function (search, fields) {
       var params = new URLSearchParams(search || ""), known = function (name) { return fields.indexOf(name) >= 0; };
-      var state = { sort: null, filters: [], cols: null, q: params.get("q") || "", dropped: 0 };
+      var state = { sort: null, filters: [], cols: null, q: params.get("q") || "", dropped: 0, layout: params.get("layout") === "board" ? "board" : "table", by: null };
+      if (params.get("by")) { if (known(params.get("by"))) state.by = params.get("by"); else state.dropped++; }
       var sort = (params.get("sort") || "").split(":");
       if (sort[0]) {
         if (known(sort[0])) state.sort = { field: sort[0], dir: sort[1] === "desc" ? "desc" : "asc" };
@@ -38,16 +39,20 @@
       (state.filters || []).forEach(function (f) { params.append("f", f.field + ":" + f.op + ":" + f.value); });
       if (state.cols && state.cols.length) params.set("cols", state.cols.join(","));
       if (state.q) params.set("q", state.q);
+      if (state.layout === "board") params.set("layout", "board");
+      if (state.by) params.set("by", state.by);
       var text = params.toString();
       return text ? "?" + text : "";
     },
-    /* A saved view stores the same choices: {sort: "field:dir", filters, cols, q}, empty parts left out. */
+    /* A saved view stores the same choices: {sort: "field:dir", filters, cols, q, layout, group}, empty parts left out. */
     toView: function (state) {
       var view = {};
       if (state.sort) view.sort = state.sort.field + ":" + state.sort.dir;
       if (state.filters && state.filters.length) view.filters = state.filters.map(function (f) { return { field: f.field, op: f.op, value: f.value }; });
       if (state.cols && state.cols.length) view.cols = state.cols.slice();
       if (state.q) view.q = state.q;
+      if (state.layout === "board") view.layout = "board";
+      if (state.by) view.group = state.by;
       return view;
     },
     /* A view as table state; ``dropped`` is how many of its choices the type no longer has. */
@@ -55,7 +60,8 @@
       var sort = view.sort ? view.sort.split(":") : null;
       return {
         sort: sort ? { field: sort.slice(0, -1).join(":"), dir: sort[sort.length - 1] } : null,
-        filters: (view.filters || []).slice(), cols: view.cols ? view.cols.slice() : null, q: view.q || "", dropped: dropped || 0
+        filters: (view.filters || []).slice(), cols: view.cols ? view.cols.slice() : null, q: view.q || "", dropped: dropped || 0,
+        layout: view.layout === "board" ? "board" : "table", by: view.group || null
       };
     }
   };

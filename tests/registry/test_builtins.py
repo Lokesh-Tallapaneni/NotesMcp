@@ -20,7 +20,7 @@ import pytest
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import lookup
-from notesmcp.registry.spec import Display, ProviderSpec, SyncPolicy
+from notesmcp.registry.spec import Capability, Display, ProviderSpec, SyncPolicy
 from notesmcp.sources.local.spec import LOCAL_SPEC
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -233,3 +233,9 @@ def test_an_unnamed_class_is_allowed_only_in_a_family() -> None:
 
 def test_a_matching_class_is_returned() -> None:
     assert lookup.check_source_class(_fake(), _Named) is _Named
+
+
+def test_todoist_does_not_offer_a_status_it_cannot_write() -> None:
+    # Its set_remote_status always refuses, so offering it would draw a drop target that fails.
+    assert Capability.SET_STATUS not in lookup.capabilities("todoist")
+    assert Capability.LABELS in lookup.capabilities("todoist")

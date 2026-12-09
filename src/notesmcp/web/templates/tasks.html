@@ -43,6 +43,10 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
     <button type="button" data-g="due" aria-pressed="false">Due</button>
     <button type="button" data-g="none" aria-pressed="false">None</button>
   </div>
+  <div class="seg group-ctl" id="layout" role="group" aria-label="Show as" hidden>
+    <button type="button" data-layout="list" aria-pressed="true">List</button>
+    <button type="button" data-layout="board" aria-pressed="false">Board</button>
+  </div>
   <div class="group-ctl s-d461c96"><button type="button" class="btn" id="open-display" aria-haspopup="true" aria-expanded="false" aria-controls="display-pop">Display</button><div id="display-pop" class="menu" role="dialog" aria-label="Display" hidden style="position:absolute;right:0;left:auto;top:calc(100% + 6px);min-width:260px;padding:14px"></div></div>
 </div>
 
@@ -58,6 +62,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <button type="button" class="btn s-6d00061" data-bulk="clear">Clear</button>
 </div>
 
+<div id="task-board" hidden></div>
 <div class="cols no-peek" id="task-cols">
   <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %} u-clip" aria-label="Task list">
     <div class="task task-head s-010f5b3" aria-hidden="true">
@@ -89,4 +94,4 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <span><kbd>H</kbd> snooze</span><span><kbd>Space</kbd> peek</span><span><kbd>↵</kbd> open</span><span><kbd>C</kbd> new item</span><span><kbd data-mod="K">Ctrl K</kbd> search</span>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/tasks.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/board.js?v={{ asset_v }}"></script><script src="/static/taskboard.js?v={{ asset_v }}"></script><script src="/static/tasks.js?v={{ asset_v }}"></script>{% endblock %}

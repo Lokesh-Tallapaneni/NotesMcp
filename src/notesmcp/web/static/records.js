@@ -85,6 +85,7 @@
     };
     return rules[e.rule] || (who + ": " + e.rule + (x ? " (expected " + x + ")" : "") + ".");
   }
+  var STALE_FORM = "This record changed somewhere else since you opened it. Your edit was not saved; close the form and open it again to see the latest.";
   function errorsOf(err) { return (err && err.details && err.details.errors) || []; }
 
   /* A value as a row or the record page shows it; ``f`` (when known) picks the kind's format, and
@@ -266,8 +267,11 @@
         return '<option value="' + esc(name) + ":" + dir + '"' + (on ? " selected" : "") + ">" + esc(human(name)) + (dir === "asc" ? " ↑" : " ↓") + "</option>";
       }).join("");
     }).join("");
-    host.innerHTML = (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
-      '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>' +
+    var enums = enumFields(def), onBoard = !!boardField();
+    var layout = enums.length ? '<div class="seg" role="group" aria-label="Layout"><button type="button" data-layout="table" aria-pressed="' + !onBoard + '">Table</button><button type="button" data-layout="board" aria-pressed="' + onBoard + '">Board</button></div>' : "";
+    var groupBy = onBoard && enums.length > 1 ? '<select class="field" id="rec-group" aria-label="Board columns by">' + enums.map(function (f) { return '<option value="' + esc(f.name) + '"' + (f.name === boardField() ? " selected" : "") + ">By " + esc(human(f.name)) + "</option>"; }).join("") + "</select>" : "";
+    host.innerHTML = layout + groupBy + (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
+      (onBoard ? "" : '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>') +
       '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save view</button>" +
       (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
       view.filters.map(function (filter, i) {
@@ -343,6 +347,12 @@
     NM.editFilters($("rec-filter"), { fields: filterFields(tab.def), filters: tab.view.filters, valueHtml: filterValueHtml, readValue: readFilterValue })
       .then(function (filters) { if (filters) setFilters(filters); });
   }
+  function setLayout(layout, by) {
+    tab.view.layout = layout;
+    tab.view.by = layout === "board" ? by || null : null;
+    paintTools();
+    loadRows(true);
+  }
   function setSort(sort) { tab.view.sort = sort; remember(); paintTools(); loadRows(true); }
   // Header buttons go ascending, descending, then back to no sort.
   function cycleSort(name) {
@@ -386,6 +396,7 @@
     if (reset && !keep) clearPick();
     remember();
     syncViews();
+    if (boardField()) { loadBoard(mine); return; }
     // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
     body.classList.add("is-searching"); body.setAttribute("aria-busy", "true");
     var settle = function () { if (mine === tab.seq) { body.classList.remove("is-searching"); body.setAttribute("aria-busy", "false"); } };
@@ -402,16 +413,47 @@
     }).catch(function (e) {
       if (mine !== tab.seq) return;
       settle();
-      if (e.code === "page_too_large") { tab.rows = []; tab.next = null; tab.total = e.details.total; paintTable(e.details.reason); return; }
-      var errors = errorsOf(e).filter(function (x) { return /^filters\[\d+\]/.test(String(x.path)); });
-      if (errors.length) {
-        // A filter the server refuses turns its chip red with the reason; the rows stay as they were.
-        errors.forEach(function (x) { tab.filterErrors[+/\d+/.exec(x.path)[0]] = say(Object.assign({}, x, { path: tab.view.filters[+/\d+/.exec(x.path)[0]].field })); });
-        paintTools();
-        return;
-      }
-      fail(e);
+      rowsFailed(e);
     });
+  }
+
+  function rowsFailed(e) {
+    if (e.code === "page_too_large") { tab.rows = []; tab.next = null; tab.total = e.details.total; paintTable(e.details.reason); return; }
+    var errors = errorsOf(e).filter(function (x) { return /^filters\[\d+\]/.test(String(x.path)); });
+    if (errors.length) {
+      // A filter the server refuses turns its chip red with the reason; the rows stay as they were.
+      errors.forEach(function (x) { tab.filterErrors[+/\d+/.exec(x.path)[0]] = say(Object.assign({}, x, { path: tab.view.filters[+/\d+/.exec(x.path)[0]].field })); });
+      paintTools();
+      return;
+    }
+    fail(e);
+  }
+
+  /* ---------------- the board: the same records in one column per option of an enum field ---------------- */
+  function enumFields(def) { return (def.fields || []).filter(function (f) { return f.kind === "enum"; }); }
+  // The field the board groups by, or null while the table is shown.
+  function boardField() {
+    if (tab.view.layout !== "board") return null;
+    var enums = enumFields(tab.def), named = enums.filter(function (f) { return f.name === tab.view.by; })[0];
+    return (named || enums[0] || {}).name || null;
+  }
+  var boardNow = null;
+  function loadBoard(mine) {
+    paintBulk();
+    var field = boardField();
+    if (!boardNow || boardNow.field !== field || !body.contains(boardNow.host)) {
+      body.innerHTML = '<div class="rec-board"></div>';
+      var host = body.firstChild;
+      boardNow = { field: field, host: host, board: NM.recordBoard(host, {
+        project: projectId, def: tab.def, field: field, fieldOf: function (n) { return fieldOf(tab.def, n); },
+        query: function () { var q = rowsQuery(true); delete q.fields; return q; },
+        titleOf: function (row) { return titleOf(tab.def, row); },
+        cellHtml: function (v, f) { return cell(v, f, true); },
+        human: human, urlOf: recordUrl, say: say,
+        onLoaded: function (total) { tab.total = total; sub.textContent = plural(total, "record") + " · " + tab.def.mode + " mode"; }
+      }) };
+    }
+    boardNow.board.load().catch(function (e) { if (mine === tab.seq) rowsFailed(e); });
   }
 
   function paintTable(tooBig) {
@@ -709,7 +751,8 @@
       $("record-form-error").textContent = MISSING_REQUIRED;
       return;
     }
-    if (form.record) req.record_id = form.record.id;
+    // The version the form was opened with: a change made since then is a conflict, not overwritten.
+    if (form.record) { req.record_id = form.record.id; req.expected_updated_at = form.record.updated_at; }
     $("record-save").disabled = true;
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
@@ -725,6 +768,7 @@
       });
       if (errs.length) { $("record-form-error").textContent = loose.join(" "); return; }
       var existing = err.details && err.details.existing_id;
+      if (err.code === "stale_write") { $("record-form-error").textContent = STALE_FORM; return; }
       $("record-form-error").innerHTML = esc(err.message || "Could not save.") + (existing ? ' <a href="' + recordUrl(existing) + '">Open it</a>' : "");
     });
   }
@@ -947,6 +991,7 @@
     else if (t.closest && t.closest("[data-view-id]")) openView(tab.views.filter(function (v) { return v.id === t.closest("[data-view-id]").getAttribute("data-view-id"); })[0]);
     else if (t.id === "rec-save-view") { $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
     else if (t.id === "vd-cancel") $("view-dialog").close();
+    else if (t.closest && t.closest("[data-layout]")) setLayout(t.closest("[data-layout]").getAttribute("data-layout"), tab.view.by);
     else if (t.id === "rec-filter") openFilters();
     else if (t.id === "rec-columns") openColumns(t);
     else if (t.id === "rec-more") loadRows(false);
@@ -966,6 +1011,7 @@
   document.addEventListener("change", function (e) {
     if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }
     if (e.target.id === "bulk-field") { paintBulkValue(); return; }
+    if (e.target.id === "rec-group") { setLayout("board", e.target.value); return; }
     var tr = e.target.closest && e.target.closest("[data-field-row]");
     if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });

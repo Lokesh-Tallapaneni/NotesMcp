@@ -2972,8 +2972,9 @@ bdi {
 #palette[open] {
   animation: none;
 }
-/* M-27: a chip that cannot be moved nudges back */
-.cal-chip.spring {
+/* M-27: a chip or board card that cannot be moved nudges back */
+.cal-chip.spring,
+.board-card.spring {
   animation: chip-spring var(--t-base) var(--ease-out);
 }
 @keyframes chip-spring {
@@ -3308,6 +3309,7 @@ bdi {
     animation-name: dialog-fade !important;
   }
   .cal-chip.spring,
+  .board-card.spring,
   .row-in {
     animation-name: dialog-fade;
   }
@@ -4201,4 +4203,116 @@ h2.palette-head {
 #record-dialog label.meta {
   display: block;
   margin-bottom: 4px;
+}
+/* A board: columns side by side that scroll sideways inside it, so the page never widens. */
+.board {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scroll-snap-type: x proximity;
+}
+.board-col {
+  flex: 0 0 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  scroll-snap-align: start;
+}
+.board-col.over {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  background: var(--selected);
+}
+.board-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  font: var(--type-small-strong);
+  border-bottom: 1px solid var(--line);
+}
+.board-cards {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 48px;
+  max-height: calc(100vh - 260px);
+  overflow-y: auto;
+}
+.board-card {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--bg);
+  font: var(--type-small);
+  cursor: grab;
+  -webkit-touch-callout: none;
+  overflow-wrap: anywhere;
+}
+.board-card.locked {
+  cursor: default;
+}
+.board-card.dragging {
+  opacity: 0.5;
+}
+.board-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.board-card .title {
+  font: var(--type-small-strong);
+  color: var(--ink);
+}
+.board-card .meta {
+  display: block;
+  margin-top: 2px;
+}
+.board-card .board-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.board-more {
+  margin: 0 8px 8px;
+}
+.board-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.board-sheet-opt {
+  justify-content: flex-start;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+@media (hover: hover) {
+  .board-card:hover {
+    background: var(--hover);
+  }
+}
+@media (max-width: 600px) {
+  .board-col {
+    flex-basis: 85vw;
+  }
+  dialog.board-sheet[open] {
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: var(--r-dialog) var(--r-dialog) 0 0;
+  }
+  .board-cards {
+    max-height: none;
+  }
 }
