@@ -122,6 +122,7 @@ GET /welcome
 PATCH /api/v1/items/{item_id}
 PATCH /api/v1/projects/{project_id}
 PATCH /api/v1/record-types/{type_id}
+PATCH /api/v1/settings/api-keys/{prefix}/fence
 PATCH /api/v1/tags/{tag_id}
 POST /api/v1/agents/ack
 POST /api/v1/agents/broadcast

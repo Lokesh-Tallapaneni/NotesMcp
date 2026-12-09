@@ -887,6 +887,8 @@
    ],
    "body": [],
    "response": [
+    "fence_notice",
+    "group_choices",
     "items",
     "limit",
     "next_cursor",
@@ -1340,6 +1342,29 @@
     "summary_fields",
     "updated_at",
     "version"
+   ]
+  },
+  "PATCH /api/v1/settings/api-keys/{prefix}/fence": {
+   "params": [
+    "path:prefix*"
+   ],
+   "body": [
+    "action_groups",
+    "projects*"
+   ],
+   "response": [
+    "action_groups",
+    "created_at",
+    "expired",
+    "expires_at",
+    "kind",
+    "label",
+    "last_used_at",
+    "prefix",
+    "projects",
+    "reach",
+    "revoked_at",
+    "scope"
    ]
   },
   "PATCH /api/v1/tags/{tag_id}": {
@@ -1947,9 +1972,11 @@
   "POST /api/v1/settings/api-keys": {
    "params": [],
    "body": [
+    "action_groups",
     "expires_days",
     "kind",
     "label*",
+    "projects",
     "scope"
    ],
    "response": [
@@ -1962,7 +1989,9 @@
   "POST /api/v1/settings/connect-ai": {
    "params": [],
    "body": [
-    "client*"
+    "action_groups",
+    "client*",
+    "projects"
    ],
    "response": [
     "client",
