@@ -1155,7 +1155,7 @@ requires-dist = [
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
     { name = "tzlocal", specifier = ">=5.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.27" },
-    { name = "veloceframework", extras = ["metrics"], specifier = "==0.24.0" },
+    { name = "veloceframework", extras = ["metrics"], specifier = "==0.24.2" },
 ]
 provides-extras = ["postgres", "dev"]
 
@@ -2090,7 +2090,7 @@ wheels = [
 
 [[package]]
 name = "veloceframework"
-version = "0.24.0"
+version = "0.24.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httptools" },
@@ -2101,9 +2101,9 @@ dependencies = [
     { name = "python-multipart" },
     { name = "uvloop", marker = "sys_platform != 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fa/7d/9d32a24531b06b024248cd7ba840cd83983d4ae31ea3c8f95c5cc2cea991/veloceframework-0.24.0.tar.gz", hash = "sha256:c9278440edc4d2194ab3be1656d82f3b0816a8787cf34f323eee7824080237e0", size = 2091293, upload-time = "2026-12-07T16:45:33.554Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/73/72/6eca9b3c10aedfff9bf7267fe78c9f1da87425ee5ad8a46f0d82e291bdfc/veloceframework-0.24.2.tar.gz", hash = "sha256:e0540f9ce84590788b16a25a196a95f2c129c10a7fb4a744e2dff2fc1f526a45", size = 2093453, upload-time = "2026-12-09T16:17:20.297Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d3/64/54ed8ed9976efbd9e9ef69b09a1a9987e86a45e9302e3ff4f35babbb301b/veloceframework-0.24.0-py3-none-any.whl", hash = "sha256:d15760f522ec94bc1c824f903b2f89db8cbc40afc3b983a7f2232871c620c144", size = 766382, upload-time = "2026-12-07T16:45:31.478Z" },
+    { url = "https://files.pythonhosted.org/packages/09/aa/385a6b613999f9da81af1c24d3b6574df95bd6b2dbf0f593aa111c33ef71/veloceframework-0.24.2-py3-none-any.whl", hash = "sha256:5aa67d7d8ad9be44e535d5c3b6c54dbb56bee1733c995ce7402c84a6975ecd88", size = 767290, upload-time = "2026-12-09T16:17:18.471Z" },
 ]
 
 [package.optional-dependencies]
