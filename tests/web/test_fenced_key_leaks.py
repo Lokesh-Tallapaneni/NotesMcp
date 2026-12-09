@@ -31,7 +31,8 @@ SKIP: dict[str, str] = {
 }
 # Agent messaging is a deliberate channel outside the fence (owner's decision, 2026-12-09).
 SKIP_PREFIXES = ("/api/v1/agents/",)
-QUERY_VALUES = {"q": "BRAVO", "query": "BRAVO", "text": "BRAVO"}
+# A word in both projects, so a search has B hits to leave out (a marker would be echoed back).
+QUERY_VALUES = {"q": "task", "query": "task", "text": "task"}
 
 
 @pytest.fixture

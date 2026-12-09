@@ -32,6 +32,8 @@ class SavedViewsMixin(CacheHost):
         return {"id": view_id, "name": name, "state": state}
 
     async def list_saved_views(self) -> list[dict[str, Any]]:
+        if self._fence is not None:
+            return []  # saved views are the owner's; a fenced key sees none
         conn = self._require_conn()
         async with conn.execute(
             "SELECT id, name, state FROM saved_views ORDER BY created_at"

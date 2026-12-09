@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -58,17 +59,20 @@ class AttachmentsMixin(CacheHost):
     async def list_attachments(self, item_id: str) -> list[dict[str, Any]]:
         """An item's attachments, oldest first."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            f"SELECT {_COLUMNS} FROM attachments WHERE item_id = ? ORDER BY created_at, id",
-            (item_id,),
+            f"SELECT {_COLUMNS} FROM attachments WHERE item_id = ?{fence} ORDER BY created_at, id",
+            (item_id, *fence_params),
         ) as cur:
             return [dict(r) async for r in cur]
 
     async def get_attachment(self, attachment_id: str) -> dict[str, Any] | None:
         """One attachment row, or None."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            f"SELECT {_COLUMNS} FROM attachments WHERE id = ?", (attachment_id,)
+            f"SELECT {_COLUMNS} FROM attachments WHERE id = ?{fence}",
+            (attachment_id, *fence_params),
         ) as cur:
             row = await cur.fetchone()
         return dict(row) if row else None
@@ -83,7 +87,9 @@ class AttachmentsMixin(CacheHost):
     async def list_all_attachments(self) -> list[dict[str, Any]]:
         """Every attachment row of every item, oldest first (for the export)."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            f"SELECT {_COLUMNS} FROM attachments ORDER BY created_at, id"
+            f"SELECT {_COLUMNS} FROM attachments WHERE 1{fence} ORDER BY created_at, id",
+            fence_params,
         ) as cur:
             return [dict(r) async for r in cur]

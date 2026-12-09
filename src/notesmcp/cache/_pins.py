@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -34,21 +35,25 @@ class PinsMixin(CacheHost):
     async def get_pinned_times(self) -> dict[str, str]:
         """Item id to the time it was pinned, most recently pinned first."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            "SELECT item_id, pinned_at FROM pinned_items ORDER BY pinned_at DESC, item_id"
+            f"SELECT item_id, pinned_at FROM pinned_items WHERE 1{fence} "
+            "ORDER BY pinned_at DESC, item_id",
+            fence_params,
         ) as cur:
             return {str(r["item_id"]): str(r["pinned_at"]) async for r in cur}
 
     async def get_pinned_times_by_ids(self, item_ids: list[str]) -> dict[str, str]:
         """Pin time of each of ``item_ids`` that is pinned; the others are left out."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         found: dict[str, str] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             async with conn.execute(
                 "SELECT item_id, pinned_at FROM pinned_items "
-                f"WHERE item_id IN ({','.join('?' * len(chunk))})",
-                chunk,
+                f"WHERE item_id IN ({','.join('?' * len(chunk))}){fence}",
+                (*chunk, *fence_params),
             ) as cur:
                 found.update({str(r["item_id"]): str(r["pinned_at"]) async for r in cur})
         return found
@@ -56,7 +61,9 @@ class PinsMixin(CacheHost):
     async def list_pinned_ids(self) -> list[str]:
         """Pinned item ids, most recently pinned first."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            "SELECT item_id FROM pinned_items ORDER BY pinned_at DESC, item_id"
+            f"SELECT item_id FROM pinned_items WHERE 1{fence} ORDER BY pinned_at DESC, item_id",
+            fence_params,
         ) as cur:
             return [str(r["item_id"]) async for r in cur]

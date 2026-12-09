@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks
+from notesmcp.cache._types import chunks, fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -237,13 +237,14 @@ class ChangesMixin(CacheHost):
         ``before_id`` when given (a review between pages cannot skip a row)."""
         conn = self._require_conn()
         below, params = ("AND c.id < ? ", [before_id]) if before_id is not None else ("", [])
+        fence, fence_params = fenced_items_sql(self._fence, "c.item_id")
         async with conn.execute(
             "SELECT c.*, i.title AS item_title, i.source AS item_source, i.is_task AS item_is_task "
             "FROM item_changes c LEFT JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
-            f"AND c.{_NOT_TAG} {below}"
+            f"AND c.{_NOT_TAG}{fence} {below}"
             "ORDER BY c.id DESC LIMIT ?",
-            (*params, limit),
+            (*fence_params, *params, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 
@@ -261,9 +262,11 @@ class ChangesMixin(CacheHost):
 
     async def count_unreviewed_changes(self) -> int:
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
             "SELECT COUNT(*) FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND by_agent = 1 AND {_NOT_TAG}"
+            f"AND by_agent = 1 AND {_NOT_TAG}{fence}",
+            fence_params,
         ) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
@@ -271,18 +274,22 @@ class ChangesMixin(CacheHost):
     async def count_unreviewed_completions(self, since: datetime) -> int:
         """Tasks an agent completed since ``since`` that are still done and not yet reviewed."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "c.item_id")
         async with conn.execute(
             "SELECT COUNT(DISTINCT c.item_id) FROM item_changes c JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.by_agent = 1 AND c.op = 'mark_done' "
-            "AND i.done = 1 AND datetime(i.done_at) >= datetime(?)",
-            (since.isoformat(),),
+            f"AND i.done = 1 AND datetime(i.done_at) >= datetime(?){fence}",
+            (since.isoformat(), *fence_params),
         ) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
     async def get_change(self, change_id: int) -> dict[str, Any] | None:
         conn = self._require_conn()
-        async with conn.execute("SELECT * FROM item_changes WHERE id = ?", (change_id,)) as cur:
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        async with conn.execute(
+            f"SELECT * FROM item_changes WHERE id = ?{fence}", (change_id, *fence_params)
+        ) as cur:
             row = await cur.fetchone()
         return dict(row) if row else None
 
@@ -325,6 +332,10 @@ class ChangesMixin(CacheHost):
         if before_id is not None:
             conditions.append("c.id < ?")
             params.append(before_id)
+        fence, fence_params = fenced_items_sql(self._fence, "c.item_id")
+        if fence:
+            conditions.append(fence.removeprefix(" AND "))
+            params.extend(fence_params)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         async with conn.execute(LIST_CHANGES_SQL.format(where=where), (*params, limit)) as cur:
             return [dict(r) async for r in cur]
@@ -332,10 +343,11 @@ class ChangesMixin(CacheHost):
     async def list_changes_by_actor_since(self, since: datetime) -> dict[str, int]:
         """``{actor_prefix: number of logged changes}`` made at or after ``since``."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            "SELECT actor_prefix, COUNT(*) AS n FROM item_changes WHERE at >= ? "
+            f"SELECT actor_prefix, COUNT(*) AS n FROM item_changes WHERE at >= ?{fence} "
             "GROUP BY actor_prefix",
-            (since.isoformat(),),
+            (since.isoformat(), *fence_params),
         ) as cur:
             return {str(r["actor_prefix"]): int(r["n"]) async for r in cur}
 
@@ -355,9 +367,10 @@ class ChangesMixin(CacheHost):
         """Changes to one item, newest first; below ``before_id`` when given."""
         conn = self._require_conn()
         below, params = ("AND id < ? ", [before_id]) if before_id is not None else ("", [])
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            f"SELECT * FROM item_changes WHERE item_id = ? {below}ORDER BY id DESC LIMIT ?",
-            (item_id, *params, limit),
+            f"SELECT * FROM item_changes WHERE item_id = ?{fence} {below}ORDER BY id DESC LIMIT ?",
+            (item_id, *fence_params, *params, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

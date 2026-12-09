@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import fenced_items_sql, in_fence
 from notesmcp.core.errors import ConflictError, NotFoundError
 from notesmcp.core.mentions import mentioned_ids
 
@@ -59,6 +60,8 @@ class ProjectPeopleMixin(CacheHost):
 
     async def list_project_people(self, project_id: str) -> list[StoredPerson]:
         """The project's people, by name."""
+        if not in_fence(self._fence, project_id):
+            return []
         conn = self._require_conn()
         async with conn.execute(
             "SELECT person_id, display_name, detail, native_id, origin FROM project_people "
@@ -134,8 +137,10 @@ class ProjectPeopleMixin(CacheHost):
     async def list_items_mentioning(self, person_id: str) -> list[str]:
         """Ids of the items whose body mentions the person."""
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with conn.execute(
-            "SELECT item_id FROM item_mentions WHERE person_id = ? ORDER BY item_id", (person_id,)
+            f"SELECT item_id FROM item_mentions WHERE person_id = ?{fence} ORDER BY item_id",
+            (person_id, *fence_params),
         ) as cur:
             return [str(r["item_id"]) async for r in cur]
 
