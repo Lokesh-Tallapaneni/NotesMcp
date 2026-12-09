@@ -17,6 +17,12 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
+  "bulk_records": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
   "bulk_update_items": {
     "readOnlyHint": false,
     "destructiveHint": true,

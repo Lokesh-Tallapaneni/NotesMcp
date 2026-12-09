@@ -152,6 +152,7 @@ POST /api/v1/projects/{project_id}/updates
 POST /api/v1/record-types
 POST /api/v1/record-types/{type_id}/archive
 POST /api/v1/records
+POST /api/v1/records/bulk
 POST /api/v1/records/find
 POST /api/v1/records/{record_id}/archive
 POST /api/v1/records/{record_id}/links

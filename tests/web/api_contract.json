@@ -1899,6 +1899,28 @@
     "violations"
    ]
   },
+  "POST /api/v1/records/bulk": {
+   "params": [],
+   "body": [
+    "action*",
+    "field",
+    "filters",
+    "idempotency_key",
+    "ids",
+    "include_archived",
+    "project_id*",
+    "q",
+    "type_name*",
+    "value"
+   ],
+   "response": [
+    "applied",
+    "duration_ms",
+    "matched",
+    "results",
+    "skipped"
+   ]
+  },
   "POST /api/v1/records/find": {
    "params": [],
    "body": [
@@ -1927,7 +1949,9 @@
    "params": [
     "path:record_id*"
    ],
-   "body": [],
+   "body": [
+    "expected_updated_at"
+   ],
    "response": [
     "archived",
     "created_at",
@@ -1953,7 +1977,9 @@
    "params": [
     "path:record_id*"
    ],
-   "body": [],
+   "body": [
+    "expected_updated_at"
+   ],
    "response": [
     "archived",
     "created_at",
@@ -2184,6 +2210,7 @@
   "ack_messages",
   "archive_project",
   "broadcast_message",
+  "bulk_records",
   "bulk_update_items",
   "check_source_health",
   "create_comment",
