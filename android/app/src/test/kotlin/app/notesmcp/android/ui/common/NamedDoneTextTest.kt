@@ -2,8 +2,10 @@ package app.notesmcp.android.ui.common
 
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The item page and the batch bar name the item the way the web does ("Completed: Call Sam"). */
@@ -17,6 +19,15 @@ class NamedDoneTextTest {
         assertEquals(R.string.toast_restored, ItemAction.Restore.namedDoneRes())
         assertEquals(R.string.toast_pinned, ItemAction.Pin.namedDoneRes())
         assertEquals(R.string.toast_unpinned, ItemAction.Unpin.namedDoneRes())
+    }
+
+    @Test
+    fun `assigning names the person and the item, as the web does`() {
+        assertEquals(R.string.toast_assigned, ItemAction.SetAssignee("Zed").namedDoneRes())
+        assertEquals(R.string.toast_unassigned, ItemAction.SetAssignee(null).namedDoneRes())
+        val xml = File("src/main/res/values/strings.xml").readText()
+        assertTrue(xml.contains("<string name=\"toast_assigned\">Assigned to %1\$s: %2\$s</string>"))
+        assertTrue(xml.contains("<string name=\"toast_unassigned\">Unassigned: %1\$s</string>"))
     }
 
     @Test

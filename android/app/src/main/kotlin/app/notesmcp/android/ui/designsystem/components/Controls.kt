@@ -21,7 +21,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,8 +35,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -225,11 +230,17 @@ fun AppTextField(
         else -> colors.lineCtl
     }
     val textStyle = (if (mono) AppTheme.type.mono else AppTheme.type.body).copy(color = colors.ink)
+    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // Text the screen replaced (a picked @ mention) puts the cursor after it, not at the old offset.
+    val field = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         if (label != null) AppText(label, style = AppTheme.type.secondary, color = colors.ink2)
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = field,
+            onValueChange = { next ->
+                typed = next
+                if (next.text != field.text) onValueChange(next.text)
+            },
             enabled = enabled,
             singleLine = singleLine,
             textStyle = textStyle,
@@ -298,17 +309,31 @@ fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     }
 }
 
-/** A row in a menu sheet: icon and label left-aligned, the whole row one 48 dp target. */
+/**
+ * A row in a menu sheet: icon (when there is one) and label left-aligned, the whole row one 48 dp target. [selected]
+ * marks the current choice with the selection tint and a check, as the web's open dropdown does.
+ */
 @Composable
-fun MenuItem(label: String, iconRes: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
+fun MenuItem(
+    label: String,
+    iconRes: Int?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false
+) {
+    TouchTarget(onClick, modifier.fillMaxWidth().semantics { this.selected = selected }, role = Role.Button) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget).padding(horizontal = Spacing.xs),
+            Modifier.fillMaxWidth()
+                .heightIn(min = Sizes.touchTarget)
+                .clip(Radii.control)
+                .background(if (selected) AppTheme.colors.selected else Color.Transparent)
+                .padding(horizontal = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(iconRes, tint = AppTheme.colors.ink2, size = Sizes.statusIcon)
+            if (iconRes != null) AppIcon(iconRes, tint = AppTheme.colors.ink2, size = Sizes.statusIcon)
             AppText(label, modifier = Modifier.weight(1f))
+            if (selected) AppIcon(R.drawable.ic_check, tint = AppTheme.colors.ink, size = Sizes.statusIcon)
         }
     }
 }
