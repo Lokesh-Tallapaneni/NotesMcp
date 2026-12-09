@@ -511,14 +511,14 @@ def _saved_views(world: World) -> dict[str, Any]:
         page.locator("#rec-save-view").click()
         page.locator("#vd-name").fill("Z first")
         page.locator("#vd-save").click()
-        expect(page.locator("#rec-views [data-view]")).to_have_count(1)
+        expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
         out["selected_after_save"] = page.locator('#rec-views [aria-selected="true"]').inner_text()
         page.goto(table)
-        expect(page.locator("#rec-views [data-view]")).to_have_count(1)
+        expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
         out["selected_on_plain_url"] = page.locator(
             '#rec-views [aria-selected="true"]'
         ).inner_text()
-        page.locator("#rec-views [data-view]").click()
+        page.locator("#rec-views [data-view-id]").click()
         expect(page.locator('th[aria-sort="descending"]')).to_have_count(1)
         out["url"] = page.url.split("?", 1)[1]
         page.locator("#rec-views [data-view-del]").click()
@@ -527,8 +527,8 @@ def _saved_views(world: World) -> dict[str, Any]:
         out["toast"] = toast.inner_text()
         expect(page.locator("#rec-views")).to_be_hidden()
         toast.get_by_role("button", name="Undo").click()
-        expect(page.locator("#rec-views [data-view]")).to_have_count(1)
-        out["back"] = page.locator("#rec-views [data-view]").inner_text()
+        expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
+        out["back"] = page.locator("#rec-views [data-view-id]").inner_text()
         return out
 
     return _browse(world, go)

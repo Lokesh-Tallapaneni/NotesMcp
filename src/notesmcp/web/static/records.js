@@ -289,7 +289,7 @@
     var tabHtml = function (attrs, selected, label) { return '<button type="button" role="tab" class="tab" ' + attrs + ' aria-selected="' + selected + '">' + esc(label) + "</button>"; };
     host.innerHTML = tabHtml("data-view-all", now === "", "All") + tab.views.map(function (v) {
       var mine = NM.tableState.write(NM.tableState.fromView(v.state)) === now;
-      return '<span class="tab-wrap s-f1fab47">' + tabHtml('data-view="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)"', mine, v.name) +
+      return '<span class="tab-wrap s-f1fab47">' + tabHtml('data-view-id="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)"', mine, v.name) +
         '<button type="button" class="btn quiet s-ca0e247" data-view-del="' + esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
     }).join("");
     NM.ink.sync(host);
@@ -784,7 +784,7 @@
     else if (t.closest && t.closest("[data-undrop]")) { tab.view.dropped = 0; paintTools(); }
     else if (t.closest && t.closest("[data-view-all]")) openView(null);
     else if (t.closest && t.closest("[data-view-del]")) deleteView(t.closest("[data-view-del]").getAttribute("data-view-del"));
-    else if (t.closest && t.closest("[data-view]")) openView(tab.views.filter(function (v) { return v.id === t.closest("[data-view]").getAttribute("data-view"); })[0]);
+    else if (t.closest && t.closest("[data-view-id]")) openView(tab.views.filter(function (v) { return v.id === t.closest("[data-view-id]").getAttribute("data-view-id"); })[0]);
     else if (t.id === "rec-save-view") { $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
     else if (t.id === "vd-cancel") $("view-dialog").close();
     else if (t.id === "rec-filter") openFilters();
@@ -812,8 +812,8 @@
   });
   // The × beside a view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
   document.addEventListener("keydown", function (e) {
-    var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view]") : null;
-    if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view")); }
+    var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view-id]") : null;
+    if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view-id")); }
   });
 
   var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };
