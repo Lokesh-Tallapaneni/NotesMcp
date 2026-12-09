@@ -150,7 +150,7 @@ def build_seed(tmp_path: Path) -> FenceSeed:
     _post(
         owner,
         "/api/v1/saved-views",
-        {"name": "BRAVO view", "state": {"tab": "all", "project": bravo}},
+        {"scope": "tasks", "name": "BRAVO view", "state": {"tab": "all", "q": "BRAVO"}},
     )
     minted = asyncio.run(ak.mint(svc.cache, label="alpha-bot", projects=[(acme, "write")]))
     fenced = TestClient(app)

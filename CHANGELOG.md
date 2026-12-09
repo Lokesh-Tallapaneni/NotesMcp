@@ -15,6 +15,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Completing a repeating task says when the next one is due ("Completed: Water plants. Next one due tomorrow."); the bulk result carries `next_due` for it (A-B2 audit).
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
+### Changed
+- `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
+
 ### Fixed
 - A records filter with `ne` now also matches records where the field is empty, as documented; it used to leave them out.
 - Android: after picking an `@` suggestion the cursor sits after the mention, so typing on no longer lands inside it; assigning shows "Assigned to Asha: Pay rent" as the web does, not "Assigned". The `android/` copy also gets the menu row the assignee picker needs, which the last sync missed.
