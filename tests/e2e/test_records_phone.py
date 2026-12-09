@@ -37,3 +37,55 @@ def _phone_width(world: World) -> dict[str, int]:
 async def test_the_record_pages_do_not_scroll_sideways_on_a_phone(world: World) -> None:
     overflow = await asyncio.to_thread(_phone_width, world)
     assert {path: px for path, px in overflow.items() if px > 0} == {}
+
+
+# Schema editor controls that end past the screen edge or are drawn 0 px wide. The panel clips its
+# overflow, so the page itself never scrolls sideways even when a control is cut off.
+_CUT_OFF_CONTROLS = """() => [...document.querySelectorAll(
+    '#schema-form input, #schema-form select, #schema-form button')]
+  .filter((el) => el.offsetParent !== null)
+  .map((el) => [el.getAttribute('name') || el.id || el.textContent.trim(),
+                el.getBoundingClientRect()])
+  .filter(([, r]) => r.right > window.innerWidth || r.width < 1)
+  .map(([name]) => name)"""
+
+
+def _schema_on_a_phone(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.goto(f"{world.base_url}/records/{world.project}/Job/schema")
+        page.wait_for_selector("#schema-fields [data-field-row]")
+        return {
+            "cut_off": page.evaluate(_CUT_OFF_CONTROLS),
+            "header_shown": page.is_visible("table.schema-grid thead"),
+            "required_said": page.is_visible("[data-field-row] .cell-label"),
+        }
+
+    return _browse(world, go)
+
+
+async def test_every_schema_control_fits_on_a_phone(world: World) -> None:
+    seen = await asyncio.to_thread(_schema_on_a_phone, world)
+    assert seen["cut_off"] == []
+    # No table header on a phone (UI rule), so each card says what its checkbox means.
+    assert not seen["header_shown"] and seen["required_said"]
+
+
+def _select_looks(world: World) -> dict[str, str]:
+    def go(page: Any) -> dict[str, str]:
+        page.goto(f"{world.base_url}/records/{world.project}/Job/schema")
+        page.wait_for_selector("#schema-mode")
+        return dict(
+            page.evaluate(
+                "() => Object.fromEntries([...document.querySelectorAll('select')].map("
+                "(s) => [s.getAttribute('name') || s.id, getComputedStyle(s).appearance]))"
+            )
+        )
+
+    return _browse(world, go)
+
+
+async def test_no_select_falls_back_to_the_os_control(world: World) -> None:
+    looks = await asyncio.to_thread(_select_looks, world)
+    drawn = ("none", "base-select")
+    assert looks and {name: a for name, a in looks.items() if a not in drawn} == {}

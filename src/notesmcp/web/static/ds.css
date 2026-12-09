@@ -2454,6 +2454,91 @@ body.v3 select.field {
   /* A select is as wide as its longest option; one long project path must not widen the page. */
   max-width: 320px;
   text-overflow: ellipsis;
+  appearance: none;
+  padding-right: 30px;
+  /* The caret is drawn from theme ink, so it follows every theme instead of the OS's arrow. */
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-3) 50%),
+    linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  body.v3 select.field:hover:not(:disabled) {
+    border-color: var(--ink-2);
+  }
+}
+body.v3 select.field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+body.v3 select.field option {
+  background: var(--surface);
+  color: var(--ink);
+}
+/* Desktop browsers that can style the open list draw it like the app's menus; a phone keeps its own
+   picker sheet, which is easier to use with a thumb. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    body.v3 select.field,
+    body.v3 select.field::picker(select) {
+      appearance: base-select;
+    }
+    body.v3 select.field {
+      align-items: center;
+    }
+    body.v3 select.field::picker-icon {
+      display: none;
+    }
+    body.v3 select.field::picker(select) {
+      margin-block: 4px;
+      padding: 6px;
+      max-height: min(360px, 60vh);
+      border: 1px solid var(--line);
+      border-radius: var(--r-panel);
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow);
+    }
+    body.v3 select.field option {
+      gap: 10px;
+      min-height: 32px;
+      padding: 6px 10px;
+      border-radius: var(--r-ctl);
+      font: var(--type-small);
+      cursor: pointer;
+    }
+    body.v3 select.field option:hover,
+    body.v3 select.field option:focus-visible {
+      background: var(--hover);
+      outline: none;
+    }
+    body.v3 select.field option:checked {
+      background: var(--selected);
+      font: var(--type-small-strong);
+    }
+    body.v3 select.field option::checkmark {
+      order: 1;
+      margin-left: auto;
+      color: var(--accent);
+    }
+    body.v3 select.field option:disabled {
+      color: var(--ink-3);
+      cursor: default;
+    }
+  }
+}
+/* High contrast: the system draws the select and its arrow, which the drawn caret would hide. */
+@media (forced-colors: active) {
+  body.v3 select.field {
+    appearance: auto;
+    background-image: none;
+    padding-right: 10px;
+  }
 }
 body.v3 .field[aria-invalid="true"] {
   border-color: var(--signal);
@@ -3962,6 +4047,113 @@ h2.palette-head {
   align-items: flex-start;
   padding: 12px;
   cursor: pointer;
+}
+
+/* Records: labels sit over their fields, and the form fields take the width they are given. */
+#schema-form label.meta,
+#record-form label.meta {
+  display: block;
+  margin-bottom: 4px;
+}
+#record-form > h2 {
+  margin-bottom: 16px;
+}
+#schema-form > div > .field,
+#record-form .field {
+  width: 100%;
+}
+#schema-form > div > .field {
+  max-width: 480px;
+}
+#record-form select.field {
+  max-width: none;
+}
+#record-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+}
+#record-form .menu {
+  position: static;
+  margin-top: 4px;
+  box-shadow: none;
+}
+#rec-q {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+/* The schema editor: a table on a wide screen, one card per field on a phone. */
+table.schema-grid td {
+  vertical-align: middle;
+}
+table.schema-grid td > .field {
+  width: 100%;
+}
+table.schema-grid [data-details] {
+  align-items: center;
+}
+table.schema-grid [data-details] .field {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+table.schema-grid td:last-child {
+  text-align: right;
+}
+@media (max-width: 600px) {
+  #rec-q,
+  #new-type-project {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  table.schema-grid,
+  table.schema-grid tbody {
+    display: block;
+  }
+  table.schema-grid thead {
+    display: none;
+  }
+  table.schema-grid tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name remove"
+      "kind required"
+      "details details";
+    gap: 8px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  table.schema-grid td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+  table.schema-grid td:nth-child(1) {
+    grid-area: name;
+  }
+  table.schema-grid td:nth-child(2) {
+    grid-area: kind;
+  }
+  table.schema-grid td:nth-child(3) {
+    grid-area: required;
+    align-self: center;
+  }
+  table.schema-grid td:nth-child(4) {
+    grid-area: details;
+  }
+  table.schema-grid td:nth-child(5) {
+    grid-area: remove;
+  }
+  table.schema-grid td > select.field {
+    max-width: none;
+  }
+  table.schema-grid [data-details]:empty,
+  table.schema-grid td:nth-child(4):has([data-details]:empty) {
+    display: none;
+  }
 }
 
 /* Small layout classes that replace repeated inline styles. */

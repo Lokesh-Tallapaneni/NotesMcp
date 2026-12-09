@@ -109,6 +109,34 @@ def test_a_select_never_grows_wider_than_a_fixed_cap() -> None:
     assert "max-width: 320px" in _block(CSS, "body.v3 select.field {")
 
 
+def test_every_select_is_a_styled_field() -> None:
+    # The dropdown style hangs on select.field; a bare <select> would show the OS control.
+    bare = re.compile(r"<select(?![^>]*class=\"[^\"]*\bfield\b)[^>]*>", re.I)
+    sources = [*(WEB / "static").glob("*.js"), *TEMPLATES]
+    assert [p.name for p in sources if bare.search(p.read_text(encoding="utf-8"))] == []
+
+
+def test_a_select_draws_its_caret_in_theme_ink_instead_of_the_os_arrow() -> None:
+    select = _block(CSS, "body.v3 select.field {")
+    assert "appearance: none" in select
+    assert "var(--ink-3)" in select and "padding-right" in select
+
+
+def test_the_styled_open_list_is_kept_to_a_mouse_and_a_phone_keeps_its_picker() -> None:
+    supports = CSS[CSS.index("@supports (appearance: base-select)") :]
+    opt_in = supports.index("appearance: base-select;")
+    assert "@media (hover: hover) and (pointer: fine)" in supports[:opt_in]
+    assert "::picker(select)" in supports[:opt_in] + supports[opt_in : opt_in + 400]
+
+
+def test_high_contrast_mode_gives_the_select_back_to_the_system() -> None:
+    forced = CSS[CSS.rindex("@media (forced-colors: active)") :]
+    rule = _block(forced, "body.v3 select.field {")
+    assert "appearance: auto" in rule and "background-image: none" in rule
+    # It must come after the drawn style, or the drawn caret wins on equal specificity.
+    assert CSS.rindex("@media (forced-colors: active)") > CSS.index("body.v3 select.field {")
+
+
 def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:
     assert "--fab-clearance:" in CSS
     assert "padding-bottom: var(--fab-clearance)" in _block(CSS, "body.has-fab .main {")

@@ -9,6 +9,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Fixed
+- Web: every dropdown is drawn in the app's own style instead of the operating system's: a caret in theme ink, hover, focus, disabled and high-contrast states, and on desktop browsers that allow it an open list styled like the app's menus (a phone keeps its own picker).
+- Web: the Records schema editor fits a phone. Each field is a card with its name, kind, "Required" and details, where before the checkbox, the details and Remove were cut off past the screen edge; labels sit over their fields on the schema and record forms.
 - One Ctrl+C now stops `notesmcp --web`. uvicorn passes the Ctrl+C on after its shutdown, which cancelled the cache close partway and left SQLite worker threads keeping the process alive (it printed a `CancelledError` traceback and hung).
 - Android: a picture in a list item, task, quote or heading is drawn (after the line's text) instead of showing as a link (E-B26 audit).
 - Android: when the server refuses a change because the thing was changed or deleted elsewhere (409 or 404), the phone reads it again, so a deleted item, project or tag no longer stays on screen (E-B24 audit).
