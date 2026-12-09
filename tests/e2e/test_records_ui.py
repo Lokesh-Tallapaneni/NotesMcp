@@ -632,6 +632,41 @@ async def test_rows_are_picked_and_changed_together_with_undo(world: World) -> N
     assert "used by" in out["why"] and "Priya" in out["why"]
 
 
+def _step_past_the_loaded_rows(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company?q=Filler")
+        rows = page.locator("#records-body tbody tr")
+        expect(rows).to_have_count(25)
+        ids = page.eval_on_selector_all(
+            "#records-body tbody tr", "(rs) => rs.map((r) => r.dataset.id)"
+        )
+        rows.nth(24).locator("a").first.click()
+        page.wait_for_url(f"**/record/{ids[24]}")
+        pager = page.locator("#list-pager")
+        expect(pager).to_contain_text("25 of 28")
+        out["back"] = pager.get_by_role("link", name="Back to list").get_attribute("href")
+        page.locator("body").press("]")
+        page.wait_for_url(lambda url: "/record/" in url and not url.endswith(ids[24]))
+        expect(page.locator("#list-pager")).to_contain_text("26 of 28")
+        out["next_title"] = page.locator("#records-title").inner_text()
+        page.locator("body").press("[")
+        page.wait_for_url(f"**/record/{ids[24]}")
+        page.goto(f"{world.base_url}/record/{ids[0]}")
+        expect(page.locator("#records-title")).not_to_have_text("")
+        out["direct_hidden"] = page.locator("#list-pager").is_hidden()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_record_opened_from_the_table_steps_past_the_loaded_page(world: World) -> None:
+    out = await asyncio.to_thread(_step_past_the_loaded_rows, world)
+    assert out["back"] == f"/records/{world.project}/Company?q=Filler"
+    assert out["next_title"].startswith("Filler")
+    assert out["direct_hidden"] is True
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}

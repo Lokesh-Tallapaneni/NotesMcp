@@ -66,6 +66,8 @@
       var top = shown[0], rest = shown.slice(1);
       body += '<div class="panel s-5ebb1a6"><div class="meta">Top result</div><div class="s-8a84800"><div><span class="s-3aab4a2">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title s-448b698" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta s-96ad609">' + [NM.srcTag(top.source, ""), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
+      // The item pages step through the results as listed here; records have their own pages and stay out.
+      NM.listContext.remember([top].concat(t, n).map(function (i) { return i.id; }));
       body += section("Tasks", t) + section("Notes", n);
     }
     if ((searchIn === "all" || searchIn === "records") && d.records.length) {

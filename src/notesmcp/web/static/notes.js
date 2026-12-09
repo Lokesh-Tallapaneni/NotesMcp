@@ -34,6 +34,7 @@
     if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
     var pinned = list.filter(function (i) { return i.pinned; }).sort(function (a, b) { return a.pinned_at < b.pinned_at ? 1 : a.pinned_at > b.pinned_at ? -1 : 0; });
     list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
+    NM.listContext.remember(list.map(function (i) { return i.id; }));
     var last = null;
     NM.reconcile($("note-list"), list.map(function (i) {
       var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";

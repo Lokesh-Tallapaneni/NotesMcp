@@ -395,6 +395,8 @@
       tab.rows = reset ? r.items : tab.rows.concat(r.items);
       tab.next = r.next_cursor;
       tab.total = r.total;
+      NM.listContext.remember(tab.rows.map(function (row) { return row.id; }), tab.total,
+        { call: "records.find", arg: Object.assign(rowsQuery(true), { fit: true }), cursor: tab.next });
       paintTable(null);
       paintBulk();
     }).catch(function (e) {
@@ -765,6 +767,7 @@
   }
 
   function showRecord() {
+    NM.listPager($("list-pager"), recordId, recordUrl);
     NM.server.records.get(recordId).then(function (page) {
       rec.page = page;
       titleEl.textContent = page.title;

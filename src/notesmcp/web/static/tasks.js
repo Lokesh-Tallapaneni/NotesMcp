@@ -196,16 +196,12 @@
     rows.forEach(function (t) { var k = groupKey(t); inGroup[k] = (inGroup[k] || 0) + 1; });
     var signature = [state.tab, state.group, state.order, state.source, state.mine, state.q, state.activeView, state.showDone].join("|");
     if (signature !== state.signature) { state.signature = signature; state.shown = 100; }
+    // Every loaded row in the order shown, so the item page can step through them; the groups on this
+    // page reorder the server's rows, so a next page is read here rather than from the item page.
+    var all = grouped(rows);
+    NM.listContext.remember([].concat.apply([], all.order.map(function (k) { return all.groups[k]; })).map(function (t) { return t.id; }));
     rows = rows.slice(0, state.shown);
-    var order = [];
-    var groups = {};
-    rows.forEach(function (t) {
-      var k = groupKey(t);
-      if (!(k in groups)) { groups[k] = []; order.push(k); }
-      groups[k].push(t);
-    });
-    var rank = { Overdue: 0, Today: 1, Tomorrow: 2, Later: 3, "No due date": 4 };
-    if (state.group === "due") order.sort(function (a, b) { return (rank[a] || 9) - (rank[b] || 9); });
+    var shown = grouped(rows), order = shown.order, groups = shown.groups;
     NM.reconcile(host, order.map(function (k) {
       var list = groups[k];
       var head = "";
@@ -214,6 +210,19 @@
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
       : nextPage(localFilters())));
+  }
+
+  /* Rows by their group heading, the headings in the order they are shown. */
+  var GROUP_RANK = { Overdue: 0, Today: 1, Tomorrow: 2, Later: 3, "No due date": 4 };
+  function grouped(rows) {
+    var order = [], groups = {};
+    rows.forEach(function (t) {
+      var k = groupKey(t);
+      if (!(k in groups)) { groups[k] = []; order.push(k); }
+      groups[k].push(t);
+    });
+    if (state.group === "due") order.sort(function (a, b) { return (GROUP_RANK[a] || 9) - (GROUP_RANK[b] || 9); });
+    return { order: order, groups: groups };
   }
 
   /* A filter applied only to the loaded rows: a tab while every task is loaded. */

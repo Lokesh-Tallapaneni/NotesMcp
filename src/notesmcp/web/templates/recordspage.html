@@ -2,6 +2,7 @@
 {% from "_macros.html" import page_head with context %}
 {% block content %}
 {% call page_head(view_title, title_id="records-title") %}
+  <nav class="list-pager" id="list-pager" aria-label="Previous and next in the list" hidden></nav>
   <div class="hstack wrap" id="head-actions"></div>
 {% endcall %}
 <div id="err" class="due-over u-mb-8" role="alert"></div>

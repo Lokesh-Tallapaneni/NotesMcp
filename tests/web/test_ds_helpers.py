@@ -1723,3 +1723,88 @@ def test_an_empty_table_state_writes_nothing() -> None:
         run_ds("NM.tableState.write({sort: null, filters: [], cols: null, q: ''})", extra=TABLES)
         == ""
     )
+
+
+def test_a_list_remembers_its_rows_and_a_page_opened_from_it_steps_through_them() -> None:
+    out = run_ds(
+        "(function () {"
+        " NM.listContext.remember(['a', 'b', 'c'], 5);"
+        " document.referrer = 'http://127.0.0.1:8765/notes?x=1';"
+        " var first = NM.listContext.around('a'), mid = NM.listContext.around('b');"
+        " document.referrer = 'http://127.0.0.1:8765/item/b';"
+        " var stepped = NM.listContext.around('c');"
+        " return [first, mid, stepped, NM.listContext.around('zz')];"
+        "})()"
+    )
+    first, mid, stepped, missing = out
+    assert first == {
+        "prev": None,
+        "next": "b",
+        "more": False,
+        "index": 1,
+        "total": 5,
+        "listUrl": "/notes?x=1",
+    }
+    assert (mid["prev"], mid["next"], mid["index"]) == ("a", "c", 2)
+    assert (stepped["prev"], stepped["next"], stepped["index"]) == ("b", None, 3)
+    assert missing is None
+
+
+def test_a_page_reached_another_way_draws_no_list() -> None:
+    out = run_ds(
+        "(function () {"
+        " NM.listContext.remember(['a', 'b']);"
+        " document.referrer = 'http://127.0.0.1:8765/search?q=x';"
+        " var elsewhere = NM.listContext.around('a');"
+        " document.referrer = '';"
+        " var typed = NM.listContext.around('a');"
+        " document.referrer = 'http://127.0.0.1:8765/item/zz';"
+        " return [elsewhere, typed, NM.listContext.around('a')];"
+        "})()"
+    )
+    assert out == [None, None, None]
+
+
+def test_past_the_last_row_the_next_page_is_read_and_kept() -> None:
+    out = run_ds(
+        "(function () {"
+        " var asked = [];"
+        " NM.server.records.find = function (body) { asked.push(body); return Promise.resolve("
+        "   {items: [{id: 'b'}, {id: 'c'}], next_cursor: null, total: 3}); };"
+        " NM.listContext.remember(['a', 'b'], 3, {call: 'records.find', arg: {type_name: 'Deal', cursor: null}, cursor: 'K2'});"
+        " document.referrer = 'http://127.0.0.1:8765/notes';"
+        " var before = NM.listContext.around('b');"
+        " return NM.listContext.loadMore().then(function (added) {"
+        "   return [before.more, before.next, added, asked, NM.listContext.around('b'), NM.listContext.around('c')]; });"
+        "})()"
+    )
+    more, nxt, added, asked, after, last = out
+    assert (more, nxt, added) == (True, None, True)
+    assert asked == [{"type_name": "Deal", "cursor": "K2"}]
+    assert (after["next"], after["more"], after["total"]) == ("c", False, 3)
+    assert (last["index"], last["next"], last["more"]) == (3, None, False)
+
+
+def test_without_storage_a_list_is_simply_not_remembered() -> None:
+    out = run_ds(
+        "(function () {"
+        " sessionStorage.setItem = function () { throw new Error('quota'); };"
+        " NM.listContext.remember(['a']);"
+        " document.referrer = 'http://127.0.0.1:8765/notes';"
+        " return NM.listContext.around('a');"
+        "})()"
+    )
+    assert out is None
+
+
+def test_a_list_keeps_at_most_two_thousand_rows_and_then_reads_no_further() -> None:
+    out = run_ds(
+        "(function () {"
+        " var ids = []; for (var i = 0; i < 2100; i++) ids.push('r' + i);"
+        " NM.listContext.remember(ids, 5000, {call: 'records.find', arg: {}, cursor: 'K'});"
+        " document.referrer = 'http://127.0.0.1:8765/notes';"
+        " var last = NM.listContext.around('r1999');"
+        " return [last.index, last.next, last.more, NM.listContext.around('r2000')];"
+        "})()"
+    )
+    assert out == [2000, None, False, None]

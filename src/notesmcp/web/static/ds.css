@@ -4180,6 +4180,22 @@ h2.palette-head {
   color: var(--ink);
 }
 
+/* "Back to list ‹ 4 of 37 ›" on the item and record pages; the count keeps its width while stepping. */
+.list-pager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.list-pager .link {
+  margin-right: 8px;
+}
+.list-pager .meta {
+  min-width: 7ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Record forms (new, edit, set a field on many): each label sits on its own line above its input. */
 #record-dialog label.meta {
   display: block;
