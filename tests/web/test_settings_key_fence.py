@@ -11,7 +11,7 @@ from veloce import TestClient
 
 from notesmcp.security import api_keys as ak
 from notesmcp.services.api_keys import FENCE_NOTICE, fence_notice
-from tests.web.conftest import client  # noqa: F401
+from tests.web.conftest import authed_client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
 P = "/api/v1/settings/api-keys"
@@ -32,7 +32,8 @@ def _as(token: str) -> dict[str, str]:
     return {**H, "Authorization": f"Bearer {token}"}
 
 
-def test_mint_route_with_projects_and_groups(client: TestClient) -> None:
+def test_mint_route_with_projects_and_groups(authed_client: TestClient) -> None:
+    client = authed_client
     acme = _project(client, "Acme")
     web = _project(client, "Web", acme)
     r = client.post(
@@ -52,19 +53,22 @@ def test_mint_route_with_projects_and_groups(client: TestClient) -> None:
     assert states["edit_items"] == "none"
 
 
-def test_plain_key_lists_no_limits(client: TestClient) -> None:
+def test_plain_key_lists_no_limits(authed_client: TestClient) -> None:
+    client = authed_client
     prefix = client.post(P, json={"label": "plain"}, headers=H).json()["prefix"]
     row = _row(client, prefix)
     assert (row["projects"], row["action_groups"]) == ([], None)
 
 
-def test_unknown_group_is_refused_by_name(client: TestClient) -> None:
+def test_unknown_group_is_refused_by_name(authed_client: TestClient) -> None:
+    client = authed_client
     r = client.post(P, json={"label": "bot", "action_groups": ["everything"]}, headers=H)
     assert r.status_code == 422
     assert r.json()["details"]["field"] == "action_groups"
 
 
-def test_patch_fence_person_only(client: TestClient) -> None:
+def test_patch_fence_person_only(authed_client: TestClient) -> None:
+    client = authed_client
     acme = _project(client, "Acme")
     target = client.post(P, json={"label": "bot"}, headers=H).json()["prefix"]
     admin = asyncio.run(
@@ -79,7 +83,8 @@ def test_patch_fence_person_only(client: TestClient) -> None:
     assert _row(client, target)["projects"] == []
 
 
-def test_patch_fence_takes_effect_next_request(client: TestClient) -> None:
+def test_patch_fence_takes_effect_next_request(authed_client: TestClient) -> None:
+    client = authed_client
     acme = _project(client, "Acme")
     other = _project(client, "Other")
     theirs = client.post(
@@ -98,8 +103,9 @@ def test_patch_fence_takes_effect_next_request(client: TestClient) -> None:
 
 
 def test_fence_notice_shown_when_fenced_and_loopback_trusted(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    client = authed_client
     monkeypatch.delenv("NOTESMCP_REQUIRE_AUTH", raising=False)
     assert client.get(P, headers=H).json()["fence_notice"] is None
     acme = _project(client, "Acme")
