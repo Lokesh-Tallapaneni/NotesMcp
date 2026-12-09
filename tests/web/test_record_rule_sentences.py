@@ -21,6 +21,7 @@ ANDROID_SENTENCES = (
 RULE_SOURCES = (
     "core/records.py",
     "core/record_model.py",
+    "core/record_values.py",
     "services/record_types.py",
     "services/records.py",
     "services/record_reads.py",
@@ -32,6 +33,7 @@ def _rules_raised() -> set[str]:
     for path in RULE_SOURCES:
         text = (SRC / path).read_text(encoding="utf-8")
         found |= set(re.findall(r'(?:_error|RecordError)\(\s*[^,()]+,\s*"([a-z_]+)"', text))
+        found |= set(re.findall(r'RuleError\(\s*"([a-z_]+)"', text))
     return found
 
 

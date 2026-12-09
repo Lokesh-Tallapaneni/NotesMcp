@@ -12,7 +12,7 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel
 
-from notesmcp.core import limits
+from notesmcp.core import limits, record_values
 
 MISSING: Final[object] = object()
 KEY_SEPARATOR: Final[str] = "\x1f"
@@ -35,15 +35,38 @@ class FieldKind(StrEnum):
     LIST = "list"
     OBJECT = "object"
     REFERENCE = "reference"
+    DATETIME = "datetime"
+    URL = "url"
+    EMAIL = "email"
+    MONEY = "money"
+    PERCENT = "percent"
 
 
 _KEY_KINDS: Final[frozenset[FieldKind]] = frozenset(
-    {FieldKind.TEXT, FieldKind.NUMBER, FieldKind.DATE, FieldKind.ENUM, FieldKind.REFERENCE}
+    {
+        FieldKind.TEXT,
+        FieldKind.NUMBER,
+        FieldKind.DATE,
+        FieldKind.ENUM,
+        FieldKind.REFERENCE,
+        FieldKind.DATETIME,
+        FieldKind.URL,
+        FieldKind.EMAIL,
+    }
 )
+# Kinds stored as plain text, which text search and a contains filter read.
+TEXT_KINDS: Final[frozenset[FieldKind]] = frozenset(
+    {FieldKind.TEXT, FieldKind.URL, FieldKind.EMAIL}
+)
+# Attributes that only mean something on one kind; anywhere else they are refused.
+_KIND_ATTRIBUTES: Final[dict[str, FieldKind]] = {
+    "currency": FieldKind.MONEY,
+    "precision": FieldKind.PERCENT,
+}
 
 _NUMBER_KEYS: Final[frozenset[str]] = frozenset({"minimum", "maximum"})
 _INTEGER_KEYS: Final[frozenset[str]] = frozenset(
-    {"min_length", "max_length", "min_items", "max_items"}
+    {"min_length", "max_length", "min_items", "max_items", "precision"}
 )
 _OPTIONAL_ATTRIBUTES: Final[tuple[str, ...]] = (
     "description",
@@ -55,6 +78,8 @@ _OPTIONAL_ATTRIBUTES: Final[tuple[str, ...]] = (
     "min_items",
     "max_items",
     "target_type",
+    "currency",
+    "precision",
 )
 
 
@@ -138,6 +163,10 @@ class FieldDef:
     fields: tuple[FieldDef, ...] = ()
     target_type: str | None = None
     many: bool = False
+    # money: the one ISO 4217 currency this field holds; None lets each record name its own.
+    currency: str | None = None
+    # percent: how many decimals to show (0-4).
+    precision: int | None = None
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {"name": self.name, "kind": self.kind.value}
@@ -315,8 +344,26 @@ def _default_problem(field: FieldDef) -> str | None:
             return f"at most {field.max_items} items"
     elif kind is FieldKind.OBJECT:
         return None if isinstance(value, dict) else "an object"
-    else:
+    elif kind is FieldKind.REFERENCE:
         return "no default (a reference cannot have one)"
+    else:
+        return _value_problem(field, value)
+    return None
+
+
+def _value_problem(field: FieldDef, value: Any) -> str | None:
+    """What a datetime, url, email, money or percent default should have been, or None."""
+    checks: dict[FieldKind, Any] = {
+        FieldKind.DATETIME: record_values.check_datetime,
+        FieldKind.URL: record_values.check_url,
+        FieldKind.EMAIL: record_values.check_email,
+        FieldKind.MONEY: record_values.check_money(field.currency, field.minimum, field.maximum),
+        FieldKind.PERCENT: record_values.check_number(field.minimum, field.maximum),
+    }
+    try:
+        checks[field.kind](value)
+    except record_values.RuleError as e:
+        return str(e.expected)
     return None
 
 
@@ -334,6 +381,15 @@ def _check_field(field: FieldDef, path: str, errors: list[RecordError]) -> None:
         errors.append(_error(path, "options_required", "at least one option", None))
     if kind is FieldKind.REFERENCE and not field.target_type:
         errors.append(_error(path, "target_required", "a target record type", None))
+    for attribute, owner in _KIND_ATTRIBUTES.items():
+        if getattr(field, attribute) is not None and kind is not owner:
+            errors.append(_error(path, "invalid_attribute", f"{attribute} only on {owner}", kind))
+    if field.currency is not None and field.currency not in record_values.CURRENCIES:
+        errors.append(_error(path, "currency", "an ISO 4217 code such as EUR", field.currency))
+    if field.precision is not None and not 0 <= field.precision <= record_values.MAX_PRECISION:
+        errors.append(
+            _error(path, "precision", f"0 to {record_values.MAX_PRECISION}", field.precision)
+        )
     if kind is FieldKind.LIST:
         if field.item is None:
             errors.append(_error(path, "item_required", "an item definition", None))
@@ -408,7 +464,9 @@ def _normalize_part(field: FieldDef | None, value: Any) -> str | None:
         if not text:
             return None
         text = text.replace("%", "%25").replace(KEY_SEPARATOR, "%1F")
-        return text if field is not None and field.kind is FieldKind.REFERENCE else text.casefold()
+        # A reference id and a web address's path keep their case.
+        exact = field is not None and field.kind in (FieldKind.REFERENCE, FieldKind.URL)
+        return text if exact else text.casefold()
     return repr(value)
 
 

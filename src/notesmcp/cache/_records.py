@@ -14,6 +14,7 @@ from notesmcp.cache._protocols import writes
 from notesmcp.cache._record_sql import record_order, where_sql
 from notesmcp.cache._types import chunks, fence_sql, fenced_items_sql, in_fence
 from notesmcp.core.errors import AdapterError, ConflictError
+from notesmcp.core.record_values import FieldRef
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -254,8 +255,8 @@ class RecordsMixin(CacheHost):
         self,
         type_id: str,
         *,
-        filters: Sequence[tuple[str, str, Any]],
-        sort: tuple[str, bool] | None,
+        filters: Sequence[tuple[FieldRef, str, Any]],
+        sort: tuple[FieldRef, bool] | None,
         limit: int,
         offset: int = 0,
         include_archived: bool,

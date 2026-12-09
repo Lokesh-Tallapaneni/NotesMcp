@@ -7,6 +7,7 @@ from typing import Any
 
 from notesmcp.cache._search import parse_search
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.record_values import FieldRef
 
 _COMPARE = {"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
 
@@ -21,9 +22,16 @@ def _path(field: str) -> str:
     return '$."' + field + '"'
 
 
+def _column(field: FieldRef) -> tuple[str, list[Any]]:
+    if isinstance(field, tuple):
+        name, key = field
+        return "CAST(json_extract(data_json, ?) AS REAL)", [f'{_path(name)}."{key}"']
+    return "json_extract(data_json, ?)", [_path(field)]
+
+
 def where_sql(
     type_id: str,
-    filters: Sequence[tuple[str, str, Any]],
+    filters: Sequence[tuple[FieldRef, str, Any]],
     include_archived: bool,
     search: tuple[str, Sequence[str]] | None = None,
 ) -> tuple[str, list[Any]]:
@@ -33,12 +41,12 @@ def where_sql(
     if not include_archived:
         clauses.append("archived = 0")
     for field, op, value in filters:
-        column = "json_extract(data_json, ?)"
+        column, column_params = _column(field)
         if op == "contains":
             clauses.append(f"instr(ulower({column}), ulower(?)) > 0")
         else:
             clauses.append(f"{column} {_COMPARE[op]} ?")
-        params.extend([_path(field), int(value) if isinstance(value, bool) else value])
+        params.extend([*column_params, int(value) if isinstance(value, bool) else value])
     if search is not None and search[1]:
         text, names = search
         marks = ",".join("?" * len(names))
@@ -55,7 +63,7 @@ def where_sql(
 
 
 def record_order(
-    sort: tuple[str, bool] | None, after: tuple[Any, str] | None
+    sort: tuple[FieldRef, bool] | None, after: tuple[Any, str] | None
 ) -> tuple[str, str, str, list[Any], list[Any]]:
     """The sort value expression, ORDER BY, keyset clause (rows after ``after``) and their
     parameters: ``(value, order, keyset, value_params, keyset_params)``.
@@ -67,7 +75,7 @@ def record_order(
     if sort is None:
         keyset = "" if after is None else " AND (created_at, id) > (?, ?)"
         return "created_at", "created_at, id", keyset, [], [] if after is None else list(after)
-    value, value_params = "json_extract(data_json, ?)", [_path(sort[0])]
+    value, value_params = _column(sort[0])
     way, beyond = ("DESC", "<") if sort[1] else ("ASC", ">")
     order = f"({value} IS NOT NULL) {way}, COALESCE({value}, 0) {way}, id {way}"
     if after is None:

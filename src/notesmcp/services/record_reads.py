@@ -16,7 +16,14 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.record_model import is_iso_day
-from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.core.record_values import (
+    DATETIME_EXAMPLE,
+    FieldRef,
+    check_datetime,
+    has_offset,
+    is_decimal_amount,
+)
+from notesmcp.core.records import TEXT_KINDS, FieldDef, FieldKind, RecordTypeDef
 from notesmcp.services.pagination import (
     clip_limit,
     query_fingerprint,
@@ -37,11 +44,20 @@ _FILTERABLE = frozenset(
         FieldKind.DATE,
         FieldKind.ENUM,
         FieldKind.REFERENCE,
+        FieldKind.DATETIME,
+        FieldKind.URL,
+        FieldKind.EMAIL,
+        FieldKind.MONEY,
+        FieldKind.PERCENT,
     }
 )
 _OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains"})
 # What a filter value must be for the fields stored as text.
-_TEXT_LIKE = {FieldKind.DATE: "a date", FieldKind.REFERENCE: "a record id"}
+_TEXT_LIKE = {
+    FieldKind.DATE: "a date",
+    FieldKind.REFERENCE: "a record id",
+    FieldKind.DATETIME: DATETIME_EXAMPLE,
+}
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains"]
 
 
@@ -262,22 +278,33 @@ def _unknown_field(definition: RecordTypeDef, path: str, name: str) -> RecordVal
     )
 
 
+def _compared(field: FieldDef, where: str) -> FieldRef:
+    """What a filter or sort on ``field`` compares; money only when one currency is fixed."""
+    if field.kind is not FieldKind.MONEY:
+        return field.name
+    if field.currency is None:
+        raise RecordValidationError.single(
+            where, "filter_needs_currency", "a money field with a fixed currency", field.name
+        )
+    return (field.name, "amount")
+
+
 def _check_filters(
     definition: RecordTypeDef, filters: Sequence[RecordFilter]
-) -> list[tuple[str, str, Any]]:
-    checked: list[tuple[str, str, Any]] = []
+) -> list[tuple[FieldRef, str, Any]]:
+    checked: list[tuple[FieldRef, str, Any]] = []
     for index, condition in enumerate(filters):
         field = definition.field(condition.field)
         where = f"filters[{index}]"
         if field is None or field.kind not in _FILTERABLE:
             raise _unknown_field(definition, f"{where}.field", condition.field)
         if condition.op not in _OPERATORS or (
-            condition.op == "contains" and field.kind is not FieldKind.TEXT
+            condition.op == "contains" and field.kind not in TEXT_KINDS
         ):
             raise RecordValidationError.single(
                 f"{where}.op",
                 "invalid_operator",
-                "eq, ne, lt, lte, gt, gte, or contains on text",
+                "eq, ne, lt, lte, gt, gte, or contains on text, a web address or an email",
                 condition.op,
             )
         if not isinstance(condition.value, str | int | float | bool):
@@ -293,24 +320,40 @@ def _check_filters(
             raise RecordValidationError.single(
                 f"{where}.value", "invalid_value", expected, condition.value, list(field.options)
             )
-        checked.append((condition.field, condition.op, condition.value))
+        value = condition.value
+        if field.kind is FieldKind.DATETIME and isinstance(value, str):
+            value = check_datetime(value)  # stored in UTC, so compared in UTC
+        if field.kind is FieldKind.MONEY and isinstance(value, str):
+            value = float(value)
+        checked.append((_compared(field, f"{where}.field"), condition.op, value))
     return checked
 
 
 def _wrong_kind(field: FieldDef, value: str | int | float | bool) -> str | None:
     """What the field's values look like, when ``value`` cannot be one of them."""
-    if field.kind is FieldKind.NUMBER:
+    if field.kind in (FieldKind.NUMBER, FieldKind.PERCENT):
         is_number = isinstance(value, int | float) and not isinstance(value, bool)
         return None if is_number else "a number"
+    if field.kind is FieldKind.MONEY:
+        is_amount = isinstance(value, int | float) and not isinstance(value, bool)
+        is_amount = is_amount or (isinstance(value, str) and is_decimal_amount(value))
+        return None if is_amount else "an amount such as 12.50"
     if field.kind is FieldKind.BOOLEAN:
         return None if isinstance(value, bool) else "true or false"
     if not isinstance(value, str):
         return _TEXT_LIKE.get(field.kind, "text")
     if field.kind is FieldKind.DATE and not is_iso_day(value):
         return "a date"
+    if field.kind is FieldKind.DATETIME and not has_offset(value):
+        return DATETIME_EXAMPLE
     if field.kind is FieldKind.ENUM and value not in field.options:
         return f"one of: {', '.join(field.options)}"
     return None
+
+
+def _sort_ref(definition: RecordTypeDef, order_by: str) -> FieldRef:
+    field = definition.field(order_by)
+    return order_by if field is None else _compared(field, "order_by")
 
 
 def _short(value: Any) -> Any:
@@ -401,7 +444,7 @@ async def find_records(
         _check_names(definition, fields or [], "fields")
         conditions = _check_filters(definition, filters)
         words = (q or "").strip()
-        text_fields = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
+        text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
         query = query_fingerprint(
             "find_records",
             handle.row["id"],
@@ -417,7 +460,7 @@ async def find_records(
         fetched, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
-            sort=(order_by, descending) if order_by else None,
+            sort=(_sort_ref(definition, order_by), descending) if order_by else None,
             limit=size + 1,
             include_archived=include_archived,
             search=(words, text_fields) if words else None,

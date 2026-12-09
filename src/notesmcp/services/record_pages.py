@@ -6,7 +6,7 @@ from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError
-from notesmcp.core.records import FieldKind, RecordTypeDef
+from notesmcp.core.records import TEXT_KINDS, RecordTypeDef
 from notesmcp.services.pagination import (
     PageFields,
     clip_limit,
@@ -75,7 +75,7 @@ async def search_records(
             continue
         for type_row in await agg.cache.list_record_types(project_id):
             definition = RecordTypeDef.from_json(type_row["schema"])
-            names = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
+            names = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
             if not names:
                 continue
             found, count = await agg.cache.list_records(

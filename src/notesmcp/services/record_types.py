@@ -134,6 +134,13 @@ def _diff_field(old: FieldDef, new: FieldDef, path: str) -> list[tuple[bool, str
             before is None or (after > before if up else after < before)
         )
         changes.append((tighter, f"{'Tightened' if tighter else 'Loosened'} {attribute} on {path}"))
+    if new.currency is not None and new.currency != old.currency:
+        # Fixing a currency, or changing it, leaves records in another currency outside it.
+        changes.append((True, f"Set the currency of {path} to {new.currency}"))
+    if old.currency is not None and new.currency is None:
+        changes.append((False, f"Let {path} hold any currency"))
+    if old.precision != new.precision:
+        changes.append((False, f"Changed how many decimals {path} shows"))
     if new.pattern is not None and new.pattern != old.pattern:
         changes.append((True, f"Changed the pattern on {path}"))
     if old.pattern is not None and new.pattern is None:
