@@ -346,3 +346,37 @@ async def test_the_tasks_status_circle_completes_the_task_with_undo(
     assert out["status"] == "done"
     assert out["status_after_undo"] != "done"
 
+
+def _notes_reader(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes")
+        page.locator("#note-pane .note-title").wait_for()
+        out: dict[str, Any] = {"first": page.locator("#note-pane .note-title").inner_text()}
+        page.locator("#filter").fill("zzzz-nothing")
+        expect(page.locator("#note-list .empty")).to_be_visible()
+        page.wait_for_timeout(300)
+        out["pane_on_no_match"] = page.locator("#note-pane .note-title").count()
+        page.locator("#filter").fill("")
+        page.locator("#note-pane .note-title").wait_for()
+        out["pane_after_clear"] = page.locator("#note-pane .note-title").inner_text()
+        page.get_by_role("button", name="New note").first.click()
+        dlg = page.locator("#new-item")
+        dlg.locator("input[name=title]").fill("Fresh reader note")
+        dlg.locator("input[name=title]").press("Enter")
+        expect(page.locator("#note-pane .note-title")).to_have_text("Fresh reader note")
+        out["url"] = page.url
+        out["current"] = page.locator('#note-list [aria-current="true"]').inner_text()
+        browser.close()
+        return out
+
+
+async def test_the_notes_reader_follows_the_list(seeded: Seeded) -> None:
+    for title in ("Reader alpha", "Reader beta"):
+        await seeded.svc.add_item(title=title, is_task=False, body="Some text.")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _notes_reader(seeded))
+    assert out["pane_on_no_match"] == 0
+    assert out["pane_after_clear"] == out["first"]
+    assert "note=" in out["url"]
+    assert out["current"].startswith("Fresh reader note")

@@ -31,7 +31,13 @@
     var widen = q && pager.next
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
       : "";
-    if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
+    if (!list.length) {
+      $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer();
+      // The reader never shows a note the list does not; an edit in progress stays.
+      if (q && !state.editing) { $("note-pane").innerHTML = ""; state.hidden = true; }
+      return;
+    }
+    if (state.hidden && state.sel && !state.editing) { state.hidden = false; open(state.sel); return; }
     var pinned = list.filter(function (i) { return i.pinned; }).sort(function (a, b) { return a.pinned_at < b.pinned_at ? 1 : a.pinned_at > b.pinned_at ? -1 : 0; });
     list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
     NM.listContext.remember(list.map(function (i) { return i.id; }));
