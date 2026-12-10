@@ -2468,6 +2468,14 @@ a.title {
   margin: 2px 0 0;
   font: var(--type-caption);
 }
+/* A date, an amount or a number broken across two lines doubles the row and cannot be read. */
+.rec-table .k-date,
+.rec-table .k-datetime,
+.rec-table .k-money,
+.rec-table .k-number,
+.rec-table .k-percent {
+  white-space: nowrap;
+}
 @media (hover: hover) {
   .rec-table:not(.selecting) .sel-col input:not(:checked) {
     opacity: 0;

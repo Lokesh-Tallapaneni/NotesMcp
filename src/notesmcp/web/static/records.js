@@ -488,6 +488,9 @@
     boardNow.board.load().catch(function (e) { if (mine === tab.seq) rowsFailed(e); });
   }
 
+  /* A date, an amount or a number is read whole, so its cell and header never wrap inside it. */
+  var ONE_LINE_KINDS = ["date", "datetime", "money", "number", "percent"];
+  function kindClass(f) { return f && ONE_LINE_KINDS.indexOf(f.kind) >= 0 ? "k-" + f.kind : ""; }
   function paintTable(tooBig) {
     var def = tab.def, cols = shownColumns(def), view = tab.view;
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
@@ -502,18 +505,19 @@
       return;
     }
     var allShown = tab.rows.every(function (row) { return pick.all || pick.ids.has(row.id); });
-    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid rec-table' + (pick.all || pick.ids.size ? " selecting" : "") + '"><thead><tr><th class="sel-col"><input type="checkbox" data-pick-shown aria-label="Select every record shown"' + (allShown ? " checked" : "") + "></th>" + cols.map(function (c) {
-      if (def.sortable.indexOf(c) < 0) return "<th>" + esc(human(c)) + "</th>";
+    var kinds = cols.map(function (c) { var k = kindClass(fieldOf(def, c)); return k ? ' class="' + k + '"' : ""; });
+    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid rec-table' + (pick.all || pick.ids.size ? " selecting" : "") + '"><thead><tr><th class="sel-col"><input type="checkbox" data-pick-shown aria-label="Select every record shown"' + (allShown ? " checked" : "") + "></th>" + cols.map(function (c, i) {
+      if (def.sortable.indexOf(c) < 0) return "<th" + kinds[i] + ">" + esc(human(c)) + "</th>";
       var dir = view.sort && view.sort.field === c ? view.sort.dir : "";
       var mark = dir === "asc" ? "↑" : dir === "desc" ? "↓" : "";
-      return '<th aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
+      return "<th" + kinds[i] + ' aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
     }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
         var picked = pick.all || pick.ids.has(row.id), errs = (tab.broken || {})[row.id];
         var why = pick.why[row.id] || (errs && errs.length ? breaks(errs.length) : "");
         return '<tr data-id="' + esc(row.id) + '" class="selectable' + (picked ? " is-picked" : "") + '"><td class="sel-col"><input type="checkbox" data-pick aria-label="Select ' + esc(rowTitle(row)) + '"' + (picked ? " checked" : "") + "></td>" + cols.map(function (c, i) {
           var text = cell(row[c], fieldOf(def, c), i === 0);
-          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
+          return "<td" + kinds[i] + ">" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
   }
