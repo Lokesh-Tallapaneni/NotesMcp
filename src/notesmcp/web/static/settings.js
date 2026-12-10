@@ -30,7 +30,7 @@
       [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
       '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
-      '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each agent key can be limited to some projects and actions when you create it.</p>' +
+      '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with <span class="mono">NOTESMCP_MCP_TOOLSET</span> and restart. Each agent key can be limited to some projects and actions when you create it.</p>' +
       '<div class="s-5c9f90e"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
       '<pre class="panel mono s-6b7278c" id="mcp-json">' + NM.esc(json) + '</pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div>';
   }
@@ -50,7 +50,7 @@
     return { label: "Needs setup", shape: "placeholder" };
   }
   function paintSources(d) {
-    if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the NOTESMCP_MASTER_KEY setting or the master.key file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
+    if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the <span class="mono">NOTESMCP_MASTER_KEY</span> setting or the <span class="mono">master.key</span> file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
     else pane.innerHTML = "";
     // A source with nothing to fill in (Local notes) is not drawn.
     var cards = d.sources.filter(function (s) { return s.fields.length > 0; });
@@ -225,7 +225,8 @@
     NM.ink.sync(pane, true);
   }
 
-  var ZONE_SOURCE = { setting: "set with NOTESMCP_TIMEZONE", detected: "this computer's zone (set NOTESMCP_TIMEZONE to change it)", fallback: "UTC, because this computer's zone could not be found (set NOTESMCP_TIMEZONE)" };
+  var ZONE_ENV = '<span class="mono">NOTESMCP_TIMEZONE</span>';
+  var ZONE_SOURCE = { setting: "set with " + ZONE_ENV, detected: "this computer's zone (set " + ZONE_ENV + " to change it)", fallback: "UTC, because this computer's zone could not be found (set " + ZONE_ENV + ")" };
   function fetchData() {
     return Promise.all([NM.server.sources.syncRules(), NM.navCounts(), NM.server.settings.update()]);
   }
@@ -233,7 +234,7 @@
     var r = both[0], nav = both[1], update = both[2];
     var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
     pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, project people, attachment details, agent rules, record types with their version history, records and their links to items, and the comments kept on local items and records. The attached files themselves, change history and stored source payloads are not in it; for a copy of the database run <span class="mono">notesmcp --backup FILE</span> on the server and copy the attachments folder beside it.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
-      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
+      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + (ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>' +
       NM.appUpdate.panels(update);
     NM.appUpdate.wire(pane, update, load);

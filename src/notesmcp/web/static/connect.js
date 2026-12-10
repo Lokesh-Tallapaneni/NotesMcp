@@ -66,7 +66,7 @@
       host.innerHTML = head + (d.locked ? '<div class="panel u-pad-16" id="locked-note" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. Put the master key where NotesMCP can read it (<a class="link" href="/settings?tab=master">where it looks</a>), restart NotesMCP, and come back.</p><ol class="muted s-51c2cdc" aria-label="What comes next"><li>Choose a source</li><li>Sign in to it</li><li>Check the connection</li><li>First sync</li></ol></div>' : '<div class="panel u-clip">' + (cards.map(function (x) {
         var done = x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
         return '<div class="row s-60bde02">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn' + (done ? "" : " primary") + '" data-pick="' + NM.esc(x.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
-      }).join("") || '<div class="empty">No sources are enabled. Set NOTESMCP_SOURCES and restart.</div>') + "</div>");
+      }).join("") || '<div class="empty">No sources are enabled. Set <span class="mono">NOTESMCP_SOURCES</span> and restart.</div>') + "</div>");
       return;
     }
     if (stage === "signin") {
