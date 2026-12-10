@@ -186,6 +186,13 @@
     return !row || !state.view || row.updated_at !== state.view.item.updated_at;
   }
   var refresh = NM.page({ host: function () { return $("note-list"); }, load: fetchNotes, render: paintNotes });
+  // A note made from this page opens in the reader once the list (refreshed by the same event) has it.
+  document.addEventListener("nm:created", function (e) {
+    var made = e.detail;
+    if (!made || made.is_task || state.editing) return;
+    state.sel = made.id; state.view = null; state.hidden = false;
+    history.replaceState(null, "", "/notes?note=" + made.id);
+  });
   var load = refresh.load;
 
   // Typing redraws once, a moment after the last key, not once per key.

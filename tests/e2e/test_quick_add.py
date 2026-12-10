@@ -29,7 +29,10 @@ CREATE = "**/api/v1/items"
 
 def _items_titled(page: Any, title: str) -> list[dict[str, Any]]:
     got = page.evaluate(
-        """async () => (await (await fetch("/api/v1/queries/find-items?limit=200")).json()).items"""
+        """async () => {
+            const r = await (await fetch("/api/v1/queries/find-items?limit=200&with_status=true")).json();
+            return r.items.map((i) => ({ ...i, status: (r.statuses || {})[i.id]?.status }));
+        }"""
     )
     return [i for i in got if i["title"] == title]
 
@@ -250,3 +253,57 @@ def _recent_after_capture(seeded: Seeded) -> dict[str, Any]:
 async def test_a9_a_dated_capture_reads_created_in_recent_changes(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _recent_after_capture(seeded))
     assert "created" in out["recent"] and "edited" not in out["recent"], out
+
+
+def _new_from(seeded: Seeded, path: str, button: str | None, title: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}{path}")
+        page.wait_for_load_state("networkidle")
+        if button is None:
+            page.keyboard.press("c")
+        else:
+            page.get_by_role("button", name=button).first.click()
+        dlg = page.locator("#new-item")
+        dlg.wait_for(state="visible")
+        out: dict[str, Any] = {
+            "heading": dlg.locator("h2").inner_text(),
+            "kind": dlg.locator("input[name=kind]:checked").get_attribute("value"),
+        }
+        dlg.locator("input[name=title]").fill(title)
+        dlg.locator("input[name=title]").press("Enter")
+        toast = page.locator(".toast-stack .toast").last
+        toast.wait_for()
+        out["toast"] = toast.inner_text()
+        (made,) = _items_titled(page, title)
+        out["is_task"] = made["is_task"]
+        if path == "/notes":
+            page.locator("main").get_by_text(title).first.wait_for()
+            out["listed"] = True
+        browser.close()
+        return out
+
+
+@pytest.mark.parametrize(
+    ("path", "button", "kind"),
+    [
+        ("/notes", "New note", "note"),
+        ("/notes", None, "note"),
+        ("/today", None, "task"),
+    ],
+)
+async def test_the_new_item_dialog_starts_on_the_kind_its_page_asked_for(
+    seeded: Seeded, path: str, button: str | None, kind: str
+) -> None:
+    title = f"Kind check {kind} {path} {button}"
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _new_from(seeded, path, button, title)
+    )
+    assert out["kind"] == kind
+    assert out["is_task"] is (kind == "task")
+    if kind == "note":
+        assert out["heading"] == "New note"
+        assert out["toast"].startswith(f"Added to Notes: {title}")
+        assert out["listed"] is True
+

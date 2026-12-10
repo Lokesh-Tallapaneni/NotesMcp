@@ -155,7 +155,8 @@ def test_the_key_refusal_message_tells_the_user_how_to_sign_in() -> None:
 def test_new_item_uses_a_fresh_session_per_opening_and_blocks_a_second_submit() -> None:
     ds = _text(STATIC / "ds.js")
     dialog = ds[ds.index("function wireNewItem") : ds.index("function wirePalette")]
-    assert "qa = NM.quickAdd.session()" in dialog.split("function open()")[1].split("}")[0]
+    opening = dialog.split("function open(")[1].split("dlg.showModal()")[0]
+    assert "qa = NM.quickAdd.session()" in opening
     assert "if (qa.busy()) return;" in dialog
     assert "NM.quickAdd.busyUi(form, form.elements.title, true)" in dialog
     assert "NM.quickAdd.busyUi(form, form.elements.title, false)" in dialog

@@ -224,7 +224,7 @@
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
       host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine)
-        ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
+        ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item="task">New task</button></div>'
         : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(localFilters());
       return;
     }

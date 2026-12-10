@@ -115,9 +115,18 @@
         pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
       }).catch(function () { projectsLoaded = null; });
     }
-    function open() {
+    var heading = dlg.querySelector("h2");
+    var KIND_TITLE = { task: "New task", note: "New note" };
+    // ``kind`` comes from the button (data-new-item="note"); a key press takes the page's own New button's.
+    function open(kind) {
+      if (!KIND_TITLE[kind]) {
+        var own = document.querySelector('[data-new-item="note"], [data-new-item="task"]');
+        kind = own ? own.getAttribute("data-new-item") : "";
+      }
       err.textContent = "";
       form.reset();
+      if (KIND_TITLE[kind]) form.elements.kind.value = kind;
+      heading.textContent = KIND_TITLE[kind] || "New item";
       chips.reset();
       qa = NM.quickAdd.session();
       NM.quickAdd.busyUi(form, form.elements.title, false);
@@ -128,7 +137,7 @@
     // One listener for the page, so a button drawn after load (an empty-state "New task") works too.
     document.addEventListener("click", function (e) {
       var b = e.target.closest && e.target.closest("[data-new-item]");
-      if (b) open(e);
+      if (b) open(b.getAttribute("data-new-item"));
     });
     dlg.querySelector("[data-cancel]").addEventListener("click", function () {
       dlg.close();
@@ -152,6 +161,7 @@
             NM.itemActions.run("archive", [item.id]).then(NM.refreshNav);
           });
           NM.refreshNav();
+          document.dispatchEvent(new CustomEvent("nm:created", { detail: item }));
           document.dispatchEvent(new CustomEvent("nm:changed"));
         })
         .catch(function (e2) {

@@ -3,7 +3,7 @@
 {% block content %}
 {% call page_head(view_title) %}
   <div class="hstack">
-    {% if nav == 'notes' %}<button type="button" class="btn primary" data-new-item>New note</button>{% endif %}
+    {% if nav == 'notes' %}<button type="button" class="btn primary" data-new-item="note">New note</button>{% endif %}
     {% if nav == 'archive' %}<button type="button" class="btn s-dd8612f" id="empty-archive">Empty archive…</button>{% endif %}
   </div>
 {% endcall %}
