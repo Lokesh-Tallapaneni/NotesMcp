@@ -8,12 +8,9 @@
   var fail = NM.showError;
 
   var found = null, searchIn = "all";
-  // A snippet is cut from the raw markdown: drop link targets "(https://...)", table rules and pipes, bold marks.
-  function unlinked(s) {
-    return String(s || "").replace(/\((?:https?|mailto):[^)\s]*\)/g, "").replace(/(\|\s*:?-{3,}:?\s*)+\|?/g, " ").replace(/\|/g, " ").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
-  }
+  // The server sends a snippet as plain text, matches in [brackets] and "…" where it was cut.
   function snippet(s) {
-    return NM.esc(unlinked(s)).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
+    return NM.esc(String(s || "")).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
   }
   function marked(raw, snip) {
     var title = NM.plainTitle(raw);
@@ -23,7 +20,7 @@
     return NM.esc(title.slice(0, at)) + "<mark>" + NM.esc(title.slice(at, at + m[1].length)) + "</mark>" + NM.esc(title.slice(at + m[1].length));
   }
   function bodySnippet(i) {
-    var plain = unlinked(i.snippet).replace(/[\[\]]/g, "").replace(/…/g, "").replace(/\s+/g, " ").trim();
+    var plain = String(i.snippet || "").replace(/[\[\]]/g, "").replace(/…/g, "").replace(/\s+/g, " ").trim();
     // A snippet that is only the start of the title repeats the line above it.
     return plain && NM.plainTitle(i.title).indexOf(plain) === -1 ? '<div class="meta s-d2de418">' + snippet(i.snippet) + "</div>" : "";
   }
