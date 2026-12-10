@@ -95,6 +95,15 @@
     dlg.showModal();
     $("revoke-type").focus();
   }
+  // Ending every signed-in browser also ends this one, so it asks first (the same dialog as Revoke).
+  function confirmSignOutAll() {
+    var dlg = $("revoke-dialog");
+    dlg.innerHTML = '<h2 class="h2 u-text-18">Sign out every browser, this one included?</h2>' +
+      '<p class="meta u-my-8-12">Each one has to sign in again with the master key or the password. API keys keep working.</p>' +
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-sign-out-go>Sign out every browser</button></div>';
+    dlg.showModal();
+    dlg.querySelector("[data-revoke-cancel]").focus();
+  }
   var KIND_CHOICES = [
     ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Undo."],
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
@@ -340,8 +349,11 @@
       NM.server.settings.revokeApiKey(go.getAttribute("data-prefix")).then(function () { dlg.close(); say("Key revoked."); return keys(); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
       return;
     }
-    if (e.target.closest("[data-sign-out-all]")) {
-      NM.server.settings.revokeSessions().then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
+    if (e.target.closest("[data-sign-out-all]")) { confirmSignOutAll(); return; }
+    var out = e.target.closest("[data-sign-out-go]");
+    if (out) {
+      out.disabled = true;
+      NM.server.settings.revokeSessions().then(function () { location.href = "/settings/login?next=/settings"; }).catch(function (err) { out.disabled = false; dlg.close(); fail(err); });
       return;
     }
     var mm = e.target.closest("[data-mcp-mode]");
