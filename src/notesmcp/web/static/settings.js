@@ -171,6 +171,8 @@
       '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
+  // Stored scopes stay lower case; the page shows them as the Expires choices read.
+  var SCOPE_WORDS = { read: "Read", write: "Write", admin: "Admin" };
   function paintKeys(d) {
     keyData = d;
     var html = "";
@@ -178,7 +180,7 @@
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
     html += '<form id="mint-form" class="panel s-bfac220"><h2 class="h2">Create a key</h2>' +
       '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off" required></label>' +
-      '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
+      '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">Read</option><option value="write" selected>Write</option><option value="admin">Admin</option></select></label>' +
       '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
       '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
       KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
@@ -186,7 +188,7 @@
     html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
-      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
+      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
     pane.innerHTML = html;
   }

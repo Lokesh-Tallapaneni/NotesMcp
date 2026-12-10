@@ -60,4 +60,4 @@ async def test_revoking_a_key_needs_its_name_typed(locked: Server) -> None:  # n
     assert out["disabled_at_first"] is True and out["disabled_when_partial"] is True
     assert out["still_active"] == 1
     assert out["enabled_when_typed"] is True
-    assert "revoked" in str(out["row_state"]) and out["other_untouched"] == 1
+    assert "Revoked" in str(out["row_state"]) and out["other_untouched"] == 1
