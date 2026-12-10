@@ -15,8 +15,15 @@
     return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
   }
   function who(c) { return NM.actorBadge(c); }
+  /* A side-list row's text: the pill above the title, the title clamped to two lines with the whole of it on hover. */
+  function relBody(id, title, pill, sub, fallback) {
+    return '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(title) || fallback || "") + '" href="/item/' + encodeURIComponent(id) + '"><span>' + NM.title(title, fallback) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>";
+  }
   function rel(n, pill, sub) {
-    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '"><span>' + NM.title(n.title) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div></div>";
+    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + relBody(n.id, n.title, pill, sub) + "</div>";
+  }
+  function linkRel(l) {
+    return '<div class="rel">' + relBody(l.item_id, l.item_title, l.link_type ? NM.esc(l.link_type) : "", "", l.item_id) + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
   /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
@@ -145,11 +152,11 @@
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
     capped("mentioned", (v.mentioned_in || []).map(function (m) {
-      return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.title(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+      return '<div class="rel">' + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
     }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
-    capped("linked-in", inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
-    capped("linked-out", out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
+    capped("linked-in", inc.map(linkRel));
+    capped("linked-out", out.map(linkRel));
 
     $("why").hidden = !r.waits_on.length;
     $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
