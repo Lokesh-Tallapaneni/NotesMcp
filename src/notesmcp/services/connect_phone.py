@@ -5,11 +5,28 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import segno
 
+from notesmcp.services import api_keys as key_service
+
+if TYPE_CHECKING:
+    from notesmcp.aggregator import AggregatorService
+    from notesmcp.security.api_keys import MintedKey
+
 PHONE_LABEL = "Phone (connected from Settings)"
+
+
+async def mint_phone_key(agg: AggregatorService) -> MintedKey:
+    """A new person key for the phone; one from an earlier try that was never used is revoked."""
+    for key in await key_service.list_keys(agg):
+        if key.label == PHONE_LABEL and key.last_used_at is None and not key.revoked_at:
+            await key_service.revoke(agg, prefix=key.prefix)
+    return await key_service.mint(
+        agg, label=PHONE_LABEL, scope="write", expires_at=None, kind="person"
+    )
 
 
 def deep_link(base_url: str, token: str) -> str:

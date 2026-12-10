@@ -34,6 +34,7 @@ from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.core.fence import Fence
 from notesmcp.core.models import is_local
+from notesmcp.core.updates import UpdateChannel
 from notesmcp.hooks.contract import (
     HookContext,
     HookSpec,
@@ -76,6 +77,8 @@ class AggregatorService:
         self._local_day = LocalDay(zone=load_zone(settings.timezone), clock=clock)
         self._locks = LockRegistry(sources)
         self._background_sync: BackgroundSync | None = None
+        # Set by a packaged build (desktop app or --serve); None when run from source.
+        self.updates: UpdateChannel | None = None
         self._events = EventBus()
         cache.set_change_listener(self._item_changed)
         self._hooks = HookRunner(
@@ -195,6 +198,10 @@ class AggregatorService:
                 allow_private=settings.webhooks_allow_private,
             )
 
+        async def check_updates(at: datetime) -> None:
+            if self.updates is not None:
+                await self.updates.tick(self._local_day.now())
+
         return JobContext(
             name=spec.name,
             logger=logging.LoggerAdapter(logger, {"job": spec.name}),
@@ -207,6 +214,7 @@ class AggregatorService:
                 prune_webhook_attempts=cache.prune_webhook_attempts,
             ),
             deliver_webhooks=deliver_webhooks,
+            check_updates=check_updates,
         )
 
     def extension_failures(self) -> dict[str, dict[str, int]]:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from veloce import APIRouter, Body, Request
 
@@ -205,11 +205,15 @@ async def settings_mcp(request: Request, svc: Agg) -> McpSettingsResponse:
 
 
 @router.get("/connect-ai")
-async def settings_connect_ai_clients() -> ConnectClientsResponse:
-    """The AI tools the Connect wizard knows how to set up."""
+async def settings_connect_ai_clients(svc: Agg) -> ConnectClientsResponse:
+    """The AI tools the Connect wizard knows, with the no-key text for one on this computer."""
+    local = connect.local_base_url(svc.settings.web_port)
     return ConnectClientsResponse(
         clients=[
-            ConnectClientResponse(id=c.id, title=c.title, where=c.where) for c in connect.CLIENTS
+            ConnectClientResponse(
+                id=c.id, title=c.title, where=c.where, local_text=connect.snippet(c, local, None)
+            )
+            for c in connect.CLIENTS
         ]
     )
 
@@ -221,18 +225,21 @@ async def settings_connect_ai(
     client: Annotated[str, Body(embed=True)],
     projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
     action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    kind: Annotated[Literal["agent", "person"], Body("agent", embed=True)] = "agent",
 ) -> ConnectAiResponse:
     """Create a key for one AI tool, optionally limited to some projects and actions; the setup
-    text carries it, shown once."""
+    text carries it, shown once. ``kind="person"`` makes its changes apply directly."""
     chosen = connect.client_for(client)
     if chosen is None:
         raise ValidationError(field="client", reason="unknown client")
+    if kind == "person" and (projects or action_groups):
+        raise ValidationError(field="kind", reason="limits are for an AI tool's (agent) key")
     minted = await key_service.mint(
         svc,
         label=connect.label_for(chosen),
         scope="write",
         expires_at=None,
-        kind="agent",
+        kind=kind,
         projects=_project_pairs(projects),
         action_groups=action_groups,
         known_actions=all_action_names(request.app),
@@ -245,7 +252,11 @@ async def settings_connect_ai(
         format=chosen.format,
         text=connect.snippet(chosen, base, minted.token),
         key_prefix=minted.prefix,
-        note="Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo.",
+        note=(
+            "Shown once. Its changes apply directly and count as yours."
+            if kind == "person"
+            else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo."
+        ),
     )
 
 

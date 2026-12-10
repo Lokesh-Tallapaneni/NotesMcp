@@ -165,6 +165,8 @@ class JobContext:
     maintenance: Maintenance
     # Queue each webhook's new events and send the due ones; returns how many were delivered.
     deliver_webhooks: Callable[[datetime], Awaitable[int]]
+    # Check for an app update once a day; a headless server also installs it at its set hour.
+    check_updates: Callable[[datetime], Awaitable[None]]
 
 
 JobRun = Callable[[JobContext], Awaitable[None]]

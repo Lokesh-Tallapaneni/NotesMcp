@@ -1,0 +1,221 @@
+/* Who can reach this NotesMCP, start at sign-in, and connecting an AI tool.
+   NM.reach.mount(el, {first}) draws it into Settings, Access (first=false) and into the steps that
+   follow the first password (first=true, which adds the AI tool step and a Done button). */
+(function () {
+  "use strict";
+  var MODES = [
+    ["local", "This computer only", "Listens on this computer. Programs here need no key. Recommended unless you use NotesMCP from your phone or another computer."],
+    ["home", "My home network", "Your phone and other computers on your Wi-Fi connect with a key. NotesMCP makes the phone's key now and shows a QR code. Traffic stays on your network, without HTTPS."],
+    ["internet", "The internet (advanced)", "Your notes become reachable from anywhere a key works. HTTPS and a key or a sign-in are always required."]
+  ];
+  var LABEL = { local: "This computer only", home: "My home network", internet: "The internet" };
+
+  function card(name, value, title, text, checked) {
+    return '<label class="panel kind-card"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
+  }
+
+  function internetBlock(d) {
+    var domainOk = d.internet_options.indexOf("domain") >= 0;
+    var via = d.via || (domainOk ? "domain" : "tunnel");
+    var tunnelText = "Point Cloudflare Tunnel, Tailscale Funnel or your reverse proxy at http://127.0.0.1:" + d.public_port + ", then paste the https address it gives you.";
+    return '<div class="reach-sub" data-internet' + (d.mode === "internet" ? "" : " hidden") + ">" +
+      (domainOk ? card("via", "domain", "My own domain", "NotesMCP gets a free certificate for it. Point the domain's DNS at your home address and forward ports 80 and 443 on your router to this computer. Saving downloads Caddy, which handles HTTPS, once.", via === "domain") : '<p class="meta">An own domain needs ports 80 and 443, which this installation cannot open. Use a tunnel instead.</p>') +
+      card("via", "tunnel", "A tunnel I already use", tunnelText, via === "tunnel" || !domainOk) +
+      '<label class="meta" for="reach-url">Public address</label><input class="field" id="reach-url" name="public_url" type="url" inputmode="url" placeholder="https://notes.example.com" value="' + NM.esc(d.public_url || "") + '">' +
+      '<p class="due-over" role="alert" data-reach-error="public_url via"></p></div>';
+  }
+
+  function httpsBlock(d) {
+    return d.https_problem && !d.restart_needed ? '<p class="due-over" role="alert" data-https-problem>' + NM.esc(d.https_problem) + "</p>" : "";
+  }
+
+  function restartBlock(d) {
+    if (!d.restart_needed) return "";
+    if (d.start_at_sign_in === null) return '<p class="meta" data-restart-note>Stop NotesMCP and start it again to use this.</p>';
+    return '<div class="hstack wrap" data-restart-note><span class="meta">Restart NotesMCP to use this.</span><button type="button" class="btn" data-reach-restart>Restart now</button></div>';
+  }
+
+  function phoneBlock(r) {
+    if (r.phone) {
+      var p = r.phone;
+      var others = p.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + p.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
+      return '<div class="reach-phone"><div>' + p.qr_svg + '</div><div><p>In the NotesMCP app, open Connect and tap Scan. The phone connects to <span class="mono">' + NM.esc(p.address) + "</span>.</p>" + others +
+        '<p class="meta">The key in this code is shown only now. Its changes apply directly, as yours.</p><button type="button" class="btn" data-reach-copy="' + NM.esc(p.link) + '">Copy link</button></div></div>';
+    }
+    return r.note ? '<p class="meta">' + NM.esc(r.note) + "</p>" : "";
+  }
+
+  function reachForm(d) {
+    if (d.locked_by) {
+      return '<p>' + NM.esc(LABEL[d.mode]) + '.</p><p class="meta">Set by <span class="mono">' + NM.esc(d.locked_by) + "</span> where NotesMCP starts. Change it there.</p>";
+    }
+    return '<form data-reach-form><fieldset class="reach-choices"><legend class="sr-only">Who can reach this NotesMCP</legend>' +
+      MODES.map(function (m) { return card("mode", m[0], m[1], m[2], d.mode === m[0]); }).join("") +
+      internetBlock(d) + '</fieldset><button class="btn primary" type="submit">Save</button></form>';
+  }
+
+  function aiBlock(clients) {
+    var buttons = function (attr) { return clients.map(function (c) { return '<button type="button" class="btn" ' + attr + '="' + NM.esc(c.id) + '">' + NM.esc(c.title) + "</button>"; }).join(""); };
+    return '<section class="panel u-pad-16"><h2 class="h2 u-mb-8">Connect an AI tool</h2>' +
+      '<p><b>On this computer</b></p><p class="meta u-mb-8">No key is needed: programs on this computer are trusted.</p><div class="hstack wrap" role="group" aria-label="AI tool on this computer">' + buttons("data-ai-local") + "</div>" +
+      '<p class="u-mt-12"><b>On another computer</b></p><p class="meta u-mb-8">Makes a key for the tool. Its changes wait in Review for you to Keep or Undo.</p>' +
+      '<label class="hstack"><input type="checkbox" data-ai-direct> Apply its changes directly</label><div class="hstack wrap u-mt-8" role="group" aria-label="AI tool on another computer">' + buttons("data-ai-remote") + "</div>" +
+      '<div class="reach-out u-mt-12" aria-live="polite" data-ai-out></div></section>';
+  }
+
+  function mount(el, opts) {
+    var first = !!(opts && opts.first);
+    var clients = [];
+    var data = null;
+
+    function say(field, text) {
+      el.querySelectorAll("[data-reach-error]").forEach(function (p) {
+        p.textContent = p.getAttribute("data-reach-error").split(" ").indexOf(field) >= 0 ? text : "";
+      });
+    }
+
+    function paint(d, result) {
+      el.classList.add("reach-page");
+      data = d;
+      var restartError = new URLSearchParams(location.search).get("restart_error");
+      var signIn = d.start_at_sign_in === null ? "" :
+        '<section class="panel u-pad-16"><label class="hstack"><input type="checkbox" data-sign-in' + (d.start_at_sign_in || first ? " checked" : "") + '> Start NotesMCP when I sign in</label><p class="meta">It opens in the tray, so your AI tools and phone can reach it without opening a window.</p></section>';
+      el.innerHTML = (restartError ? '<p class="due-over" role="alert">NotesMCP could not start with the new choice, so it went back to the one before: ' + NM.esc(restartError) + "</p>" : "") +
+        '<section class="panel u-pad-16"><h2 class="h2 u-mb-8">Who can reach this NotesMCP</h2>' + reachForm(d) +
+        '<div class="reach-out u-mt-12" aria-live="polite" data-reach-out>' + (result ? phoneBlock(result) : "") + (d.firewall_note ? '<p class="meta">' + NM.esc(d.firewall_note) + "</p>" : "") + httpsBlock(d) + restartBlock(d) + "</div></section>" +
+        signIn + (first ? aiBlock(clients) + '<div class="hstack u-mt-12"><button type="button" class="btn primary" data-reach-done>Done</button></div>' : "");
+    }
+
+    function load() {
+      return Promise.all([NM.server.settings.reach(), first ? NM.server.settings.connectAiClients() : null]).then(function (r) {
+        if (r[1]) clients = r[1].clients;
+        paint(r[0]);
+      });
+    }
+
+    el.addEventListener("change", function (e) {
+      if (e.target.name === "mode") el.querySelector("[data-internet]").hidden = e.target.value !== "internet";
+      if (e.target.matches("[data-sign-in]") && !first) {
+        var on = e.target.checked;
+        NM.server.settings.setStartAtSignIn(on).then(function () {
+          NM.toast(on ? "NotesMCP starts when you sign in" : "NotesMCP no longer starts when you sign in");
+        }).catch(function (err) { e.target.checked = !on; NM.toast(err.message); });
+      }
+    });
+
+    function chosen(form) {
+      var mode = form.querySelector("input[name=mode]:checked").value;
+      var body = { mode: mode };
+      if (mode === "internet") {
+        var via = form.querySelector("input[name=via]:checked");
+        body.via = via ? via.value : "tunnel";
+        body.public_url = form.querySelector("#reach-url").value.trim();
+      }
+      return body;
+    }
+
+    // A choice on screen that is not the saved one; Done saves it rather than dropping it.
+    function unsaved(form) {
+      if (!form || !data) return false;
+      var body = chosen(form);
+      if (body.mode !== data.mode) return true;
+      return body.mode === "internet" && (body.via !== data.via || body.public_url !== (data.public_url || ""));
+    }
+
+    // Saves the form's choice; resolves with the new state, or rejects after showing why at its field.
+    function save(form) {
+      var body = chosen(form);
+      var btn = form.querySelector("button[type=submit]");
+      btn.disabled = true; btn.textContent = body.via === "domain" ? "Setting up HTTPS…" : "Saving…"; say("", "");
+      return NM.server.settings.setReach(body).then(function (r) {
+        paint(r, r);
+        NM.toast("Saved: " + LABEL[r.mode]);
+        return r;
+      }, function (err) {
+        var field = err.details && err.details.field;
+        if (field === "public_url" || field === "via") {
+          say(field, err.message);
+          var input = form.querySelector(field === "via" ? "input[name=via]:checked" : "#reach-url");
+          if (input) input.focus();
+        } else NM.toast(err.message);
+        btn.disabled = false; btn.textContent = "Save";
+        throw err;
+      });
+    }
+
+    el.addEventListener("submit", function (e) {
+      var form = e.target.closest("[data-reach-form]");
+      if (!form) return;
+      e.preventDefault();
+      save(form).catch(function () {});
+    });
+
+    el.addEventListener("click", function (e) {
+      var copy = e.target.closest("[data-reach-copy]");
+      if (copy) { NM.copyText(copy.getAttribute("data-reach-copy"), "Link copied"); return; }
+      var rs = e.target.closest("[data-reach-restart]");
+      if (rs) {
+        rs.disabled = true; rs.textContent = "Restarting…";
+        NM.server.settings.restart().then(function () {
+          return new Promise(function (ok) { setTimeout(ok, 1200); });
+        }).then(function () { return NM.waitForServer(60); }).then(function () {
+          location.replace("/settings?tab=access");
+        }).catch(function (err) { rs.disabled = false; rs.textContent = "Restart now"; NM.toast(err.message); });
+        return;
+      }
+      var local = e.target.closest("[data-ai-local]");
+      if (local) {
+        var c = clients.filter(function (x) { return x.id === local.getAttribute("data-ai-local"); })[0];
+        showText(c.title, c.where, c.local_text, "");
+        return;
+      }
+      var remote = e.target.closest("[data-ai-remote]");
+      if (remote) {
+        remote.disabled = true;
+        var direct = el.querySelector("[data-ai-direct]").checked;
+        NM.server.settings.connectAi(remote.getAttribute("data-ai-remote"), direct ? "person" : "agent").then(function (r) {
+          showText(r.title, r.where, r.text, r.note);
+        }).catch(function (err) { NM.toast(err.message); }).then(function () { remote.disabled = false; });
+        return;
+      }
+      if (e.target.closest("[data-ai-copy]")) { NM.copyText(el.querySelector("[data-ai-text]").textContent, "Copied"); return; }
+      var done = e.target.closest("[data-reach-done]");
+      if (done) {
+        done.disabled = true;
+        var form = el.querySelector("[data-reach-form]");
+        if (unsaved(form)) {
+          save(form).then(function (r) {
+            // The phone's key is shown only now: stay so it can be scanned, Done again moves on.
+            if (r.phone) { el.querySelector("[data-reach-done]").disabled = false; return; }
+            finish();
+          }, function () { done.disabled = false; });
+          return;
+        }
+        finish();
+      }
+    });
+
+    function finish() {
+      var done = el.querySelector("[data-reach-done]");
+      done.disabled = true;
+      var box = el.querySelector("[data-sign-in]");
+      var step = box ? NM.server.settings.setStartAtSignIn(box.checked) : Promise.resolve();
+      step.then(function () {
+        if (data && data.restart_needed && data.start_at_sign_in !== null) return NM.server.settings.restart().then(function () { return waitForServer(60); });
+      }).then(function () { location.assign("/welcome"); }).catch(function (err) { done.disabled = false; NM.toast(err.message); });
+    }
+
+    function showText(title, where, text, note) {
+      el.querySelector("[data-ai-out]").innerHTML = '<p><b>' + NM.esc(title) + "</b>: " + NM.esc(where) + '</p><pre class="panel mono reach-text" data-ai-text>' + NM.esc(text) + '</pre><div class="hstack wrap"><button type="button" class="btn" data-ai-copy>Copy</button>' + (note ? '<span class="meta">' + NM.esc(note) + "</span>" : "") + "</div>";
+    }
+
+    return load();
+  }
+
+  NM.reach = { mount: mount };
+  var steps = document.querySelector("[data-reach-first]");
+  if (steps) {
+    mount(steps, { first: true }).then(function () { steps.removeAttribute("aria-busy"); })
+      .catch(function (err) { steps.removeAttribute("aria-busy"); NM.toast(err.message); });
+  }
+})();

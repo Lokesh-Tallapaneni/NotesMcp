@@ -175,6 +175,13 @@ def _release() -> str:
     return latest()[0]
 
 
+def _update_ready(app: Veloce) -> str | None:
+    """The verified update waiting to be installed, for the shell's chip (packaged builds)."""
+    updates = app_state.service(app).updates
+    status = updates.status() if updates is not None else None
+    return status.version if status is not None and status.downloaded else None
+
+
 def _server_zone(app: Veloce) -> str:
     """The zone whose "today" it is, rendered into the shell so a page need not ask for it."""
     return app_state.service(app).local_day.zone_name
@@ -241,6 +248,9 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("palette", app_state.palette(self._app))
         context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
+        # Only the owner (this machine or a session) can install, so only they see the chip.
+        owner = _may_see_key_details(request)
+        context.setdefault("update_ready", _update_ready(self._app) if owner else None)
         if request is not None and "csrf_token" not in context:
             from notesmcp.security.settings_auth import current_csrf_token
 

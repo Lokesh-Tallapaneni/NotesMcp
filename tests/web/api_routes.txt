@@ -76,9 +76,11 @@ GET /api/v1/settings/connect-ai
 GET /api/v1/settings/master-key
 GET /api/v1/settings/mcp
 GET /api/v1/settings/me
+GET /api/v1/settings/reach
 GET /api/v1/settings/security
 GET /api/v1/settings/sign-in-password
 GET /api/v1/settings/sources
+GET /api/v1/settings/update
 GET /api/v1/settings/webhooks
 GET /api/v1/settings/webhooks/{webhook_id}/attempts
 GET /api/v1/sources
@@ -115,6 +117,7 @@ GET /settings/login
 GET /settings/security
 GET /settings/security/api-keys
 GET /settings/security/master-key
+GET /settings/setup
 GET /setup
 GET /source/{name}
 GET /sources
@@ -142,6 +145,8 @@ POST /api/v1/agents/rules
 POST /api/v1/agents/send
 POST /api/v1/bulk/apply
 POST /api/v1/dependencies
+POST /api/v1/desktop/quit
+POST /api/v1/desktop/show
 POST /api/v1/inbox/changes/accept-all
 POST /api/v1/inbox/changes/{change_id}/accept
 POST /api/v1/inbox/changes/{change_id}/revert
@@ -174,7 +179,11 @@ POST /api/v1/settings/api-keys
 POST /api/v1/settings/connect-ai
 POST /api/v1/settings/connect-phone
 POST /api/v1/settings/master-key
+POST /api/v1/settings/restart
 POST /api/v1/settings/sources/{name}
+POST /api/v1/settings/uninstall
+POST /api/v1/settings/update/check
+POST /api/v1/settings/update/install
 POST /api/v1/settings/webhooks
 POST /api/v1/settings/webhooks/{webhook_id}/secret
 POST /api/v1/settings/webhooks/{webhook_id}/test
@@ -188,5 +197,7 @@ POST /webhooks/{source}
 PUT /api/v1/record-types/{type_id}
 PUT /api/v1/settings/appearance
 PUT /api/v1/settings/me
+PUT /api/v1/settings/reach
 PUT /api/v1/settings/security
 PUT /api/v1/settings/sign-in-password
+PUT /api/v1/settings/start-at-sign-in

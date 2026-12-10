@@ -47,6 +47,7 @@ def _context(spec: JobSpec, now: datetime) -> JobContext:
             prune_webhook_attempts=_none,
         ),
         deliver_webhooks=_nothing,
+        check_updates=_none,
     )
 
 

@@ -111,6 +111,16 @@
       }
     }
   },
+  "notesmcp.core.errors.LocalCallerRequiredError": {
+    "status": 403,
+    "body": {
+      "code": "local_caller_required",
+      "message": "only NotesMCP on this computer may control the desktop app",
+      "details": {
+        "action": "control the desktop app"
+      }
+    }
+  },
   "notesmcp.core.errors.NotCommentAuthorError": {
     "status": 403,
     "body": {
@@ -199,6 +209,16 @@
             "options": []
           }
         ]
+      }
+    }
+  },
+  "notesmcp.core.errors.ReleaseVerificationError": {
+    "status": 409,
+    "body": {
+      "code": "update_not_trusted",
+      "message": "update refused: NotesMCP-1.2.0-full.nupkg differs from the signed release manifest",
+      "details": {
+        "reason": "NotesMCP-1.2.0-full.nupkg differs from the signed release manifest"
       }
     }
   },

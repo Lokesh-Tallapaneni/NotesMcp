@@ -26,7 +26,7 @@
       return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
     }).join("");
     var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div class="hstack wrap" role="group" aria-label="AI tool">' +
+    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
       [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
       '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
@@ -63,7 +63,8 @@
   function paintAccess(r) {
     var c = r[0], pw = r[1];
     var gated = c.require_master_key_for_dashboard;
-    pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
+    pane.innerHTML = '<div id="reach-panel"></div>' +
+      '<form id="access-form" class="panel u-pad-16 u-mt-12">' +
       '<fieldset class="s-5c9d879"><legend class="s-80affcc">Who can open NotesMCP?</legend>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
@@ -80,6 +81,7 @@
       field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
       field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
       '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
+    NM.reach.mount($("reach-panel"), { first: false }).catch(fail);
   }
 
   /* ---------------- keys ---------------- */
@@ -195,14 +197,16 @@
 
   var ZONE_SOURCE = { setting: "set with NOTESMCP_TIMEZONE", detected: "this computer's zone (set NOTESMCP_TIMEZONE to change it)", fallback: "UTC, because this computer's zone could not be found (set NOTESMCP_TIMEZONE)" };
   function fetchData() {
-    return Promise.all([NM.server.sources.syncRules(), NM.navCounts()]);
+    return Promise.all([NM.server.sources.syncRules(), NM.navCounts(), NM.server.settings.update()]);
   }
   function paintData(both) {
-    var r = both[0], nav = both[1];
+    var r = both[0], nav = both[1], update = both[2];
     var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
     pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, project people, attachment details, agent rules, record types with their version history, records and their links to items, and the comments kept on local items and records. The attached files themselves, change history and stored source payloads are not in it; for a copy of the database run <span class="mono">notesmcp --backup FILE</span> on the server and copy the attachments folder beside it.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
-      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
+      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>' +
+      NM.appUpdate.panels(update);
+    NM.appUpdate.wire(pane, update, load);
   }
   function remindersTab() {
     var R = NM.reminders, s = R.settings(), perm = R.permission();
@@ -297,7 +301,7 @@
     var cn = e.target.closest("[data-connect]");
     if (cn) {
       cn.disabled = true;
-      NM.server.settings.connectAi(cn.getAttribute("data-connect")).then(function (r) {
+      NM.server.settings.connectAi(cn.getAttribute("data-connect"), $("connect-direct").checked ? "person" : "agent").then(function (r) {
         $("connect-out").innerHTML = '<p class="s-df67184"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono s-bfd95d9" id="connect-text">' + NM.esc(r.text) + '</pre><div class="s-71abb05"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
       }).catch(fail).then(function () { cn.disabled = false; });
       return;

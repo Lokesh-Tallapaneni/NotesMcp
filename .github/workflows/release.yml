@@ -1,0 +1,95 @@
+# Desktop and server release: a tag vX.Y.Z (the version in pyproject.toml) builds the Windows
+# installer and the Linux AppImage, signs each platform's release-manifest-<os>.json with the
+# release key, and uploads everything to the GitHub Release. The same steps by hand are in
+# README.md, "Releasing the desktop app".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            channel: win
+          # The oldest glibc we support; the AppImage runs on newer systems too.
+          - os: ubuntu-22.04
+            channel: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Install vpk
+        run: dotnet tool install -g vpk --version 1.2.161
+      - name: AppImage tools
+        if: matrix.channel == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools zstd
+      - name: The tag matches pyproject.toml
+        shell: bash
+        run: |
+          version=$(uv run --no-project python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but pyproject says $version"; exit 1; }
+      - name: Release key
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release-signing.key"
+          echo "NOTESMCP_RELEASE_KEY=$RUNNER_TEMP/release-signing.key" >> "$GITHUB_ENV"
+      - name: Build
+        shell: bash
+        run: |
+          uv sync --extra build --python 3.12
+          uv run python scripts/release.py build --update-source "https://github.com/${GITHUB_REPOSITORY}"
+      - name: Previous release, so vpk makes a delta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: vpk download github --repoUrl "https://github.com/${GITHUB_REPOSITORY}" --channel ${{ matrix.channel }} --outputDir Releases/${{ matrix.channel }} || echo "no previous release"
+      - name: Pack and sign
+        shell: bash
+        run: uv run python scripts/release.py pack --channel ${{ matrix.channel }}
+      - name: Smoke the build
+        shell: bash
+        env:
+          NOTESMCP_MASTER_KEY: release-smoke
+        run: |
+          export NOTESMCP_SQLITE_PATH="$RUNNER_TEMP/smoke/notes.db" NOTESMCP_CONFIG_DIR="$RUNNER_TEMP/smoke-config"
+          cli=dist/NotesMCP/NotesMCP; [ "${{ matrix.channel }}" = win ] && cli=dist/NotesMCP/notesmcp-cli.exe
+          "$cli" --doctor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.channel }}
+          path: Releases/${{ matrix.channel }}/*
+      - name: Forget the key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/release-signing.key"
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Upload to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "NotesMCP $GITHUB_REF_NAME" --notes "See CHANGELOG.md." || true
+          gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber

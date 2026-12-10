@@ -27,13 +27,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
+import signal
 import sys
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+import threading
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
+import httpx
 import uvicorn
 
 from notesmcp.aggregator import AggregatorService
@@ -43,6 +47,7 @@ from notesmcp.core.errors import ConfigError, NotesMCPError
 from notesmcp.logging_setup import configure_logging
 from notesmcp.mcp_surface import http_mcp_options, mcp_mount_options, stdio_identity
 from notesmcp.registry import lookup
+from notesmcp.security.public_listener import mark_remote
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.web.app import create_app
@@ -212,7 +217,9 @@ async def _stdio_async() -> None:
 # --- web mode -------------------------------------------------------------
 
 
-def build_server(app: Any, *, host: str, port: int, service: AggregatorService) -> uvicorn.Server:
+def build_server(
+    app: Any, *, host: str, port: int, service: AggregatorService, public: bool = False
+) -> uvicorn.Server:
     """Uvicorn server with bounded shutdown so a restart never waits on a stuck connection.
 
     On shutdown the app first ends SSE streams and wakes ``receive_messages`` waiters (those would
@@ -221,8 +228,11 @@ def build_server(app: Any, *, host: str, port: int, service: AggregatorService) 
 
     Uvicorn takes the client address and ``https`` from forwarded headers only for the proxies
     ``TrustPolicy`` believes, so cookies, HSTS and rate limits see what the browser used.
+
+    ``public`` is the internet-mode listener: ``mark_remote`` already decided the caller, the
+    main server runs the app's startup and owns the signals.
     """
-    forwarded_ips = TrustPolicy.from_env().uvicorn_forwarded_ips()
+    forwarded_ips = None if public else TrustPolicy.from_env().uvicorn_forwarded_ips()
     config = uvicorn.Config(
         app,
         host=host,
@@ -234,6 +244,7 @@ def build_server(app: Any, *, host: str, port: int, service: AggregatorService) 
         limit_concurrency=_MAX_CONCURRENT_CONNECTIONS,
         proxy_headers=forwarded_ips is not None,
         forwarded_allow_ips=forwarded_ips or [],
+        lifespan="off" if public else "auto",
     )
 
     def close_streams() -> None:
@@ -247,7 +258,12 @@ def build_server(app: Any, *, host: str, port: int, service: AggregatorService) 
             close_streams()
             await super().shutdown(sockets)
 
-    return _StreamClosingServer(config)
+    class _PublicServer(_StreamClosingServer):
+        @contextlib.contextmanager
+        def capture_signals(self) -> Iterator[None]:
+            yield
+
+    return (_PublicServer if public else _StreamClosingServer)(config)
 
 
 T = TypeVar("T")
@@ -274,39 +290,168 @@ def _run_web() -> None:
     configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
     settings.log_timezone()
     settings.log_config_files()
+    try:
+        _run(serve_web(settings, welcome=True), selector=True)
+    except ConfigError as exc:
+        raise SystemExit(f"error: {exc}") from exc
 
-    async def _serve() -> None:
-        # Build adapter + service inside the running event loop so
-        # aiosqlite/psycopg connections are tied to the loop that will
-        # actually drive them. Veloce is ASGI-compatible; uvicorn drives it
-        # the same way it drives FastAPI/Starlette.
-        service, master_key = await build_service(settings)
-        try:
-            try:
-                await check_bind_safety(settings.web_host, service.cache)
-            except ConfigError as exc:
-                raise SystemExit(f"error: {exc}") from exc
-            service.start_background_sync()
-            app = create_app(service=service, settings=settings, master_key=master_key)
-            # Same create_app() as stdio; only the transport differs: HTTP here (so remote
-            # MCP clients can hit /mcp over the network).
-            app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(settings))
-            # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
-            # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
-            # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).
+
+async def serve_web(
+    settings: Settings,
+    *,
+    welcome: bool = False,
+    on_ready: Callable[[int], None] | None = None,
+    stop: asyncio.Event | None = None,
+    configure_app: Callable[[Any], None] | None = None,
+) -> None:
+    """Serve the web app until shut down; the CLI's ``--web`` and the desktop app share it.
+
+    ``configure_app`` sees the app before it serves (the desktop app adds its controls);
+    ``on_ready`` gets the port once the server accepts connections; setting ``stop`` shuts it
+    down as a signal would. A refused start raises its typed error.
+    """
+    # Build adapter + service inside the running event loop so aiosqlite/psycopg connections are
+    # tied to the loop that will actually drive them.
+    service, master_key = await build_service(settings)
+    https: Any = None
+    try:
+        await check_bind_safety(settings.web_host, service.cache)
+        service.start_background_sync()
+        app = create_app(service=service, settings=settings, master_key=master_key)
+        if configure_app is not None:
+            configure_app(app)
+        # Same create_app() as stdio; only the transport differs: HTTP here (so remote
+        # MCP clients can hit /mcp over the network).
+        app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(settings))
+        # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
+        # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
+        # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).
+        if welcome:
             await _print_welcome(app, service, settings, master_key)
-            server = build_server(
-                app, host=settings.web_host, port=settings.web_port, service=service
-            )
-            logger.info("single_process_mode", extra={"reason": "in-process state registries"})
-            await server.serve()
-        finally:
-            # Any exit path (refused bind, port already in use, shutdown) must close the cache:
-            # its non-daemon SQLite worker thread otherwise keeps the process alive.
-            await service.stop_background_sync()
-            await service.cache.close()
+        server = build_server(app, host=settings.web_host, port=settings.web_port, service=service)
+        logger.info("single_process_mode", extra={"reason": "in-process state registries"})
+        public = None
+        if settings.access_mode == "internet":
+            from notesmcp.desktop.ports import is_free
 
-    _run(_serve(), selector=True)
+            if not is_free("127.0.0.1", settings.public_port):
+                # A tunnel the user set up points at this port: moving it would break that.
+                raise ConfigError(
+                    f"port {settings.public_port} for internet access is in use by another "
+                    "program; free it or set public_port in config.toml"
+                )
+            # Caddy or the user's tunnel connects here, never to the main port.
+            public = build_server(
+                mark_remote(app, scheme="https"),
+                host="127.0.0.1",
+                port=settings.public_port,
+                service=service,
+                public=True,
+            )
+            logger.info("public_listener", extra={"port": settings.public_port})
+            if settings.internet_via == "domain" and settings.public_url:
+                https = await _start_https(app, settings)
+        await _serve_until(server, settings.web_port, on_ready=on_ready, stop=stop, also=public)
+    finally:
+        if https is not None:
+            https.stop()
+        # Any exit path (refused bind, port already in use, shutdown) must close the cache:
+        # its non-daemon SQLite worker thread otherwise keeps the process alive.
+        await service.stop_background_sync()
+        await service.cache.close()
+
+
+async def _start_https(app: Any, settings: Settings) -> Any:
+    """Caddy in front of the public listener; a failure is shown in Settings, not fatal."""
+    from urllib.parse import urlsplit
+
+    from notesmcp.desktop.caddy import CaddyProcess, caddy_dir, ensure_caddy
+    from notesmcp.desktop.release_info import load_release_info
+
+    folder = caddy_dir(settings.sqlite_path.parent)
+    try:
+        binary = await asyncio.to_thread(ensure_caddy, folder, info=load_release_info())
+        caddy = CaddyProcess(
+            binary,
+            domain=urlsplit(settings.public_url or "").hostname or "",
+            upstream_port=settings.public_port,
+            data_dir=folder,
+            internal_ca=settings.caddy_internal_ca,
+        )
+        caddy.start()
+    except (NotesMCPError, OSError, httpx.HTTPError) as exc:
+        # The window and local tools keep working; Settings > Access says what to fix.
+        logger.error("https_not_started", extra={"reason": str(exc)})
+        app.state.https_problem = f"HTTPS could not start: {exc}"
+        return None
+    app.state.caddy = caddy
+    return caddy
+
+
+async def _serve_until(
+    server: uvicorn.Server,
+    port: int,
+    *,
+    on_ready: Callable[[int], None] | None,
+    stop: asyncio.Event | None,
+    also: uvicorn.Server | None = None,
+) -> None:
+    with _sigterm_ends_serve():
+        await _serve_and_watch(server, port, on_ready=on_ready, stop=stop, also=also)
+
+
+@contextlib.contextmanager
+def _sigterm_ends_serve() -> Iterator[None]:
+    """Let SIGTERM (systemd, Docker) end ``serve()`` like Ctrl+C, so cleanup code runs.
+
+    Uvicorn drains on SIGTERM, then re-raises it under the handler it found; the default one
+    would kill the process before the cache is closed and the instance lock released.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, lambda signum, frame: None)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+async def _serve_and_watch(
+    server: uvicorn.Server,
+    port: int,
+    *,
+    on_ready: Callable[[int], None] | None,
+    stop: asyncio.Event | None,
+    also: uvicorn.Server | None = None,
+) -> None:
+    serving = asyncio.create_task(server.serve())
+    watchers: list[asyncio.Task[Any]] = []
+    # The public listener lives and stops with the main server (which takes the signals).
+    public_serving = asyncio.create_task(also.serve()) if also is not None else None
+    if on_ready is not None:
+
+        async def announce() -> None:
+            while not server.started:
+                await asyncio.sleep(0.02)
+            on_ready(port)
+
+        watchers.append(asyncio.create_task(announce()))
+    if stop is not None:
+
+        async def stop_when_asked() -> None:
+            await stop.wait()
+            server.should_exit = True
+
+        watchers.append(asyncio.create_task(stop_when_asked()))
+    try:
+        await serving
+    finally:
+        for watcher in watchers:
+            watcher.cancel()
+        if also is not None and public_serving is not None:
+            also.should_exit = True
+            await public_serving
 
 
 # --- maintenance commands -----------------------------------------------------
@@ -406,7 +551,7 @@ def _run_doctor() -> None:
     sys.exit(_run(run_doctor(), selector=True))
 
 
-__all__ = ["main"]
+__all__ = ["main", "serve_web"]
 
 
 if __name__ == "__main__":

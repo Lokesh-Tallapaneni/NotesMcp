@@ -140,6 +140,11 @@ from notesmcp.web.schemas.queries import (
     SummaryRowResponse,
     TodayResponse,
 )
+from notesmcp.web.schemas.reach import (
+    PhoneSetupResponse,
+    ReachResponse,
+    StartAtSignInResponse,
+)
 from notesmcp.web.schemas.records import (
     NamedRefResponse,
     RecordErrorResponse,
@@ -231,6 +236,7 @@ from notesmcp.web.schemas.today import (
     TodayViewResponse,
     TodayWeekResponse,
 )
+from notesmcp.web.schemas.updates import UpdateStatusResponse
 from notesmcp.web.schemas.webhooks import (
     WebhookAttemptResponse,
     WebhookAttemptsResponse,
@@ -339,6 +345,7 @@ __all__ = [
     "PaletteResponse",
     "PasswordStateResponse",
     "PersonResponse",
+    "PhoneSetupResponse",
     "PinnedNoteResponse",
     "PlanResponse",
     "PlannedTaskRowResponse",
@@ -355,6 +362,7 @@ __all__ = [
     "ProjectViewResponse",
     "ProjectsListResponse",
     "PurgeResponse",
+    "ReachResponse",
     "RecentActivityResponse",
     "RecentEntryResponse",
     "RecordCommentsResponse",
@@ -405,6 +413,7 @@ __all__ = [
     "SourceCardResponse",
     "SourceStatusResponse",
     "SourcesListResponse",
+    "StartAtSignInResponse",
     "StatsResponse",
     "SummaryResponse",
     "SummaryRowResponse",
@@ -425,6 +434,7 @@ __all__ = [
     "TreeBriefResponse",
     "TreeLevelResponse",
     "TreeNodeResponse",
+    "UpdateStatusResponse",
     "WebhookAttemptResponse",
     "WebhookAttemptsResponse",
     "WebhookResponse",

@@ -60,6 +60,41 @@
     });
   };
 
+  /* Polls liveness every half second while the server restarts (Restart now, Install update). */
+  NM.waitForServer = function (tries) {
+    return NM.server.settings.alive().catch(function () {
+      if (tries <= 0) throw new Error("NotesMCP did not come back. Start it again from the Start menu or the tray.");
+      return new Promise(function (ok) { setTimeout(ok, 500); }).then(function () { return NM.waitForServer(tries - 1); });
+    });
+  };
+
+  /* --- update chip: a verified download waits; installing closes NotesMCP and starts the new one */
+  function wireUpdate() {
+    var chip = document.getElementById("update-chip");
+    if (!chip) return;
+    var button = chip.querySelector("[data-update-install]");
+    var text = chip.querySelector("[data-update-text]");
+    button.addEventListener("click", function () {
+      var version = chip.getAttribute("data-update-version");
+      button.disabled = true;
+      button.textContent = "Installing";
+      NM.server.settings.installUpdate().then(function () {
+        text.textContent = "Installing " + version;
+        chip.title = "NotesMCP closes, installs " + version + " and opens again.";
+        button.hidden = true;
+        return new Promise(function (ok) { setTimeout(ok, 3000); });
+      }).then(function () { return NM.waitForServer(240); }).then(function () {
+        location.reload();
+      }).catch(function (err) {
+        button.disabled = false;
+        button.hidden = false;
+        button.textContent = "Install";
+        text.textContent = "Update " + version + " ready";
+        NM.toast(err.message);
+      });
+    });
+  }
+
   /* --- offline banner: say what happened, what still works, and offer a retry ------------- */
   function wireOffline() {
     var bar = document.getElementById("offline");
@@ -253,6 +288,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
     wireOffline();
+    wireUpdate();
     NM.wireChanges();
     NM.wireWhatsNew();
     NM.labelShortcuts();

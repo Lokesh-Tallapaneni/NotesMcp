@@ -233,6 +233,34 @@ class NotCommentAuthorError(NotesMCPError):
     status: ClassVar[int] = 403
 
 
+class LocalCallerRequiredError(NotesMCPError):
+    """Only a program on this computer may do this (the desktop app's own controls)."""
+
+    code: ClassVar[str] = "local_caller_required"
+    status: ClassVar[int] = 403
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(f"only NotesMCP on this computer may {action}")
+
+    def details(self) -> dict[str, Any]:
+        return {"action": self.action}
+
+
+class ReleaseVerificationError(NotesMCPError):
+    """An update or download did not match the signed release manifest; it is not used."""
+
+    code: ClassVar[str] = "update_not_trusted"
+    status: ClassVar[int] = 409
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"update refused: {reason}")
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": self.reason}
+
+
 class ConfigError(NotesMCPError):
     """Required configuration is missing or invalid (at startup, or a source refused it).
 
@@ -365,6 +393,7 @@ __all__ = [
     "CredentialsUnreadableError",
     "CycleError",
     "HeldByRuleError",
+    "LocalCallerRequiredError",
     "NotCommentAuthorError",
     "NotConfiguredError",
     "NotFoundError",
@@ -374,6 +403,7 @@ __all__ = [
     "RateLimitFloorReached",
     "ReadOnlyError",
     "RecordValidationError",
+    "ReleaseVerificationError",
     "ReviewNotAllowedError",
     "StaleWriteError",
     "TooManySubscribersError",

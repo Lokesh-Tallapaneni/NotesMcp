@@ -77,6 +77,12 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         ),
         "notesmcp.core.errors.ReviewNotAllowedError": lambda: e.ReviewNotAllowedError("own change"),
         "notesmcp.core.errors.NotCommentAuthorError": lambda: e.NotCommentAuthorError("not yours"),
+        "notesmcp.core.errors.ReleaseVerificationError": lambda: e.ReleaseVerificationError(
+            "NotesMCP-1.2.0-full.nupkg differs from the signed release manifest"
+        ),
+        "notesmcp.core.errors.LocalCallerRequiredError": lambda: e.LocalCallerRequiredError(
+            "control the desktop app"
+        ),
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
             resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),

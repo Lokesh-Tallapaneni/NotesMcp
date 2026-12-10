@@ -22,6 +22,37 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 - `notesmcp --reset-password` - clears the sign-in password so the master key signs in again.
 - `notesmcp --mint-key LABEL [--kind person|agent]` - makes an API key without opening the app.
 
+## Desktop app
+
+The desktop app (`NotesMCP.exe` on Windows, an AppImage on Linux) runs the same server with a window and a tray icon, so no Python or terminal is needed.
+
+- **Open** it like any app. The window shows the same pages as the browser; closing it keeps NotesMCP running in the tray (**Open NotesMCP**, **Settings**, **Quit**).
+- **One copy runs.** Opening it again brings the running window forward. If another program already uses port 8765, it takes the next free port and saves it in `config.toml`.
+- **First run.** The window opens Setup: a sign-in password, then **who can reach this NotesMCP** (this computer only, the default; your home network, which makes the phone's key and shows its QR code; or the internet, which always needs HTTPS and a key), **start when I sign in**, and the text to connect an AI tool (no key on this computer; a key for another computer, whose changes wait in Review unless you tick *Apply its changes directly*). Change these later in Settings › Access; the desktop app restarts itself to apply a new choice, `notesmcp --web` asks you to restart it. The choice is saved in `config.toml` (`web_host`, `access_mode`, `public_url`, `internet_via`); `NOTESMCP_WEB_HOST` in the environment overrides it, and Settings then says so.
+- **Flags.** `--background` starts with only the tray icon, `--serve` runs the server without a window (for a service), `--quit` stops the running app. Every other flag (`--doctor`, `--mint-key`, ...) works as for `notesmcp`; on Windows use `notesmcp-cli.exe` beside it for flags that print.
+- **AI tools that only speak stdio.** `--mcp-bridge` relays MCP on stdin/stdout to the running NotesMCP's `/mcp` (Windows: `notesmcp-cli.exe --mcp-bridge` beside `NotesMCP.exe`; Linux: `NotesMCP.AppImage --mcp-bridge`). If NotesMCP is not running it starts it (the desktop app in the background, or the systemd service) and waits up to 20 seconds; it never opens your notes itself. Its changes wait in Review, like any keyless tool on this computer. For another computer add `--url https://notes.example.com` and the key in `NOTESMCP_BRIDGE_KEY` (or `--key`). Settings › Access › Connect an AI tool › **A stdio-only client** gives the ready-to-paste entry.
+- **A Linux server** (no desktop): `./NotesMCP.AppImage --setup` asks the setup questions in the terminal (password, who can reach it, a first key shown once). `sudo ./NotesMCP.AppImage --install-service` does every step at once: a `notesmcp` user, the program in `/opt/notesmcp`, your data in `/var/lib/notesmcp`, the setup questions, and a systemd unit that restarts it and starts at boot (it runs without FUSE). Without `sudo` it installs a user service (`systemctl --user`, kept running after you log out) with your normal folders. `--uninstall-service` stops and removes it and keeps your data; add `--delete-data` to remove that too. `scripts/smoke/linux_service_smoke.sh` tests all of this in a container.
+- **The internet.** Internet mode always needs HTTPS and a key or a sign-in. NotesMCP then opens a second port on this computer, `public_port` (default 8766), where every caller counts as remote whatever its address or forwarding headers say; point a tunnel (Cloudflare Tunnel, Tailscale Funnel, a reverse proxy) at `http://127.0.0.1:8766` and enter the https address it gives you. The main port keeps trusting programs on this computer. With **My own domain** (Windows, or a Linux service installed as root), saving checks that the domain resolves and downloads [Caddy](https://caddyserver.com) once from the NotesMCP release, trusted only through the signed manifest; NotesMCP then runs Caddy, which gets and renews a free certificate on ports 80 and 443 (forward both on your router) and proxies to the public port. Settings › Access says when HTTPS is not running and why. `caddy_internal_ca = true` in `config.toml` uses Caddy's own certificate authority instead (for testing or a private network).
+- **No window engine** (no WebView2 on Windows, no WebKitGTK on Linux): it opens your browser at the same address instead and says so once.
+- **Where things are.** Your notes, `master.key` and `config.toml` stay in the same folders as with `notesmcp` (never in the install folder); a windowed run logs to `logs/notesmcp.log` beside the database.
+- **Updates.** The installed app checks GitHub Releases once a day and downloads a newer version in the background. Before anything is installed, the download is checked against the release's `release-manifest-<os>.json`, a list of every file's SHA-256 signed with the NotesMCP release key (Ed25519; the public half is built into the app). A download that does not match, or a list signed by another key, is deleted and Settings › Data says why. A verified update shows **Update X ready · Install** in the sidebar and **Install and restart** in Settings › Data; otherwise it installs on the next start. A server run with `--serve` installs at `update_hour` (default 4, local time) and systemd starts the new version. Before a newer version upgrades the database it copies it to `notes.db.pre-migrate-v<N>-<time>.bak` (the last three are kept); if an upgrade fails, NotesMCP does not start and its message names that copy. Going back to an older version is manual: install it and put the copy back as `notes.db`.
+- **Uninstall.** Windows *Apps & features* removes the program and keeps your data. Settings › Data › **Uninstall NotesMCP** does the same, or, with **Also delete my notes and settings**, deletes the files NotesMCP made (the database and its copies, attachments, logs, `config.toml`, `master.key`; never other files in those folders) after you type the number of local items it would delete. On Linux it removes the AppImage.
+- **Build it yourself:** `uv run --extra build python scripts/release.py build` writes `dist/NotesMCP/` (it bakes in the public release key, so make one first with `release.py keygen`).
+
+### Releasing the desktop app
+
+A tag `vX.Y.Z` matching `pyproject.toml` runs `.github/workflows/release.yml`: it builds on Windows and on Ubuntu 22.04, packs with [Velopack](https://velopack.io) `vpk` 1.2.161 (installer, full package and a delta from the last release), signs each platform's manifest with the `RELEASE_SIGNING_KEY` secret and uploads everything to the GitHub Release. By hand, on each platform:
+
+```bash
+uv run --extra build python scripts/release.py keygen        # once; keeps the key in ~/.config/notesmcp/release-signing.key
+uv run --extra build python scripts/release.py build --update-source https://github.com/<owner>/<repo>
+vpk download github --repoUrl https://github.com/<owner>/<repo> --outputDir Releases/<win|linux>   # for a delta
+uv run --extra build python scripts/release.py pack          # vpk pack + Caddy archive + release-manifest-<os>.json
+gh release upload vX.Y.Z Releases/<win|linux>/*
+```
+
+`pack` also adds the pinned Caddy archive (`caddy-win.zip` or `caddy-linux.tar.gz`, checked against Caddy's published SHA-512 list) so the own-domain option can fetch it from the release. On Linux, `vpk` needs `squashfs-tools` and `zstd`. Never lose or replace the release key: installed copies only accept updates signed by the key they were built with. `--update-source` also takes an http feed or a folder, which is how an update can be tried locally.
+
 ## Configuration
 
 Settings load (later wins): defaults → `config.toml` in the config directory → `.env` in the current working directory → `NOTESMCP_*` env vars.
@@ -404,6 +435,8 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `not_comment_author` | 403 | a key tried to edit or delete a comment another key wrote (the owner's admin key may) |
+| `local_caller_required` | 403 | a desktop-app control was called from another computer or without the running app's token |
+| `update_not_trusted` | 409 | a downloaded update did not match the signed release manifest (or another key signed it); it is not installed |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |

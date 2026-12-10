@@ -977,6 +977,24 @@
     "name"
    ]
   },
+  "GET /api/v1/settings/reach": {
+   "params": [],
+   "body": [],
+   "response": [
+    "firewall_note",
+    "https_problem",
+    "internet_options",
+    "locked_by",
+    "mode",
+    "note",
+    "phone",
+    "public_port",
+    "public_url",
+    "restart_needed",
+    "start_at_sign_in",
+    "via"
+   ]
+  },
   "GET /api/v1/settings/security": {
    "params": [],
    "body": [],
@@ -1000,6 +1018,20 @@
    "response": [
     "locked",
     "sources"
+   ]
+  },
+  "GET /api/v1/settings/update": {
+   "params": [],
+   "body": [],
+   "response": [
+    "can_uninstall",
+    "checked_at",
+    "current",
+    "downloaded",
+    "error",
+    "packaged",
+    "refused",
+    "version"
    ]
   },
   "GET /api/v1/settings/webhooks": {
@@ -1253,6 +1285,11 @@
    "response": []
   },
   "GET /settings/security/master-key": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /settings/setup": {
    "params": [],
    "body": [],
    "response": []
@@ -1643,6 +1680,20 @@
     "blocked_id",
     "blocker_id"
    ]
+  },
+  "POST /api/v1/desktop/quit": {
+   "params": [
+    "header:X-NotesMCP-Desktop"
+   ],
+   "body": [],
+   "response": []
+  },
+  "POST /api/v1/desktop/show": {
+   "params": [
+    "header:X-NotesMCP-Desktop"
+   ],
+   "body": [],
+   "response": []
   },
   "POST /api/v1/inbox/changes/accept-all": {
    "params": [],
@@ -2201,6 +2252,7 @@
    "body": [
     "action_groups",
     "client*",
+    "kind",
     "projects"
    ],
    "response": [
@@ -2238,6 +2290,11 @@
     "relogin"
    ]
   },
+  "POST /api/v1/settings/restart": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
   "POST /api/v1/settings/sources/{name}": {
    "params": [
     "path:name*"
@@ -2253,6 +2310,33 @@
     "ok",
     "warnings"
    ]
+  },
+  "POST /api/v1/settings/uninstall": {
+   "params": [],
+   "body": [
+    "confirm",
+    "delete_data"
+   ],
+   "response": []
+  },
+  "POST /api/v1/settings/update/check": {
+   "params": [],
+   "body": [],
+   "response": [
+    "can_uninstall",
+    "checked_at",
+    "current",
+    "downloaded",
+    "error",
+    "packaged",
+    "refused",
+    "version"
+   ]
+  },
+  "POST /api/v1/settings/update/install": {
+   "params": [],
+   "body": [],
+   "response": []
   },
   "POST /api/v1/settings/webhooks": {
    "params": [],
@@ -2389,6 +2473,28 @@
     "name"
    ]
   },
+  "PUT /api/v1/settings/reach": {
+   "params": [],
+   "body": [
+    "mode*",
+    "public_url",
+    "via"
+   ],
+   "response": [
+    "firewall_note",
+    "https_problem",
+    "internet_options",
+    "locked_by",
+    "mode",
+    "note",
+    "phone",
+    "public_port",
+    "public_url",
+    "restart_needed",
+    "start_at_sign_in",
+    "via"
+   ]
+  },
   "PUT /api/v1/settings/security": {
    "params": [],
    "body": [
@@ -2414,6 +2520,15 @@
    "response": [
     "ok",
     "relogin"
+   ]
+  },
+  "PUT /api/v1/settings/start-at-sign-in": {
+   "params": [],
+   "body": [
+    "enabled*"
+   ],
+   "response": [
+    "enabled"
    ]
   }
  },

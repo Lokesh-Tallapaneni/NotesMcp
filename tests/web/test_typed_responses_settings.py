@@ -115,7 +115,7 @@ def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
     }
     clients = response_schema(spec, f"{API}/connect-ai", "get")
     one = fields(spec, list_item(spec, fields(spec, clients)["clients"]))
-    assert set(one) == {"id", "title", "where"}
+    assert set(one) == {"id", "title", "where", "local_text"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:

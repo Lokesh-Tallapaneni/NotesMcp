@@ -85,6 +85,7 @@
       {{ link('/archive', 'archive', 'Archive') }}
       {{ link('/settings', 'settings', 'Settings') }}
     </nav>
+    {% if update_ready %}<div id="update-chip" class="status-chip update-chip" role="status" data-update-version="{{ update_ready }}"><span data-update-text>Update {{ update_ready }} ready</span><button type="button" class="btn quiet" data-update-install>Install</button></div>{% endif %}
     <section class="side-sources" aria-label="Sources">
       <h2>Sources</h2>
       <div id="side-sources"></div>

@@ -38,11 +38,13 @@ def _flow(base: str, token: str) -> dict[str, Any]:
         # without the token the page explains itself
         page.goto(f"{base}/setup")
         out["blocked"] = page.locator("h1").inner_text()
-        # with it: choose a password, land on Welcome already signed in
+        # with it: choose a password, then the access steps (signed in), then Welcome
         page.goto(f"{base}/setup?token={token}")
         page.fill("input[name=password]", MINE)
         page.fill("input[name=confirm]", MINE)
         page.get_by_role("button", name="Set password and continue").click()
+        page.wait_for_url("**/settings/setup")
+        page.locator("[data-reach-first]").get_by_role("button", name="Done").click()
         page.wait_for_url("**/welcome")
         out["account_row"] = page.locator("#account").is_visible()
         # an empty workspace is one Get started card, not nine empty blocks

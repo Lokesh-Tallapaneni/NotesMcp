@@ -69,6 +69,8 @@ class ConnectClientResponse(WireModel):
     id: str
     title: str
     where: str
+    # The text for this tool on this computer: no key, since local callers are trusted.
+    local_text: str
 
 
 class ConnectClientsResponse(WireModel):
