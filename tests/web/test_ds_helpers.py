@@ -419,13 +419,19 @@ def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("body", "shown"),
-    [({"data-sources": "local"}, False), ({"data-sources": "local,github"}, True), ({}, False)],
+    ("source", "body", "shown"),
+    [
+        ("local", {"data-sources": "local"}, False),
+        ("github", {"data-sources": "local,github"}, True),
+        ("github", {}, False),
+        # A disconnected source keeps its items: they differ from the one connected source.
+        ("github", {"data-sources": "local"}, True),
+    ],
 )
-def test_a_source_chip_shows_only_with_two_or_more_sources(
-    body: dict[str, str], shown: bool
+def test_a_source_chip_shows_only_when_it_tells_rows_apart(
+    source: str, body: dict[str, str], shown: bool
 ) -> None:
-    out = run_ds('NM.srcTag("github", "#12")', body)
+    out = run_ds(f'NM.srcTag("{source}", "#12")', body)
     assert ("src-tag" in out) is shown
 
 

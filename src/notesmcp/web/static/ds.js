@@ -742,7 +742,8 @@
   })();
   NM.srcTag = function (name, ref) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
-    if (!NM.sourceNames || NM.sourceNames.length < 2) return "";
+    // With one connected source a chip shows only on a row from elsewhere (a disconnected source's items).
+    if (!NM.sourceNames || (NM.sourceNames.length < 2 && NM.sourceNames.indexOf(name) !== -1)) return "";
     // Some providers' ids are internal numbers or uuids, not references a person uses.
     var p = NM.provider(name);
     if (p && p.hide_ref) ref = "";
@@ -1166,8 +1167,10 @@
         setCount("today", d.today);
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;
-        NM.sourceNames = d.sources.map(function (s) { return s.name; });
-        renderSources(d.sources);
+        // A provider that was never connected holds nothing; Sources is where it is set up.
+        var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
+        NM.sourceNames = connected.map(function (s) { return s.name; });
+        renderSources(connected);
       })
       .catch(function () {
         var s = document.getElementById("side-sources");

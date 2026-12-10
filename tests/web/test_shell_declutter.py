@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 
 import pytest
 from veloce import TestClient
@@ -17,11 +18,11 @@ from notesmcp.web.app import create_app
 from tests.web.conftest import client  # noqa: F401
 
 
-async def _service(names: list[str]) -> AggregatorService:
+async def _service(names: list[str], **settings_values: object) -> AggregatorService:
     cache = UnifiedCache(path=":memory:")
     await cache.open()
     await cache.migrate()
-    settings = Settings()
+    settings = Settings(**settings_values)
     store = CredentialStore(cache=cache, master_key=None)
     sources = await build_sources(
         names=names, cache=cache, settings=settings, credential_store=store
@@ -47,10 +48,27 @@ def test_the_shell_names_the_enabled_sources_so_chips_are_decided_on_first_paint
     assert 'data-sources="local"' in _body_tag(client.get("/today").text)
 
 
-def test_two_sources_are_both_named_in_the_shell() -> None:
-    svc = asyncio.run(_service(["local", "github"]))
+def test_two_connected_sources_are_both_named_in_the_shell(tmp_path: Path) -> None:
+    svc = asyncio.run(
+        _service(
+            ["local", "github"],
+            provider_credentials={
+                "NOTESMCP_GITHUB_TOKEN": "ghp_test",
+                "NOTESMCP_GITHUB_LOGIN": "acme",
+                "NOTESMCP_GITHUB_OWNERS": "acme",
+            },
+            github_cache_path=tmp_path / "gh.db",
+        )
+    )
     body = _body_tag(TestClient(create_app(service=svc)).get("/tasks").text)
     assert 'data-sources="local,github"' in body
+
+
+def test_a_source_with_no_credentials_is_not_named_in_the_shell() -> None:
+    # Every provider is registered so Settings can connect it; only a connected one counts.
+    svc = asyncio.run(_service(["local", "github", "todoist"]))
+    body = _body_tag(TestClient(create_app(service=svc)).get("/tasks").text)
+    assert 'data-sources="local"' in body
 
 
 def test_the_tasks_list_starts_without_the_source_column_for_one_source(client) -> None:  # noqa: F811

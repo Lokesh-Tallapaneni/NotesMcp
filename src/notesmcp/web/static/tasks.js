@@ -54,7 +54,7 @@
   /* Every enabled source, not only those among the loaded rows, so a paged list still offers each one. */
   function sourceOptions() {
     var names = (NM.sourceNames || []).concat(state.data.items.map(function (t) { return t.source; }), state.source === "all" ? [] : [state.source]);
-    return [["all", "All"]].concat(Array.from(new Set(names)).sort().map(function (s) { return [s, s]; }));
+    return [["all", "All"]].concat(Array.from(new Set(names)).sort().map(function (s) { return [s, NM.srcName(s)]; }));
   }
   function renderSheet() {
     var sources = sourceOptions();
@@ -62,7 +62,8 @@
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
       (state.group === "status" ? '<div class="sheet-sec"><h3>Show as</h3>' + opts("data-sheet-layout", [["list", "List"], ["board", "Board"]], state.layout) + "</div>" : "") +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
-      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" +
+      // One source is nothing to choose between ("All" plus that one).
+      (sources.length > 2 ? '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" : "") +
       '<div class="sheet-sec"><label class="s-13313b1"><span>Assigned to me</span><input type="checkbox" role="switch" data-sheet-mine' + (state.mine ? " checked" : "") + '></label></div>' +
       '<div class="sheet-sec"><label class="s-13313b1"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';

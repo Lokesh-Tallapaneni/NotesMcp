@@ -569,8 +569,6 @@ def _filter_sheet(seeded: Seeded) -> dict[str, object]:
         out["titles"] = phone.locator(
             ".task[data-id] a.title, .task[data-id] .t-title"
         ).all_inner_texts()
-        phone.locator("[data-sheet-s=local]").click()
-        out["after_source"] = phone.locator(".task[data-id]").count()
         phone.locator("#sheet-done").click()
         phone.locator("#sheet").wait_for(state="hidden")
         out["closed"] = not phone.locator("#sheet").is_visible()
@@ -586,9 +584,10 @@ def _filter_sheet(seeded: Seeded) -> dict[str, object]:
 async def test_phones_filter_and_group_tasks_from_a_bottom_sheet(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _filter_sheet(seeded))
     assert out["button"] is True and out["inline_group"] is False and out["sheet_closed"] is False
-    assert out["sections"] == ["Group by", "Order", "Source"]
+    # One connected source: nothing to choose between, so no Source section.
+    assert out["sections"] == ["Group by", "Order"]
     assert out["pressed"] == "true" and out["heads_before"] != out["heads_after"]
-    assert out["after_source"] == 3 and out["closed"] is True
+    assert out["closed"] is True
     assert out["desktop_button"] is False and out["desktop_group"] is True
 
 
@@ -793,7 +792,7 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
 
 async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
-    assert out["rows"] == 13 and out["has_search"] == 1
+    assert out["rows"] == 14 and out["has_search"] == 1
     assert out["has_steps"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True
@@ -1642,23 +1641,17 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         page.locator("tbody tr").first.wait_for()
         out["intro"] = page.get_by_text("A project is a folder of local notes").count()
         out["tag"] = page.locator("tbody tr", has_text="Grouped").locator(".src-tag").count()
-        out["group_rows_before"] = page.locator("tr.group-row").count()
-        page.get_by_role("button", name="By source").click()
-        page.locator("tr.group-row").first.wait_for()
-        out["group_label"] = page.locator("tr.group-row").first.inner_text()
-        page.get_by_role("button", name="No grouping").click()
-        page.locator("tr.group-row").first.wait_for(state="detached")
-        out["group_rows_after"] = page.locator("tr.group-row").count()
+        out["group_rows"] = page.locator("tr.group-row").count()
+        out["grouping_shown"] = page.locator("#proj-group").is_visible()
         browser.close()
     return out
 
 
-async def test_projects_page_shows_source_tags_and_groups_by_source(seeded: Seeded) -> None:
+async def test_projects_page_with_one_source_has_no_source_chip_or_grouping(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _projects_grouping(seeded))
-    assert (
-        out["intro"] == 1 and out["tag"] == 0
-    )  # one source: no chip and out["group_rows_before"] == 0
-    assert "local" in str(out["group_label"]) and out["group_rows_after"] == 0
+    # One connected source: no chip, and no grouping by source to offer.
+    assert out["intro"] == 1 and out["tag"] == 0
+    assert out["group_rows"] == 0 and out["grouping_shown"] is False
 
 
 def _tags_layout(seeded: Seeded) -> dict[str, object]:

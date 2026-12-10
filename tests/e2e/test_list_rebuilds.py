@@ -342,3 +342,31 @@ async def test_a_tag_opens_the_items_that_carry_it(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _open_a_tag(seeded))
     assert out["url"].endswith("/search?q=%23q4-launch")
 
+
+def _one_source_pages(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator(".task[data-id]").first.wait_for()
+        out: dict[str, Any] = {
+            "data_sources": page.evaluate("document.body.dataset.sources"),
+            "src_tags": page.locator("#main .src-tag:visible").count(),
+        }
+        page.locator("#open-sheet").click()
+        page.locator("#sheet-body").wait_for()
+        out["sheet_heads"] = page.locator("#sheet-body h3").all_inner_texts()
+        page.goto(f"{seeded.base_url}/projects")
+        page.wait_for_load_state("networkidle")
+        out["group_shown"] = page.locator("#proj-group").is_visible()
+        browser.close()
+        return out
+
+
+async def test_with_one_connected_source_nothing_offers_a_source_choice(seeded: Seeded) -> None:
+    await seeded.svc.create_project("Solo")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _one_source_pages(seeded))
+    assert out["data_sources"] == "local"
+    assert out["src_tags"] == 0
+    assert "Source" not in out["sheet_heads"]
+    assert out["group_shown"] is False

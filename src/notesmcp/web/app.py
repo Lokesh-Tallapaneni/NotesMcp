@@ -165,8 +165,13 @@ def _may_see_key_details(request: Any) -> bool:
 
 
 def _source_names(app: Veloce) -> list[str]:
-    """The enabled sources, rendered into the shell so source chips are decided on first paint."""
-    return list(app_state.service(app).sources)
+    """The connected sources, rendered into the shell so source chips are decided on first paint.
+
+    Every provider is registered so Settings can connect it; one with no credentials yet holds
+    nothing, so it neither makes the source chip appear nor shows up in a filter.
+    """
+    svc = app_state.service(app)
+    return [name for name in svc.sources if svc.is_configured(name)]
 
 
 @cache
