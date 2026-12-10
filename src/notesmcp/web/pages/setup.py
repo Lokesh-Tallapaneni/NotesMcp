@@ -39,10 +39,18 @@ async def _gate(request: Request, token: str) -> Any | None:
         return RedirectResponse(url="/settings/login", status_code=303)
     if await store.password_hash() is not None:
         return RedirectResponse(url="/settings/login", status_code=303)  # already done
-    if not login_is_loopback(request) or not _token_ok(request, token):
+    # A visitor on this computer only lacks the code; telling them to go to this computer misleads.
+    reason = (
+        "remote"
+        if not login_is_loopback(request)
+        else "no_token"
+        if not _token_ok(request, token)
+        else None
+    )
+    if reason is not None:
         return app_state.templates(request).TemplateResponse(
             "settings/setup.html",
-            {"request": request, "token": "", "error": None, "blocked": True},
+            {"request": request, "token": "", "error": None, "blocked": reason},
             status_code=403,
         )
     return None

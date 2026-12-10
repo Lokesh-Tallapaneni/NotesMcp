@@ -63,6 +63,6 @@ def _flow(base: str, token: str) -> dict[str, Any]:
 
 async def test_s06_setup_then_get_started_then_first_task(fresh: tuple[str, str]) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(*fresh))
-    assert "only on this computer" in out["blocked"]
+    assert "missing its code" in out["blocked"]
     assert out["account_row"] is True
     assert out["cols_hidden"] is True and out["steps"] == 3 and out["cols_after"] is True

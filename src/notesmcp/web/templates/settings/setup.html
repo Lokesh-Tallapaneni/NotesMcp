@@ -1,7 +1,10 @@
 {% extends "authbase.html" %}
 {% block title %}Set up · NotesMCP{% endblock %}
 {% block content %}
-{% if blocked %}
+{% if blocked == "no_token" %}
+<h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">This setup link has expired or is missing its code</h1>
+<p class="meta">Open the address printed in the terminal where NotesMCP started. It carries a one-time code; a restart prints a new one. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
+{% elif blocked %}
 <h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">Setup is only on this computer</h1>
 <p class="meta">Open the address printed in the terminal where NotesMCP started, on that computer. It carries a one-time code. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
 {% else %}
