@@ -178,7 +178,15 @@ data class SourceSummary(
     val title: String = name,
     /** The two-letter tag ("GH"); the server's registry short code. */
     val shortCode: String = name.take(2).uppercase()
-)
+) {
+    /** Failing, behind or never synced; a provider never connected is offered in Settings and does not need you. */
+    val needsAttention: Boolean
+        get() = !unconfigured && (error != null || health in ATTENTION_HEALTH)
+
+    private companion object {
+        val ATTENTION_HEALTH = setOf("red", "amber", "grey")
+    }
+}
 
 /** One field of a change: its value before and after, as text. A list (tags) is joined with [LIST_SEPARATOR]. */
 data class DiffLine(val field: String, val from: String?, val to: String?) {
