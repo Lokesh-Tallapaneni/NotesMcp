@@ -1,11 +1,12 @@
-/* A record type as a board: one column per option of an enum field, plus "No value" when the field may
-   be empty. Each column reads its own page with the table's filters, search and sort; a move writes the
+/* A record type as a board: one column per option of an enum field, plus "No value" (always when the
+   field may be empty, else only while a record has none) and "Other values" (a value outside the
+   options, kept in report mode), so the board holds every record the table does. Each column reads its own page with the table's filters, search and sort; a move writes the
    new option with the version the card was read at, so a change made elsewhere is not overwritten.
    Loaded after board.js by the records page. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
-  var PAGE = 25, CARD_FIELDS = 3;
+  var PAGE = 25, CARD_FIELDS = 3, OTHER = "\u0000other";
 
   /* ctx: {project, def, field (the enum's name), query() -> the table's find arguments, titleOf(row),
      cellHtml(value, fieldDef), fieldOf(name), human(name), urlOf(id), say(error), onLoaded(total)}. */
@@ -20,33 +21,50 @@
       title: function (row) { return ctx.titleOf(row); },
       card: cardHtml,
       move: move,
+      refuse: refuse,
       more: function (key) { loadColumn(columnOf(key), true); }
     });
 
     function columnsWanted() {
       var cols = (group.options || []).map(function (o) { labels[o] = o; return { key: o, label: o, items: [], total: 0, cursor: null }; });
-      if (!group.required) { labels[""] = "No value"; cols.push({ key: "", label: "No value", items: [], total: 0, cursor: null }); }
+      labels[""] = "No value";
+      cols.push({ key: "", label: "No value", items: [], total: 0, cursor: null, extra: !!group.required });
+      cols.push({ key: OTHER, label: "Other values", items: [], total: 0, cursor: null, extra: true });
       return cols;
     }
-    function columnOf(key) { return board.columns().filter(function (c) { return c.key === key; })[0]; }
+    function isEmpty(v) { return v === undefined || v === null || v === ""; }
+    function refuse(row, toKey) {
+      if (toKey === OTHER) return "Pick one of the options for " + ctx.human(ctx.field) + ".";
+      if (toKey === "" && group.required) return ctx.say({ path: ctx.field, rule: "required" });
+      return null;
+    }
+    function columnOfIn(cols, key) { return cols.filter(function (c) { return c.key === key; })[0]; }
+    function columnOf(key) { return columnOfIn(board.columns(), key); }
     function cardHtml(row) {
       var title = ctx.titleOf(row);
       var rest = shown.filter(function (n) { return row[n] !== undefined && row[n] !== null && row[n] !== title; }).slice(0, CARD_FIELDS);
+      var value = row[ctx.field], stray = !isEmpty(value) && (group.options || []).indexOf(value) < 0;
       return '<a class="title" href="' + NM.esc(ctx.urlOf(row.id)) + '" draggable="false">' + NM.title(String(title)) + "</a>" +
+        (stray ? '<span class="due-over">' + NM.esc(ctx.human(ctx.field)) + ": " + NM.esc(String(value)) + "</span>" : "") +
         rest.map(function (n) { var f = ctx.fieldOf(n); return '<span class="meta">' + NM.esc(ctx.human(n)) + ": " + ctx.cellHtml(row[n], f) + "</span>"; }).join("");
     }
     function query(col, cursor) {
       var base = ctx.query();
-      var only = col.key ? { field: ctx.field, op: "eq", value: col.key } : { field: ctx.field, op: "is_empty" };
+      // "Other values" is every value that is none of the options; ne also matches an empty field,
+      // so those rows are dropped here and counted in "No value".
+      var only = col.key === OTHER
+        ? (group.options || []).map(function (o) { return { field: ctx.field, op: "ne", value: o }; })
+        : [col.key ? { field: ctx.field, op: "eq", value: col.key } : { field: ctx.field, op: "is_empty" }];
       return Object.assign({}, base, {
         limit: PAGE, cursor: cursor, fit: true,
         fields: shown.concat([ctx.field, "updated_at"]),
-        filters: (base.filters || []).concat([only])
+        filters: (base.filters || []).concat(only)
       });
     }
     function loadColumn(col, more) {
       return NM.withBusy(host.querySelector('[data-board-more="' + col.key + '"]'), NM.server.records.find(query(col, more ? col.cursor : null)).then(function (r) {
-        col.items = more ? col.items.concat(r.items) : r.items;
+        var rows = col.key === OTHER ? r.items.filter(function (row) { return !isEmpty(row[ctx.field]); }) : r.items;
+        col.items = more ? col.items.concat(rows) : rows;
         col.total = r.total;
         col.cursor = r.next_cursor;
         col.more = !!r.next_cursor;
@@ -67,7 +85,9 @@
       return Promise.all(cols.map(function (c) { return loadColumn(c, false); })).then(function () {
         if (mine !== seq) return;
         host.classList.remove("is-searching");
-        board.paint(cols);
+        var other = columnOfIn(cols, OTHER);
+        other.total -= columnOfIn(cols, "").total;
+        board.paint(cols.filter(function (c) { return !c.extra || c.total > 0; }));
         remember();
       }, function (err) {
         if (mine !== seq) return;

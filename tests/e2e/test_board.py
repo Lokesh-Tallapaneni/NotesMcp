@@ -226,3 +226,63 @@ async def test_the_record_form_does_not_overwrite_a_change_made_since_it_opened(
         _in_browser_thread, lambda: _stale_form(seeded, project, made.record["id"])
     )
     assert out == {"still_open": True, "amount": 5}
+
+
+STRICT_DEAL = RecordTypeDef(
+    name="Pipeline",
+    purpose="deals",
+    fields=(
+        FieldDef("name", FieldKind.TEXT, required=True),
+        FieldDef("stage", FieldKind.ENUM, options=("new", "won"), required=True),
+    ),
+    mode="report",
+)
+
+
+def _every_record_on_the_board(seeded: Seeded, project: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/records/{project}/Pipeline")
+        page.wait_for_selector(".rec-table")
+        out["table_sub"] = page.locator("#sub").inner_text()
+        page.locator('[data-layout="board"]').click()
+        page.wait_for_selector(".board-card")
+        out["heads"] = page.locator(".board-head span:first-child").all_inner_texts()
+        out["counts"] = page.locator(".board-head .nums").all_inner_texts()
+        out["none"] = _column_titles(page, "")
+        out["other"] = page.locator(".board-col:last-child .board-card").all_inner_texts()
+        out["board_sub"] = page.locator("#sub").inner_text()
+        card = page.locator('.board-card:has-text("Acme")')
+        card.focus()
+        page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.press("Shift+ArrowRight")
+        page.wait_for_timeout(400)
+        out["won_after"] = _column_titles(page, "won")
+        out["none_after"] = _column_titles(page, "")
+        browser.close()
+    return out
+
+
+async def test_the_board_shows_every_record_even_with_no_or_an_unknown_value(
+    seeded: Seeded,
+) -> None:
+    svc = seeded.svc
+    project = str((await svc.create_project("Pipe")).id)
+    await record_types.define_type(svc, project, STRICT_DEAL, author="seed")
+    for name, stage in (("Acme", "new"), ("Beta", "won"), ("Cobalt", None), ("Dune", "lost")):
+        values: dict[str, Any] = {"name": name}
+        if stage:
+            values["stage"] = stage
+        await records.write_record(svc, project, "Pipeline", values, author="seed")
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _every_record_on_the_board(seeded, project)
+    )
+    assert out["heads"] == ["new", "won", "No value", "Other values"]
+    assert out["counts"] == ["1", "1", "1", "1"]
+    assert out["none"] == ["Cobalt"]
+    assert "Dune" in out["other"][0] and "lost" in out["other"][0]
+    assert out["board_sub"].split(" · ")[0] == out["table_sub"].split(" · ")[0] == "4 records"
+    # A required field: Shift+Right stops at won, never into No value.
+    assert "Acme" in out["won_after"] and "Acme" not in out["none_after"]
