@@ -831,6 +831,7 @@
     });
   }
 
+  var REF_CHECK = '<svg class="ref-check" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   /* A reference search is a combobox: arrows move the active option, Enter picks it (never saves the
      form), Escape closes the list (not the dialog), and focus stays in the search after a pick. */
   function refMenu(input) { return dlg.querySelector('[data-ref-menu="' + input.getAttribute("data-ref") + '"]'); }
@@ -860,7 +861,13 @@
     NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8, fit: true }).then(function (r) {
       if (mine !== form.refSeq) return;
       var menu = refMenu(input);
-      menu.innerHTML = r.items.length ? r.items.map(function (row, i) { return '<button type="button" class="menu-item" role="option" aria-selected="false" tabindex="-1" id="' + esc(menu.id + "-" + i) + '" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16" role="status">No match</div>';
+      // Like the Android list: a one-record field shows its current pick checked, a many-record field leaves picks out.
+      var chosen = [].map.call(dlg.querySelectorAll('[data-ref-chosen="' + name + '"] [data-id]'), function (c) { return c.getAttribute("data-id"); });
+      var rows = r.items.filter(function (row) { return !refMany(f) || chosen.indexOf(row.id) < 0; });
+      menu.innerHTML = rows.length ? rows.map(function (row, i) {
+        var picked = !refMany(f) && chosen.indexOf(row.id) >= 0;
+        return '<button type="button" class="menu-item" role="option" aria-selected="false" tabindex="-1" id="' + esc(menu.id + "-" + i) + '" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '"' + (picked ? ' aria-current="true"' : "") + "><span>" + esc(rowTitle(row)) + "</span>" + (picked ? REF_CHECK : "") + "</button>";
+      }).join("") : '<div class="meta u-pad-16" role="status">No match</div>';
       menu.hidden = false;
       input.setAttribute("aria-expanded", "true");
       setActive(input, 0);
@@ -1016,8 +1023,9 @@
   }
 
   function rowHtml(f) {
-    return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
-      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '></td><td class="hstack wrap" data-details>' + detailsHtml(f) + '</td><td><button type="button" class="btn quiet" data-remove-field>Remove</button></td></tr>';
+    // On a phone each row is a card, so "Required" is said next to its box (cell-label shows only there).
+    return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
+      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="Remove field ' + esc(f.name || "") + '">Remove</button></td></tr>';
   }
 
   // Name, kind and required only: the details inputs belong to the kind drawn before a kind change.
@@ -1063,7 +1071,7 @@
       '<div class="u-mb-12"><label class="meta" for="schema-name">Name</label><input class="field" id="schema-name" value="' + esc(d.name || "") + '"' + (isNew ? "" : " readonly") + ' autocomplete="off"></div>' +
       '<div class="u-mb-12"><label class="meta" for="schema-purpose">What it is</label><input class="field" id="schema-purpose" value="' + esc(d.purpose || "") + '" autocomplete="off"></div>' +
       '<div class="u-mb-12"><label class="meta" for="schema-mode">When a record breaks the rules</label><select class="field" id="schema-mode"><option value="report"' + (d.mode === "report" ? " selected" : "") + '>Save it and report the problem</option><option value="enforce"' + (d.mode === "enforce" ? " selected" : "") + ">Refuse it</option></select></div>" +
-      '<table class="grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th>Details</th><th></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(rowHtml).join("") + "</tbody></table>" +
+      '<table class="grid schema-grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th>Details</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(rowHtml).join("") + "</tbody></table>" +
       '<div class="u-mt-12"><button type="button" class="btn" id="schema-add-field">Add field</button></div>' +
       '<div class="u-mt-12 u-mb-12"><label class="meta" for="schema-summary">Fields shown in lists (up to 5, comma separated)</label><input class="field" id="schema-summary" value="' + esc((d.summary_fields || []).join(", ")) + '" autocomplete="off"></div>' +
       '<div class="u-mb-12"><label class="meta" for="schema-key">Fields that identify a record, so it is never added twice (comma separated)</label><input class="field" id="schema-key" value="' + esc((d.key_fields || []).join(", ")) + '" autocomplete="off"></div>' +

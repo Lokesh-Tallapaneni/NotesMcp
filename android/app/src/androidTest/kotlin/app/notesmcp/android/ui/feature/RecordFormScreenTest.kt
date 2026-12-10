@@ -1,7 +1,12 @@
 package app.notesmcp.android.ui.feature
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +25,7 @@ import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.records.MATCHES_TAG
 import app.notesmcp.android.ui.feature.records.RecordFormRoute
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
 import org.junit.Assert.assertEquals
@@ -60,8 +66,9 @@ class RecordFormScreenTest {
             return result
         }
 
-        override suspend fun pick(projectId: String, typeName: String, text: String) =
-            AppResult.Success(emptyList<RecordRef>())
+        var matches = emptyList<RecordRef>()
+
+        override suspend fun pick(projectId: String, typeName: String, text: String) = AppResult.Success(matches)
     }
 
     private val editor = FakeEditor(job)
@@ -112,5 +119,31 @@ class RecordFormScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Title is required.").assertExists()
         assertEquals(emptyList<RecordSaved>(), saved)
+    }
+
+    private fun inList(title: String) = hasText(title) and hasAnyAncestor(hasTestTag(MATCHES_TAG))
+
+    private fun match(title: String) = rule.onNode(inList(title))
+
+    private fun listShows(title: String) = rule.onAllNodes(inList(title)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun aReferenceSearchListsItsMatchesAndChecksTheRecordAlreadyPicked() {
+        editor.matches = listOf(RecordRef("c1", "Acme"), RecordRef("c2", "Globex"))
+        show()
+        val companySearch = rule.onAllNodes(hasSetTextAction())[1]
+        companySearch.performScrollTo().performTextInput("o")
+        rule.waitUntil(TIMEOUT_MS) { listShows("Globex") }
+        match("Acme").assertIsNotSelected().performClick()
+        rule.waitForIdle()
+        // A pick closes the list; searching again shows it with the pick checked, not offered as new.
+        companySearch.performTextInput("o")
+        rule.waitUntil(TIMEOUT_MS) { listShows("Globex") }
+        match("Acme").assertIsSelected()
+        match("Globex").assertIsNotSelected()
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 5_000L
     }
 }

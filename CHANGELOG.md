@@ -47,6 +47,11 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Renaming a record onto a key another record already has is refused with that record named (`details.existing_id`), as a create is.
 - A records filter with `ne` now also matches records where the field is empty, as documented; it used to leave them out.
 - Android: after picking an `@` suggestion the cursor sits after the mention, so typing on no longer lands inside it; assigning shows "Assigned to Asha: Pay rent" as the web does, not "Assigned". The `android/` copy also gets the menu row the assignee picker needs, which the last sync missed.
+- Web: every dropdown is drawn in the app's own style instead of the operating system's: a caret in theme ink, hover, focus, disabled and high-contrast states, and on desktop browsers that allow it an open list styled like the app's menus (a phone keeps its own picker).
+- Web: the Records schema editor fits a phone. Each field is a card with its name, kind, "Required" and details, where before the checkbox, the details and Remove were cut off past the screen edge; labels sit over their fields on the schema and record forms.
+- Web and Android: a record reference search marks the record already picked with a tint and a check, and a many-record field no longer offers records it already holds. On Android the matches are a list of left-aligned rows instead of bare centred buttons.
+- Android: the Priority, Plan and Repeat sheets on an item are left-aligned rows like a menu, and Priority checks the task's current level, matching the web's dropdowns.
+- One Ctrl+C now stops `notesmcp --web`. uvicorn passes the Ctrl+C on after its shutdown, which cancelled the cache close partway and left SQLite worker threads keeping the process alive (it printed a `CancelledError` traceback and hung).
 - Android: a picture in a list item, task, quote or heading is drawn (after the line's text) instead of showing as a link (E-B26 audit).
 - Android: when the server refuses a change because the thing was changed or deleted elsewhere (409 or 404), the phone reads it again, so a deleted item, project or tag no longer stays on screen (E-B24 audit).
 - A mistyped search filter (is:, due:, done:, source:) is refused in a plain sentence, without "query:" in front, on the web and the phone (E-B23 audit).

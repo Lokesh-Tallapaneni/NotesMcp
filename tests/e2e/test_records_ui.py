@@ -181,6 +181,30 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
     assert stored[1] == 2
 
 
+def _reference_matches(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/records/{world.project}/Job")
+        page.locator("#rec-new").click()
+        search = page.locator('[data-ref="company"]')
+        search.fill("Stri")
+        page.locator("[data-ref-option]").first.click()
+        search.fill("Stri")
+        option = page.locator("[data-ref-option]").first
+        expect(option).to_be_visible()
+        return {
+            "current": option.get_attribute("aria-current"),
+            "check": option.locator(".ref-check").count(),
+        }
+
+    return _browse(world, go)
+
+
+async def test_a_reference_search_checks_the_record_already_picked(world: World) -> None:
+    # Same as the Android list: the current pick of a one-record field is marked, not offered as new.
+    out = await asyncio.to_thread(_reference_matches, world)
+    assert out["current"] == "true" and out["check"] == 1, out
+
+
 def _record_page(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
