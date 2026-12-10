@@ -71,6 +71,32 @@ async def test_every_schema_control_fits_on_a_phone(world: World) -> None:
     assert not seen["header_shown"] and seen["required_said"]
 
 
+_LABEL_GAPS = """() => [...document.querySelectorAll('#schema-form label.meta[for]')]
+  .map((label) => {
+    const below = document.getElementById(label.htmlFor).getBoundingClientRect().top;
+    return [label.textContent, Math.round(below - label.getBoundingClientRect().bottom)];
+  })"""
+
+
+def _schema_labels(world: World) -> dict[int, list[list[Any]]]:
+    def go(page: Any) -> dict[int, list[list[Any]]]:
+        seen: dict[int, list[list[Any]]] = {}
+        for width in (390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(f"{world.base_url}/records/{world.project}/Job/schema")
+            page.wait_for_selector("#schema-fields [data-field-row]")
+            seen[width] = page.evaluate(_LABEL_GAPS)
+        return seen
+
+    return _browse(world, go)
+
+
+async def test_schema_labels_sit_above_their_inputs_with_a_gap(world: World) -> None:
+    seen = await asyncio.to_thread(_schema_labels, world)
+    for width, gaps in seen.items():
+        assert gaps and all(gap >= 4 for _, gap in gaps), (width, gaps)
+
+
 def _select_looks(world: World) -> dict[str, str]:
     def go(page: Any) -> dict[str, str]:
         page.goto(f"{world.base_url}/records/{world.project}/Job/schema")
