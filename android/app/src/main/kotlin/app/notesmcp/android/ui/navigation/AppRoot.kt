@@ -318,7 +318,7 @@ private fun Shell(
                 added = null
             }
             UndoFailedToast(undoError) { undoError = null }
-            RecordSavedToast(container.recordsModule.notice)
+            RecordSavedToast(container.recordsModule.notice) { open(DetailRoute.Record(it)) }
         }
     }
 }

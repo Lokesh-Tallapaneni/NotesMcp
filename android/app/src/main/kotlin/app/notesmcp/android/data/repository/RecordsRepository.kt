@@ -109,7 +109,16 @@ class RecordsRepository(
         repeat(pageCount) {
             val cursor = merged?.let { it.nextCursor ?: return AppResult.Success(it) }
             val sort = query.sort
-            val page = api.rows(projectId, typeName, sort?.field, sort?.descending == true, filters, cursor, query.text)
+            val page = api.rows(
+                projectId,
+                typeName,
+                sort?.field,
+                sort?.descending == true,
+                filters,
+                cursor,
+                query.text,
+                withViolations = true
+            )
             when (page) {
                 is AppResult.Failure -> return page
                 is AppResult.Success -> merged = merged?.plus(page.value) ?: page.value
@@ -118,7 +127,8 @@ class RecordsRepository(
         return AppResult.Success(checkNotNull(merged))
     }
 
-    private fun RecordRowsDto.plus(next: RecordRowsDto) = copy(nextCursor = next.nextCursor, rows = rows + next.rows)
+    private fun RecordRowsDto.plus(next: RecordRowsDto) =
+        copy(nextCursor = next.nextCursor, rows = rows + next.rows, violations = violations + next.violations)
 
     /** Each filter's value as its field's kind compares it, so the type's fields are read first. */
     private suspend fun sentFilters(

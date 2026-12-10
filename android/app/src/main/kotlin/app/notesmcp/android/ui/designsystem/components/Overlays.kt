@@ -100,8 +100,11 @@ fun listBottomPadding(): Dp = Sizes.fabClearance + (LocalToastClearance.current?
 @Composable
 fun listContentPadding(): PaddingValues = PaddingValues(bottom = listBottomPadding())
 
-/** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
-data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
+/**
+ * One message shown in the toast. [undo] adds a button and the longer lifetime; [actionLabel] names that button when
+ * it is not Undo ("Open").
+ */
+data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null, val actionLabel: String? = null)
 
 /** The one timing spec for toasts, the same numbers as the web app (`NM.TOAST_TIMING`). */
 object ToastTiming {
@@ -222,7 +225,11 @@ private fun ToastCard(toast: ToastMessage, onClosed: () -> Unit) {
                     undo()
                     visible.targetState = false
                 }) {
-                    AppText(stringResource(R.string.action_undo), style = AppTheme.type.button, color = colors.onInk)
+                    AppText(
+                        toast.actionLabel ?: stringResource(R.string.action_undo),
+                        style = AppTheme.type.button,
+                        color = colors.onInk
+                    )
                 }
             }
             TouchTarget({ visible.targetState = false }) {

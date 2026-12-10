@@ -21,8 +21,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.Names
+import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.RecordDetail
+import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordRows
 import app.notesmcp.android.domain.model.RecordTypeDefinition
@@ -44,6 +46,8 @@ import app.notesmcp.android.ui.common.commentThread
 import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.common.rememberBoardMoves
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.Banner
+import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
@@ -173,6 +177,10 @@ fun RecordTypeRoute(
                         row.cells.take(ROW_VALUES).map {
                             it.text
                         },
+                        // A row stored breaking rules says how many first, the same words as the web.
+                        due = row.breaks.takeIf { it > 0 }?.let {
+                            pluralStringResource(R.plurals.record_breaks_rules, it, it)
+                        },
                         statusSaid = false
                     ),
                     { if (picking.selecting) batch.toggle(row.id, row.title) else open(row.id) },
@@ -269,9 +277,8 @@ private fun RecordPage(
                 Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
             )
         }
-        items(detail.fields, key = { "field:${it.name}" }) { FieldRow(fieldLabel(it.name), it.text) }
+        recordFields(detail)
         recordLinks(detail, onOpenRecord, onOpenItem)
-        recordBreaks(detail)
         commentThread("record-comments", comments, commentActions)
     }
 }
@@ -308,10 +315,29 @@ private fun LazyListScope.recordLinks(
     }
 }
 
-private fun LazyListScope.recordBreaks(detail: RecordDetail) {
-    if (detail.violations.isEmpty()) return
-    item(key = "breaks") { SectionHeader(stringResource(R.string.record_breaks)) }
-    items(detail.violations, key = { "break:${it.path}:${it.rule}" }) { FieldRow(it.path, it.rule) }
+/**
+ * The record's values in its type's order. A record stored breaking rules (report mode) says so once at the top, and
+ * each break sits under its field, which shows even when it is empty, as on the web.
+ */
+private fun LazyListScope.recordFields(detail: RecordDetail) {
+    val valued = detail.definition.fields.filter { it.kind != RecordFieldKind.REFERENCE }.map { it.name }
+    val breaks = RecordBreaks.split(detail.violations, valued.toSet())
+    val cells = detail.fields.associateBy { it.name }
+    if (detail.violations.isNotEmpty()) {
+        item(key = "breaks") {
+            val count = detail.violations.size
+            val said = pluralStringResource(R.plurals.record_breaks_summary, count, count)
+            Banner(
+                listOfNotNull(said, breaks.loose).joinToString(" "),
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                tone = BannerTone.ERROR
+            )
+        }
+    }
+    val shown = valued.filter { it in cells || it in breaks.byField }
+    items(shown, key = { "field:$it" }) { name ->
+        FieldRow(fieldLabel(name), cells[name]?.text.orEmpty(), problem = breaks.byField[name])
+    }
 }
 
 @Composable

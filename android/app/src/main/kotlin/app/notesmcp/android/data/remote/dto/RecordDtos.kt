@@ -26,7 +26,9 @@ data class RecordTypeDto(
 data class RecordRowsDto(
     val total: Int,
     @SerialName("next_cursor") val nextCursor: String? = null,
-    @SerialName("items") val rows: List<JsonObject> = emptyList()
+    @SerialName("items") val rows: List<JsonObject> = emptyList(),
+    /** Asked for with `include=violations`: what each broken row breaks, by record id. */
+    val violations: Map<String, List<JsonObject>> = emptyMap()
 )
 
 /** One record with its type, resolved references, referrers, linked items and rule breaks. */
@@ -40,7 +42,7 @@ data class RecordPageDto(
     val references: Map<String, List<RecordRefDto>> = emptyMap(),
     @SerialName("referenced_by") val referencedBy: List<RecordReferrersDto> = emptyList(),
     val links: List<RecordLinkDto> = emptyList(),
-    val violations: List<RecordViolationDto> = emptyList()
+    val violations: List<JsonObject> = emptyList()
 )
 
 @Serializable
@@ -54,9 +56,13 @@ data class RecordTypeInfoDto(
     @SerialName("shown_fields") val shownFields: List<String> = emptyList()
 )
 
-/** What a record write answers: the stored record and whether it was newly made. */
+/** What a record write answers: the stored record, whether it was newly made and the rules it breaks (report mode). */
 @Serializable
-data class RecordWriteDto(val record: JsonObject, val created: Boolean = false)
+data class RecordWriteDto(
+    val record: JsonObject,
+    val created: Boolean = false,
+    val violations: List<JsonObject> = emptyList()
+)
 
 @Serializable
 data class RecordRefDto(val id: String, val title: String, val type: String = "", val archived: Boolean = false)
@@ -75,9 +81,6 @@ data class RecordLinkDto(
     val title: String,
     @SerialName("link_type") val linkType: String = ""
 )
-
-@Serializable
-data class RecordViolationDto(val path: String = "", val rule: String = "")
 
 /** Matches of the record-search route. */
 @Serializable

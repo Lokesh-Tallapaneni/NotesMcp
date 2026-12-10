@@ -87,10 +87,11 @@ object ErrorMapper {
 
     /** The rule breaks in an error's [details] (a write's answer, or one row of a batch); null when none. */
     fun ruleErrors(details: Map<String, JsonElement>): List<RecordRuleError>? =
-        (details["errors"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::recordError) }
+        (details["errors"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::ruleError) }
             ?.takeIf { it.isNotEmpty() }
 
-    private fun recordError(item: JsonObject) = RecordRuleError(
+    /** One rule break in the shape every record answer uses (a rejected write, a stored record's violations). */
+    fun ruleError(item: JsonObject) = RecordRuleError(
         path = item.text("path").orEmpty(),
         rule = item.text("rule").orEmpty(),
         expected = item.text("expected"),

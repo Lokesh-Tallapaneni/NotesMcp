@@ -195,9 +195,9 @@ internal fun changeStatus(entry: ChangeEntry): ItemStatus = when (kindOf(entry))
     else -> ItemStatus.NOTE
 }
 
-/** A label with its value on one line, for the item page's details. */
+/** A label with its value on one line, for the item page's details; [problem] says a rule the value breaks. */
 @Composable
-fun FieldRow(label: String, value: String, modifier: Modifier = Modifier) {
+fun FieldRow(label: String, value: String, modifier: Modifier = Modifier, problem: String? = null) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md)
@@ -208,7 +208,10 @@ fun FieldRow(label: String, value: String, modifier: Modifier = Modifier) {
             style = AppTheme.type.secondary,
             color = AppTheme.colors.ink3
         )
-        AppText(value, modifier = Modifier.weight(FIELD_VALUE_WEIGHT))
+        Column(Modifier.weight(FIELD_VALUE_WEIGHT)) {
+            if (value.isNotEmpty()) AppText(value)
+            problem?.let { AppText(it, style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
+        }
     }
 }
 

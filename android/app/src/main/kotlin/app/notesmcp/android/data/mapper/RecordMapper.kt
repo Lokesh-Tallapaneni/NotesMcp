@@ -26,7 +26,6 @@ import app.notesmcp.android.domain.model.RecordRows
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.model.RecordTypeSummary
-import app.notesmcp.android.domain.model.RecordViolation
 import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordBatchResult
 import app.notesmcp.android.domain.record.RecordBoard
@@ -79,7 +78,8 @@ fun RecordRowsDto.toRows(zone: ZoneId = ZoneOffset.UTC) = RecordRows(
         RecordRow(
             id = id,
             title = values.firstOrNull()?.value?.let { displayText(it, zone) }.orEmpty().ifBlank { id },
-            cells = values.drop(1).mapNotNull { (name, value) -> cellOf(name, displayText(value, zone)) }
+            cells = values.drop(1).mapNotNull { (name, value) -> cellOf(name, displayText(value, zone)) },
+            breaks = violations[id]?.size ?: 0
         )
     },
     next = nextCursor
@@ -117,7 +117,7 @@ fun RecordPageDto.toDetail(zone: ZoneId = ZoneOffset.UTC): RecordDetail {
             RecordReferrers(group.type, group.field, group.count, group.items.map { RecordRef(it.id, it.title) })
         },
         links = links.map { RecordLinkedItem(it.itemId, it.title, it.linkType) },
-        violations = violations.map { RecordViolation(it.path, it.rule) },
+        violations = violations.map(ErrorMapper::ruleError),
         definition = RecordTypeDefinitionDto(
             name = type.name,
             fields = type.fields,
@@ -135,7 +135,7 @@ fun RecordWriteDto.toSaved(definition: RecordTypeDefinition): RecordSaved {
     val title = definition.shownFields.firstNotNullOfOrNull { name ->
         (record[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
     }
-    return RecordSaved(id, title ?: id, created)
+    return RecordSaved(id, title ?: id, created, violations.size)
 }
 
 private fun plainValue(value: JsonElement): Any? = when (value) {

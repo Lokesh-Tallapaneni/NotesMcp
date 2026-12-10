@@ -1,6 +1,7 @@
 package app.notesmcp.android.data.mapper
 
 import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordSearchDto
@@ -113,6 +114,7 @@ class RecordMapperTest {
         assertEquals("Send CV", detail.links.single().title)
         assertEquals("salary", detail.violations.single().path)
         assertEquals("min", detail.violations.single().rule)
+        assertEquals(">= 1", detail.violations.single().expected)
     }
 
     @Test
@@ -271,5 +273,27 @@ class RecordMapperTest {
         assertEquals(RecordValueText.datetime("2026-12-09T09:30:00Z", utc), cells["closes"])
         assertEquals(RecordValueText.money("5", "USD"), cells["price"])
         assertEquals("2026-12-09", cells["note"])
+    }
+
+    @Test
+    fun `a row says how many rules it breaks when find was asked for violations`() {
+        val page = json.decodeFromString(RecordRowsDto.serializer(), Fixtures.load("records_find_violations")).toRows()
+        assertEquals(
+            mapOf("Acme" to 0, "Beta" to 0, "Cobalt" to 1, "Dune" to 1),
+            page.rows.associate { it.title to it.breaks }
+        )
+    }
+
+    @Test
+    fun `a write stored with broken rules says how many it breaks`() {
+        val deal = RecordTypeDefinition(
+            "pipeline_deal",
+            listOf(RecordFieldDef("name", RecordFieldKind.TEXT)),
+            shownFields = listOf("name")
+        )
+        val saved = json.decodeFromString(RecordWriteDto.serializer(), Fixtures.load("record_write_violations"))
+            .toSaved(deal)
+        assertEquals("Echo", saved.title)
+        assertEquals(1, saved.breaks)
     }
 }

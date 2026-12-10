@@ -218,7 +218,8 @@ internal fun DetailScreen(
             typeName = route.typeName,
             onBack = onBack,
             onSaved = { saved, edited ->
-                container.recordsModule.notice.value = RecordNotice(route.typeName, saved.title, edited)
+                container.recordsModule.notice.value =
+                    RecordNotice(route.typeName, saved.title, edited, saved.id, saved.breaks)
                 onBack()
             }
         )

@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.core.result.RecordRuleError
 import app.notesmcp.android.data.repository.RecordEditor
+import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordRef
@@ -81,7 +81,16 @@ class RecordFormViewModel(
                     record?.picked.orEmpty(),
                     zone
                 )
-                it.copy(definition = definition, editing = record, inputs = inputs)
+                // A record stored breaking rules (report mode) opens with each one at its field, as the web does.
+                val names = definition.fields.map { field -> field.name }.toSet()
+                val breaks = RecordBreaks.split(record?.violations.orEmpty(), names)
+                it.copy(
+                    definition = definition,
+                    editing = record,
+                    inputs = inputs,
+                    fieldErrors = breaks.byField,
+                    formMessage = breaks.loose
+                )
             }
         }
     }
@@ -143,18 +152,7 @@ class RecordFormViewModel(
             mutableState.update { it.copy(saving = false, error = error) }
             return
         }
-        val names = definition.fields.map { it.name }.toSet()
-        val (known, loose) = error.errors.partition { fieldOf(it) in names }
-        mutableState.update {
-            it.copy(
-                saving = false,
-                fieldErrors = known.groupBy(::fieldOf).mapValues { (_, errors) -> sentences(errors) },
-                formMessage = sentences(loose).ifEmpty { null }
-            )
-        }
+        val breaks = RecordBreaks.split(error.errors, definition.fields.map { it.name }.toSet())
+        mutableState.update { it.copy(saving = false, fieldErrors = breaks.byField, formMessage = breaks.loose) }
     }
-
-    private fun fieldOf(error: RecordRuleError) = error.path.split('.', '[').first()
-
-    private fun sentences(errors: List<RecordRuleError>) = errors.joinToString(" ") { RecordSentences.say(it) }
 }
