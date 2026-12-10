@@ -109,3 +109,56 @@ async def test_workload_colours_are_named_in_a_legend(seeded: Seeded) -> None:
         f"Ready {totals['ready']}",
     ], out
     assert set(out["segments"]) <= {colour for _, colour in out["legend"]}, out
+
+
+# Per shaded cell of a column: its tint's alpha and its figure's contrast over the tint on the panel.
+_SHADES = """(col) => {
+  const nums = (c) => c.match(/[\\d.]+/g).map(Number);
+  const rgb = (c) => { const n = nums(c); return c.startsWith('color(') ? n.slice(0, 3).map((x) => x * 255).concat(n[3] ?? 1) : n.slice(0, 3).concat(n[3] ?? 1); };
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const panel = rgb(getComputedStyle(document.querySelector('#open-sec')).backgroundColor);
+  return [...document.querySelectorAll(`#pivot tbody td:nth-child(${col}) span[style]`)].map((s) => {
+    const t = rgb(getComputedStyle(s).backgroundColor), a = t[3];
+    const bg = [0, 1, 2].map((i) => t[i] * a + panel[i] * (1 - a)), fg = rgb(getComputedStyle(s).color);
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    return { n: Number(s.textContent), alpha: a, contrast: (hi + 0.05) / (lo + 0.05) };
+  });
+}"""
+
+
+def _heat(seeded: Seeded, scheme: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+        page = context.new_page()
+        page.goto(f"{seeded.base_url}/insights")
+        expect(page.locator("#pivot tbody tr").first).to_be_visible()
+        if page.locator("#pivot-more").count():
+            page.locator("#pivot-more").click()
+        # Columns: name, Overdue, Waiting, Ready, Total.
+        out = {"overdue": page.evaluate(_SHADES, 2), "ready": page.evaluate(_SHADES, 4)}
+        browser.close()
+    return out
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_heat_shading_tells_small_from_large_in_each_column(
+    seeded: Seeded, scheme: str
+) -> None:
+    for p in range(1, 7):
+        project = await seeded.svc.create_project(f"Heat {p}")
+        for i in range(p):
+            await seeded.svc.add_item(
+                title=f"Late {p}-{i}",
+                is_task=True,
+                project_id=project.id,
+                due_at=datetime.now(UTC) - timedelta(days=2),
+            )
+    busy = await seeded.svc.create_project("Heat busy")
+    for i in range(30):
+        await seeded.svc.add_item(title=f"Ready {i}", is_task=True, project_id=busy.id)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _heat(seeded, scheme))
+    for column, cells in out.items():
+        by_n = sorted(cells, key=lambda c: c["n"])
+        assert by_n[-1]["alpha"] - by_n[0]["alpha"] >= 0.2, (column, by_n)
+        assert all(c["contrast"] >= 4.5 for c in cells), (column, cells)

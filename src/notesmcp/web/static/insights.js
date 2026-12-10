@@ -17,17 +17,23 @@
   }
   /* The biggest groups first and the totals always in view; the rest open in place, never in an inner scroll. */
   var PIVOT_TOP = 6;
+  // Tint range in percent; the top keeps the figure on it at 4.5:1 or more in both themes.
+  var HEAT_MIN = 6, HEAT_MAX = 35;
   var pivotAll = false;
   function pivotHtml(list, label) {
     if (!list.length) return '<div class="empty">No open tasks yet.</div>';
-    var max = Math.max.apply(null, list.map(function (m) { return Math.max(m.overdue, m.waiting, m.open); })) || 1;
+    // Each column shades against its own largest count, on a ramp wide enough to tell 1 from 6;
+    // one shared maximum left a small column all at the same faint tint.
+    var max = {};
+    COLS.forEach(function (c) { max[c[0]] = Math.max.apply(null, list.map(function (m) { return m[c[0]]; })) || 1; });
+    var tint = function (key, n) { return Math.round(HEAT_MIN + (HEAT_MAX - HEAT_MIN) * n / max[key]); };
     var tot = { overdue: 0, waiting: 0, open: 0, total: 0 };
     list.forEach(function (m) { COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total; });
     var shown = pivotAll ? list : list.slice(0, PIVOT_TOP), rest = list.length - shown.length;
     var body = shown.map(function (m) {
       return "<tr><td>" + NM.esc(label === "Source" ? NM.srcName(m.name) : m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
-        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
+        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + tint(c[0], n) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + m.total + "</b></td></tr>";
     }).join("");
     return '<table class="grid grid-tight stack-grid"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
