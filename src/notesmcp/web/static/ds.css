@@ -4398,6 +4398,12 @@ body.v3 input[type="checkbox"].ticked:checked::after {
   background: var(--sidebar);
   color: var(--ink-3);
 }
+/* Key hints mean nothing on a touch-only screen, as for the page .hints. */
+@media (hover: none) and (pointer: coarse) {
+  .pal-foot {
+    display: none;
+  }
+}
 @media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
 
