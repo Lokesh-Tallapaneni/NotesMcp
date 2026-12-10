@@ -555,20 +555,9 @@
   /* The banner over the Sources table: one sentence per reason, naming every source it holds
      ("GitHub and Notion were added but never set up."), in the order the reasons first appear. */
   NM.sourcesAttention = function (sources) {
-    var groups = [], byText = {};
-    sources.forEach(function (s) {
-      var w = NM.sourceState(s), one = w.attention;
-      if (!one) return;
-      if (!byText[one]) {
-        byText[one] = { one: one, many: w.known ? STATE_WORDS[s.state].attentionMany : one.replace(/^ is /, " are "), names: [] };
-        groups.push(byText[one]);
-      }
-      byText[one].names.push(NM.srcName(s.name));
-    });
-    return groups.map(function (g) {
-      var n = g.names;
-      return n.length === 1 ? n[0] + g.one : n.slice(0, -1).join(", ") + " and " + n[n.length - 1] + g.many;
-    }).join(" ");
+    var groups = [], by = {};
+    sources.forEach(function (s) { var w = NM.sourceState(s), one = w.attention; if (!one) return; if (!by[one]) groups.push(by[one] = { one: one, many: w.known ? STATE_WORDS[s.state].attentionMany : one.replace(/^ is /, " are "), names: [] }); by[one].names.push(NM.srcName(s.name)); });
+    return groups.map(function (g) { var n = g.names; return n.length === 1 ? n[0] + g.one : n.slice(0, -1).join(", ") + " and " + n[n.length - 1] + g.many; }).join(" ");
   };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
