@@ -1543,19 +1543,21 @@ body.v3 p,
 body.v3 dd {
   text-wrap: pretty;
 }
-.skip {
+/* body.v3 prefixes the rule so it outranks "body.v3 a { color: inherit }", which made it ink on ink. */
+body.v3 .skip {
   position: absolute;
   left: 8px;
-  top: -48px;
+  top: 8px;
   z-index: 100;
   padding: 8px 12px;
   border-radius: var(--r-ctl);
   background: var(--ink);
   color: var(--on-ink);
-  transition: top var(--t-fast) var(--ease);
+  transform: translateY(-56px);
+  transition: transform var(--t-fast) var(--ease);
 }
-.skip:focus {
-  top: 8px;
+body.v3 .skip:focus {
+  transform: none;
 }
 body.v3 button,
 body.v3 input,
@@ -4064,7 +4066,8 @@ body.v3 input[type="checkbox"].ticked:checked::after {
 
 @media (prefers-reduced-motion: reduce) {
   .tab-ink,
-  .seg-thumb {
+  .seg-thumb,
+  body.v3 .skip {
     transition: none;
   }
   .grow svg.chart rect,
