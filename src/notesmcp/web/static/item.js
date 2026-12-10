@@ -206,11 +206,18 @@
   var load = refresh.load;
 
   var changes = [], histFilter = "all";
+  /* What the change did, from its diff ("Renamed to “Pay rent today”"); names cover this item's project. */
+  function said(c) {
+    var names = {};
+    if (v && v.item.project_id) names[v.item.project_id] = v.project_name;
+    var line = c.diff ? NM.diffLine(c.diff, c.op, names) : "";
+    return line ? "<div>" + line + "</div>" : "";
+  }
   function paintHistory() {
     // Filed by the key's kind (is_agent), not by its label: a person key such as a phone is "people".
     var kindOf = function (c) { return NM.actorName(c) === "NotesMCP" ? "syncs" : c.is_agent ? "agents" : "people"; };
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
-    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(NM.actorName(c)) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
+    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(NM.actorName(c)) + "</b> " + NM.esc(opText(c.op)) + said(c) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
   function snoozeItem(until) {
     NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], until).then(function (res) {

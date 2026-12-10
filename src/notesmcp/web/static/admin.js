@@ -154,11 +154,7 @@
     return what ? '<a class="link" href="/tags">' + what + "</a>" : null;
   }
   state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = []; state.names = {};
-  // The verb already says what these did ("completed", "created"), so a sentence would repeat it.
-  var SAID_BY_VERB = { add_item: 1, mark_done: 1, mark_undone: 1, archive_item: 1, restore_item: 1 };
-  function diffLine(d, op) {
-    return SAID_BY_VERB[op] ? "" : NM.diff(d, state.names).map(NM.esc).join(" · ");
-  }
+  function diffLine(d, op) { return NM.diffLine(d, op, state.names); }
   function repeatRow(items, time) {
     var e = items[0], names = items.slice(0, 3).map(function (x) { return NM.title(x.item_title, x.item_id); }).join(", ");
     return '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta s-7a21c6a">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + '</div></div><span class="meta nums">' + time + "</span></div>";

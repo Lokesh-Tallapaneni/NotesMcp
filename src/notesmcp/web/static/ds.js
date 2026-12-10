@@ -845,6 +845,10 @@
     return out;
   };
 
+  /* A change's sentences as one escaped line; "" where the verb already says it ("completed", "created"). */
+  var SAID_BY_VERB = { add_item: 1, mark_done: 1, mark_undone: 1, archive_item: 1, restore_item: 1 };
+  NM.diffLine = function (diff, op, names) { return SAID_BY_VERB[op] ? "" : NM.diff(diff, names).map(NM.esc).join(" · "); };
+
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
   var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"] };
   NM.countLabel = function (key, n) {

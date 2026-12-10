@@ -595,9 +595,11 @@ def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_o
 
 def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
     static = DS.parent
-    for name in ("admin.js", "inbox.js"):
+    # Activity, Review and an item's History all say a change through NM.diff (or NM.diffLine).
+    for name in ("admin.js", "inbox.js", "item.js"):
         text = (static / name).read_text(encoding="utf-8")
-        assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name
+        shared = "NM.diff(" in text or "NM.diffLine(" in text
+        assert shared and "var VERB" not in text and "fieldLabel" not in text, name
 
 
 # --- round 2: badge words, grouped repeats, recent items ----------------------------------------
