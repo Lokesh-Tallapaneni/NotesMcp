@@ -53,3 +53,28 @@ async def test_an_overdue_next_due_reads_as_overdue_first(seeded: Seeded) -> Non
     assert out["Behind"]["text"].startswith("3 days overdue")
     assert out["Ahead"]["first"] == "meta nums"
     assert "overdue" not in out["Ahead"]["text"]
+
+
+def _tags_table(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tags")
+        row = page.locator("#list tr", has_text="#ops")
+        expect(row).to_be_visible()
+        out = {
+            "heads": page.locator("#list th").all_inner_texts(),
+            "chips": page.locator("#list .src-tag").all_inner_texts(),
+            "cells": row.locator("td").count(),
+        }
+        browser.close()
+    return out
+
+
+async def test_tags_name_no_source_while_only_one_is_connected(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="Rotate keys", is_task=True, tags=["ops"])
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tags_table(seeded))
+    # Each row carried a bare short code chip that named nothing a reader knows.
+    assert out["chips"] == []
+    assert "Comes from" not in out["heads"]
+    assert out["cells"] == len(out["heads"])
