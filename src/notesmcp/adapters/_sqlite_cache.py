@@ -356,8 +356,9 @@ class SqliteCacheBase(CacheHost):
         async with conn.execute("SELECT version FROM _schema_version") as cur:
             applied = {row[0] async for row in cur}
         pending = pending_migrations(self._MIGRATIONS_DIR, applied)
+        backup = None
         if pending and applied:
-            await self._backup_before_migrate(pending[-1][0])
+            backup = await self._backup_before_migrate(pending[-1][0])
         for version, migration in pending:
             sql = migration.read_text(encoding="utf-8")
             # The script and its version row land together or not at all.
@@ -372,8 +373,9 @@ class SqliteCacheBase(CacheHost):
                 if conn.in_transaction:
                     await conn.execute("ROLLBACK")
                 if isinstance(e, sqlite3.Error):
+                    kept = f". Your data from before the upgrade is in {backup}" if backup else ""
                     raise AdapterError(
-                        backend=self._BACKEND, message=f"migration {version} failed: {e}"
+                        backend=self._BACKEND, message=f"migration {version} failed: {e}{kept}"
                     ) from e
                 raise
             await conn.execute("COMMIT")
@@ -403,10 +405,10 @@ class SqliteCacheBase(CacheHost):
                 backend="sqlite", message=f"could not write the backup to {dest}: {exc}"
             ) from exc
 
-    async def _backup_before_migrate(self, target_version: int) -> None:
+    async def _backup_before_migrate(self, target_version: int) -> Path | None:
         """Copy an existing database aside before upgrading its schema; keep the newest few."""
         if str(self._path) == ":memory:":
-            return
+            return None
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
         dest = Path(f"{self._path}.pre-migrate-v{target_version}-{stamp}.bak")
         await self.backup_to(dest)
@@ -418,6 +420,7 @@ class SqliteCacheBase(CacheHost):
         )
         for stale in old[: -self._keep_migration_backups]:
             stale.unlink(missing_ok=True)
+        return dest
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:
         """Apply one migration file's SQL inside the caller's transaction.

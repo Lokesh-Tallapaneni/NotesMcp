@@ -227,3 +227,33 @@ async def test_run_migration_sql_hook_is_invoked_per_version(tmp_path: Path) -> 
         assert await cache.list_schema_versions() == [1, 2]
     finally:
         await cache.close()
+
+
+async def test_a_failed_upgrade_names_the_backup_made_before_it(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+
+    class _UpgradeCache(SqliteCacheBase):
+        _BACKEND: ClassVar[str] = "upgrade"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+        async def _run_migration_sql(self, version: int, sql: str) -> None:
+            await super()._run_migration_sql(version, sql)
+            if version == 2:
+                raise sqlite3.OperationalError("no such column: z")
+
+    db = tmp_path / "db.sqlite"
+    cache = _UpgradeCache(path=db)
+    await cache.open()
+    try:
+        await cache.migrate()
+        _write_migration(migrations, 2, "ALTER TABLE t ADD COLUMN a TEXT;")
+        with pytest.raises(AdapterError) as exc:
+            await cache.migrate()
+        (backup,) = tmp_path.glob("db.sqlite.pre-migrate-v2-*.bak")
+        message = str(exc.value)
+        assert "migration 2 failed: no such column: z" in message
+        assert f"Your data from before the upgrade is in {backup}" in message
+        assert await cache.list_schema_versions() == [1]
+    finally:
+        await cache.close()
