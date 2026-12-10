@@ -202,7 +202,7 @@
       var box = el.querySelector("[data-sign-in]");
       var step = box ? NM.server.settings.setStartAtSignIn(box.checked) : Promise.resolve();
       step.then(function () {
-        if (data && data.restart_needed && data.start_at_sign_in !== null) return NM.server.settings.restart().then(function () { return waitForServer(60); });
+        if (data && data.restart_needed && data.start_at_sign_in !== null) return NM.server.settings.restart().then(function () { return NM.waitForServer(60); });
       }).then(function () { location.assign("/welcome"); }).catch(function (err) { done.disabled = false; NM.toast(err.message); });
     }
 

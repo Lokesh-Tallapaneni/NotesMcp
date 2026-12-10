@@ -286,3 +286,9 @@ def test_shortcut_labels_are_not_hard_coded_per_platform() -> None:
         if "⌘" in text or "<kbd>Ctrl</kbd>" in text:
             offenders.append(path.name)
     assert offenders == []
+
+
+@pytest.mark.parametrize("script", sorted(STATIC.glob("*.js")), ids=lambda p: p.name)
+def test_waiting_for_a_restart_goes_through_the_shared_helper(script: Path) -> None:
+    # A bare waitForServer() is a ReferenceError: the first-run Done path then never reloads.
+    assert not re.search(r"(?<![.\w])waitForServer\(", _text(script)), script.name
