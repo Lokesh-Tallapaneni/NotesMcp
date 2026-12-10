@@ -71,7 +71,15 @@ def test_item_view_names_its_fields(spec: dict[str, Any]) -> None:
     links = fields(spec, fields(spec, schema)["links"])
     assert set(links) == {"outgoing", "incoming"}
     link = fields(spec, list_item(spec, links["outgoing"]))
-    assert set(link) == {"item_id", "link_type", "created_at", "item_title", "item_source"}
+    assert set(link) == {
+        "item_id",
+        "link_type",
+        "created_at",
+        "item_title",
+        "item_source",
+        "item_is_task",
+        "item_done",
+    }
 
 
 def test_authors_is_a_map_of_named_entries(spec: dict[str, Any]) -> None:
