@@ -64,3 +64,30 @@ async def test_linked_and_mentioned_titles_are_clamped_with_the_pill_above(seede
         assert out[host]["tip"] and out[host]["tip"].startswith("PLA-1000"), host
     assert out["linked-in"]["pill_above"] is True
     assert out["linked-out"]["pill_above"] is True
+
+
+def _marks(seeded: Seeded, item_id: str) -> list[str]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#linked-out .rel")).to_have_count(3)
+        marks: list[str] = page.eval_on_selector_all(
+            "#linked-out .rel",
+            "rows => rows.map(r => { const s = r.querySelector('svg.st');"
+            " return r.querySelector('.rel-title').textContent + ':' + (s ? s.getAttribute('aria-label') : '-'); })",
+        )
+        browser.close()
+    return sorted(marks)
+
+
+async def test_a_link_row_shows_whether_it_is_a_task_or_a_note(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Launch notes", is_task=False)
+    call = await seeded.svc.add_item(title="Call the printer", is_task=True)
+    paid = await seeded.svc.add_item(title="Pay the venue", is_task=True)
+    await seeded.svc.mark_done(paid.id)
+    brief = await seeded.svc.add_item(title="Press brief", is_task=False)
+    for target in (call, paid, brief):
+        await seeded.svc.link_items(from_item_id=str(note.id), to_item_id=str(target.id))
+    marks = await asyncio.to_thread(_in_browser_thread, lambda: _marks(seeded, str(note.id)))
+    assert marks == ["Call the printer:Open", "Pay the venue:Done", "Press brief:Note"]

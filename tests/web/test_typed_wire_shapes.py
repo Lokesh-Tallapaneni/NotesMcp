@@ -175,7 +175,14 @@ async def test_links_keep_their_wire_format_and_allow_a_missing_other_item(world
     answer = (await world.http.get(f"{API}/items/{world.ids['note']}/links")).json()
     assert answer["items"] == [{**row, "direction": "outgoing"} for row in _json(raw["outgoing"])]
     _same_wire(LinksListResponse, answer)
-    gone = {**raw["outgoing"][0], "direction": "outgoing", "item_title": None, "item_source": None}
+    gone = {
+        **raw["outgoing"][0],
+        "direction": "outgoing",
+        "item_title": None,
+        "item_source": None,
+        "item_is_task": None,
+        "item_done": None,
+    }
     _same_wire(LinkedItemResponse, gone)
 
 

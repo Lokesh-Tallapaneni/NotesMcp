@@ -113,7 +113,7 @@ class LinkWrites(CallerCache):
         )
 
     async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
-        """All links touching `item_id`, enriched with the other item's title and source."""
+        """All links touching `item_id`, with the other item's title, source, kind and state."""
         if await self._cache.get_item_row(item_id) is None:
             raise NotFoundError(f"item not found: {item_id}")
         outgoing_rows = await self._cache.list_links_from(item_id)
@@ -131,6 +131,7 @@ class LinkWrites(CallerCache):
                     "created_at": row["created_at"],
                     "item_title": other["title"] if other else None,
                     "item_source": other["source"] if other else None,
+                    **_kind_of(other),
                 }
             )
         incoming: list[dict[str, Any]] = []
@@ -143,6 +144,14 @@ class LinkWrites(CallerCache):
                     "created_at": row["created_at"],
                     "item_title": other["title"] if other else None,
                     "item_source": other["source"] if other else None,
+                    **_kind_of(other),
                 }
             )
         return {"outgoing": outgoing, "incoming": incoming}
+
+
+def _kind_of(other: Any) -> dict[str, bool | None]:
+    """Whether the other end is a task and done; both unknown when it is gone."""
+    if other is None:
+        return {"item_is_task": None, "item_done": None}
+    return {"item_is_task": bool(other["is_task"]), "item_done": bool(other["done"])}

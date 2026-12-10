@@ -87,3 +87,21 @@ async def test_unlink_items_returns_true_for_existing_link_false_otherwise(
         await svc.unlink_items(from_item_id=str(a.id), to_item_id=str(b.id), link_type="related_to")
         is False
     )
+
+
+@pytest.mark.asyncio
+async def test_a_link_says_whether_it_points_at_a_task_and_whether_that_is_done(
+    svc: AggregatorService,
+) -> None:
+    note = await _seed(svc, "Plan")
+    open_task = await svc.add_item(title="Call", is_task=True)
+    done_task = await svc.add_item(title="Pay", is_task=True)
+    await svc.mark_done(done_task.id)
+    for target in (open_task, done_task):
+        await svc.link_items(from_item_id=str(note.id), to_item_id=str(target.id))
+    other = await _seed(svc, "Other note")
+    await svc.link_items(from_item_id=str(other.id), to_item_id=str(note.id))
+    links = await svc.list_links(str(note.id))
+    kinds = {e["item_title"]: (e["item_is_task"], e["item_done"]) for e in links["outgoing"]}
+    assert kinds == {"Call": (True, False), "Pay": (True, True)}
+    assert [(e["item_is_task"], e["item_done"]) for e in links["incoming"]] == [(False, False)]
