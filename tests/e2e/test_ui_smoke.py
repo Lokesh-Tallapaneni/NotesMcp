@@ -191,7 +191,7 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
             "arrows": page.locator(f"{svg} path[marker-end]").count(),
             "hot_arrows": page.locator(f"{svg} path[stroke='var(--signal)']").count(),
             "banner": page.get_by_text("Longest wait").first.inner_text(),
-            "headings": page.locator(f"{svg} text[font-weight='500'][y='20']").count(),
+            "headings": page.locator(f"{svg} text.map-head").count(),
         }
         page.goto(f"{seeded.base_url}/tree")
         page.wait_for_selector("[data-toggle]")

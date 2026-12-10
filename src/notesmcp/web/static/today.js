@@ -112,7 +112,7 @@
       var e = g.items[0], icon = '<span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + "</span>";
       if (g.items.length > 1) {
         var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.item_title, "(untitled)"); }).join(", ");
-        return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+        return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta prose">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
       }
       return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.item_title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
     }).join("");

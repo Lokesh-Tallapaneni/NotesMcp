@@ -122,6 +122,12 @@ def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
             "var(--fw-regular) var(--fs-caption) / 16px var(--font-meta)",
         ),
         ("h2.h2 {", "--type-h2", "var(--fw-medium) var(--fs-read) / 24px var(--font-display)"),
+        # Console's caption face is mono; a caption that is a sentence keeps the interface face.
+        (
+            ".meta.prose {",
+            "--type-caption-prose",
+            "var(--fw-regular) var(--fs-caption) / 16px var(--font-ui)",
+        ),
     ],
 )
 def test_type_roles_match_the_board(selector: str, role: str, definition: str) -> None:
@@ -152,6 +158,25 @@ def test_type_is_defined_once_in_the_root_tokens() -> None:
         for name, text in sheets.items()
         for m in _LITERAL_TYPE.finditer(text)
     ]
+    assert offenders == []
+
+
+_STATIC = _TEMPLATES.parent / "static"
+# An svg <text> written by a script takes its type from a class too, not a font attribute.
+_LITERAL_SVG_TYPE = re.compile(r"font-(?:size|weight)\s*=\s*[\"']?\d")
+# The chart scripts still size their axis labels in svg units; they move to classes with the charts.
+_SVG_TYPE_NOT_YET = {"charts.js", "project.js"}
+
+
+def test_scripts_markup_carries_no_literal_type() -> None:
+    """Markup built in scripts follows the rule for templates: a class with a role, no literal."""
+    offenders = []
+    for path in sorted(_STATIC.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        found = list(_LITERAL_TYPE.finditer(text))
+        if path.name not in _SVG_TYPE_NOT_YET:
+            found += list(_LITERAL_SVG_TYPE.finditer(text))
+        offenders += [f"{path.name}: {m.group(0)}" for m in found]
     assert offenders == []
 
 

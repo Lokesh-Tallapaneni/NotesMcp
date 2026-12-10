@@ -8,6 +8,8 @@
   var data = null;
 
   function byId(d) { var m = {}; (d || data).nodes.forEach(function (n) { m[n.id] = n; }); return m; }
+  // A note is drawn as a page, as in Inbox and Search: the ring means an open task.
+  function icon(n) { return n.status === "placeholder" ? NM.status("placeholder") : NM.itemIcon(n, n); }
   function due(n) {
     if (n.status === "overdue") return '<span class="due-over">' + NM.overdueLabel(n.days_overdue) + "</span>";
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
@@ -103,7 +105,7 @@
       var toggle = n.children ? '<button class="btn quiet s-54fd089" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span class="s-8526a24"></span>';
       var prog = n.total_below ? '<div class="hstack center"><div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       var out = row(n, depth);
@@ -129,7 +131,7 @@
         }
       }
     }
-    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
+    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + '<span class="meta s-4676fd4">' + NM.noteIcon() + "Note</span></div>";
     host.innerHTML = body ? legend + '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta s-412dcce">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
     if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }
@@ -161,7 +163,7 @@
   }
   function listView(related, blockers, L) {
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
-      return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
+      return "<tr><td>" + icon(n) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta prose">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
     return '<div class="panel"><table class="grid stack-grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta u-mt-12">The graph view needs a wider screen.</p>' : "");
   }
@@ -205,8 +207,8 @@
     var banner = "";
     if (chain.length > 1) {
       var pieces = chain.map(function (n, idx) {
-        var chip = '<a class="btn s-64bfbdc" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(n.status) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
-        return chip + (idx < chain.length - 1 ? '<span class="meta">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
+        var chip = '<a class="btn s-64bfbdc" href="/item/' + encodeURIComponent(n.id) + '">' + icon(n) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
+        return chip + (idx < chain.length - 1 ? '<span class="meta prose">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
       });
       banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="s-0e184ba">' + pieces.join("") + "</div></div>";
     }
@@ -218,22 +220,22 @@
     }
     var cols = [];
     drawn.forEach(function (n) { var c = Math.min(depth[n.id], 2); (cols[c] = cols[c] || []).push(n); });
-    var W = 240, H = 84, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
+    var W = 240, H = 102, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
     for (var ci = 0; ci < cols.length; ci++) {
       if (!cols[ci]) continue;
-      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" font-size="12" font-weight="500" fill="var(--ink-2)">' + COLS[ci] + "</text>";
+      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" class="map-head" fill="var(--ink-2)">' + COLS[ci] + "</text>";
       cols[ci].forEach(function (n, ri) {
         var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
         var color = n.status === "overdue" ? "var(--signal)" : n.status === "waiting" ? "var(--wait)" : n.status === "done" ? "var(--positive)" : "var(--line-strong)";
-        var t = NM.clip(NM.plainTitle(n.title), 23);
+        var full = NM.plainTitle(n.title), t = titleLines(full, 26);
         var l2 = n.status === "overdue" ? NM.overdueLabel(n.days_overdue) : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
-        boxes += '<a href="/item/' + encodeURIComponent(n.id) + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
-          NM.status(n.status).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
-          '<text x="' + (x + 34) + '" y="' + (y + 26) + '" font-size="14" font-weight="500" fill="var(--ink)">' + NM.esc(t) + "</text>" +
-          '<text x="' + (x + 14) + '" y="' + (y + 48) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
-          '<text x="' + (x + 14) + '" y="' + (y + 68) + '" font-size="12" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
+        boxes += '<a href="/item/' + encodeURIComponent(n.id) + '" aria-label="' + NM.esc([full, l2, l3].filter(Boolean).join(", ")) + '"><title>' + NM.esc(full) + '</title><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
+          icon(n).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
+          '<text class="map-title" fill="var(--ink)">' + t.map(function (line, i) { return '<tspan x="' + (x + 34) + '" y="' + (y + 26 + i * 18) + '">' + NM.esc(line) + "</tspan>"; }).join("") + "</text>" +
+          '<text x="' + (x + 14) + '" y="' + (y + 66) + '" class="map-line" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
+          '<text x="' + (x + 14) + '" y="' + (y + 86) + '" class="map-line" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
       });
     }
     var arrows = "";
@@ -253,6 +255,26 @@
     var key = '<div class="meta s-483a008"><span class="s-9f45477"><span>→ Must finish first</span><span class="s-dd8612f">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
     var zoomBar = '<div class="map-zoom s-dd0036b"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
     host.innerHTML = back + banner + zoomBar + '<div class="panel s-c5e0e08" id="map-panel" tabindex="0" aria-label="Dependency map. Drag or scroll to move around; plus and minus zoom, 0 resets."><svg viewBox="0 0 ' + width + " " + height + '" data-w="' + width + '" data-h="' + height + '" width="' + Math.round(width * mapZoom) + '" height="' + Math.round(height * mapZoom) + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
+    fitTitles(W - 34 - 12);
+  }
+  /* A card title on at most two lines, broken between words; fitTitles trims what the font makes too wide. */
+  function titleLines(text, per) {
+    var words = text.split(/\s+/).filter(Boolean), first = "";
+    while (words.length && (first + " " + words[0]).trim().length <= per) first = (first + " " + words.shift()).trim();
+    if (!first) { var chars = Array.from(text); first = chars.slice(0, per).join(""); words = [chars.slice(per).join("")]; }
+    var rest = words.join(" ");
+    return rest ? [first, NM.clip(rest, per + 4)] : [first];
+  }
+  function fitTitles(max) {
+    host.querySelectorAll("text.map-title tspan").forEach(function (line, i, all) {
+      var last = i === all.length - 1 || all[i + 1].parentNode !== line.parentNode;
+      var chars = Array.from(line.textContent);
+      if (line.getComputedTextLength() <= max) return;
+      if (chars[chars.length - 1] === "…") chars.pop();
+      while (chars.length > 1 && line.getComputedTextLength() > max) { chars.pop(); line.textContent = chars.join("") + "…"; }
+      // A first line cut mid-word has its end on the second line, so only the last line needs the ellipsis.
+      if (!last && line.textContent.slice(-1) === "…") line.textContent = chars.join("");
+    });
   }
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }

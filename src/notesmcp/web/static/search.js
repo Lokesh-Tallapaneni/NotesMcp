@@ -50,7 +50,9 @@
     var d = found, tasks = d.items.filter(function (i) { return i.is_task; }), notes = d.items.filter(function (i) { return !i.is_task; });
     // Records count by their total, not the page shown, so every figure agrees with the Records heading.
     var everything = d.items.length + d.records_total;
-    var chips = [["all", "Everything", everything], ["tasks", "Tasks", tasks.length], ["notes", "Notes", notes.length]];
+    // Tasks and Notes split the loaded page; with more pages to come they read "41+", like the heading.
+    var more = d.next_cursor ? "+" : "";
+    var chips = [["all", "Everything", everything + more], ["tasks", "Tasks", tasks.length + more], ["notes", "Notes", notes.length + more]];
     if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
     if (d.records.length) chips.push(["records", "Records", d.records_total]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });

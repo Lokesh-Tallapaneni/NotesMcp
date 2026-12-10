@@ -746,6 +746,16 @@
   padding: 8px !important;
   cursor: grab !important;
 }
+/* Map svg text: the same roles as the page, so a palette's faces reach the cards. */
+.map-head {
+  font: var(--type-caption-strong);
+}
+.map-title {
+  font: var(--type-body-strong);
+}
+.map-line {
+  font: var(--type-caption);
+}
 .s-c678d60 {
   display: grid !important;
   grid-template-columns: auto 1fr !important;
@@ -1235,6 +1245,8 @@
   --font-num: var(--font-ui);
   --type-caption: var(--fw-regular) var(--fs-caption) / 16px var(--font-meta);
   --type-caption-strong: var(--fw-medium) var(--fs-caption) / 16px var(--font-meta);
+  /* A caption that reads as a sentence or a list of names: caption size in the interface face, never mono. */
+  --type-caption-prose: var(--fw-regular) var(--fs-caption) / 16px var(--font-ui);
   --type-ui: var(--fw-regular) var(--fs-small) / 20px var(--font-ui);
   --type-small: var(--fw-regular) var(--fs-small) / 20px var(--font-ui);
   --type-small-strong: var(--fw-medium) var(--fs-small) / 20px var(--font-ui);
@@ -1627,6 +1639,9 @@ body.v3 .nums {
   font: var(--type-caption);
   color: var(--ink-3);
 }
+.meta.prose {
+  font: var(--type-caption-prose);
+}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1838,6 +1853,10 @@ h2.h2 {
   font: var(--type-h2);
 }
 .section {
+  margin-top: 28px;
+}
+/* The project page's side column: any of its sections may be hidden, so the gap goes between the shown ones. */
+#project-body > aside > section:not([hidden]) ~ section:not([hidden]) {
   margin-top: 28px;
 }
 .section-head {
@@ -2195,6 +2214,7 @@ body.v3 .field:focus-visible {
   white-space: nowrap;
   height: 28px;
   padding: 0 12px;
+  white-space: nowrap;
   border: 0;
   border-radius: calc(var(--r-ctl) - 2px);
   background: none;
@@ -2391,11 +2411,13 @@ a.title {
   min-width: 0;
   min-height: 32px;
 }
+/* One line whatever the face: a wider palette font grows the label instead of wrapping it. */
 .chain-rel {
   flex: none;
-  width: 52px;
+  min-width: 52px;
+  white-space: nowrap;
   color: var(--ink-3);
-  font: var(--type-caption);
+  font: var(--type-caption-prose);
 }
 .chain-link {
   display: flex;
@@ -3407,6 +3429,7 @@ bdi {
     cursor: pointer;
   }
   .tabbar .tab-menu[aria-expanded="true"],
+  .tabbar .tab-menu[aria-current="true"],
   .tabbar a[aria-current="page"] {
     color: var(--ink);
     font-weight: var(--fw-medium);
@@ -3767,7 +3790,8 @@ dialog[open] {
 }
 /* Keyboard shortcuts mean nothing on a touch-only screen. */
 @media (hover: none) and (pointer: coarse) {
-  .hints {
+  .hints,
+  #side kbd {
     display: none;
   }
 }
@@ -4788,6 +4812,18 @@ table.schema-grid td:last-child {
 }
 .src-badge-off {
   border-style: dashed;
+}
+/* Sources table: the badge beside the name, and the state word beside its shape. */
+.src-cell {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.src-state {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: var(--fw-medium);
 }
 .task-group-head {
   margin: 12px 0 4px;

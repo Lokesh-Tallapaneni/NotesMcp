@@ -53,6 +53,8 @@ class NextDueResponse(WireModel):
     id: str
     title: str
     due_at: str
+    # Whole days past its due day in the server zone; 0 while it is not late.
+    days_overdue: int
 
 
 class ProjectTaskFiguresResponse(WireModel):
