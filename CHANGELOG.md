@@ -31,6 +31,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Changed
+- The Records pages show a type's name in words (`review_deal` reads "Review deal"; a leading acronym keeps its capitals): the overview, the table title and search box, New and Edit, the record page, Pointed to by and the reference picker. Saving a type says "Saved type: <name>".
 - A failed database upgrade names the copy taken before it (`... Your data from before the upgrade is in notes.db.pre-migrate-...bak`).
 - `tzdata` is now a dependency on every system (it was Windows only): a Linux without the system zone files (a container, a bare system) failed to start.
 - A sync writes its own History rows (`sync_create`, `sync_update`, `sync_complete`, `sync_reopen`, `sync_delete`) in the same transaction as the item, so a sync stopped halfway logs exactly what it wrote, and an item deleted in the other tool now shows "Deleted" in its History (web and Android). The `upstream_history` hook is gone; existing `sync` rows still read as before.
