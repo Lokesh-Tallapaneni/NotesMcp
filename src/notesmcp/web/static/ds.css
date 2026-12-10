@@ -2748,6 +2748,29 @@ table.grid th.num {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rec-breaks {
+  padding: 10px 16px 0;
+}
+.rec-breaks .status-chip {
+  margin-bottom: 8px;
+}
+button.status-chip {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  button.status-chip:hover {
+    background: color-mix(in srgb, var(--wait) 24%, var(--surface));
+  }
+}
+button.status-chip[aria-controls]::after {
+  content: "›" / "";
+  display: inline-block;
+  padding-right: 8px;
+  transition: transform var(--t-fast) var(--ease);
+}
+button.status-chip[aria-expanded="true"]::after {
+  transform: rotate(90deg);
+}
 body.v3 .status-chip .btn {
   height: 24px;
   min-height: 24px;

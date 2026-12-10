@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 100_500
+LISTING_MAX_CHARS = 100_750
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -46,6 +46,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 # bulk_records (one action on many records, #13) took the full listing to about 98,300.
 # Kept comments (#8): edit_comment and comment_record, and id, author_kind, edited and editable on
 # every comment answer, took the full listing to 100,438.
+# find_records include=["violations"] (which rows break a rule, for the records table) took it to
+# 100,684.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -68,7 +70,7 @@ TOOL_MAX_CHARS = {
     "edit_comment": 1_000,
     "find_items": 7_550,
     # fit: the rows that fit the size cap instead of an error (C-B18).
-    "find_records": 2_250,
+    "find_records": 2_500,
     "get_agent_context": 5_200,
     "get_current_agent": 900,
     "get_health": 1_100,

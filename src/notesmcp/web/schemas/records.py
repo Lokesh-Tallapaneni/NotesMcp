@@ -107,6 +107,8 @@ class RecordFindResponse(PageFields):
 
     # The user's own fields, so each row stays open.
     items: list[dict[str, Any]]
+    # With include=["violations"]: what each broken row breaks, by record id.
+    violations: dict[str, list[dict[str, Any]]] | None = omit_none()
 
 
 class RecordPageTypeResponse(WireModel):

@@ -2136,7 +2136,8 @@
     "items",
     "limit",
     "next_cursor",
-    "total"
+    "total",
+    "violations"
    ]
   },
   "POST /api/v1/records/{record_id}/archive": {

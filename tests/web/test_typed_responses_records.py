@@ -48,7 +48,13 @@ def names(spec: dict[str, Any], path: str, method: str = "get", prefix: str = AP
 def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     assert names(spec, "/record-types/overview", prefix=UI_PREFIX) == {"projects"}
     assert names(spec, "/record-search") == {"items", "next_cursor", "limit", "total"}
-    assert names(spec, "/records/find", "post") == {"items", "next_cursor", "limit", "total"}
+    assert names(spec, "/records/find", "post") == {
+        "items",
+        "next_cursor",
+        "limit",
+        "total",
+        "violations",
+    }
     assert names(spec, "/records/{record_id}") == {
         "id",
         "project",

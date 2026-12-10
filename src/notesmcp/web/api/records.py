@@ -181,7 +181,7 @@ async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
         "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains/is_empty (ne and is_empty "
         "match an empty field); order_by (a sortable field) and order (asc|desc); fields "
         "(with updated_at: row versions); include "
-        "(a reference field to expand, or 'referenced_by'); "
+        "(a reference field to expand, 'referenced_by', or 'violations': what each row breaks); "
         "q (words in text fields; `a OR b`, `NOT c`); "
         "limit (default 25); fit (true: the rows that fit the size cap instead of an error)."
     ),

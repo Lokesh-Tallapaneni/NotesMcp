@@ -196,6 +196,8 @@ class _Reader:
             if name == "referenced_by":
                 extra["referenced_by"] = await self.referenced_by(record["id"])
                 continue
+            if name == "violations":
+                continue
             value = record["data"].get(name)
             ids = value if isinstance(value, list) else [value]
             rows = []
@@ -400,11 +402,33 @@ def _check_names(definition: RecordTypeDef, names: Sequence[str], where: str) ->
             raise _unknown_field(definition, where, name)
 
 
+# What ``include`` can ask for besides a reference field; violations come as one map per page.
+_ROW_EXTRAS = frozenset({"referenced_by", "violations"})
+
+
+def _broken_in(
+    broken: Mapping[str, list[dict[str, Any]]], rows: Sequence[Mapping[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    return {str(r["id"]): broken[str(r["id"])] for r in rows if str(r["id"]) in broken}
+
+
+async def _with_violations(
+    agg: AggregatorService, response: dict[str, Any], include: Sequence[str]
+) -> dict[str, Any]:
+    if "violations" not in include:
+        return response
+    ids = [str(row["id"]) for row in response["items"]]
+    return {**response, "violations": await agg.cache.get_violations_by_ids(ids)}
+
+
 def _check_include(definition: RecordTypeDef, include: Sequence[str]) -> None:
     for name in include:
-        if name != "referenced_by" and not _is_reference(definition.field(name)):
+        if name not in _ROW_EXTRAS and not _is_reference(definition.field(name)):
             raise RecordValidationError.single(
-                "include", "invalid_include", "a reference field, or 'referenced_by'", name
+                "include",
+                "invalid_include",
+                "a reference field, 'referenced_by' or 'violations'",
+                name,
             )
 
 
@@ -420,7 +444,8 @@ async def _one(
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
-    return {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
+    page = {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
+    return await _with_violations(reader.agg, page, include)
 
 
 def _rows_that_fit(page: Callable[[int], dict[str, Any]], count: int, cap: int) -> int:
@@ -528,12 +553,19 @@ async def find_records(
         for record in stored:
             row = await reader.compact(definition, record, names)
             rows.append({**row, **await reader.related(definition, record, include)})
+        broken = (
+            await agg.cache.get_violations_by_ids([str(r["id"]) for r in stored])
+            if "violations" in include
+            else None
+        )
 
         def page(count: int) -> dict[str, Any]:
             # A keyset, not an offset: a record archived or re-sorted meanwhile shifts nothing.
             last = stored[count - 1] if count else None
             follows = count < len(stored) or more
+            shown = {} if broken is None else {"violations": _broken_in(broken, rows[:count])}
             return {
+                **shown,
                 "total": total,
                 "limit": size,
                 "next_cursor": (
@@ -547,6 +579,7 @@ async def find_records(
         response = page(len(rows))
         if fit:
             response = page(_rows_that_fit(page, len(rows), cap))
+
     # A record read by id is already bounded by the record size limit, so only pages are capped.
     if record_id is None and len(_text(response)) > cap:
         raise PageTooLargeError(total=int(response["total"]), cap=cap)

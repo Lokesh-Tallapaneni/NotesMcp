@@ -850,3 +850,108 @@ async def test_a_reference_is_picked_by_keyboard_and_enter_never_saves_the_form(
     assert out["menu_after_escape"] is False and out["dialog_after_escape"] is True
     assert out["dialog_after_empty_enter"] is True, "Enter in an empty search does not save"
 
+
+def _rule_breaks_in_view(world: World, broken: str) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Gauge")
+        expect(page.locator("#records-body tbody tr")).to_have_count(2)
+        out["row_marks"] = page.eval_on_selector_all(
+            "#records-body tbody tr",
+            "(rs) => rs.map((r) => [r.dataset.id, r.querySelector('.row-why')?.textContent || ''])",
+        )
+        button = page.locator("#rec-violations")
+        out["expanded_before"] = button.get_attribute("aria-expanded")
+        button.click()
+        expect(page.locator("#rec-violations-panel li").first).to_be_visible()
+        out["expanded_after"] = button.get_attribute("aria-expanded")
+        out["panel_lines"] = page.locator("#rec-violations-panel li").count()
+        page.goto(f"{world.base_url}/record/{broken}")
+        expect(page.locator('[data-field="n"]')).to_be_visible()
+        out["field_note"] = page.locator('[data-field="n"] .due-over').inner_text()
+        out["summary_first"] = page.evaluate(
+            """() => {
+              const s = document.querySelector('[data-section="violations"]');
+              const t = document.querySelector('#records-body table');
+              return !!s && !!(s.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+            }"""
+        )
+        page.locator("#rec-edit").click()
+        out["prefilled"] = page.locator('[data-error-for="n"]').inner_text()
+        page.locator("#record-cancel").click()
+        page.goto(f"{world.base_url}/records/{world.project}/Gauge")
+        page.locator("#rec-new").click()
+        page.locator('#record-form [name="n"]').fill("-7")
+        page.locator("#record-save").click()
+        toast = page.locator(".toast-stack .toast").last
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        out["toast_open"] = toast.get_by_role("button", name="Open").count()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_rule_breaks_show_in_the_table_the_record_the_form_and_the_toast(
+    world: World,
+) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    gauge = RecordTypeDef(
+        name="Gauge",
+        purpose="",
+        fields=(FieldDef("n", FieldKind.NUMBER, minimum=0),),
+        summary_fields=("n",),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, gauge, author="seed")
+    good = await records.write_record(world.svc, world.project, "Gauge", {"n": 4}, author="seed")
+    bad = await records.write_record(world.svc, world.project, "Gauge", {"n": -3}, author="seed")
+    broken = str(bad.record["id"])
+    out = await asyncio.to_thread(_rule_breaks_in_view, world, broken)
+    marks = dict(out["row_marks"])
+    assert marks[broken] == "breaks 1 rule" and marks[str(good.record["id"])] == ""
+    assert (out["expanded_before"], out["expanded_after"]) == ("false", "true")
+    assert out["panel_lines"] == 1
+    assert out["field_note"] and out["summary_first"] is True
+    assert out["prefilled"] == out["field_note"]
+    assert out["toast"].startswith("Added Gauge: ") and " · breaks 1 rule" in out["toast"]
+    assert out["toast_open"] == 1
+
+
+def _phone_breaks(world: World) -> dict[str, Any]:
+    def run() -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        with sync_api.sync_playwright() as pw:
+            browser = _launch(pw)
+            page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+            page.goto(f"{world.base_url}/records/{world.project}/Gauge")
+            first = page.locator("#records-body tbody tr").first
+            expect(first).to_be_visible()
+            expect(page.locator("#rec-violations")).to_be_visible()
+            out["row_top"] = first.bounding_box()["y"]
+            out["chip_height"] = page.locator("#rec-violations").bounding_box()["height"]
+            browser.close()
+        return out
+
+    return _in_browser_thread(run)
+
+
+async def test_a_type_with_rule_breaks_still_starts_its_rows_in_the_top_third_on_a_phone(
+    world: World,
+) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    gauge = RecordTypeDef(
+        name="Gauge",
+        purpose="",
+        fields=(FieldDef("n", FieldKind.NUMBER, minimum=0),),
+        summary_fields=("n",),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, gauge, author="seed")
+    for value in (4, -3, -5):
+        await records.write_record(world.svc, world.project, "Gauge", {"n": value}, author="seed")
+    out = await asyncio.to_thread(_phone_breaks, world)
+    assert out["row_top"] < 844 / 3, out
+    assert out["chip_height"] <= 32, out

@@ -25,6 +25,10 @@
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
   // The words the Android app uses for records that break their type's rules.
   function breaking(n) { return plural(n, "record") + (n === 1 ? " breaks a rule" : " break a rule"); }
+  // One record's own count, the same words as the Android app.
+  function breaks(n) { return "breaks " + plural(n, "rule"); }
+  // The top-level field an error belongs to ("contacts[2]" and "address.city" belong to their field).
+  function errorField(e) { return String(e.path).split(/[.\[]/)[0]; }
   function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
   function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
   function fieldOf(def, name) { return (def.fields || []).filter(function (f) { return f.name === name; })[0]; }
@@ -403,9 +407,11 @@
     // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
     body.classList.add("is-searching"); body.setAttribute("aria-busy", "true");
     var settle = function () { if (mine === tab.seq) { body.classList.remove("is-searching"); body.setAttribute("aria-busy", "false"); } };
-    NM.server.records.find(Object.assign(rowsQuery(reset), { fit: true })).then(function (r) {
+    // Which rows break a rule rides along only when the type has any.
+    NM.server.records.find(Object.assign(rowsQuery(reset), { fit: true }, tab.def.violations ? { include: ["violations"] } : {})).then(function (r) {
       if (mine !== tab.seq) return;
       settle();
+      tab.broken = Object.assign(reset ? {} : tab.broken || {}, r.violations || {});
       tab.rows = reset ? r.items : tab.rows.concat(r.items);
       tab.next = r.next_cursor;
       tab.total = r.total;
@@ -463,7 +469,9 @@
     var def = tab.def, cols = shownColumns(def), view = tab.view;
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
     var panel = $("rec-violations-panel") ? $("rec-violations-panel").outerHTML : "";
-    var note = def.violations ? '<div class="u-pad-16"><button type="button" class="btn quiet" id="rec-violations">' + breaking(def.violations) + "</button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
+    var open = !!panel && !$("rec-violations-panel").hidden;
+    // A lasting status, so a slim chip above the rows rather than a full button row.
+    var note = def.violations ? '<div class="rec-breaks"><button type="button" class="status-chip" id="rec-violations" aria-controls="rec-violations-panel" aria-expanded="' + open + '"><span>' + breaking(def.violations) + "</span></button></div>" + (panel || '<div id="rec-violations-panel" hidden></div>') : "";
     if (tooBig) { body.innerHTML = note + '<div class="empty">' + esc(tooBig) + "</div>"; return; }
     if (!tab.rows.length) {
       var narrowed = view.q || view.filters.length;
@@ -478,7 +486,8 @@
       return '<th aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
     }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
-        var picked = pick.all || pick.ids.has(row.id), why = pick.why[row.id];
+        var picked = pick.all || pick.ids.has(row.id), errs = (tab.broken || {})[row.id];
+        var why = pick.why[row.id] || (errs && errs.length ? breaks(errs.length) : "");
         return '<tr data-id="' + esc(row.id) + '" class="selectable' + (picked ? " is-picked" : "") + '"><td class="sel-col"><input type="checkbox" data-pick aria-label="Select ' + esc(rowTitle(row)) + '"' + (picked ? " checked" : "") + "></td>" + cols.map(function (c, i) {
           var text = cell(row[c], fieldOf(def, c), i === 0);
           return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
@@ -626,11 +635,13 @@
   function showViolations() {
     var box = $("rec-violations-panel");
     if (!box) return;
-    if (!box.hidden && box.innerHTML) { box.hidden = true; return; }
+    var button = $("rec-violations");
+    if (!box.hidden && box.innerHTML) { box.hidden = true; button.setAttribute("aria-expanded", "false"); return; }
     NM.server.recordHistory.violations({ project_id: projectId, type_name: tab.def.name, limit: 25 }).then(function (r) {
       box.hidden = false;
+      button.setAttribute("aria-expanded", "true");
       box.innerHTML = '<div class="u-pad-16">' + r.items.map(function (row) {
-        return "<div><a href=\"" + recordUrl(row.id) + '">' + esc(rowTitle(row.summary)) + '</a><div class="meta">' + row.errors.map(function (e) { return esc(say(e)) + (e.received !== null && e.received !== undefined ? " (now " + esc(String(e.received)) + ")" : ""); }).join(" ") + "</div></div>";
+        return "<div><a href=\"" + recordUrl(row.id) + '">' + esc(rowTitle(row.summary)) + '</a><ul class="meta">' + row.errors.map(function (e) { return "<li>" + esc(say(e)) + (e.received !== null && e.received !== undefined ? " (now " + esc(String(e.received)) + ")" : "") + "</li>"; }).join("") + "</ul></div>";
       }).join("") + "</div>";
     }).catch(fail);
   }
@@ -685,6 +696,27 @@
         return '<div class="u-mb-12" data-wrap="' + esc(f.name) + '">' + wrap + inputHtml(f, data[f.name], ctx, "") + '<p class="due-over" data-error-for="' + esc(f.name) + '" role="alert"></p></div>';
       }).join("") + '<p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="record-save">Save</button></div></form>';
     dlg.showModal();
+    // A record that already breaks rules opens with each one at its field.
+    showErrors(ctx.violations || []);
+  }
+
+  // Puts each error under its field and ties it to the control; the ones with no field go to the form's
+  // own line. ``focus`` takes the cursor to the first field in error (not when a form opens).
+  function showErrors(errs, focus) {
+    var loose = [], first = null;
+    errs.forEach(function (e) {
+      var name = errorField(e), slot = dlg.querySelector('[data-error-for="' + name + '"]');
+      if (!slot) { loose.push(say(e)); return; }
+      slot.textContent = (slot.textContent ? slot.textContent + " " : "") + say(e);
+      slot.id = "rec-err-" + name;
+      var control = dlg.querySelector('[data-wrap="' + name + '"] :is([data-ref], input:not([type=hidden]), select, textarea)');
+      if (!control) return;
+      control.setAttribute("aria-invalid", "true");
+      control.setAttribute("aria-describedby", slot.id);
+      first = first || control;
+    });
+    $("record-form-error").textContent = loose.join(" ");
+    if (focus && first) { first.focus(); first.scrollIntoView({ block: "center" }); }
   }
 
   function read(f, scope, prefix, original) {
@@ -739,6 +771,7 @@
 
   function clearErrors() {
     [].forEach.call(dlg.querySelectorAll("[data-error-for]"), function (p) { p.textContent = ""; });
+    [].forEach.call(dlg.querySelectorAll("[aria-invalid]"), function (c) { c.removeAttribute("aria-invalid"); c.removeAttribute("aria-describedby"); });
     $("record-form-error").innerHTML = "";
   }
 
@@ -750,7 +783,7 @@
     var missing = def.fields.filter(function (f) { return f.required && (req.values[f.name] === undefined || req.values[f.name] === null); });
     if (missing.length && !form.warnedMissing) {
       form.warnedMissing = true;
-      missing.forEach(function (f) { var slot = dlg.querySelector('[data-error-for="' + f.name + '"]'); if (slot) slot.textContent = say({ path: f.name, rule: "required" }); });
+      showErrors(missing.map(function (f) { return { path: f.name, rule: "required" }; }), true);
       $("record-form-error").textContent = MISSING_REQUIRED;
       return;
     }
@@ -760,16 +793,15 @@
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
       dlg.close();
-      NM.toast((form.record ? "Saved " : "Added ") + def.name + ": " + titleOf(def, r.record));
+      var said = (form.record ? "Saved " : "Added ") + def.name + ": " + titleOf(def, r.record);
+      // A record stored with broken rules (report mode) says so, and offers the page that shows them.
+      if (r.violations.length) NM.toast(said + " · " + breaks(r.violations.length), r.record.id === recordId ? null : function () { location.assign(recordUrl(r.record.id)); }, "Open");
+      else NM.toast(said);
       form.ctx.after(r);
     }).catch(function (err) {
       $("record-save").disabled = false;
-      var errs = errorsOf(err), loose = [];
-      errs.forEach(function (e) {
-        var slot = dlg.querySelector('[data-error-for="' + String(e.path).split(/[.\[]/)[0] + '"]');
-        if (slot) slot.textContent = (slot.textContent ? slot.textContent + " " : "") + say(e); else loose.push(say(e));
-      });
-      if (errs.length) { $("record-form-error").textContent = loose.join(" "); return; }
+      var errs = errorsOf(err);
+      if (errs.length) { showErrors(errs, true); return; }
       var existing = err.details && err.details.existing_id;
       if (err.code === "stale_write") { $("record-form-error").textContent = STALE_FORM; return; }
       $("record-form-error").innerHTML = esc(err.message || "Could not save.") + (existing ? ' <a href="' + recordUrl(existing) + '">Open it</a>' : "");
@@ -875,9 +907,19 @@
       titleEl.textContent = page.title;
       sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(page.type.name) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
       actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
-      var rows = page.type.fields.map(function (f) { var html = valueHtml(f, page); return html ? '<tr data-field="' + esc(f.name) + '"><th scope="row">' + esc(human(f.name)) + "</th><td>" + html + "</td></tr>" : ""; }).join("");
-      var out = '<table class="grid"><tbody>' + rows + "</tbody></table>";
-      if (page.violations.length) out += '<div class="u-pad-16" data-section="violations"><h2 class="h2">Needs fixing</h2>' + page.violations.map(function (e) { return "<div>" + esc(say(e)) + "</div>"; }).join("") + "</div>";
+      // Each broken rule sits under its field; a broken field shows even when it is empty.
+      var notes = {}, loose = [];
+      page.violations.forEach(function (e) {
+        var name = errorField(e);
+        if (fieldOf(page.type, name)) (notes[name] = notes[name] || []).push(say(e)); else loose.push(say(e));
+      });
+      var rows = page.type.fields.map(function (f) {
+        var html = valueHtml(f, page), why = notes[f.name];
+        if (!html && !why) return "";
+        return '<tr data-field="' + esc(f.name) + '"><th scope="row">' + esc(human(f.name)) + "</th><td>" + html + (why ? '<p class="due-over">' + esc(why.join(" ")) + "</p>" : "") + "</td></tr>";
+      }).join("");
+      var out = page.violations.length ? '<p class="due-over u-pad-16" data-section="violations">This record ' + breaks(page.violations.length) + "." + (loose.length ? " " + esc(loose.join(" ")) : "") + "</p>" : "";
+      out += '<table class="grid"><tbody>' + rows + "</tbody></table>";
       if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(g.type) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
       body.innerHTML = out + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
@@ -1074,8 +1116,8 @@
     }
     else if (t.matches && t.matches("[data-pick]")) togglePick(t.closest("tr").getAttribute("data-id"), e.shiftKey);
     else if (t.matches && t.matches("[data-pick-shown]")) pickShown(t.checked);
-    else if (t.id === "rec-violations") showViolations();
-    else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, after: showRecord }); }
+    else if (t.closest && t.closest("#rec-violations")) showViolations();
+    else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, violations: p.violations, after: showRecord }); }
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
     else if (t.id === "rec-delete") askDelete();
     else if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); }
