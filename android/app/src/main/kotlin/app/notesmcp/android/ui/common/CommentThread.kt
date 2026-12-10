@@ -7,12 +7,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.Linkify
 import app.notesmcp.android.domain.format.Mentions
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppRichText
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -52,7 +62,7 @@ private fun CommentRow(comment: ItemComment, actions: CommentThreadActions) {
     val author = if (comment.byYou) stringResource(R.string.actor_you) else comment.author
     val edited = if (comment.edited) stringResource(R.string.item_comment_edited) else ""
     Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
-        AppText(Mentions.names(comment.body))
+        AppRichText(linked(Mentions.names(comment.body)))
         AppText(
             listOf(author, dateTime(comment.at), edited).filter { it.isNotBlank() }.joinToString(" · "),
             style = AppTheme.type.caption,
@@ -77,6 +87,23 @@ private fun CommentRow(comment: ItemComment, actions: CommentThreadActions) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** A comment's web addresses become links that open in the browser, as on the web; holding one copies it. */
+@Composable
+private fun linked(text: String): AnnotatedString {
+    val style = TextLinkStyles(SpanStyle(color = AppTheme.colors.ink, textDecoration = TextDecoration.Underline))
+    return remember(text, style) {
+        buildAnnotatedString {
+            var at = 0
+            Linkify.ranges(text).forEach { range ->
+                append(text.substring(at, range.first))
+                withLink(LinkAnnotation.Url(text.substring(range), style)) { append(text.substring(range)) }
+                at = range.last + 1
+            }
+            append(text.substring(at))
         }
     }
 }
