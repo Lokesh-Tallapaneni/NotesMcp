@@ -259,5 +259,5 @@ def test_a_refused_password_answers_the_same_validation_body(
     response = signed_in.put(API, json={"new_password": "short", "confirm": "short"})
     body = response.json()
     assert response.status_code == 422 and body["code"] == "validation"
-    assert body["message"] == f"new_password: {body['details']['reason']}"
+    assert body["message"] == body["details"]["reason"] == "Use at least 10 characters."
     assert body["details"]["field"] == "new_password"

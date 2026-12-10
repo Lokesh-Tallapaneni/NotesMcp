@@ -7,7 +7,7 @@
   var tab = "mcp";
   var minted = null;
 
-  function say(msg) { $("err").textContent = ""; $("ok").textContent = msg || ""; }
+  function clearMessages() { $("err").textContent = ""; $("ok").textContent = ""; }
   var fail = NM.showError;
   function field(label, html, help) { return '<label class="s-110d163"><span class="u-weight-500">' + label + "</span>" + html + (help ? '<span class="meta">' + help + "</span>" : "") + "</label>"; }
 
@@ -156,7 +156,7 @@
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
     html += '<form id="mint-form" class="panel s-bfac220">' +
-      '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off"></label>' +
+      '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off" required></label>' +
       '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
       '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
       '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
@@ -239,7 +239,7 @@
   var PAINT = { mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
-    tab = t; say("");
+    tab = t; clearMessages();
     document.querySelectorAll("#tabs .tab").forEach(function (b) {
       var on = b.getAttribute("data-tab") === t;
       b.setAttribute("aria-selected", on ? "true" : "false");
@@ -377,12 +377,32 @@
     }
   });
 
+  /* A server error about one of the form's fields goes under that field, tied to it, and takes focus there;
+     any other error goes to the pane's line. */
+  function failIn(f) {
+    return function (err) {
+      var name = err && err.details && err.details.field, el = name && f.elements[name];
+      if (!el || !el.setAttribute) { fail(err); return; }
+      var id = f.id + "-" + name + "-err", p = document.getElementById(id);
+      if (!p) { p = document.createElement("p"); p.id = id; p.className = "due-over field-err"; p.setAttribute("role", "alert"); (el.closest("label") || el).after(p); }
+      p.textContent = err.message;
+      el.setAttribute("aria-invalid", "true");
+      el.setAttribute("aria-describedby", id);
+      el.focus();
+    };
+  }
+  function clearFieldErrors(f) {
+    f.querySelectorAll(".field-err").forEach(function (p) { p.remove(); });
+    f.querySelectorAll("[aria-invalid]").forEach(function (el) { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); });
+  }
   document.addEventListener("submit", function (e) {
     var f = e.target;
     // Other forms (Sign out in the shell) must still submit.
     if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "limits-form", "password-form", "master-form"].indexOf(f.id) >= 0)) return;
     e.preventDefault();
-    say("");
+    clearMessages();
+    clearFieldErrors(f);
+    var fail = failIn(f);
     if (f.hasAttribute("data-source")) {
       var values = {};
       Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });

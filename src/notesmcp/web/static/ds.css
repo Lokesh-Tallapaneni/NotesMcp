@@ -2089,6 +2089,11 @@ kbd {
   background: var(--surface);
   min-width: 0;
 }
+/* A text area is as tall as its rows, not one control high; same weight as .field, so a page's own rule wins. */
+:where(textarea).field {
+  height: auto;
+  padding: 8px 10px;
+}
 .field::placeholder {
   color: var(--ink-3);
 }
@@ -4403,6 +4408,14 @@ h2.palette-head {
   gap: 8px;
   justify-content: flex-end;
   margin-top: 16px;
+}
+/* In a dialog taller than the window, Cancel and Save stay at its bottom edge while the fields scroll. */
+.dialog-box .dialog-actions {
+  position: sticky;
+  bottom: -20px;
+  margin-bottom: -20px;
+  padding: 12px 0 20px;
+  background: var(--surface);
 }
 .empty-title {
   display: block;

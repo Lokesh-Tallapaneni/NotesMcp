@@ -43,7 +43,9 @@ async def mint(
 ) -> ak.MintedKey:
     """Create a key; the returned object carries the one-time token."""
     if not label.strip():
-        raise ValidationError(field="label", reason="label is required")
+        raise ValidationError(
+            field="label", reason="Give the key a label, such as the tool's name."
+        )
     if kind not in KINDS:
         raise ValidationError(field="kind", reason="must be agent or person")
     return await ak.mint(

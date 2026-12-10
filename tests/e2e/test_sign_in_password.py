@@ -36,7 +36,7 @@ def _flow(server: Server) -> dict[str, Any]:
         card.locator("input[name=new_password]").fill(MINE)
         card.locator("input[name=confirm]").fill("typo-" + MINE)
         card.get_by_role("button", name="Set password").click()
-        expect(page.locator("#say, [role=alert], .due-over").first).to_be_visible()
+        expect(card.locator(".field-err")).to_be_visible()
         out["mismatch_message"] = page.locator("body").inner_text()
         card.locator("input[name=confirm]").fill(MINE)
         card.get_by_role("button", name="Set password").click()

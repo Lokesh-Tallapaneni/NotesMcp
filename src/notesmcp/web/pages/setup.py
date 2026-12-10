@@ -84,7 +84,7 @@ async def setup_post(request: Request) -> Any:
         return await _page(
             request,
             token=token,
-            error=f"{refused.field.replace('_', ' ')}: {refused.reason}",
+            error=str(refused),
             status=400,
         )
     await store.set_password_hash(encoded)

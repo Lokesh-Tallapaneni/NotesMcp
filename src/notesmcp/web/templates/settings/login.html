@@ -7,8 +7,8 @@
 <form method="post" action="/settings/login">
   <input type="hidden" name="next" value="{{ next_path }}">
   <label class="meta" for="passphrase">{% if password_set %}Password{% else %}Master key{% endif %}</label>
-  <input class="field" id="passphrase" type="password" name="passphrase" autocomplete="current-password" autofocus required>
-  {% if error %}<p class="due-over" role="alert" style="margin:6px 0 0">{{ error }}</p>{% endif %}
+  <input class="field" id="passphrase" type="password" name="passphrase" autocomplete="current-password" autofocus required{% if error %} aria-invalid="true" aria-describedby="login-err"{% endif %}>
+  {% if error %}<p class="due-over" id="login-err" role="alert" style="margin:6px 0 0">{{ error }}</p>{% endif %}
   <label class="meta" style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" name="remember" value="1"> Keep me signed in for 30 days (only on your own device)</label>
   <button class="btn primary" type="submit">Sign in</button>
 </form>
