@@ -689,6 +689,9 @@
   function labelHtml(f, forId) { return '<label class="meta" for="' + forId + '">' + esc(human(f.name)) + (f.required ? " *" : "") + "</label>"; }
   function chipHtml(id, title) { return '<span class="pill" data-id="' + esc(id) + '">' + esc(title) + '<button type="button" data-ref-remove aria-label="Remove ' + esc(title) + '">×</button></span>'; }
 
+  /* An example goes in a help line under the field, never in a placeholder, where it reads as a value. */
+  function helpOf(id) { return ' data-help="' + id + '-help" aria-describedby="' + id + '-help"'; }
+  function helpHtml(id, text) { return '<p class="meta" id="' + id + '-help">' + text + "</p>"; }
   function inputHtml(f, value, ctx, prefix) {
     var name = (prefix ? prefix + "." : "") + f.name, id = "f-" + name.replace(/\./g, "-");
     var v = value === undefined || value === null ? "" : value;
@@ -701,16 +704,18 @@
     } else if (f.kind === "date") {
       input = '<input class="field" type="date" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
     } else if (f.kind === "datetime") {
-      input = '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(v ? whenInput(String(v)) : "") + '" placeholder="2026-12-09 09:30, or fri 3pm" autocomplete="off" aria-describedby="' + id + '-help"><p class="meta" id="' + id + '-help">A date and time on the server’s clock (' + esc(NM.zoneId()) + "), or words such as “tomorrow 9am”.</p>";
+      input = '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(v ? whenInput(String(v)) : "") + '" autocomplete="off"' + helpOf(id) + ">" + helpHtml(id, "A date and time such as 2026-12-09 09:30 on the server’s clock (" + esc(NM.zoneId()) + "), or words such as “fri 3pm”.");
     } else if (f.kind === "url" || f.kind === "email") {
-      input = '<input class="field" type="' + f.kind + '" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '" autocomplete="off" placeholder="' + (f.kind === "url" ? "https://" : "name@example.com") + '">';
+      input = '<input class="field" type="' + f.kind + '" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '" autocomplete="off">';
     } else if (f.kind === "percent") {
       var pct = v === "" ? "" : String(Math.round(Number(v) * 1e6) / 1e4);
       input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(pct) + '" autocomplete="off"><span aria-hidden="true">%</span></span>';
     } else if (f.kind === "money") {
       var amount = v && v.amount !== undefined ? v.amount : "", held = (v && v.currency) || f.currency || "";
-      var pick = f.currency ? '<span class="meta">' + esc(f.currency) + "</span>" : '<input class="field" type="text" name="' + esc(name) + '#currency" value="' + esc(held) + '" maxlength="3" size="4" placeholder="EUR" aria-label="' + esc(human(f.name)) + ' currency" autocomplete="off">';
-      input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(amount) + '" placeholder="12.50" autocomplete="off">' + pick + "</span>";
+      var free = !f.currency;
+      var pick = free ? '<input class="field" type="text" name="' + esc(name) + '#currency" value="' + esc(held) + '" maxlength="3" size="4" aria-label="' + esc(human(f.name)) + ' currency" autocomplete="off"' + helpOf(id) + ">" : '<span class="meta">' + esc(f.currency) + "</span>";
+      input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(amount) + '" autocomplete="off"' + (free ? helpOf(id) : "") + ">" + pick + "</span>" +
+        (free ? helpHtml(id, "The amount, then its three-letter currency code, such as EUR.") : "");
     } else if (f.kind === "list" && !isRef(f)) {
       input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
     } else if (isRef(f)) {
@@ -737,6 +742,12 @@
     showErrors(ctx.violations || []);
   }
 
+  // A control is described by its help line (if any) and its error (if any), so an error never hides the help.
+  function describe(control, errorId) {
+    var ids = [control.getAttribute("data-help"), errorId].filter(Boolean).join(" ");
+    if (ids) control.setAttribute("aria-describedby", ids); else control.removeAttribute("aria-describedby");
+  }
+
   // Puts each error under its field and ties it to the control; the ones with no field go to the form's
   // own line. ``focus`` takes the cursor to the first field in error (not when a form opens).
   function showErrors(errs, focus) {
@@ -749,7 +760,7 @@
       var control = dlg.querySelector('[data-wrap="' + name + '"] :is([data-ref], input:not([type=hidden]), select, textarea)');
       if (!control) return;
       control.setAttribute("aria-invalid", "true");
-      control.setAttribute("aria-describedby", slot.id);
+      describe(control, slot.id);
       first = first || control;
     });
     $("record-form-error").textContent = loose.join(" ");
@@ -808,7 +819,7 @@
 
   function clearErrors() {
     [].forEach.call(dlg.querySelectorAll("[data-error-for]"), function (p) { p.textContent = ""; });
-    [].forEach.call(dlg.querySelectorAll("[aria-invalid]"), function (c) { c.removeAttribute("aria-invalid"); c.removeAttribute("aria-describedby"); });
+    [].forEach.call(dlg.querySelectorAll("[aria-invalid]"), function (c) { c.removeAttribute("aria-invalid"); describe(c, ""); });
     $("record-form-error").innerHTML = "";
   }
 

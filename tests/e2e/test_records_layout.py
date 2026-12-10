@@ -153,3 +153,57 @@ async def test_amounts_and_numbers_line_up_in_tabular_figures(world: World) -> N
     for name in ("amount", "seats", "share"):
         assert out[name] == {"ends": 1, "tabular": True, "head_align": "right"}, (name, out)
     assert out["board_tabular"] and out["record_tabular"], out
+
+
+def _new_record_form(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.set_viewport_size({"width": 1440, "height": 700})
+        page.goto(f"{world.base_url}/records/{world.project}/Deal")
+        page.wait_for_selector("#records-body tbody tr")
+        page.locator("#rec-new").click()
+        form = page.locator("#record-form")
+        form.wait_for()
+        out["notes_h"] = form.locator('[name="notes"]').evaluate("(el) => el.offsetHeight")
+        out["line_h"] = form.locator('[name="company"]').evaluate("(el) => el.offsetHeight")
+        out["narrow"] = form.locator(
+            "input.field:not([name$='#currency']), select.field, textarea.field"
+        ).evaluate_all(
+            """(els) => { const w = document.getElementById('record-form').clientWidth;
+              return els.filter((e) => e.offsetWidth < w * 0.6).map((e) => e.name); }"""
+        )
+        out["placeholders"] = form.locator("[placeholder]").evaluate_all(
+            "(els) => Object.fromEntries(els.map((e) => [e.name, e.placeholder]))"
+        )
+        save = page.locator("#record-save")
+        out["save_in_view"] = save.evaluate(
+            """(b) => { const r = b.getBoundingClientRect(), d = document.getElementById('record-dialog').getBoundingClientRect();
+              return r.bottom <= Math.min(d.bottom, innerHeight) + 1 && r.top >= d.top; }"""
+        )
+        save.click()
+        page.wait_for_function("document.activeElement && document.activeElement.name === 'title'")
+        out["focused"] = page.evaluate("document.activeElement.name")
+        out["invalid"] = form.locator('[name="title"]').get_attribute("aria-invalid")
+        # After the errors are shown, the example under the datetime field is still tied to it.
+        out["help"] = form.locator('[name="next_call"]').get_attribute("aria-describedby")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_record_form_has_room_to_type_and_shows_no_example_as_a_value(
+    world: World,
+) -> None:
+    await _seed_deals(world)
+    out = await asyncio.to_thread(_new_record_form, world)
+    assert out["notes_h"] >= 3 * out["line_h"] - 16, out
+    assert out["narrow"] == [], out
+    assert out["save_in_view"] and out["focused"] == "title" and out["invalid"] == "true", out
+    # An example that reads as data ("12.50", "https://", "name@example.com") is never a placeholder.
+    looks_like_data = {
+        name: text
+        for name, text in out["placeholders"].items()
+        if any(ch.isdigit() for ch in text) or "@" in text or "://" in text
+    }
+    assert looks_like_data == {}, out["placeholders"]
+    assert out["help"] == "f-next_call-help", out
