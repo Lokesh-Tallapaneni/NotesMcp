@@ -50,7 +50,7 @@ const val ROW_MAX_TAGS = 2
  */
 @Composable
 fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent =
-    rowContent(RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter()), showTags, maxTags)
+    rowContent(rowWords(), showTags, maxTags)
 
 /** What turns a task into row text outside composition: strings, the server's zone and the day format. */
 class RowWords(val resources: Resources, val zone: ZoneId?, val dayFormat: DateTimeFormatter)
@@ -88,13 +88,19 @@ fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: I
 /** The first [max] tags; the rest are counted, not listed. */
 fun visibleTags(tags: List<String>, max: Int): List<String> = tags.take(max.coerceAtLeast(0))
 
-private fun TaskSummary.dueText(words: RowWords): String? {
-    if (status == TaskStatus.OVERDUE && daysOverdue > 0) {
-        return words.resources.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
-    }
+private fun TaskSummary.dueText(words: RowWords): String? =
+    dueWords(if (status == TaskStatus.OVERDUE) daysOverdue else 0, dueAt, words)
+
+/** "5 days overdue" when late, else "Due Dec 12"; null without a due date. */
+fun dueWords(daysOverdue: Int, dueAt: String?, words: RowWords): String? {
+    if (daysOverdue > 0) return words.resources.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
     val day = dueDay(dueAt, words.zone) ?: return null
     return words.resources.getString(R.string.row_due, words.dayFormat.format(day))
 }
+
+/** The same [RowWords] as a task row uses, for other rows that say when something is due. */
+@Composable
+fun rowWords(): RowWords = RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter())
 
 /** One formatter per locale for every row: parsing the pattern per row cost measurable time when a list filled. */
 @Composable

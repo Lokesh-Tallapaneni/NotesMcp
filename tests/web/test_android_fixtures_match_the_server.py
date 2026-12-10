@@ -210,6 +210,25 @@ def test_the_recorded_rule_breaks_have_only_fields_the_server_still_sends(
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 
+def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
+    client: TestClient,
+) -> None:
+    project = client.post("/api/v1/projects", json={"name": "Dated"}, headers=H).json()["id"]
+    client.post(
+        "/api/v1/items",
+        json={"title": "Late", "is_task": True, "project_id": project, "due": "2020-01-02"},
+        headers=H,
+    )
+    live = client.get("/api/v1/tasks/by-project", headers=H).json()
+    recorded = json.loads((FIXTURES / "tasks_by_project.json").read_text(encoding="utf-8"))
+    # "projects" and "health" are keyed by project id; one recorded project is held against Dated.
+    one = next(iter(recorded["projects"].values()))
+    assert one["next_due"] is not None
+    gone = _missing({**recorded, "projects": {}, "health": {}}, live, "tasks_by_project")
+    gone += _missing(one, live["projects"][project], "tasks_by_project.projects[]")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
 def test_the_check_catches_a_renamed_field_at_any_depth() -> None:
     recorded = {"title": "x", "rows": [{"a": 1, "b": 2}], "totals": {"gone": 1}}
     live = {"item_title": "x", "rows": [{"a": 1}], "totals": {}}

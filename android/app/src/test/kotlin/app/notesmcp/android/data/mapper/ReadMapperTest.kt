@@ -323,6 +323,28 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a project carries its next due task and how late it is, from by-project`() {
+        val counts = parse("tasks_by_project", TasksByProjectDto.serializer())
+        val list = ProjectListDto(
+            listOf(
+                ProjectDto(
+                    "01M9GF0QH08PESN5HBYZHT829C",
+                    "Payments",
+                    createdAt = "2026-01-01T00:00:00Z",
+                    updatedAt = "2026-01-01T00:00:00Z"
+                ),
+                ProjectDto("p2", "Empty", createdAt = "2026-01-01T00:00:00Z", updatedAt = "2026-01-01T00:00:00Z")
+            )
+        )
+        val (payments, empty) = ProjectsWithCountsDto(list, counts).toSummaries()
+        val next = checkNotNull(payments.nextDue)
+        assertEquals("Reconcile failed refunds from last sprint", next.title)
+        assertEquals(7, next.daysOverdue)
+        assertEquals("2026-12-04T17:00:00+05:30", next.dueAt)
+        assertNull(empty.nextDue)
+    }
+
+    @Test
     fun `the review list keeps agent changes only and every change says who made it`() {
         val inbox = ApiClient.defaultJson.decodeFromString(
             InboxDto.serializer(),

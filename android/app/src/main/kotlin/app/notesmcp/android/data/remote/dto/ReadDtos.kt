@@ -294,9 +294,23 @@ data class PaletteItemDto(
 @Serializable
 data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
 
+/** The open task in a project that is due first; [daysOverdue] is 0 unless it is late. */
+@Serializable
+data class NextDueDto(
+    val id: String,
+    val title: String = "",
+    @SerialName("due_at") val dueAt: String,
+    @SerialName("days_overdue") val daysOverdue: Int = 0
+)
+
 /** One project's open-task figures from `tasks/by-project`. */
 @Serializable
-data class ProjectTaskFiguresDto(val open: Int = 0, val overdue: Int = 0, val waiting: Int = 0)
+data class ProjectTaskFiguresDto(
+    val open: Int = 0,
+    val overdue: Int = 0,
+    val waiting: Int = 0,
+    @SerialName("next_due") val nextDue: NextDueDto? = null
+)
 
 /** `tasks/by-project`: figures per project id; a project with no open task is left out. */
 @Serializable

@@ -143,8 +143,12 @@ data class ProjectSummary(
     val archived: Boolean,
     val parentId: String? = null,
     /** Open tasks in the project; null when the server cannot say (no `tasks/by-project`). */
-    val openTasks: Int? = null
+    val openTasks: Int? = null,
+    val nextDue: ProjectNextDue? = null
 )
+
+/** A project's open task that is due first, as the Projects list names it. */
+data class ProjectNextDue(val id: String, val title: String, val dueAt: String, val daysOverdue: Int)
 
 data class ProjectUpdate(
     val id: String,

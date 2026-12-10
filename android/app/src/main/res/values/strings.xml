@@ -739,7 +739,6 @@
     <string name="board_here_now">%1$s · here now</string>
     <string name="board_show_all">Show all %1$d</string>
     <string name="board_show_done">Show %1$d done</string>
-    <string name="board_empty_column">Nothing in %1$s. Long-press a card to move it here.</string>
     <string name="board_moved_to">Moved to %1$s: %2$s</string>
     <string name="board_move_stale">Changed somewhere else, so it was not moved: %1$s. The board shows the latest.</string>
     <string name="board_move_failed">Could not move %1$s: %2$s</string>
@@ -826,6 +825,7 @@
     <string name="project_parent">Inside</string>
     <string name="project_top_level">Top level</string>
     <string name="project_move">Move</string>
+    <string name="project_next_due">Next: %1$s</string>
     <plurals name="project_open_tasks">
         <item quantity="one">%1$d open</item>
         <item quantity="other">%1$d open</item>
