@@ -105,6 +105,20 @@
   }
   var formats = {};
   function formatOf(key, options) { return formats[key] || (formats[key] = new Intl.NumberFormat(undefined, options)); }
+  /* The same checks the server makes (core/record_values.py): a value that fails them is shown as
+     typed and marked, never formatted into nonsense or turned into a link. */
+  var AMOUNT = /^-?\d{1,15}(\.\d{1,6})?$/;
+  function isWebUrl(v) {
+    if (/\s/.test(v)) return false;
+    try { var u = new URL(v); return (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname && !u.username && !u.password; } catch (x) { return false; }
+  }
+  function isEmail(v) {
+    var parts = v.split("@");
+    if (parts.length !== 2 || !parts[0] || /\s/.test(v)) return false;
+    var labels = parts[1].split(".");
+    return labels.length > 1 && labels.every(Boolean);
+  }
+  function asTyped(text) { return '<span class="due-over">' + esc(text) + "</span>"; }
   function moneyText(v) {
     var n = Number(v.amount);
     try { return formatOf("c:" + v.currency, { style: "currency", currency: v.currency }).format(n); } catch (x) { return v.amount + " " + v.currency; }
@@ -125,7 +139,11 @@
       var digits = f.precision === undefined ? 2 : f.precision;
       return esc(formatOf("p:" + digits, { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v));
     }
-    if (f.kind === "money" && v && typeof v === "object" && v.amount !== undefined) return esc(moneyText(v));
+    if (f.kind === "money" && v && typeof v === "object" && v.amount !== undefined) {
+      if (!v.currency || !AMOUNT.test(String(v.amount))) return asTyped(String(v.amount) + (v.currency ? " " + v.currency : ""));
+      return esc(moneyText(v));
+    }
+    if ((f.kind === "url" && typeof v === "string" && !isWebUrl(v)) || (f.kind === "email" && typeof v === "string" && !isEmail(v))) return asTyped(v);
     if (f.kind === "url" && typeof v === "string") {
       var shown = v.replace(/^https?:\/\//i, "").replace(/\/$/, "");
       if (shown.length > 48) shown = shown.slice(0, 47) + "…";

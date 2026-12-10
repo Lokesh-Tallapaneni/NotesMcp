@@ -919,6 +919,63 @@ async def test_rule_breaks_show_in_the_table_the_record_the_form_and_the_toast(
     assert out["toast_open"] == 1
 
 
+def _invalid_values(world: World, broken: str) -> dict[str, Any]:
+    probe = """() => [...document.querySelectorAll('#records-body td, #records-body [data-field] td')]
+        .map((td) => ({ text: td.textContent, links: [...td.querySelectorAll('a.link')]
+          .map((a) => a.getAttribute('href')) }))"""
+
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/records/{world.project}/Odd")
+        expect(page.locator("#records-body tbody tr")).to_have_count(2)
+        table = page.evaluate(probe)
+        page.goto(f"{world.base_url}/record/{broken}")
+        expect(page.locator('[data-field="site"]')).to_be_visible()
+        return {"table": table, "record": page.evaluate(probe)}
+
+    return _browse(world, go)
+
+
+async def test_invalid_values_show_as_typed_and_are_never_links(world: World) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    odd = RecordTypeDef(
+        name="Odd",
+        purpose="",
+        fields=(
+            FieldDef("label", FieldKind.TEXT),
+            FieldDef("site", FieldKind.URL),
+            FieldDef("mail", FieldKind.EMAIL),
+            FieldDef("price", FieldKind.MONEY),
+        ),
+        summary_fields=("label", "site", "mail", "price"),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, odd, author="seed")
+    good = {
+        "label": "good",
+        "site": "https://example.com/a",
+        "mail": "a@example.com",
+        "price": {"amount": "12.50", "currency": "EUR"},
+    }
+    await records.write_record(world.svc, world.project, "Odd", good, author="seed")
+    bad = {
+        "label": "bad",
+        "site": "docs/proposal",
+        "mail": "not-an-email",
+        "price": {"amount": "12.5x"},
+    }
+    made = await records.write_record(world.svc, world.project, "Odd", bad, author="seed")
+    out = await asyncio.to_thread(_invalid_values, world, str(made.record["id"]))
+    for where in ("table", "record"):
+        text = " ".join(c["text"] for c in out[where])
+        links = [h for c in out[where] for h in c["links"]]
+        assert "undefined" not in text, where
+        assert "12.5x" in text and "docs/proposal" in text and "not-an-email" in text, where
+        assert "docs/proposal" not in links and "mailto:not-an-email" not in links, where
+    good_links = [h for c in out["table"] for h in c["links"]]
+    assert "https://example.com/a" in good_links and "mailto:a@example.com" in good_links
+
+
 def _phone_breaks(world: World) -> dict[str, Any]:
     def run() -> dict[str, Any]:
         out: dict[str, Any] = {}
