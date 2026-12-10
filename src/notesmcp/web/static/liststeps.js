@@ -1,5 +1,6 @@
-/* Stepping through a list from the item and record pages: what each list remembers as it paints, and
-   the "Back to list  < 4 of 37 >" control with its keys. Loaded after ds.js and api.js. */
+/* Stepping through a list: J and K on a list page, and from the item and record pages what each list
+   remembers as it paints, with the "Back to list  < 4 of 37 >" control and its keys. Loaded after ds.js
+   and api.js. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
@@ -84,6 +85,38 @@
       if (!step) return;
       e.preventDefault();
       go(step);
+    });
+  };
+
+  /* J and K move focus between the rows of a list page (to the row's link, so Enter opens it) and mark that row
+     with the cursor bar (.kb-cursor, a class: aria-current already means "the open one" on some lists); X completes the row.
+     ``rows()`` returns the current row elements. Pages with their own cursor (Tasks, Inbox, Review) do not use this. */
+  NM.listKeys = function (rows) {
+    document.addEventListener("keydown", function (e) {
+      if ((e.key !== "j" && e.key !== "k") || e.metaKey || e.ctrlKey || e.altKey || NM.isTyping(e)) return;
+      var list = rows();
+      if (!list.length) return;
+      var at = list.findIndex(function (r) { return r === document.activeElement || r.contains(document.activeElement); });
+      var next = list[Math.max(0, Math.min(list.length - 1, at === -1 ? 0 : at + (e.key === "j" ? 1 : -1)))];
+      // The row's link first, so Enter opens it on every list; a row's Complete is X, never Enter.
+      var target = next.matches("a,button,input,[tabindex]") ? next : next.querySelector("a[href]") || next.querySelector("a,button,input");
+      if (!target) return;
+      e.preventDefault();
+      list.forEach(function (r) { r.classList.toggle("kb-cursor", r === next); });
+      target.focus();
+      if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
+    });
+    // The bar follows focus: once focus leaves the row (a click elsewhere, Tab), the bar goes too.
+    document.addEventListener("focusin", function (e) {
+      document.querySelectorAll(".kb-cursor").forEach(function (r) { if (!r.contains(e.target)) r.classList.remove("kb-cursor"); });
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "x" || e.metaKey || e.ctrlKey || e.altKey || NM.isTyping(e)) return;
+      var row = rows().filter(function (r) { return r.contains(document.activeElement); })[0];
+      var done = row && row.querySelector('[data-act="done"], [data-done]');
+      if (!done) return;
+      e.preventDefault();
+      done.click();
     });
   };
 })();

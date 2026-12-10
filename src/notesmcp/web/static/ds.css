@@ -2676,8 +2676,16 @@ table.grid th.num {
   display: none;
 }
 /* The J/K cursor row: tinted, plus a bar on its leading edge so it is visible without colour. */
-.task[aria-current="true"] {
+.task[aria-current="true"],
+.kb-cursor {
   background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+/* A table row draws its bar on its first cell: a row's own shadow is not painted in a table. */
+tr.kb-cursor {
+  box-shadow: none;
+}
+tr.kb-cursor > td:first-child {
   box-shadow: inset 2px 0 0 var(--ink);
 }
 .task .t-title {

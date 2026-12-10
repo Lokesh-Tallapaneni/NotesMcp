@@ -1169,6 +1169,9 @@
     else if (e.key === "Escape" && pickedCount()) { clearPick(); repaintPicks(); }
   });
 
+  // J and K walk the table's rows (Enter opens the record, X ticks it), with the shared cursor bar.
+  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#records-body .rec-table tbody tr[data-id]")); });
+
   var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };
   (starts[view] || showTypes)();
 })();

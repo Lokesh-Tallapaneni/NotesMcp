@@ -62,3 +62,40 @@ async def test_s01_circle_completes_and_snooze_appears_on_hover_or_focus(seeded:
     assert out["opacity_rest"] == "0" and out["opacity_hover"] == "1"
     assert out["focused"] == "Snooze" and out["opacity_focus"] == "1"
     assert out["gone"] == 0
+
+
+def _keys(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        expect(page.locator("#act .row", has_text="Key one").first).to_be_visible()
+        page.locator("body").press("j")
+        out["focused"] = page.evaluate(
+            "[document.activeElement.tagName, document.activeElement.className]"
+        )
+        out["toasts_after_j"] = page.locator(".toast.show").count()
+        page.keyboard.press("x")
+        toast = page.locator(".toast.show").last
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#act .row", has_text="Key one")).to_have_count(1)
+        page.locator("body").press("j")
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/item/**")
+        out["opened"] = True
+        browser.close()
+    return out
+
+
+async def test_j_then_enter_opens_the_row_and_x_completes_it(seeded: Seeded) -> None:
+    await seeded.svc.add_item(
+        title="Key one", is_task=True, due_at=datetime.now(UTC) - timedelta(days=2)
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _keys(seeded))
+    assert out["focused"] == ["A", "title"]
+    assert out["toast"].startswith("Completed: Key one")
+    assert out["opened"] is True
+

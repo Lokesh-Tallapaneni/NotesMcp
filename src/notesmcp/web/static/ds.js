@@ -1124,23 +1124,6 @@
     });
   };
 
-  /* J and K move focus between the rows of a list page: the first control inside the next or previous row.
-     ``rows()`` returns the current row elements. Pages with their own cursor (Tasks, Inbox, Review) do not use this. */
-  NM.listKeys = function (rows) {
-    document.addEventListener("keydown", function (e) {
-      if ((e.key !== "j" && e.key !== "k") || e.metaKey || e.ctrlKey || e.altKey || NM.isTyping(e)) return;
-      var list = rows();
-      if (!list.length) return;
-      var at = list.findIndex(function (r) { return r === document.activeElement || r.contains(document.activeElement); });
-      var next = list[Math.max(0, Math.min(list.length - 1, at === -1 ? 0 : at + (e.key === "j" ? 1 : -1)))];
-      var target = next.matches("a,button,input,[tabindex]") ? next : next.querySelector("a,button,input");
-      if (!target) return;
-      e.preventDefault();
-      target.focus();
-      if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
-    });
-  };
-
   /* --- sidebar: counts and source states ------------------------------------------------- */
   function setCount(key, n) {
     document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
