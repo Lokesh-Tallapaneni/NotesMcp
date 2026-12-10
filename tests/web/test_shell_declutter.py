@@ -172,3 +172,38 @@ def test_only_the_badges_that_mean_needs_you_exist(client) -> None:  # noqa: F81
     side = html[html.index('<aside class="side"') : html.index("</aside>")]
     keys = set(re.findall(r'data-count="(\w+)"', side))
     assert keys == {"unsorted", "review", "today"}
+
+
+def _menu_button(bar: str) -> str:
+    match = re.search(r'<button[^>]*id="tab-menu"[^>]*>', bar)
+    assert match, "no Menu tab"
+    return match.group(0)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/projects",
+        "/tree",
+        "/map",
+        "/insights",
+        "/tags",
+        "/activity",
+        "/agents",
+        "/upcoming",
+    ],
+)
+def test_on_a_page_that_lives_in_menu_the_menu_tab_is_marked_current(client, path: str) -> None:  # noqa: F811
+    bar = _tabbar(client.get(path).text)
+    assert 'aria-current="true"' in _menu_button(bar)
+    assert 'aria-current="page"' not in bar
+
+
+@pytest.mark.parametrize("path", ["/today", "/inbox", "/tasks", "/notes", "/search"])
+def test_on_a_tab_page_or_search_the_menu_tab_is_not_current(client, path: str) -> None:  # noqa: F811
+    assert "aria-current" not in _menu_button(_tabbar(client.get(path).text))
+
+
+def test_the_current_menu_tab_is_drawn_like_a_current_tab() -> None:
+    css = (Path(__file__).parents[2] / "src/notesmcp/web/static/ds.css").read_text(encoding="utf-8")
+    assert '.tabbar .tab-menu[aria-current="true"]' in css

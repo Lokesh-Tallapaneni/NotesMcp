@@ -102,7 +102,8 @@
     {{ tab('/inbox', 'inbox', 'Inbox', 'unsorted') }}
     {{ tab('/tasks', 'tasks', 'Tasks') }}
     {{ tab('/notes', 'notes', 'Notes') }}
-    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side">{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></button>
+    {#- A page reached through Menu marks Menu current; Search is a header icon, not a Menu page. #}
+    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side"{% if nav not in ('today', 'inbox', 'tasks', 'notes', 'search', 'welcome') %} aria-current="true"{% endif %}>{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></button>
   </nav>
   {% block fab %}{% if show_fab %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endblock %}
   <main class="main" id="main" tabindex="-1">

@@ -3369,6 +3369,7 @@ bdi {
     cursor: pointer;
   }
   .tabbar .tab-menu[aria-expanded="true"],
+  .tabbar .tab-menu[aria-current="true"],
   .tabbar a[aria-current="page"] {
     color: var(--ink);
     font-weight: var(--fw-medium);
