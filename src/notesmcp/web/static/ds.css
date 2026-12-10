@@ -4315,6 +4315,9 @@ h2.palette-head {
   #head-actions #rec-q {
     flex: 1 0 100%;
   }
+  #rec-layout .seg button {
+    padding: 0 9px;
+  }
   dialog.board-sheet[open] {
     position: fixed;
     inset: auto 0 0 0;
