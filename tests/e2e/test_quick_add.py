@@ -307,3 +307,42 @@ async def test_the_new_item_dialog_starts_on_the_kind_its_page_asked_for(
         assert out["toast"].startswith(f"Added to Notes: {title}")
         assert out["listed"] is True
 
+
+def _complete_from_tasks(seeded: Seeded, width: int) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        row = page.locator('.task[data-id]:has-text("Write spec")')
+        row.wait_for()
+        circle = row.locator("button.status-btn")
+        out: dict[str, Any] = {"label": circle.get_attribute("aria-label")}
+        box = circle.bounding_box()
+        out["size"] = (box["width"], box["height"]) if box else None
+        circle.click()
+        toast = page.locator(".toast-stack .toast").last
+        toast.wait_for()
+        out["toast"] = toast.inner_text()
+        out["url"] = page.url
+        (made,) = _items_titled(page, "Write spec")
+        out["status"] = made["status"]
+        toast.get_by_role("button", name="Undo").click()
+        page.wait_for_timeout(500)
+        (back,) = _items_titled(page, "Write spec")
+        out["status_after_undo"] = back["status"]
+        browser.close()
+        return out
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_the_tasks_status_circle_completes_the_task_with_undo(
+    seeded: Seeded, width: int
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _complete_from_tasks(seeded, width))
+    assert out["label"] == "Complete: Write spec"
+    assert out["size"] is not None and min(out["size"]) >= 24
+    assert out["toast"].startswith("Completed: Write spec")
+    assert out["url"].endswith("/tasks")
+    assert out["status"] == "done"
+    assert out["status_after_undo"] != "done"
+
