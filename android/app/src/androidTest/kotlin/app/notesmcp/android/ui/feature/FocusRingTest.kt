@@ -31,12 +31,12 @@ class FocusRingTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val source = MutableInteractionSource()
-    private var ink = 0
+    private var accent = 0
 
     private fun show(showFocusRing: Boolean) {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                ink = AppTheme.colors.ink.toArgb()
+                accent = AppTheme.colors.accent.toArgb()
                 TouchTarget(
                     onClick = {},
                     modifier = Modifier.testTag(TARGET),
@@ -58,23 +58,23 @@ class FocusRingTest {
     }
 
     @Test
-    fun aFocusedTapTargetShowsTheInkRing() {
+    fun aFocusedTapTargetShowsTheAccentRing() {
         show(showFocusRing = true)
         focus()
-        assertEquals(ink, edgePixel())
+        assertEquals(accent, edgePixel())
     }
 
     @Test
     fun anUnfocusedTapTargetShowsNoRing() {
         show(showFocusRing = true)
         rule.waitForIdle()
-        assertNotEquals(ink, edgePixel())
+        assertNotEquals(accent, edgePixel())
     }
 
     @Test
     fun aCallerThatDrawsItsOwnRingGetsNoSecondOne() {
         show(showFocusRing = false)
         focus()
-        assertNotEquals(ink, edgePixel())
+        assertNotEquals(accent, edgePixel())
     }
 }
