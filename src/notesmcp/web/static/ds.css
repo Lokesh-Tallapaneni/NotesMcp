@@ -2715,11 +2715,15 @@ tr.kb-cursor > td:first-child {
   white-space: nowrap;
 }
 /* Selecting rows lays the action bar over the top of the page instead of pushing the list down. */
+/* Docked at the bottom, so the page title and its actions stay in view while rows are picked. */
 .bulkbar {
   position: fixed;
-  top: 12px;
+  bottom: 16px;
   left: calc(var(--sidebar-w) + 32px);
   right: 32px;
+  /* As wide as its buttons and centred, so Clear stays near the count. */
+  width: fit-content;
+  margin-inline: auto;
   z-index: 25;
   box-shadow: var(--shadow);
   display: flex;
@@ -2727,15 +2731,32 @@ tr.kb-cursor > td:first-child {
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  margin: 0;
   border-radius: var(--r-panel);
   background: var(--ink);
   color: var(--on-ink);
+}
+/* While it shows, the last row can scroll clear of it and toasts stack above it. */
+body:has(.bulkbar:not([hidden])) .main {
+  padding-bottom: 96px;
+}
+body:has(.bulkbar:not([hidden])) .toast-stack {
+  bottom: 88px;
 }
 @media (max-width: 860px) {
   .bulkbar {
     left: 16px;
     right: 16px;
+    bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom));
+  }
+  body:has(.bulkbar:not([hidden])) .main {
+    padding-bottom: calc(var(--tabbar-h) + 140px + env(safe-area-inset-bottom));
+  }
+  body:has(.bulkbar:not([hidden])) .toast-stack {
+    bottom: calc(var(--tabbar-h) + 88px + env(safe-area-inset-bottom));
+  }
+  /* Picking rows is not adding: the + steps aside while the bar is up. */
+  body:has(.bulkbar:not([hidden])) .fab {
+    display: none;
   }
 }
 /* A row's selection box shows on hover, on focus, once anything is selected, or where there is no hover. */
@@ -3304,6 +3325,10 @@ bdi {
   }
   body.has-fab .main {
     padding-bottom: var(--fab-clearance);
+  }
+  /* Rows also end before the + column (52 px plus 8 px gap), so at rest it sits over no title or control. */
+  body.has-fab .main :is(.row, .task) {
+    padding-right: 60px;
   }
   .page-head,
   .topbar {

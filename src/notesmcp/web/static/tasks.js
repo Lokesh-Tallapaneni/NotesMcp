@@ -298,7 +298,9 @@
     var bar = document.getElementById("bulk"), panel = document.querySelector(".task-list");
     bar.hidden = state.sel.size === 0;
     if (panel) panel.classList.toggle("selecting", state.sel.size > 0);
-    document.getElementById("bulk-n").textContent = state.sel.size + " selected";
+    // Picked rows another tab or filter hides still count; the bar says so, so an action never surprises.
+    var hidden = Array.from(state.sel).filter(function (id) { return !document.querySelector('.task[data-id="' + CSS.escape(id) + '"]'); }).length;
+    document.getElementById("bulk-n").textContent = state.sel.size + " selected" + (hidden ? ", " + hidden + " not shown" : "");
   }
 
   function peek(id) {
@@ -563,6 +565,8 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }
+    // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
+    if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
     var t = e.target;
     if (NM.isTyping(e)) return;
     // On the board the arrow keys walk the cards; the list's row keys would act on rows out of sight.
