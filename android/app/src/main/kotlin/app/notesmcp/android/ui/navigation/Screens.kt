@@ -35,6 +35,7 @@ import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
 import app.notesmcp.android.di.treeFactory
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxTab
 import app.notesmcp.android.domain.model.ItemAttachment
@@ -184,7 +185,7 @@ internal fun DetailScreen(
                 )
             },
             onLoadMore = { query -> container.records.loadMoreRows(route.projectId, route.typeName, query) },
-            title = route.typeName,
+            title = Names.human(route.typeName),
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
             onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) },

@@ -646,7 +646,7 @@
       input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
     } else if (isRef(f)) {
       var chosen = ((ctx.refs && ctx.refs[f.name]) || []).map(function (r) { return chipHtml(r.id, r.title); }).join("");
-      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + id + '-menu" placeholder="Find ' + esc(refTarget(f)) + '" aria-label="Find ' + esc(refTarget(f)) + '"><div class="menu" id="' + id + '-menu" role="listbox" aria-label="' + esc(refTarget(f)) + '" data-ref-menu="' + esc(f.name) + '" hidden></div>';
+      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + id + '-menu" placeholder="Find ' + esc(midSentence(refTarget(f))) + '" aria-label="Find ' + esc(midSentence(refTarget(f))) + '"><div class="menu" id="' + id + '-menu" role="listbox" aria-label="' + esc(refTarget(f)) + '" data-ref-menu="' + esc(f.name) + '" hidden></div>';
     } else if (f.kind === "object") {
       input = '<fieldset class="u-mb-8">' + (f.fields || []).map(function (sub) { return '<div class="u-mb-8">' + labelHtml(sub, "f-" + name.replace(/\./g, "-") + "-" + sub.name) + inputHtml(sub, v && typeof v === "object" ? v[sub.name] : undefined, ctx, name) + "</div>"; }).join("") + "</fieldset>";
     } else {
@@ -767,7 +767,7 @@
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
       dlg.close();
-      var said = (form.record ? "Saved " : "Added ") + def.name + ": " + titleOf(def, r.record);
+      var said = (form.record ? "Saved " : "Added ") + human(def.name) + ": " + titleOf(def, r.record);
       // A record stored with broken rules (report mode) says so, and offers the page that shows them.
       if (r.violations.length) NM.toast(said + " · " + breaks(r.violations.length), r.record.id === recordId ? null : function () { location.assign(recordUrl(r.record.id)); }, "Open");
       else NM.toast(said);

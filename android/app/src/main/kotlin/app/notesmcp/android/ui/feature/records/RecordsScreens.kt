@@ -20,6 +20,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordRef
@@ -65,7 +66,7 @@ fun RecordsRoute(
             item(key = "project:${project.id}") { SectionHeader(project.name) }
             items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
                 ListRow(
-                    RowContent(type.name, ItemStatus.NOTE, typeMeta(type), statusSaid = false),
+                    RowContent(Names.human(type.name), ItemStatus.NOTE, typeMeta(type), statusSaid = false),
                     { onOpenType(project.id, type.name) },
                     Modifier.padding(horizontal = Spacing.md)
                 )
@@ -140,7 +141,7 @@ fun RecordTypeRoute(
         ) { page ->
             item(key = "add") {
                 AppButton(
-                    stringResource(R.string.record_add_type, title),
+                    stringResource(R.string.record_add_type, Names.midSentence(title)),
                     onAdd,
                     Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                     style = ButtonStyle.PRIMARY
@@ -253,7 +254,7 @@ private fun RecordPage(
         stringResource(R.string.record_title),
         Modifier,
         onBack,
-        subtitle = { "${it.typeName} · ${it.projectName}" },
+        subtitle = { "${Names.human(it.typeName)} · ${it.projectName}" },
         headerEnd = headerEnd
     ) { detail ->
         item(key = "heading") { SectionHeader(detail.title) }
@@ -264,7 +265,7 @@ private fun RecordPage(
                 Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
             )
         }
-        items(detail.fields, key = { "field:${it.name}" }) { FieldRow(it.name, it.text) }
+        items(detail.fields, key = { "field:${it.name}" }) { FieldRow(fieldLabel(it.name), it.text) }
         recordLinks(detail, onOpenRecord, onOpenItem)
         recordBreaks(detail)
         commentThread("record-comments", comments, commentActions)
@@ -280,13 +281,14 @@ private fun LazyListScope.recordLinks(
         item(key = "refs") { SectionHeader(stringResource(R.string.record_points_to)) }
         items(detail.references, key = { "ref:${it.field}:${it.id}" }) {
             val archived = if (it.archived) listOf(stringResource(R.string.item_archived)) else emptyList()
-            recordRow(it.title, listOf(it.field, it.typeName) + archived) { onOpenRecord(it.id) }
+            val meta = listOf(fieldLabel(it.field), Names.human(it.typeName)) + archived
+            recordRow(it.title, meta) { onOpenRecord(it.id) }
         }
     }
     detail.referencedBy.forEach { group ->
         item(key = "by:${group.typeName}:${group.field}") {
             SectionHeader(
-                stringResource(R.string.record_pointed_at_by, group.typeName, group.field),
+                stringResource(R.string.record_pointed_at_by, Names.human(group.typeName), fieldLabel(group.field)),
                 count = group.count.toString()
             )
         }

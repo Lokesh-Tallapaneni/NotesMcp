@@ -111,7 +111,7 @@ class RecordFormScreenTest {
     @Test
     fun everyFieldOfTheTypeGetsAnInputItsKindCallsFor() {
         show()
-        rule.onNodeWithText("New Job").assertIsDisplayed()
+        rule.onNodeWithText("New job").assertIsDisplayed()
         rule.onNodeWithText("Title *").assertIsDisplayed()
         rule.onNodeWithText("applied").assertExists()
         rule.onNodeWithText("offer").assertExists()

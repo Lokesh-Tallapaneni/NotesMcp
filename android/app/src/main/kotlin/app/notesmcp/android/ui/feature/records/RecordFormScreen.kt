@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
@@ -77,7 +78,7 @@ fun RecordFormRoute(
     }
     val title = if (edited) R.string.record_edit_title else R.string.record_new_title
     Column(modifier.fillMaxSize()) {
-        PageHeader(stringResource(title, typeName), onBack = onBack)
+        PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = onBack)
         val loadError = state.loadError
         val definition = state.definition
         when {
@@ -318,7 +319,7 @@ private fun RecordPicker(
                 search.value = it
                 form.search(name, it)
             },
-            placeholder = stringResource(R.string.record_find, field.referenceTarget.orEmpty()),
+            placeholder = stringResource(R.string.record_find, Names.midSentence(field.referenceTarget.orEmpty())),
             error = error
         )
         Matches(form.matches[name], picked, field.picksMany) { ref ->

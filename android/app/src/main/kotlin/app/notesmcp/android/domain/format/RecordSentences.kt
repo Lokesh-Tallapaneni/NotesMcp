@@ -54,7 +54,7 @@ object RecordSentences {
         return "$who: ${error.rule}$expected."
     }
 
-    private fun human(name: String): String = name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    private fun human(name: String): String = Names.human(name)
 
     /** "number" reads "a number" and "integer" reads "an integer"; a value that already has its article is kept. */
     private fun withArticle(type: String): String = when {

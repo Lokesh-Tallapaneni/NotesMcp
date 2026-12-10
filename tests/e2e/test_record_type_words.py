@@ -76,7 +76,12 @@ def _read(world: dict[str, Any]) -> dict[str, Any]:
         out["search"] = page.locator("#rec-q").get_attribute("placeholder")
         page.locator("#rec-new").click()
         out["dialog"] = page.locator("#record-dialog-title").inner_text()
-        page.keyboard.press("Escape")
+        out["picker"] = page.locator("[data-ref=contact]").get_attribute("placeholder")
+        page.locator("#f-name").fill("Beta renewal")
+        page.locator("#record-save").click()
+        toast = page.locator(".toast-stack .toast").last
+        toast.wait_for()
+        out["toast"] = toast.inner_text()
         page.goto(f"{base}/records/{world['project']}/CRM_contact")
         expect(page.locator("#records-title")).to_have_text("CRM contact")
         page.locator("#rec-new").click()
@@ -97,6 +102,8 @@ async def test_a_type_name_reads_in_words(world: dict[str, Any]) -> None:
     assert out["overview"] == ["CRM contact", "Review deal"]
     assert out["search"] == "Search review deal"
     assert out["dialog"] == "New review deal"
+    assert out["picker"] == "Find CRM contact"
+    assert out["toast"].startswith("Added Review deal: Beta renewal")
     assert out["acronym_dialog"] == "New CRM contact"
     assert out["breadcrumb"] == "Review deal"
     assert out["pointed_by"].startswith("Review deal · Contact")

@@ -16,6 +16,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.CaptureUndo
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.quickAddFactory
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.RecordNotice
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
@@ -83,7 +84,8 @@ private const val RECORD_SAVED_TOAST_ID = -2L
 internal fun RecordSavedToast(notice: MutableStateFlow<RecordNotice?>) {
     val saved by notice.collectAsStateWithLifecycle()
     val text = saved?.let {
-        stringResource(if (it.edited) R.string.record_saved else R.string.record_added, it.typeName, it.title)
+        val said = if (it.edited) R.string.record_saved else R.string.record_added
+        stringResource(said, Names.human(it.typeName), it.title)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ToastHost(
