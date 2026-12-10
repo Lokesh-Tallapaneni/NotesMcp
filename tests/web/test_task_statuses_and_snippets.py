@@ -93,6 +93,16 @@ def test_exactly_a_hundred_ids_are_accepted(client: TestClient) -> None:  # noqa
         ("> quoted \x02line\x03\n1. first", "quoted [line] first"),
         ("stray ] and [ brackets", "stray and brackets"),
         ("", ""),
+        # A match in a link's label keeps the label and drops the target.
+        ("[\x02PLA-1\x03](https://tracker.example.com/PLA-1) fix", "[PLA-1] fix"),
+        # Cut in the middle of a link: the cut keeps its mark, the link syntax goes.
+        (
+            "…runbooks/\x02platform\x03), [dashboard](https://grafana.example.com/d/\x02platform\x03…",
+            "…dashboard…",
+        ),
+        ("…book](https://example.com/b) and \x02more\x03…", "…book and [more]…"),
+        ("…escalate after 15 minutes without", "…escalate after 15 minutes without"),
+        ("| Step | Cmd |\n|---|---|\n| 1 | `\x02kubectl\x03` get", "Step Cmd 1 [kubectl] get"),
     ],
 )
 def test_snippets_are_plain_text_with_only_real_matches_marked(raw: str, plain: str) -> None:

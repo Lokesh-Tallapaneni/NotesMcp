@@ -27,7 +27,8 @@
     function paint(next) {
       if (next) columns = next;
       host.innerHTML = '<div class="board" role="group" aria-label="' + NM.esc(opts.label) + '">' + columns.map(function (col) {
-        return '<section class="board-col" data-col="' + NM.esc(col.key) + '" aria-label="' + NM.esc(col.label) + '"><header class="board-head"><span>' + NM.esc(col.label) + '</span><span class="muted nums">' + col.total + "</span></header>" +
+        var empty = !col.items.length && !col.more;
+        return '<section class="board-col' + (empty ? " is-empty" : "") + '" data-col="' + NM.esc(col.key) + '" aria-label="' + NM.esc(col.label) + '"><header class="board-head"><span>' + NM.esc(col.label) + '</span><span class="muted nums">' + col.total + "</span></header>" +
           '<ol class="board-cards">' + col.items.map(cardHtml).join("") + "</ol>" +
           (col.more ? '<button type="button" class="btn quiet board-more" data-board-more="' + NM.esc(col.key) + '">' + NM.esc(col.moreLabel || "Load more") + "</button>" : "") + "</section>";
       }).join("") + "</div>";
@@ -73,10 +74,11 @@
       if (card.classList.contains("locked")) { e.preventDefault(); spring(card.getAttribute("data-card")); NM.toast(card.getAttribute("title")); return; }
       dragging = card.getAttribute("data-card");
       card.classList.add("dragging");
+      host.firstChild.classList.add("is-dragging");
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("text/plain", dragging);
     });
-    host.addEventListener("dragend", function () { dragging = null; clearOver(); [].forEach.call(host.querySelectorAll(".dragging"), function (c) { c.classList.remove("dragging"); }); });
+    host.addEventListener("dragend", function () { dragging = null; clearOver(); [].forEach.call(host.querySelectorAll(".dragging, .is-dragging"), function (c) { c.classList.remove("dragging", "is-dragging"); }); });
     host.addEventListener("dragover", function (e) {
       var col = dragging && e.target.closest && e.target.closest(".board-col");
       if (!col) return;

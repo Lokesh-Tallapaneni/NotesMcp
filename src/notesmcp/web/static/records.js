@@ -21,7 +21,7 @@
   function enc(s) { return encodeURIComponent(s); }
   function tableUrl(project, type) { return "/records/" + enc(project) + "/" + enc(type); }
   function recordUrl(id) { return "/record/" + enc(id); }
-  function human(name) { var s = String(name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }
+  var human = NM.humanName;
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
   // The words the Android app uses for records that break their type's rules.
   function breaking(n) { return plural(n, "record") + (n === 1 ? " breaks a rule" : " break a rule"); }

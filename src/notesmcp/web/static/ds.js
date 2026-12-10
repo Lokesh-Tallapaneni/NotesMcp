@@ -31,6 +31,16 @@
     var s = String(url == null ? "" : url).trim();
     return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
   };
+  /* Plain text as escaped HTML with each web address a link that opens in a new tab; a trailing full stop,
+     comma or closing bracket stays text. */
+  NM.linkify = function (text) {
+    return String(text == null ? "" : text).split(/(https?:\/\/[^\s<>"']+)/i).map(function (part, i) {
+      if (i % 2 === 0) return NM.esc(part);
+      var url = part.replace(/[.,;:!?)\]]+$/, ""), rest = part.slice(url.length);
+      if (!NM.safeUrl(url)) return NM.esc(part);
+      return '<a class="link" href="' + NM.esc(url) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(url) + "</a>" + NM.esc(rest);
+    }).join("");
+  };
   /* An href or src value ready for markup: a path on this server or a safe web link, else "#". */
   NM.href = function (url) {
     var s = String(url == null ? "" : url).trim();
@@ -534,6 +544,9 @@
     );
   };
 
+  /* The glyph inside a Complete button: a control, not a warning, so overdue (said by the due text) draws the open circle. */
+  NM.completeGlyph = function (s) { return NM.status(s === "overdue" ? "open" : s); };
+
   NM.srcName = function (name) { var p = NM.provider(name); return p && p.title ? p.title : name; };
   /* The one table of source-state words (label: Sources page, note: sidebar, why: item page, attention: banner).
      A state this table or the catalog's "states" lacks reads as itself, never as healthy. */
@@ -658,6 +671,8 @@
     return DAYS[NM.weekdayOf(key)] + " " + parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1];
   };
   var FIELD_LABELS = { due_at: "Due date", snoozed_until: "Snoozed until", done_at: "Completed", is_task: "Type", done: "Done", archived: "Archived", project_id: "Project", parent_id: "Parent", title: "Title", body: "Notes", tags: "Tags", assignee: "Assignee" };
+  /* A machine name ("review_deal") as words ("Review deal"): record types and fields. */
+  NM.humanName = function (name) { var s = String(name == null ? "" : name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
   NM.fieldLabel = function (key) {
     return FIELD_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
   };

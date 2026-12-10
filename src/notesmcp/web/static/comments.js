@@ -25,7 +25,7 @@
     function row(m) {
       var mine = m.id && m.editable;
       return '<div class="row s-a5ce598" data-cm="' + NM.esc(m.id || "") + '">' + NM.actorBadge(who(m)) + '<div class="grow"><div class="meta"><b>' + NM.esc(NM.actorName(who(m))) + "</b> · " + NM.esc(NM.ago(m.created_at)) + (m.edited ? " · edited" : "") + "</div>" +
-        '<div class="s-a548ea7" data-cm-body>' + NM.esc(NM.mentionNames(m.body)) + "</div></div>" +
+        '<div class="s-a548ea7" data-cm-body>' + NM.linkify(NM.mentionNames(m.body)) + "</div></div>" +
         (mine ? '<div class="hstack"><button type="button" class="btn quiet" data-cm-edit>Edit</button><button type="button" class="btn quiet" data-cm-del aria-label="Delete comment">Delete</button></div>' : "") + "</div>";
     }
     function load() {

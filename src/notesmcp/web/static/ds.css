@@ -4460,6 +4460,12 @@ body.v3 input[type="checkbox"].ticked:checked::after {
   background: var(--sidebar);
   color: var(--ink-3);
 }
+/* Key hints mean nothing on a touch-only screen, as for the page .hints. */
+@media (hover: none) and (pointer: coarse) {
+  .pal-foot {
+    display: none;
+  }
+}
 @media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
 
@@ -4870,7 +4876,7 @@ table.schema-grid td:last-child {
   scroll-snap-type: x proximity;
 }
 .board-col {
-  flex: 0 0 280px;
+  flex: 1 0 260px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -4878,6 +4884,22 @@ table.schema-grid td:last-child {
   border-radius: var(--r-panel);
   background: var(--surface);
   scroll-snap-align: start;
+}
+/* An empty column is only its header, and opens room to drop into while a card is dragged. */
+.board-col.is-empty {
+  flex: 0 0 180px;
+}
+.board-col.is-empty .board-head {
+  border-bottom: 0;
+}
+.board-col.is-empty .board-cards {
+  display: none;
+}
+.board.is-dragging .board-col.is-empty .board-head {
+  border-bottom: 1px solid var(--line);
+}
+.board.is-dragging .board-col.is-empty .board-cards {
+  display: flex;
 }
 .board-col.over {
   outline: 2px solid var(--ink);
@@ -4926,6 +4948,7 @@ table.schema-grid td:last-child {
 .board-card .title {
   font: var(--type-small-strong);
   color: var(--ink);
+  text-decoration: none;
 }
 .board-card .meta {
   display: block;
@@ -4954,6 +4977,9 @@ table.schema-grid td:last-child {
 @media (hover: hover) {
   .board-card:hover {
     background: var(--hover);
+  }
+  .board-card .title:hover {
+    text-decoration: underline;
   }
 }
 @media (max-width: 600px) {

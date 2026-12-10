@@ -120,12 +120,18 @@
     return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(dueKey(i) + "T12:00:00")) + "</span></div>";
   }
 
+  // The side panel is narrow: the due day goes under the title, which may take two lines.
+  function sideRow(i) {
+    var due = NM.esc(NM.day(dueKey(i) + "T12:00:00"));
+    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.srcTag(i.source, "")].filter(Boolean).join(" · ") + "</div></div></div>";
+  }
+
   function nextDays() {
     var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
     var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     if (!list.length) return "";
-    return '<aside class="panel s-c572271"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      list.map(row).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+    return '<aside class="panel s-c572271 cal-side"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
+      list.map(sideRow).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
   }
 
   function banner() {

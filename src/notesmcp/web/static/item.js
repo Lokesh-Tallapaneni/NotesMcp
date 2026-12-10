@@ -15,8 +15,15 @@
     return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
   }
   function who(c) { return NM.actorBadge(c); }
+  /* A side-list row's text: the pill above the title, the title clamped to two lines with the whole of it on hover. */
+  function relBody(id, title, pill, sub, fallback) {
+    return '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(title) || fallback || "") + '" href="/item/' + encodeURIComponent(id) + '"><span>' + NM.title(title, fallback) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>";
+  }
   function rel(n, pill, sub) {
-    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '"><span>' + NM.title(n.title) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div></div>";
+    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + relBody(n.id, n.title, pill, sub) + "</div>";
+  }
+  function linkRel(l) {
+    return '<div class="rel">' + relBody(l.item_id, l.item_title, l.link_type ? NM.esc(l.link_type) : "", "", l.item_id) + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
   /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
@@ -119,12 +126,15 @@
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
+    var completes = it.is_task && !it.done && can.done, reopens = it.done && can.undone;
     if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(NM.srcName(v.source)) + " ↗</a>";
-    if (it.is_task && !it.done && can.done) acts += '<button class="btn" data-do="done">Complete</button>';
-    if (it.done && can.undone) acts += '<button class="btn" data-do="undone">Reopen</button>';
+    if (completes) acts += '<button class="btn" data-do="done">Complete</button>';
+    if (reopens) acts += '<button class="btn" data-do="undone">Reopen</button>';
     if (it.is_task && can.snooze) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
     if (can.archive) acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
+    // A phone gives the actions a fixed bar only for Complete or Reopen; quiet ones stay in the top bar.
+    $("actions").classList.toggle("bar", !!(completes || reopens));
     applySourceState();
 
     $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (can.tags ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
@@ -145,11 +155,11 @@
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
     capped("mentioned", (v.mentioned_in || []).map(function (m) {
-      return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.title(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+      return '<div class="rel">' + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
     }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
-    capped("linked-in", inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
-    capped("linked-out", out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
+    capped("linked-in", inc.map(linkRel));
+    capped("linked-out", out.map(linkRel));
 
     $("why").hidden = !r.waits_on.length;
     $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");

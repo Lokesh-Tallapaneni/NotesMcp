@@ -8,12 +8,9 @@
   var fail = NM.showError;
 
   var found = null, searchIn = "all";
-  // A snippet is cut from the raw markdown: drop link targets "(https://...)", table rules and pipes, bold marks.
-  function unlinked(s) {
-    return String(s || "").replace(/\((?:https?|mailto):[^)\s]*\)/g, "").replace(/(\|\s*:?-{3,}:?\s*)+\|?/g, " ").replace(/\|/g, " ").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
-  }
+  // The server sends a snippet as plain text, matches in [brackets] and "…" where it was cut.
   function snippet(s) {
-    return NM.esc(unlinked(s)).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
+    return NM.esc(String(s || "")).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
   }
   function marked(raw, snip) {
     var title = NM.plainTitle(raw);
@@ -23,7 +20,7 @@
     return NM.esc(title.slice(0, at)) + "<mark>" + NM.esc(title.slice(at, at + m[1].length)) + "</mark>" + NM.esc(title.slice(at + m[1].length));
   }
   function bodySnippet(i) {
-    var plain = unlinked(i.snippet).replace(/[\[\]]/g, "").replace(/…/g, "").replace(/\s+/g, " ").trim();
+    var plain = String(i.snippet || "").replace(/[\[\]]/g, "").replace(/…/g, "").replace(/\s+/g, " ").trim();
     // A snippet that is only the start of the title repeats the line above it.
     return plain && NM.plainTitle(i.title).indexOf(plain) === -1 ? '<div class="meta s-d2de418">' + snippet(i.snippet) + "</div>" : "";
   }
@@ -42,8 +39,21 @@
     var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : "";
     return '<div class="row s-7f1630a">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta s-7a21c6a">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
-  function section(label, list) {
-    return list.length ? '<h2 class="h2 s-99a5df3">' + label + ' <span class="meta">' + list.length + "</span></h2>" + list.map(hitRow).join("") : "";
+  /* A group's heading counts every hit of its kind, as its tab does, the top result included. */
+  function section(label, list, total, row) {
+    return list.length ? '<h2 class="h2 s-99a5df3">' + label + ' <span class="meta">' + total + "</span></h2>" + list.map(row || hitRow).join("") : "";
+  }
+  /* A record has no snippet: mark the first searched word its title holds. */
+  function markedWords(title, query) {
+    var words = String(query || "").split(/\s+/).map(function (w) { return w.replace(/^[-"]+|["*]+$/g, ""); }).filter(function (w) { return w && !/^(OR|AND|NOT)$/.test(w); });
+    for (var k = 0; k < words.length; k++) {
+      var html = marked(title, "[" + words[k] + "]");
+      if (html.indexOf("<mark>") >= 0) return html;
+    }
+    return NM.esc(NM.plainTitle(title));
+  }
+  function recordRow(r) {
+    return '<div class="row s-7f1630a"><div class="grow"><a class="title" href="/record/' + encodeURIComponent(r.id) + '">' + markedWords(r.title, found && found.query) + '</a><div class="meta">' + NM.esc(NM.humanName(r.type)) + " \u00b7 " + NM.esc(r.project.name) + "</div></div></div>";
   }
   var searchSort = "best";
   function renderSearch() {
@@ -70,14 +80,12 @@
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       // The item pages step through the results as listed here; records have their own pages and stay out.
       NM.listContext.remember([top].concat(t, n).map(function (i) { return i.id; }));
-      body += section("Tasks", t) + section("Notes", n);
+      body += section("Tasks", t, tasks.length) + section("Notes", n, notes.length);
     }
     if ((searchIn === "all" || searchIn === "records") && d.records.length) {
-      body += '<div class="panel" data-section="records"><div class="u-pad-16"><h2 class="h2">Records <span class="meta">' + d.records_total + "</span></h2>" + d.records.map(function (r) {
-        return '<div class="row"><div class="grow"><a class="title" href="/record/' + encodeURIComponent(r.id) + '">' + NM.esc(r.title) + '</a><div class="meta">' + NM.esc(r.type) + " \u00b7 " + NM.esc(r.project.name) + "</div></div></div>";
-      }).join("") + (d.records_cursor
+      body += '<section data-section="records">' + section("Records", d.records, d.records_total, recordRow) + (d.records_cursor
         ? '<div class="load-more"><button type="button" class="btn" id="more-records">Show more records</button><span class="meta"> ' + d.records.length + " of " + d.records_total + " shown</span></div>"
-        : "") + "</div></div>";
+        : "") + "</section>";
     }
     if ((searchIn === "all" || searchIn === "remote") && d.remote_hits.length) {
       body += '<div class="panel s-ecdd34b"><div class="s-20fee6b"><h2 class="h2">Not synced yet</h2><span class="meta">Found by searching the source directly</span></div><p class="meta s-54eb290">These match but are not in NotesMCP because they sit in something you do not sync.</p>' + d.remote_hits.map(function (h, k) {

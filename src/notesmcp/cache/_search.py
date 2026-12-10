@@ -122,25 +122,42 @@ async def reindex_tag_items(conn: aiosqlite.Connection, tag_id: str) -> None:
 
 
 _MARK_OPEN, _MARK_CLOSE = "\x02", "\x03"
-_LINK = re.compile(r"!?\[([^\]\x02\x03]*)\]\([^)]*\)")
+# What FTS5 puts where it cut the text; the snippet keeps it so a reader sees the text goes on.
+_CUT = "\u2026"
+_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+# A link cut by the snippet window: its label starts before the window, or its target runs past it.
+_CUT_LABEL_START = re.compile(r"^([^\[\]()]*)\]\([^)]*\)")
+_CUT_TARGET_START = re.compile(r"^[^\s()\[\]]*\)[,.;:]?")
+_CUT_LINK_END = re.compile(r"!?\[([^\]]*)\]\([^)]*$")
 _TASK_BOX = re.compile(r"\[[ xX]\]\s*")
 _HEADING_OR_BULLET = re.compile(r"(?m)^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)")
 _EMPHASIS = re.compile(r"\*\*|__|~~|`")
+_TABLE_RULE = re.compile(r"(?:\|\s*:?-{3,}:?\s*)+\|?")
 
 
 def tidy_snippet(raw: str) -> str:
-    """Plain text with the matched words wrapped in ``[``/``]``.
+    """Plain text with the matched words wrapped in ``[``/``]``, and ``…`` where it was cut.
 
-    The index stores Markdown, so headings, bullets, task boxes and links are removed first;
-    the matches are marked with control characters while that happens and only turned into
-    brackets at the end, so a ``[x]`` task box can never be mistaken for a highlight.
+    The index stores Markdown, so headings, bullets, task boxes, tables and links (also a link
+    the snippet window cut in two) are removed first; the matches are marked with control
+    characters while that happens and only turned into brackets at the end, so a ``[x]`` task
+    box can never be mistaken for a highlight.
     """
-    text = _LINK.sub(r"\1", raw)
+    cut_before, cut_after = raw.startswith(_CUT), raw.endswith(_CUT)
+    text = raw.removeprefix(_CUT).removesuffix(_CUT)
+    if cut_before:
+        text = _CUT_TARGET_START.sub("", _CUT_LABEL_START.sub(r"\1", text, count=1), count=1)
+    text = _LINK.sub(r"\1", text)
+    if cut_after:
+        text = _CUT_LINK_END.sub(r"\1", text)
     text = _TASK_BOX.sub("", text)
     text = _HEADING_OR_BULLET.sub("", text)
     text = _EMPHASIS.sub("", text)
+    text = _TABLE_RULE.sub(" ", text).replace("|", " ")
     text = text.replace("[", "").replace("]", "")
     text = re.sub(r"\s+", " ", text).strip()
+    if text:
+        text = (_CUT if cut_before else "") + text + (_CUT if cut_after else "")
     return text.replace(_MARK_OPEN, "[").replace(_MARK_CLOSE, "]")
 
 
@@ -242,7 +259,7 @@ class SearchMixin(CacheHost):
             return [(r, "") for r in rows]
         conn = self._require_conn()
         sql = (
-            "SELECT items.*, snippet(items_search, -1, char(2), char(3), ' ', 12) AS _snippet "
+            "SELECT items.*, snippet(items_search, -1, char(2), char(3), '\u2026', 12) AS _snippet "
             "FROM items_search JOIN items ON items.rowid = items_search.rowid "
             "WHERE items_search MATCH ? AND items.is_placeholder = 0"
         )
