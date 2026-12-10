@@ -23,15 +23,12 @@ fun contrastRatio(a: Color, b: Color): Float {
 }
 
 /**
- * Takes the wallpaper's accent for the colours that are only decoration (the agent blue, its background tint and the
- * selected-row tint). Status colours (overdue red, waiting amber, done green) keep their meaning, and an accent that
- * would be hard to read on the surface is ignored, so the app is never less readable than with its own colours.
+ * Takes the wallpaper's accent for the palette's accent and the agent colour. Status colours (overdue red, waiting
+ * amber, done green) and the neutral row tints keep the palette's values, and an accent that would be hard to read on
+ * the surface is ignored, so the app is never less readable than with its own colours.
  */
 fun AppColors.withWallpaperAccent(accent: Color): AppColors {
     if (contrastRatio(accent, surface) < MIN_ACCENT_CONTRAST) return this
-    return copy(
-        agent = accent,
-        agentBg = accent.copy(alpha = TINT_ALPHA).compositeOver(surface),
-        selected = accent.copy(alpha = TINT_ALPHA).compositeOver(bg)
-    )
+    val soft = accent.copy(alpha = TINT_ALPHA).compositeOver(surface)
+    return copy(accent = accent, accentSoft = soft, onAccent = surface, agent = accent, agentBg = soft)
 }

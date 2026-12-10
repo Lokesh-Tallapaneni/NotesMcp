@@ -12,13 +12,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.ui.designsystem.tokens.AppColors
 import app.notesmcp.android.ui.designsystem.tokens.AppTypography
-import app.notesmcp.android.ui.designsystem.tokens.DarkColors
-import app.notesmcp.android.ui.designsystem.tokens.LightColors
+import app.notesmcp.android.ui.designsystem.tokens.Faces
+import app.notesmcp.android.ui.designsystem.tokens.GraphiteLight
+import app.notesmcp.android.ui.designsystem.tokens.LocalRadii
+import app.notesmcp.android.ui.designsystem.tokens.RadiusSet
+import app.notesmcp.android.ui.designsystem.tokens.colorsFor
 import app.notesmcp.android.ui.designsystem.tokens.withWallpaperAccent
 
-private val LocalColors = staticCompositionLocalOf { LightColors }
+private val LocalColors = staticCompositionLocalOf { GraphiteLight }
 private val LocalTypography = staticCompositionLocalOf { AppTypography() }
 private val LocalReduceMotion = compositionLocalOf { false }
 
@@ -46,15 +50,19 @@ fun rememberSystemReduceMotion(): Boolean {
     }
 }
 
-/** Applies the colour, type and motion tokens. [dark] and [reduceMotion] are overridable for previews and tests. */
+/**
+ * Applies the colour, type, corner and motion tokens of [palette]. [dark] and [reduceMotion] are overridable for
+ * previews and tests.
+ */
 @Composable
 fun AppTheme(
+    palette: Palette = Palette.DEFAULT,
     dark: Boolean = isSystemInDarkTheme(),
     reduceMotion: Boolean = rememberSystemReduceMotion(),
     wallpaperColors: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val base = if (dark) DarkColors else LightColors
+    val base = colorsFor(palette, dark)
     val context = LocalContext.current
     val accent = if (wallpaperColors) systemAccent(context, dark) else null
     val colors = if (accent != null) base.withWallpaperAccent(accent) else base
@@ -62,7 +70,8 @@ fun AppTheme(
         TextSelectionColors(handleColor = colors.ink, backgroundColor = colors.ink.copy(alpha = SELECTION_ALPHA))
     CompositionLocalProvider(
         LocalColors provides colors,
-        LocalTypography provides AppTypography(),
+        LocalTypography provides AppTypography(Faces.forPalette(palette)),
+        LocalRadii provides RadiusSet.forPalette(palette),
         LocalReduceMotion provides reduceMotion,
         LocalTextSelectionColors provides selection,
         content = content

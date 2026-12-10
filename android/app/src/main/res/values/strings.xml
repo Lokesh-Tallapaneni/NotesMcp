@@ -982,6 +982,16 @@
         <item quantity="one">%1$d task needs you</item>
         <item quantity="other">%1$d tasks need you</item>
     </plurals>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_palette">Palette</string>
+    <string name="settings_palette_saved">Saved for every device you sign in from.</string>
+    <string name="settings_palette_not_saved">Not saved: %1$s</string>
+    <string name="palette_graphite">Graphite</string>
+    <string name="palette_graphite_hint">Grey with one blue accent.</string>
+    <string name="palette_paper">Paper</string>
+    <string name="palette_paper_hint">Warm paper and ink.</string>
+    <string name="palette_console">Console</string>
+    <string name="palette_console_hint">Stone grey with a rose-red accent, serif titles and mono labels.</string>
     <string name="settings_wallpaper">Wallpaper colours</string>
     <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
     <string name="settings_wallpaper_old">Needs Android 12 or later.</string>

@@ -48,7 +48,7 @@ fun MutableInteractionSource.pressed(): Boolean = collectIsPressedAsState().valu
 @Composable
 fun Modifier.focusRing(source: MutableInteractionSource, shape: Shape): Modifier {
     val focused by source.collectIsFocusedAsState()
-    return if (focused) border(Sizes.focusRing, AppTheme.colors.ink, shape) else this
+    return if (focused) border(Sizes.focusRing, AppTheme.colors.accent, shape) else this
 }
 
 /** Dims a control that cannot be used; the colours do not change, as on the web. */

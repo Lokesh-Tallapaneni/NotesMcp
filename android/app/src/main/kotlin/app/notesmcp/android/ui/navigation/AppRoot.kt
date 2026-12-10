@@ -35,6 +35,7 @@ import app.notesmcp.android.ui.common.ListSteps
 import app.notesmcp.android.ui.common.LocalListSteps
 import app.notesmcp.android.ui.common.OpenedList
 import app.notesmcp.android.ui.common.QuickAddLauncher
+import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
@@ -76,6 +77,8 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
     } else {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
         LaunchedEffect(connectLink) { container.connectLink.value = null }
+        // A palette picked on the web shows each time the app comes to the front; offline, the phone keeps its copy.
+        WhileVisible(accountScope(current)) { container.appearance.refresh() }
         ProvideViewModels(stores.storeFor(RootView.Shell(accountScope(current))), "root:session") {
             Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
         }

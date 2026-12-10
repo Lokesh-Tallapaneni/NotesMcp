@@ -71,12 +71,12 @@ private fun inline(text: String): AnnotatedString {
     val files = LocalAttachmentLinks.current
     return buildAnnotatedString {
         Markdown.spans(text).forEach { span ->
-            appendSpan(span, InlineLook(colors.selected, code, colors.ink), wiki, files)
+            appendSpan(span, InlineLook(colors.selected, code, colors.accent, colors.accentSoft), wiki, files)
         }
     }
 }
 
-private class InlineLook(val codeBackground: Color, val code: TextStyle, val ink: Color)
+private class InlineLook(val codeBackground: Color, val code: TextStyle, val accent: Color, val accentSoft: Color)
 
 private fun InlineLook.styleOf(span: MarkdownSpan) = SpanStyle(
     fontWeight = if (span.bold) FontWeight.SemiBold else null,
@@ -106,7 +106,7 @@ private fun AnnotatedString.Builder.appendSpan(
     files: ((String, String) -> Unit)?
 ) {
     val style = look.styleOf(span)
-    val linkStyle = TextLinkStyles(SpanStyle(color = look.ink, textDecoration = TextDecoration.Underline))
+    val linkStyle = TextLinkStyles(SpanStyle(color = look.accent, textDecoration = TextDecoration.Underline))
     val target = span.wiki
     val link = span.link
     val attachment = link?.let(::attachmentIdOf)
@@ -121,7 +121,9 @@ private fun AnnotatedString.Builder.appendSpan(
             append(span.note)
         }
         // A mention names a person; there is nothing to open, so it is never a link.
-        span.mention != null -> withStyle(style.merge(SpanStyle(color = look.ink, fontWeight = FontWeight.SemiBold))) {
+        span.mention != null -> withStyle(
+            style.merge(SpanStyle(color = look.accent, background = look.accentSoft, fontWeight = FontWeight.SemiBold))
+        ) {
             append(span.text)
         }
         link != null && isSafeLink(link) -> withLink(LinkAnnotation.Url(link, linkStyle)) {

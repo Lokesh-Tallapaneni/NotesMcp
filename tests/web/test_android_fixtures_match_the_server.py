@@ -37,6 +37,7 @@ CASES = [
     ("find_items_page1_limit5", "/api/v1/queries/find-items?limit=5"),
     ("inbox_changes", "/api/v1/inbox/changes"),
     ("activity_feed", "/api/v1/activity/feed"),
+    ("settings_appearance", "/api/v1/settings/appearance"),
 ]
 
 # Fields whose keys are data (dates, ids, status words, changed field names), not fixed field names.

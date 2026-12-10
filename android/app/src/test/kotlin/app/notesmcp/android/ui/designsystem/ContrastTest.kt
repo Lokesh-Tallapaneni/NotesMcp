@@ -2,15 +2,31 @@ package app.notesmcp.android.ui.designsystem
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.ui.designsystem.tokens.AppColors
-import app.notesmcp.android.ui.designsystem.tokens.DarkColors
-import app.notesmcp.android.ui.designsystem.tokens.LightColors
+import app.notesmcp.android.ui.designsystem.tokens.colorsFor
 import kotlin.math.pow
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-/** Text must reach 4.5:1 against the surface it sits on, in both themes (WCAG AA, spec 11.7). */
-class ContrastTest {
+/**
+ * Every palette, light and dark: text reaches 4.5:1 on what it sits on (WCAG AA), and the hover and selected tints
+ * stand at least 1.3:1 off every background, so a highlighted row is visible.
+ */
+@RunWith(Parameterized::class)
+class ContrastTest(private val name: String, private val c: AppColors) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun palettes(): List<Array<Any>> = Palette.entries.flatMap { palette ->
+            listOf(false, true).map { dark ->
+                arrayOf<Any>("${palette.wire} ${if (dark) "dark" else "light"}", colorsFor(palette, dark))
+            }
+        }
+    }
+
     private fun channel(value: Float): Double {
         val v = value.toDouble()
         return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
@@ -26,31 +42,51 @@ class ContrastTest {
         return (hi + 0.05) / (lo + 0.05)
     }
 
-    private fun check(name: String, theme: String, fg: Color, bg: Color) {
+    private fun check(pair: String, fg: Color, bg: Color, needs: Double) {
         val value = ratio(fg, bg)
-        assertTrue("$theme $name is %.2f:1, needs 4.5".format(value), value >= 4.5)
+        assertTrue("$name $pair is %.2f:1, needs %.1f".format(value, needs), value >= needs)
     }
 
-    private fun checkTheme(theme: String, c: AppColors) {
-        check("ink on bg", theme, c.ink, c.bg)
-        check("ink on surface", theme, c.ink, c.surface)
-        check("ink2 on bg", theme, c.ink2, c.bg)
-        check("ink2 on surface", theme, c.ink2, c.surface)
-        check("ink2 on sidebar", theme, c.ink2, c.sidebar)
-        check("ink3 on bg", theme, c.ink3, c.bg)
-        check("ink3 on surface", theme, c.ink3, c.surface)
-        check("onInk on ink", theme, c.onInk, c.ink)
-        check("signal on surface", theme, c.signal, c.surface)
-        check("signal on bg", theme, c.signal, c.bg)
-        check("wait on surface", theme, c.wait, c.surface)
-        check("wait on waitSoft", theme, c.wait, c.waitSoft)
-        check("agent on agentBg", theme, c.agent, c.agentBg)
-        check("onInk on signal", theme, c.onInk, c.signal)
+    private fun text(pair: String, fg: Color, bg: Color) = check(pair, fg, bg, 4.5)
+
+    @Test
+    fun `text is readable on what it sits on`() {
+        text("ink on bg", c.ink, c.bg)
+        text("ink on surface", c.ink, c.surface)
+        text("ink2 on bg", c.ink2, c.bg)
+        text("ink2 on surface", c.ink2, c.surface)
+        text("ink2 on sidebar", c.ink2, c.sidebar)
+        text("onInk on ink", c.onInk, c.ink)
+        text("signal on surface", c.signal, c.surface)
+        text("signal on bg", c.signal, c.bg)
+        text("wait on surface", c.wait, c.surface)
+        text("wait on waitSoft", c.wait, c.waitSoft)
+        text("positive on surface", c.positive, c.surface)
+        text("agent on agentBg", c.agent, c.agentBg)
+        text("onInk on signal", c.onInk, c.signal)
     }
 
     @Test
-    fun `light theme text is readable`() = checkTheme("light", LightColors)
+    fun `the faintest text is readable on every background and on a selected row`() {
+        text("ink3 on bg", c.ink3, c.bg)
+        text("ink3 on surface", c.ink3, c.surface)
+        text("ink3 on selected", c.ink3, c.selected)
+    }
 
     @Test
-    fun `dark theme text is readable`() = checkTheme("dark", DarkColors)
+    fun `the accent reads as text and carries text`() {
+        text("accent on surface", c.accent, c.surface)
+        text("accent on accentSoft", c.accent, c.accentSoft)
+        text("onAccent on accent", c.onAccent, c.accent)
+        text("onAccent on accentHover", c.onAccent, c.accentHover)
+    }
+
+    @Test
+    fun `hover and selected tints stand off every background`() {
+        for ((tint, color) in listOf("selected" to c.selected, "hover" to c.hover)) {
+            check("$tint on bg", color, c.bg, 1.3)
+            check("$tint on surface", color, c.surface, 1.3)
+            check("$tint on sidebar", color, c.sidebar, 1.3)
+        }
+    }
 }

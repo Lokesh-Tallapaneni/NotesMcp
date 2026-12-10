@@ -24,6 +24,7 @@ internal object Endpoints {
     const val SAVED_VIEWS = "$API/saved-views"
     const val ACTIVITY_FEED = "$API/activity/feed"
     const val ME = "$API/settings/me"
+    const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val LINKS = "$API/links"
     const val DEPENDENCIES = "$API/dependencies"
     const val ARCHIVE_ITEMS = "$API/archive/items"

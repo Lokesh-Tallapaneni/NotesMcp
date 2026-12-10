@@ -1,14 +1,17 @@
 package app.notesmcp.android.ui.designsystem.tokens
 
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.notesmcp.android.R
+import app.notesmcp.android.core.settings.Palette
 
-/** Inter for all UI text; JetBrains Mono only for code, ids and key hints. Both are bundled, never downloaded. */
+/** Inter for UI text; JetBrains Mono only for code, ids and key hints. Every face is bundled, never downloaded. */
 val InterFamily = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
@@ -21,10 +24,52 @@ val MonoFamily = FontFamily(
     Font(R.font.jetbrains_mono_medium, FontWeight.Medium)
 )
 
+/** A variable font (one file with a weight axis) as the four weights the app uses. */
+@OptIn(ExperimentalTextApi::class)
+private fun variable(font: Int) = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(font, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+    }
+)
+
+/** Console's faces, as on the web: Inter Tight for the interface, Fraunces titles, IBM Plex Mono labels and figures. */
+val InterTightFamily = variable(R.font.inter_tight_variable)
+val FrauncesFamily = variable(R.font.fraunces_variable)
+val PlexMonoFamily = FontFamily(
+    Font(R.font.ibm_plex_mono_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_mono_medium, FontWeight.Medium)
+)
+
+/** The web's font roles (`--font-ui`, `--font-display`, `--font-meta`, `--font-num`) for one palette. */
+data class Faces(
+    val ui: FontFamily = InterFamily,
+    val display: FontFamily = ui,
+    val meta: FontFamily = ui,
+    val num: FontFamily = ui
+) {
+    companion object {
+        fun forPalette(palette: Palette): Faces = when (palette) {
+            Palette.CONSOLE -> Faces(
+                ui = InterTightFamily,
+                display = FrauncesFamily,
+                meta = PlexMonoFamily,
+                num = PlexMonoFamily
+            )
+            Palette.GRAPHITE, Palette.PAPER -> Faces()
+        }
+    }
+}
+
 private const val TABULAR = "tnum"
 
-private fun inter(size: TextUnit, line: TextUnit, weight: FontWeight, tabular: Boolean = false) = TextStyle(
-    fontFamily = InterFamily,
+private fun face(
+    family: FontFamily,
+    size: TextUnit,
+    line: TextUnit,
+    weight: FontWeight,
+    tabular: Boolean = false
+) = TextStyle(
+    fontFamily = family,
     fontSize = size,
     lineHeight = line,
     fontWeight = weight,
@@ -33,23 +78,24 @@ private fun inter(size: TextUnit, line: TextUnit, weight: FontWeight, tabular: B
 
 /** The type scale: 12 / 13 / 14 / 16 / 20 / 28 sp. Nothing in the app is smaller than 12 sp. */
 data class AppTypography(
-    val pageTitle: TextStyle = inter(28.sp, 36.sp, FontWeight.SemiBold),
-    val pageTitleCompact: TextStyle = inter(24.sp, 32.sp, FontWeight.SemiBold),
-    val sectionTitle: TextStyle = inter(20.sp, 28.sp, FontWeight.SemiBold),
-    val dialogTitle: TextStyle = inter(18.sp, 24.sp, FontWeight.SemiBold),
-    val reading: TextStyle = inter(16.sp, 26.sp, FontWeight.Normal),
-    val body: TextStyle = inter(14.sp, 20.sp, FontWeight.Normal),
-    val bodyStrong: TextStyle = inter(14.sp, 20.sp, FontWeight.Medium),
-    val button: TextStyle = inter(14.sp, 20.sp, FontWeight.Medium),
-    val tabSelected: TextStyle = inter(14.sp, 20.sp, FontWeight.SemiBold),
-    val secondary: TextStyle = inter(13.sp, 20.sp, FontWeight.Normal),
-    val caption: TextStyle = inter(12.sp, 16.sp, FontWeight.Normal),
-    val captionLabel: TextStyle = inter(12.sp, 20.sp, FontWeight.Medium),
+    val faces: Faces = Faces(),
+    val pageTitle: TextStyle = face(faces.display, 28.sp, 36.sp, FontWeight.SemiBold),
+    val pageTitleCompact: TextStyle = face(faces.display, 24.sp, 32.sp, FontWeight.SemiBold),
+    val sectionTitle: TextStyle = face(faces.display, 20.sp, 28.sp, FontWeight.SemiBold),
+    val dialogTitle: TextStyle = face(faces.ui, 18.sp, 24.sp, FontWeight.SemiBold),
+    val reading: TextStyle = face(faces.ui, 16.sp, 26.sp, FontWeight.Normal),
+    val body: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Normal),
+    val bodyStrong: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Medium),
+    val button: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Medium),
+    val tabSelected: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.SemiBold),
+    val secondary: TextStyle = face(faces.ui, 13.sp, 20.sp, FontWeight.Normal),
+    val caption: TextStyle = face(faces.meta, 12.sp, 16.sp, FontWeight.Normal),
+    val captionLabel: TextStyle = face(faces.meta, 12.sp, 20.sp, FontWeight.Medium),
     /** Headings inside a rendered body (Markdown h1/h2, then h3), one level below the page title. */
-    val heading: TextStyle = inter(20.sp, 28.sp, FontWeight.Medium),
-    val subheading: TextStyle = inter(16.sp, 24.sp, FontWeight.Medium),
-    val stat: TextStyle = inter(28.sp, 36.sp, FontWeight.SemiBold, tabular = true),
-    val number: TextStyle = inter(14.sp, 20.sp, FontWeight.Normal, tabular = true),
+    val heading: TextStyle = face(faces.display, 20.sp, 28.sp, FontWeight.Medium),
+    val subheading: TextStyle = face(faces.display, 16.sp, 24.sp, FontWeight.Medium),
+    val stat: TextStyle = face(faces.num, 28.sp, 36.sp, FontWeight.SemiBold, tabular = true),
+    val number: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Normal, tabular = true),
     val mono: TextStyle = TextStyle(
         fontFamily = MonoFamily,
         fontSize = 12.sp,

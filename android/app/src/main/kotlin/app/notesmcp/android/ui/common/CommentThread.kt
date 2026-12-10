@@ -94,7 +94,7 @@ private fun CommentRow(comment: ItemComment, actions: CommentThreadActions) {
 /** A comment's web addresses become links that open in the browser, as on the web; holding one copies it. */
 @Composable
 private fun linked(text: String): AnnotatedString {
-    val style = TextLinkStyles(SpanStyle(color = AppTheme.colors.ink, textDecoration = TextDecoration.Underline))
+    val style = TextLinkStyles(SpanStyle(color = AppTheme.colors.accent, textDecoration = TextDecoration.Underline))
     return remember(text, style) {
         buildAnnotatedString {
             var at = 0

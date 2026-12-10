@@ -27,12 +27,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.ui.common.FieldRow
@@ -49,6 +53,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
@@ -64,7 +69,8 @@ fun SettingsRoute(
     local: LocalSettingsViewModel,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
-    myName: MyName? = null
+    myName: MyName? = null,
+    palette: PaletteChoice? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -84,8 +90,25 @@ fun SettingsRoute(
             local.onEvent(event)
         }
     }
-    SettingsScreen(state, viewModel::onEvent, modifier, onOpenQueue, localState, onLocal, remindersDenied, myName)
+    SettingsScreen(
+        state,
+        viewModel::onEvent,
+        modifier,
+        onOpenQueue,
+        localState,
+        onLocal,
+        remindersDenied,
+        myName,
+        palette
+    )
 }
+
+/** The palette for the web and every phone; [choose] is null while it cannot be changed (offline, view-only key). */
+class PaletteChoice(
+    val current: Palette,
+    val choose: (suspend (Palette) -> AppResult<Unit>)?,
+    val unavailable: Int? = null
+)
 
 /** "Your name": shown in Settings and saved on the server; [save] is null while it cannot be changed (offline). */
 class MyName(val name: String, val save: (suspend (String) -> AppResult<Unit>)?, val unavailable: Int? = null)
@@ -104,7 +127,8 @@ fun SettingsScreen(
     local: LocalSettingsUiState? = null,
     onLocal: (LocalSettingsEvent) -> Unit = {},
     remindersDenied: Boolean = false,
-    myName: MyName? = null
+    myName: MyName? = null,
+    palette: PaletteChoice? = null
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -127,6 +151,7 @@ fun SettingsScreen(
             }
             ValueRow(stringResource(R.string.queue_open_label), onOpenQueue, value = state.pendingCount.toString())
             myName?.let { YourNameRow(it) }
+            if (palette != null) AppearancePanel(palette, local, onLocal)
             if (local != null) PhonePanel(local, onLocal, remindersDenied)
             if (state.account?.canWrite == false) {
                 Banner(stringResource(R.string.quick_add_view_only))
@@ -208,15 +233,6 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 enabled = true,
                 onChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
             )
-            SwitchRow(
-                label = stringResource(R.string.settings_wallpaper),
-                hint = stringResource(
-                    if (state.wallpaperAvailable) R.string.settings_wallpaper_hint else R.string.settings_wallpaper_old
-                ),
-                checked = state.wallpaperColors && state.wallpaperAvailable,
-                enabled = state.wallpaperAvailable,
-                onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
-            )
             ValueRow(stringResource(R.string.settings_add_widget), { onEvent(LocalSettingsEvent.AddWidget) })
             AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
             AppText(
@@ -236,6 +252,84 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
             )
         }
     }
+}
+
+/** The palette (saved on the server, so the web follows) with the phone-only wallpaper tint under it. */
+@Composable
+private fun AppearancePanel(
+    palette: PaletteChoice,
+    local: LocalSettingsUiState?,
+    onLocal: (LocalSettingsEvent) -> Unit
+) {
+    var error by remember { mutableStateOf<AppError?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            AppText(stringResource(R.string.settings_appearance), style = AppTheme.type.bodyStrong)
+            val choose = palette.choose
+            if (choose == null) {
+                // It cannot be changed from here now, so it reads as information, not as a control.
+                FieldRow(stringResource(R.string.settings_palette), stringResource(palette.current.label()))
+                palette.unavailable?.let { MutedText(stringResource(it)) }
+            } else {
+                SegmentedControl(
+                    options = Palette.entries.map { it.wire to stringResource(it.label()) },
+                    selectedKey = palette.current.wire,
+                    onSelect = { wire ->
+                        val picked = Palette.parse(wire)
+                        if (!saving && picked != palette.current) {
+                            scope.launch {
+                                saving = true
+                                error = choose(picked).errorOrNull()
+                                saving = false
+                            }
+                        }
+                    }
+                )
+                AppText(
+                    stringResource(palette.current.hint()) + " " + stringResource(R.string.settings_palette_saved),
+                    style = AppTheme.type.secondary,
+                    color = AppTheme.colors.ink3,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                error?.let {
+                    AppText(
+                        stringResource(R.string.settings_palette_not_saved, it.message()),
+                        style = AppTheme.type.secondary,
+                        color = AppTheme.colors.signal
+                    )
+                }
+            }
+            if (local != null) {
+                SwitchRow(
+                    label = stringResource(R.string.settings_wallpaper),
+                    hint = stringResource(
+                        if (local.wallpaperAvailable) {
+                            R.string.settings_wallpaper_hint
+                        } else {
+                            R.string.settings_wallpaper_old
+                        }
+                    ),
+                    checked = local.wallpaperColors && local.wallpaperAvailable,
+                    enabled = local.wallpaperAvailable,
+                    onChange = { onLocal(LocalSettingsEvent.SetWallpaperColors(it)) }
+                )
+            }
+        }
+    }
+}
+
+private fun Palette.label(): Int = when (this) {
+    Palette.GRAPHITE -> R.string.palette_graphite
+    Palette.PAPER -> R.string.palette_paper
+    Palette.CONSOLE -> R.string.palette_console
+}
+
+private fun Palette.hint(): Int = when (this) {
+    Palette.GRAPHITE -> R.string.palette_graphite_hint
+    Palette.PAPER -> R.string.palette_paper_hint
+    Palette.CONSOLE -> R.string.palette_console_hint
 }
 
 @Composable

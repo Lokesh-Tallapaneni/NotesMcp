@@ -12,14 +12,25 @@ private const val KEY_SWIPE_END = "swipe_end"
 /** Written by older versions that let the phone bar's third tab be chosen; the bar is fixed now. */
 private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
+private const val KEY_PALETTE = "palette"
 private const val KEY_RECENT_SEARCHES = "recent_searches"
 private const val KEY_RECENT_PROJECTS = "recent_projects"
 private const val RECENT_SEPARATOR = "\n"
 private const val KEY_NOTIFIED = "reminders_notified"
 private const val MAX_NOTIFIED = 200
 
-/** The choices that live only on this phone: the app lock and due-date reminders. Never sent to the server. */
-interface AppSettings {
+/** This phone's copy of the palette chosen for every device, so the app opens in it offline. */
+interface PaletteStore {
+    val palette: StateFlow<Palette>
+
+    fun setPalette(palette: Palette)
+}
+
+/**
+ * The choices kept on this phone: the app lock, reminders, swipes and recents are never sent to the server; the
+ * palette is a copy of the server's choice.
+ */
+interface AppSettings : PaletteStore {
     val lockEnabled: StateFlow<Boolean>
     val remindersEnabled: StateFlow<Boolean>
 
@@ -74,6 +85,15 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
         MutableStateFlow(SwipeAction.parse(prefs.getString(KEY_SWIPE_END, null), SwipeAction.DEFAULT_END))
 
     private val wallpaper = MutableStateFlow(prefs.getBoolean(KEY_WALLPAPER, false))
+
+    private val chosenPalette = MutableStateFlow(Palette.parse(prefs.getString(KEY_PALETTE, null)))
+
+    override val palette: StateFlow<Palette> = chosenPalette
+
+    override fun setPalette(palette: Palette) {
+        prefs.edit().putString(KEY_PALETTE, palette.wire).apply()
+        chosenPalette.value = palette
+    }
 
     override val wallpaperColors: StateFlow<Boolean> = wallpaper
 
