@@ -538,11 +538,11 @@
   /* The one table of source-state words (label: Sources page, note: sidebar, why: item page, attention: banner).
      A state this table or the catalog's "states" lacks reads as itself, never as healthy. */
   var STATE_WORDS = {
-    ok: { label: "Healthy", note: "", why: "", attention: "", shape: "done" },
-    stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", shape: "waiting" },
-    failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", shape: "overdue" },
-    never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", shape: "waiting" },
-    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", shape: "placeholder" }
+    ok: { label: "Healthy", note: "", why: "", attention: "", attentionMany: "", shape: "done" },
+    stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", attentionMany: " data is old.", shape: "waiting" },
+    failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", attentionMany: " stopped syncing.", shape: "overdue" },
+    never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", attentionMany: " have not synced yet.", shape: "waiting" },
+    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", attentionMany: " were added but never set up.", shape: "placeholder" }
   };
   NM.sourceState = function (s) {
     var state = String((s && s.state) || ""), listed = NM.catalog().states;
@@ -551,6 +551,24 @@
     if (words) return { label: words.label, note: words.note, why: words.why, attention: words.attention, shape: words.shape, known: true };
     var said = state.replace(/_/g, " ").trim() || "unknown";
     return { label: said.charAt(0).toUpperCase() + said.slice(1), note: said, why: "is " + said, attention: " is " + said + ".", shape: "waiting", known: false };
+  };
+  /* The banner over the Sources table: one sentence per reason, naming every source it holds
+     ("GitHub and Notion were added but never set up."), in the order the reasons first appear. */
+  NM.sourcesAttention = function (sources) {
+    var groups = [], byText = {};
+    sources.forEach(function (s) {
+      var w = NM.sourceState(s), one = w.attention;
+      if (!one) return;
+      if (!byText[one]) {
+        byText[one] = { one: one, many: w.known ? STATE_WORDS[s.state].attentionMany : one.replace(/^ is /, " are "), names: [] };
+        groups.push(byText[one]);
+      }
+      byText[one].names.push(NM.srcName(s.name));
+    });
+    return groups.map(function (g) {
+      var n = g.names;
+      return n.length === 1 ? n[0] + g.one : n.slice(0, -1).join(", ") + " and " + n[n.length - 1] + g.many;
+    }).join(" ");
   };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';

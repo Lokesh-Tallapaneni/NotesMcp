@@ -957,6 +957,39 @@ def test_the_local_source_in_good_order_reads_as_local() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("sources", "text"),
+    [
+        (
+            [("github", "not_configured")],
+            "GitHub was added but never set up.",
+        ),
+        (
+            [("github", "not_configured"), ("notion", "not_configured")],
+            "GitHub and Notion were added but never set up.",
+        ),
+        (
+            [
+                ("github", "not_configured"),
+                ("todoist", "failing"),
+                ("notion", "not_configured"),
+                ("azure", "not_configured"),
+            ],
+            "GitHub, Notion and Azure DevOps were added but never set up. Todoist stopped syncing.",
+        ),
+        (
+            [("github", "never_synced"), ("notion", "never_synced")],
+            "GitHub and Notion have not synced yet.",
+        ),
+    ],
+)
+def test_the_sources_banner_names_each_reason_once(
+    sources: list[tuple[str, str]], text: str
+) -> None:
+    rows = json.dumps([{"name": n, "state": s, "is_remote": True} for n, s in sources])
+    assert run_ds(f"NM.sourcesAttention({rows})") == text
+
+
 def test_state_words_live_in_one_table() -> None:
     for name in ("item.js", "admin.js", "search.js", "ds.js"):
         text = (DS.parent / name).read_text(encoding="utf-8")
