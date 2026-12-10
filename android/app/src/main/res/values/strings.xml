@@ -379,6 +379,7 @@
     <string name="change_group_moved_under">%1$d items moved under another item</string>
     <string name="change_group_no_longer_under">%1$d items no longer under another item</string>
     <string name="change_group_archived">%1$d items archived</string>
+    <string name="change_group_deleted">%1$d items deleted</string>
     <string name="change_group_restored">%1$d items restored</string>
     <string name="change_group_made_task">%1$d notes made into tasks</string>
     <string name="change_group_made_note">%1$d tasks made into notes</string>
@@ -419,6 +420,7 @@
     <string name="change_moved_under">Moved under another item</string>
     <string name="change_no_longer_under">No longer under another item</string>
     <string name="change_archived">Archived</string>
+    <string name="change_deleted">Deleted</string>
     <string name="change_restored">Restored</string>
     <string name="change_made_task">Made a task</string>
     <string name="change_made_note">Made a note</string>

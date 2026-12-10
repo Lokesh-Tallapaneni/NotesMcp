@@ -42,14 +42,15 @@ class ScheduledJobs:
     def names(self) -> tuple[str, ...]:
         return tuple(spec.name for spec in self._specs)
 
-    async def run_due(self, now: datetime) -> list[str]:
-        """Run every due job at ``now``; returns the names that ran."""
+    async def run_due(self, now: datetime, *, wanted: frozenset[str] = frozenset()) -> list[str]:
+        """Run the jobs due at ``now`` and the ``wanted`` ones early; returns the names run."""
         ran: list[str] = []
         for spec in self._specs:
             key = LAST_RUN_PREFIX + spec.name
             last = await self._cache.get_app_setting(key)
             # A last run in the future means the clock went back: run rather than wait it out.
-            if last is not None and _not_due(datetime.fromisoformat(last), now, spec):
+            early = spec.name in wanted
+            if not early and last is not None and _not_due(datetime.fromisoformat(last), now, spec):
                 continue
             try:
                 await asyncio.wait_for(spec.run(self._context(spec, now)), spec.timeout_secs)

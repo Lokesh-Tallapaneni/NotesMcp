@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 
+from notesmcp.core import public_url
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.services import remote_media
 
@@ -20,13 +21,13 @@ PUBLIC = "93.184.216.34"  # personal-scan: allow
 def public_host(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Make example.com resolve to a public address; literals keep going through the real check."""
     seen: list[str] = []
-    real = remote_media._resolve
+    real = public_url.resolve_public
 
     async def resolve(host: str, port: int) -> str:
         seen.append(host)
         return PUBLIC if host.endswith("example.com") else await real(host, port)
 
-    monkeypatch.setattr(remote_media, "_resolve", resolve)
+    monkeypatch.setattr(remote_media, "resolve_public", resolve)
     return seen
 
 
@@ -193,12 +194,12 @@ async def test_an_unreachable_image_host_is_a_clean_not_found(
     ],
 )
 def test_an_ipv6_address_carrying_an_internal_ipv4_is_not_public(address: str) -> None:
-    assert remote_media._public(address) is False
+    assert public_url.is_public(address) is False
 
 
 @pytest.mark.parametrize("address", ["64:ff9b::808:808", "2606:4700::1111", PUBLIC])
 def test_a_public_address_stays_public(address: str) -> None:
-    assert remote_media._public(address) is True
+    assert public_url.is_public(address) is True
 
 
 async def test_the_image_is_asked_for_uncompressed(public_host: list[str]) -> None:

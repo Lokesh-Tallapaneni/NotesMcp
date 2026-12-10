@@ -7,7 +7,7 @@
   var v = null;
   NM.listPager($("list-pager"), id, function (next) { return "/item/" + encodeURIComponent(next); });
 
-  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file" };
+  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file", sync: "changed this", sync_create: "created this", sync_update: "changed this", sync_complete: "completed this", sync_reopen: "reopened this", sync_delete: "deleted this" };
   /* "refused:mark_done:write" reads "tried to complete this (refused: needs write access)". */
   function opText(op) {
     var p = op.split(":");

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks, fenced_items_sql
+from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -165,16 +166,47 @@ class ChangesMixin(CacheHost):
         self._announce_change(item_id, op, actor_label, by_agent)
 
     @writes
+    async def record_sync_changes(
+        self, *, source: str, label: str, changes: list[tuple[str, str, dict[str, Any] | None]]
+    ) -> None:
+        """Log what a sync wrote, as ``(item_id, op, diff)``, inside the write that made it.
+
+        No live event per row: the sync tells open pages once, when it has finished.
+        """
+        if not changes:
+            return
+        at = datetime.now(UTC).isoformat()
+        await self._require_conn().executemany(
+            "INSERT INTO item_changes "
+            "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
+            "VALUES (?, ?, ?, ?, NULL, ?, ?, 0)",
+            [
+                (
+                    item_id,
+                    op,
+                    f"{SOURCE_ACTOR_PREFIX}{source}",
+                    label,
+                    at,
+                    json.dumps(diff) if diff else None,
+                )
+                for item_id, op, diff in changes
+            ],
+        )
+
+    @writes
     async def prune_change_log(self, now: datetime | None = None) -> None:
         """Drop change entries older than 90 days: at startup and as a scheduled job.
 
-        Kept regardless of age: a change still waiting in Review (same test as the review queue)
-        and each item's ``add_item`` entry, which is where "created by" comes from.
+        Kept regardless of age: a change still waiting in Review (same test as the review queue),
+        each item's ``add_item`` entry, which is where "created by" comes from, and every entry a
+        webhook has not read yet, so one turned back on resumes with nothing lost.
         """
         cutoff = (now or datetime.now(UTC)) - timedelta(days=90)
         await self._require_conn().execute(
             "DELETE FROM item_changes WHERE at < ? AND op <> 'add_item' "
-            f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG})",
+            f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG}) "
+            # A webhook, on or off, has not read past its cursor yet: keep what it will send.
+            "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
             (cutoff.isoformat(),),
         )
 

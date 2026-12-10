@@ -9,8 +9,8 @@ from typing import Any, TypedDict
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
+from notesmcp.core.change_log import actor_kind
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 from notesmcp.services.pagination import (
     PageFields,
     clip_limit,
@@ -24,18 +24,6 @@ MAX_FEED_ROWS = limits.MAX_FEED_ROWS
 
 
 # The server's own housekeeping; any other unkeyed in-process write is the owner's.
-HOUSEKEEPING_OPS = frozenset({"purge_item", "import_remote"})
-
-
-def actor_kind(r: dict[str, Any]) -> str:
-    """Who made a logged change: "agent", "system" (housekeeping), "source" (a sync) or "person"."""
-    if r.get("by_agent"):
-        return "agent"
-    if str(r.get("actor_prefix") or "").startswith(SOURCE_ACTOR_PREFIX):
-        return "source"
-    if r.get("actor_prefix") == "system" and r.get("op") in HOUSEKEEPING_OPS:
-        return "system"
-    return "person"
 
 
 def _change_row(r: dict[str, Any]) -> dict[str, Any]:

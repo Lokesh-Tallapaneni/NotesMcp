@@ -72,6 +72,18 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fil
 
 SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for `/api/v1/events`, as in `deploy/nginx.conf.example`). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
 
+### Outbound webhooks
+
+Settings › Webhooks (a person's admin key; agent keys are refused) sends this server's changes to other sites. Pick the events (`item.created`, `item.updated`, `item.completed`, `item.reopened`, `item.archived`, `item.restored`, `item.deleted`, `comment.created`) and optionally one project, sub-projects included; a change made here and one a sync brought in are both sent. Each delivery is a JSON `POST`:
+
+```json
+{"event": "item.completed", "delivery_id": "01J...", "occurred_at": "2026-12-10T09:30:00+00:00",
+ "actor": {"kind": "person", "label": "owner"}, "project_id": "...", "item_id": "...",
+ "item": {"id": "...", "title": "Pay rent", "done": true, "...": "..."}, "changes": {"done": [false, true]}}
+```
+
+with `X-NotesMCP-Event`, `X-NotesMCP-Delivery` and `X-NotesMCP-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, keyed by the secret shown once when the webhook is added (Settings can replace it). Delivery is at least once: a retry reuses the delivery id, so dedupe on `X-NotesMCP-Delivery`. One webhook gets its new events in the order they happened; a retried one can arrive after later events. A failure (no 2xx within 10 seconds; redirects are not followed) is retried after 1, 5, 15 and 30 minutes, and 10 failures in a row turn the webhook off with the reason; turning it on again sends what happened meanwhile. `item.deleted` has `item: null` and reaches only webhooks for every project. Receivers on this computer or its network are refused unless `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1`. `[hooks] deliver_webhooks = false` in `config.toml` stops delivery; `/metrics` reports `notesmcp_webhook_failures{webhook}`.
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:

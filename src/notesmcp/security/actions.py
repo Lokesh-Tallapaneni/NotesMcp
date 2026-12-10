@@ -61,6 +61,13 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "settings_security_put",
         "settings_sessions_revoke",
         "settings_sources",
+        "settings_webhooks_attempts",
+        "settings_webhooks_create",
+        "settings_webhooks_delete",
+        "settings_webhooks_list",
+        "settings_webhooks_rotate_secret",
+        "settings_webhooks_test",
+        "settings_webhooks_update",
         "source_attachment",
         "sync_sources",
     }

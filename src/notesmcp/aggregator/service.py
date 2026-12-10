@@ -21,6 +21,7 @@ from notesmcp.aggregator.caller_cache import caller_cache
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus, fenced_event
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.outbound_webhooks import deliver_due
 from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.remote_reads import RemoteReads
 from notesmcp.aggregator.scheduled_jobs import ScheduledJobs
@@ -33,7 +34,6 @@ from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.core.fence import Fence
 from notesmcp.core.models import is_local
-from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 from notesmcp.hooks.contract import (
     HookContext,
     HookSpec,
@@ -42,6 +42,7 @@ from notesmcp.hooks.contract import (
     Maintenance,
     SourceChanged,
 )
+from notesmcp.hooks.deliver_webhooks import JOB_NAME as DELIVER_WEBHOOKS_JOB
 from notesmcp.hooks.discovery import discover_hooks, discover_jobs
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import (
@@ -76,7 +77,7 @@ class AggregatorService:
         self._locks = LockRegistry(sources)
         self._background_sync: BackgroundSync | None = None
         self._events = EventBus()
-        cache.set_change_listener(self._events.publish_nowait)
+        cache.set_change_listener(self._item_changed)
         self._hooks = HookRunner(
             [
                 s
@@ -97,6 +98,7 @@ class AggregatorService:
             events=self._events,
             hooks=self._hooks,
             people=self._people,
+            after_changes=self._wake_webhooks,
         )
         self._writes = WritesCollaborator(
             cache=cache,
@@ -135,32 +137,26 @@ class AggregatorService:
         )
 
     def _hook_context(self, spec: HookSpec) -> HookContext:
-        """What a sync hook may use: reads, live updates, the change log and wikilinks."""
+        """What a sync hook may use: reads, live updates and wikilinks."""
         cache = self._cache
-
-        async def record_upstream_change(
-            item_id: str, source: str, diff: dict[str, list[Any]]
-        ) -> None:
-            await cache.record_item_change(
-                item_id=item_id,
-                op="sync",
-                actor_prefix=f"{SOURCE_ACTOR_PREFIX}{source}",
-                actor_label=_provider_title(source),
-                request_id=None,
-                by_agent=False,
-                diff=diff,
-            )
-
         return HookContext(
             name=spec.name,
             logger=logging.LoggerAdapter(logger, {"hook": spec.name}),
             publish=self._events.publish,
             get_items=cache.get_item_rows_by_ids,
-            record_upstream_change=record_upstream_change,
             refresh_wikilinks=self._writes.refresh_wikilinks,
             source_title=_provider_title,
             sync_soon=self._sync_soon,
         )
+
+    def _item_changed(self, event: dict[str, Any]) -> None:
+        self._events.publish_nowait(event)
+        self._wake_webhooks()
+
+    def _wake_webhooks(self) -> None:
+        """Deliver webhooks on a tick that starts now instead of within the minute."""
+        if self._background_sync is not None:
+            self._background_sync.run_job_soon(DELIVER_WEBHOOKS_JOB)
 
     def _sync_soon(self, name: str) -> bool:
         # Local items need no sync; an unconfigured source has nothing to sync with.
@@ -191,6 +187,14 @@ class AggregatorService:
                 older_than=cutoff.isoformat(), keep=limits.MAX_RECORD_FAILURES
             )
 
+        async def deliver_webhooks(at: datetime) -> int:
+            return await deliver_due(
+                cache,
+                self._credential_store,
+                at,
+                allow_private=settings.webhooks_allow_private,
+            )
+
         return JobContext(
             name=spec.name,
             logger=logging.LoggerAdapter(logger, {"job": spec.name}),
@@ -200,7 +204,9 @@ class AggregatorService:
                 prune_change_log=cache.prune_change_log,
                 purge_idempotency_keys=purge_idempotency_keys,
                 prune_record_failures=prune_record_failures,
+                prune_webhook_attempts=cache.prune_webhook_attempts,
             ),
+            deliver_webhooks=deliver_webhooks,
         )
 
     def extension_failures(self) -> dict[str, dict[str, int]]:
@@ -214,9 +220,11 @@ class AggregatorService:
         """Completed repeating tasks whose next copy could not be made since start."""
         return self._writes.follow_up_failures
 
-    async def run_due_jobs(self, now: datetime) -> list[str]:
-        """Run the scheduled jobs due at ``now`` (the background loop calls this every tick)."""
-        return await self._jobs.run_due(now)
+    async def run_due_jobs(
+        self, now: datetime, *, wanted: frozenset[str] = frozenset()
+    ) -> list[str]:
+        """Run the scheduled jobs due at ``now``, and ``wanted`` ones early (every tick)."""
+        return await self._jobs.run_due(now, wanted=wanted)
 
     async def drain_hooks(self) -> None:
         """Wait for the sync hooks started so far (tests, and before a clean shutdown)."""

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.change_log import actor_kind
 from notesmcp.core.ids import as_item_id
 from notesmcp.core.recurrence import parse_rule
 from notesmcp.core.relationships import ItemRelationships
@@ -17,7 +18,6 @@ from notesmcp.services._shared import (
     task_status,
 )
 from notesmcp.services.changes import latest_changes
-from notesmcp.services.inbox import actor_kind
 from notesmcp.services.recurrence import remote_repeat
 
 

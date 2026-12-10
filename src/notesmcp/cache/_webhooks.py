@@ -1,0 +1,266 @@
+"""Outbound webhooks: what each one wants, its cursor in the change log, and its delivery queue."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+from notesmcp.cache._protocols import writes
+
+if TYPE_CHECKING:
+    from notesmcp.cache._protocols import CacheHost
+else:
+    CacheHost = object
+
+# Failures in a row (counted across events) after which a webhook is turned off.
+DISABLE_AFTER_FAILURES: Final[int] = 10
+# Delivered attempts are kept this long; failed ones up to this many per webhook.
+_SENT_KEPT: Final = timedelta(days=7)
+_FAILED_KEPT: Final[int] = 100
+
+
+@dataclass(frozen=True, slots=True)
+class StoredWebhook:
+    id: str
+    url: str
+    events: tuple[str, ...]
+    project_id: str | None
+    enabled: bool
+    disabled_reason: str | None
+    cursor: int
+    consecutive_failures: int
+    last_delivered_at: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class StoredAttempt:
+    id: int
+    webhook_id: str
+    delivery_id: str
+    event: str
+    payload: str
+    attempt: int
+    next_at: str
+    status: str
+    response_code: int | None
+    response_excerpt: str | None
+    duration_ms: int | None
+    at: str | None
+
+
+def _webhook(row: Any) -> StoredWebhook:
+    return StoredWebhook(
+        id=str(row["id"]),
+        url=str(row["url"]),
+        events=tuple(json.loads(row["events"])),
+        project_id=row["project_id"],
+        enabled=bool(row["enabled"]),
+        disabled_reason=row["disabled_reason"],
+        cursor=int(row["cursor"]),
+        consecutive_failures=int(row["consecutive_failures"]),
+        last_delivered_at=row["last_delivered_at"],
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+    )
+
+
+def _attempt(row: Any) -> StoredAttempt:
+    return StoredAttempt(**{name: row[name] for name in StoredAttempt.__slots__})
+
+
+class WebhooksMixin(CacheHost):
+    """Webhooks and their attempts; sending and signing live in ``aggregator.outbound_webhooks``."""
+
+    async def list_webhooks(self) -> list[StoredWebhook]:
+        async with self._require_conn().execute(
+            "SELECT * FROM webhooks ORDER BY created_at, id"
+        ) as cur:
+            return [_webhook(r) async for r in cur]
+
+    async def get_webhook(self, webhook_id: str) -> StoredWebhook | None:
+        async with self._require_conn().execute(
+            "SELECT * FROM webhooks WHERE id = ?", (webhook_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return _webhook(row) if row is not None else None
+
+    @writes
+    async def add_webhook(
+        self,
+        *,
+        webhook_id: str,
+        url: str,
+        events: list[str],
+        project_id: str | None,
+        at: datetime,
+    ) -> StoredWebhook:
+        """A new webhook starts at the end of the change log: it sends what happens from now on."""
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT INTO webhooks (id, url, events, project_id, cursor, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM item_changes), ?, ?)",
+            (webhook_id, url, json.dumps(events), project_id, at.isoformat(), at.isoformat()),
+        )
+        found = await self.get_webhook(webhook_id)
+        assert found is not None
+        return found
+
+    @writes
+    async def update_webhook(
+        self,
+        webhook_id: str,
+        *,
+        url: str,
+        events: list[str],
+        project_id: str | None,
+        enabled: bool,
+        at: datetime,
+    ) -> None:
+        """Turning a webhook on clears its failure count; it resumes from its cursor."""
+        await self._require_conn().execute(
+            "UPDATE webhooks SET url = ?, events = ?, project_id = ?, updated_at = ?, "
+            "consecutive_failures = CASE WHEN ? AND NOT enabled THEN 0 "
+            "ELSE consecutive_failures END, "
+            "disabled_reason = CASE WHEN ? THEN NULL ELSE disabled_reason END, enabled = ? "
+            "WHERE id = ?",
+            (url, json.dumps(events), project_id, at.isoformat(), enabled, enabled, enabled,
+             webhook_id),
+        )  # fmt: skip
+
+    @writes
+    async def delete_webhook(self, webhook_id: str) -> bool:
+        cur = await self._require_conn().execute("DELETE FROM webhooks WHERE id = ?", (webhook_id,))
+        return cur.rowcount > 0
+
+    async def list_changes_after(self, after_id: int, *, limit: int) -> list[dict[str, Any]]:
+        """Change-log rows after ``after_id``, oldest first, as a webhook reads them."""
+        async with self._require_conn().execute(
+            "SELECT id, item_id, op, actor_prefix, actor_label, by_agent, at, diff "
+            "FROM item_changes WHERE id > ? ORDER BY id LIMIT ?",
+            (after_id, limit),
+        ) as cur:
+            return [dict(r) async for r in cur]
+
+    async def count_changes_after(self, after_id: int) -> int:
+        async with self._require_conn().execute(
+            "SELECT COUNT(*) FROM item_changes WHERE id > ?", (after_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row[0]) if row else 0
+
+    @writes
+    async def add_webhook_attempts(
+        self,
+        webhook_id: str,
+        *,
+        read_from: int,
+        read_to: int,
+        attempts: list[tuple[str, str, str]],
+        at: datetime,
+    ) -> bool:
+        """Queue ``(delivery_id, event, payload)`` rows and move the cursor, as one step.
+
+        Only when the cursor is still ``read_from``; False when another run moved it first, so
+        two runs never queue the same change twice.
+        """
+        conn = self._require_conn()
+        moved = await conn.execute(
+            "UPDATE webhooks SET cursor = ? WHERE id = ? AND cursor = ?",
+            (read_to, webhook_id, read_from),
+        )
+        if moved.rowcount == 0:
+            return False
+        await conn.executemany(
+            "INSERT INTO webhook_attempts "
+            "(webhook_id, delivery_id, event, payload, next_at, status) "
+            "VALUES (?, ?, ?, ?, ?, 'pending')",
+            [(webhook_id, d, e, p, at.isoformat()) for d, e, p in attempts],
+        )
+        return True
+
+    async def list_due_webhook_attempts(self, now: datetime, *, limit: int) -> list[StoredAttempt]:
+        """Pending attempts whose time has come, of enabled webhooks, oldest first."""
+        async with self._require_conn().execute(
+            "SELECT a.* FROM webhook_attempts a JOIN webhooks w ON w.id = a.webhook_id "
+            "WHERE a.status = 'pending' AND a.next_at <= ? AND w.enabled = 1 "
+            "ORDER BY a.id LIMIT ?",
+            (now.isoformat(), limit),
+        ) as cur:
+            return [_attempt(r) async for r in cur]
+
+    async def list_webhook_attempts(self, webhook_id: str, *, limit: int) -> list[StoredAttempt]:
+        """The newest attempts of one webhook, newest first: its call log."""
+        async with self._require_conn().execute(
+            "SELECT * FROM webhook_attempts WHERE webhook_id = ? ORDER BY id DESC LIMIT ?",
+            (webhook_id, limit),
+        ) as cur:
+            return [_attempt(r) async for r in cur]
+
+    @writes
+    async def record_webhook_attempt(
+        self,
+        attempt: StoredAttempt,
+        *,
+        code: int | None,
+        excerpt: str,
+        duration_ms: int,
+        at: datetime,
+        retry_at: datetime | None,
+        failure: str | None,
+    ) -> bool:
+        """Store one try's outcome (``failure`` None when it was delivered).
+
+        Returns True when this failure was the one that turned the webhook off.
+        """
+        conn = self._require_conn()
+        status = "sent" if failure is None else ("pending" if retry_at is not None else "failed")
+        await conn.execute(
+            "UPDATE webhook_attempts SET attempt = attempt + 1, status = ?, response_code = ?, "
+            "response_excerpt = ?, duration_ms = ?, at = ?, next_at = ? WHERE id = ?",
+            (status, code, excerpt, duration_ms, at.isoformat(),
+             (retry_at or at).isoformat(), attempt.id),
+        )  # fmt: skip
+        if failure is None:
+            await conn.execute(
+                "UPDATE webhooks SET consecutive_failures = 0, last_delivered_at = ? WHERE id = ?",
+                (at.isoformat(), attempt.webhook_id),
+            )
+            return False
+        async with conn.execute(
+            "SELECT enabled, consecutive_failures FROM webhooks WHERE id = ?", (attempt.webhook_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return False
+        failures = int(row["consecutive_failures"]) + 1
+        turn_off = bool(row["enabled"]) and failures >= DISABLE_AFTER_FAILURES
+        await conn.execute(
+            "UPDATE webhooks SET consecutive_failures = ?, "
+            "enabled = CASE WHEN ? THEN 0 ELSE enabled END, "
+            "disabled_reason = CASE WHEN ? THEN ? ELSE disabled_reason END WHERE id = ?",
+            (failures, turn_off, turn_off, failure, attempt.webhook_id),
+        )
+        return turn_off
+
+    @writes
+    async def prune_webhook_attempts(self, now: datetime) -> None:
+        """Drop delivered attempts after a week and failed ones beyond the last 100 per webhook."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM webhook_attempts WHERE status = 'sent' AND at < ?",
+            ((now - _SENT_KEPT).isoformat(),),
+        )
+        await conn.execute(
+            "DELETE FROM webhook_attempts WHERE status = 'failed' AND id NOT IN ("
+            "SELECT id FROM (SELECT id, ROW_NUMBER() OVER "
+            "(PARTITION BY webhook_id ORDER BY id DESC) AS n FROM webhook_attempts "
+            "WHERE status = 'failed') WHERE n <= ?)",
+            (_FAILED_KEPT,),
+        )
+
+
+__all__ = ["DISABLE_AFTER_FAILURES", "StoredAttempt", "StoredWebhook", "WebhooksMixin"]

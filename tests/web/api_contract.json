@@ -126,6 +126,13 @@
     "removed_fields"
    ]
   },
+  "DELETE /api/v1/settings/webhooks/{webhook_id}": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/tags/{tag_id}": {
    "params": [
     "path:tag_id*"
@@ -995,6 +1002,30 @@
     "sources"
    ]
   },
+  "GET /api/v1/settings/webhooks": {
+   "params": [],
+   "body": [],
+   "response": [
+    "allow_private",
+    "events",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/settings/webhooks/{webhook_id}/attempts": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
   "GET /api/v1/sources": {
    "params": [],
    "body": [],
@@ -1437,6 +1468,31 @@
     "reach",
     "revoked_at",
     "scope"
+   ]
+  },
+  "PATCH /api/v1/settings/webhooks/{webhook_id}": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [
+    "all_projects",
+    "enabled",
+    "events",
+    "project_id",
+    "url"
+   ],
+   "response": [
+    "consecutive_failures",
+    "created_at",
+    "disabled_reason",
+    "enabled",
+    "events",
+    "held_changes",
+    "host",
+    "id",
+    "last_delivered_at",
+    "project_id",
+    "url"
    ]
   },
   "PATCH /api/v1/tags/{tag_id}": {
@@ -2196,6 +2252,41 @@
     "latency_ms",
     "ok",
     "warnings"
+   ]
+  },
+  "POST /api/v1/settings/webhooks": {
+   "params": [],
+   "body": [
+    "events*",
+    "project_id",
+    "url*"
+   ],
+   "response": [
+    "secret",
+    "webhook"
+   ]
+  },
+  "POST /api/v1/settings/webhooks/{webhook_id}/secret": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "secret",
+    "webhook"
+   ]
+  },
+  "POST /api/v1/settings/webhooks/{webhook_id}/test": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "duration_ms",
+    "failure",
+    "ok",
+    "response_excerpt",
+    "status_code"
    ]
   },
   "POST /api/v1/sources/sync": {

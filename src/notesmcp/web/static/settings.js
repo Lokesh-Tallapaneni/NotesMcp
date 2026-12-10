@@ -218,13 +218,14 @@
     load: function () { return FETCH[tab] ? FETCH[tab]() : Promise.resolve(); },
     render: function (r) { PAINT[tab](r); },
     failed: fail,
-    when: function () { return (tab === "keys" || tab === "sources") && !busy(); },
+    when: function () { return (tab === "keys" || tab === "sources" || tab === "webhooks") && !busy(); },
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData };
-  var PAINT = { mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance };
+  var FETCH = { mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
+  var PAINT = { mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
+    if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
     tab = t; say("");
     document.querySelectorAll("#tabs .tab").forEach(function (b) {
       var on = b.getAttribute("data-tab") === t;

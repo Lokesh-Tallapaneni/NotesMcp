@@ -183,7 +183,14 @@
       setAppearance: function (palette) { return send("PUT", "/settings/appearance", { palette: palette }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
       connectAi: function (client) { return post("/settings/connect-ai", { client: client }); },
-      connectPhone: function () { return post("/settings/connect-phone", {}); }
+      connectPhone: function () { return post("/settings/connect-phone", {}); },
+      webhooks: function () { return get("/settings/webhooks"); },
+      addWebhook: function (body) { return post("/settings/webhooks", body); },
+      updateWebhook: function (id, body) { return send("PATCH", "/settings/webhooks/" + enc(id), body); },
+      deleteWebhook: function (id) { return send("DELETE", "/settings/webhooks/" + enc(id)); },
+      rotateWebhookSecret: function (id) { return post("/settings/webhooks/" + enc(id) + "/secret", {}); },
+      testWebhook: function (id) { return post("/settings/webhooks/" + enc(id) + "/test", {}); },
+      webhookAttempts: function (id) { return get("/settings/webhooks/" + enc(id) + "/attempts"); }
     },
     sources: {
       list: function () { return get("/sources"); },

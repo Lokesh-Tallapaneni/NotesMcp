@@ -231,6 +231,14 @@ from notesmcp.web.schemas.today import (
     TodayViewResponse,
     TodayWeekResponse,
 )
+from notesmcp.web.schemas.webhooks import (
+    WebhookAttemptResponse,
+    WebhookAttemptsResponse,
+    WebhookResponse,
+    WebhookSecretResponse,
+    WebhooksResponse,
+    WebhookTestResponse,
+)
 
 __all__ = [
     "AcceptedResponse",
@@ -417,6 +425,12 @@ __all__ = [
     "TreeBriefResponse",
     "TreeLevelResponse",
     "TreeNodeResponse",
+    "WebhookAttemptResponse",
+    "WebhookAttemptsResponse",
+    "WebhookResponse",
+    "WebhookSecretResponse",
+    "WebhookTestResponse",
+    "WebhooksResponse",
     "WireModel",
     "omit_none",
 ]

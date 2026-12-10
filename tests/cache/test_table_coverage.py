@@ -93,6 +93,8 @@ NOT_EXPORTED: dict[str, str] = {
     "record_failures": "the rejected-write log, may hold rejected payloads",
     "item_mentions": "derived from item bodies whenever one is stored",
     "comment_mentions": "derived from comment bodies whenever one is stored",
+    "webhooks": "where this server sends its changes, signed with a secret kept here",
+    "webhook_attempts": "the outbound delivery queue and call log of this server",
 }
 
 _INTERNAL_PREFIXES = ("sqlite_", "items_search")

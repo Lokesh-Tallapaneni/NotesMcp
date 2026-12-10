@@ -63,7 +63,7 @@ REMOTE_OPS = frozenset(REMOTE_WRITES)
 
 
 def _provider_title(source_name: str) -> str:
-    return registry.get(source_name).title if registry.is_registered(source_name) else source_name
+    return registry.title_of(source_name)
 
 
 def _declares(source_name: str, op: str) -> bool:

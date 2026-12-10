@@ -257,6 +257,9 @@ class Settings(BaseSettings):
     # Show images that notes link to on other sites: this server fetches them (never the browser or
     # the phone) with a strict guard; off turns them back into plain links.
     remote_images: bool = True
+    # Let an outbound webhook reach a LAN or loopback address (a self-hosted n8n); off by default,
+    # since a webhook could otherwise be pointed at a service only this computer can reach.
+    webhooks_allow_private: bool = False
     postgres_url: SecretStr | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10

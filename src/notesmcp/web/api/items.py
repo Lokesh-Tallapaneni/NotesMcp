@@ -9,13 +9,14 @@ from typing import Annotated
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.change_log import actor_kind
 from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.core.paths import item_url
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
-from notesmcp.services.inbox import actor_kind, review_status
+from notesmcp.services.inbox import review_status
 from notesmcp.services.item_updates import fields_to_clear, parse_expected, update_item_fields
 from notesmcp.services.items import item_authors, item_detail, item_view
 from notesmcp.services.pagination import (

@@ -88,6 +88,7 @@ private fun ChangeSentence.plainRes(): Int = when (this) {
     ChangeSentence.NoLongerUnder -> R.string.change_no_longer_under
     ChangeSentence.Archived -> R.string.change_archived
     ChangeSentence.Restored -> R.string.change_restored
+    ChangeSentence.Deleted -> R.string.change_deleted
     ChangeSentence.MadeTask -> R.string.change_made_task
     ChangeSentence.MadeNote -> R.string.change_made_note
     ChangeSentence.AssigneeChanged -> R.string.change_assignee
@@ -122,6 +123,7 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.NoLongerUnder -> R.string.change_group_no_longer_under
     ChangeSentence.Archived -> R.string.change_group_archived
     ChangeSentence.Restored -> R.string.change_group_restored
+    ChangeSentence.Deleted -> R.string.change_group_deleted
     ChangeSentence.MadeTask -> R.string.change_group_made_task
     ChangeSentence.MadeNote -> R.string.change_group_made_note
     ChangeSentence.AssigneeChanged -> R.string.change_group_assignee

@@ -69,8 +69,6 @@ class HookContext:
     publish: Callable[[dict[str, Any]], Awaitable[None]]
     # Item rows by id, read only; unknown ids are skipped.
     get_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]]
-    # Log an upstream change: item id, source name, diff ``{field: [before, after]}``.
-    record_upstream_change: Callable[[str, str, dict[str, list[Any]]], Awaitable[None]]
     # Record the ``[[wikilinks]]`` in an item's body.
     refresh_wikilinks: Callable[[str, str], Awaitable[None]]
     # A source's display name ("Todoist").
@@ -153,6 +151,8 @@ class Maintenance:
     purge_idempotency_keys: Callable[[datetime], Awaitable[int]]
     # Rejected record writes past their retention, and beyond the cap per project.
     prune_record_failures: Callable[[datetime], Awaitable[None]]
+    # Webhook deliveries a week after they were sent, and failed ones beyond 100 per webhook.
+    prune_webhook_attempts: Callable[[datetime], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +163,8 @@ class JobContext:
     logger: logging.LoggerAdapter[logging.Logger]
     now: datetime
     maintenance: Maintenance
+    # Queue each webhook's new events and send the due ones; returns how many were delivered.
+    deliver_webhooks: Callable[[datetime], Awaitable[int]]
 
 
 JobRun = Callable[[JobContext], Awaitable[None]]

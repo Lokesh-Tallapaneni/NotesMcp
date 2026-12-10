@@ -46,6 +46,7 @@ from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services import outbound_webhooks as webhook_service
 from notesmcp.services.catalog import source_catalog_json
 from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
@@ -394,6 +395,12 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
                 ["job"],
                 registry=registry,
             ),
+            "webhooks": Gauge(
+                "notesmcp_webhook_failures",
+                "Failed deliveries in a row per outbound webhook (10 turns it off)",
+                ["webhook"],
+                registry=registry,
+            ),
             "follow_ups": Gauge(
                 "notesmcp_repeat_follow_up_failures",
                 "Repeating tasks completed without their next copy since the server started",
@@ -415,6 +422,8 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
     for name, count in failures["jobs"].items():
         gauges["jobs"].labels(name).set(count)
     gauges["follow_ups"].set(service.follow_up_failures())
+    for webhook_id, count in (await webhook_service.failure_counts(service)).items():
+        gauges["webhooks"].labels(webhook_id).set(count)
     for card in await service.list_sources():
         if card.unconfigured:
             continue

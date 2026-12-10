@@ -13,6 +13,7 @@ DELETE /api/v1/saved-views/{view_id}
 DELETE /api/v1/settings/api-keys/{prefix}
 DELETE /api/v1/settings/sessions
 DELETE /api/v1/settings/sources/{name}
+DELETE /api/v1/settings/webhooks/{webhook_id}
 DELETE /api/v1/tags/{tag_id}
 GET /
 GET /activity
@@ -78,6 +79,8 @@ GET /api/v1/settings/me
 GET /api/v1/settings/security
 GET /api/v1/settings/sign-in-password
 GET /api/v1/settings/sources
+GET /api/v1/settings/webhooks
+GET /api/v1/settings/webhooks/{webhook_id}/attempts
 GET /api/v1/sources
 GET /api/v1/sources/sync-rules
 GET /api/v1/sources/{name}
@@ -128,6 +131,7 @@ PATCH /api/v1/projects/{project_id}
 PATCH /api/v1/record-types/{type_id}
 PATCH /api/v1/records/{record_id}/comments/{comment_id}
 PATCH /api/v1/settings/api-keys/{prefix}/fence
+PATCH /api/v1/settings/webhooks/{webhook_id}
 PATCH /api/v1/tags/{tag_id}
 POST /api/v1/agents/ack
 POST /api/v1/agents/broadcast
@@ -171,6 +175,9 @@ POST /api/v1/settings/connect-ai
 POST /api/v1/settings/connect-phone
 POST /api/v1/settings/master-key
 POST /api/v1/settings/sources/{name}
+POST /api/v1/settings/webhooks
+POST /api/v1/settings/webhooks/{webhook_id}/secret
+POST /api/v1/settings/webhooks/{webhook_id}/test
 POST /api/v1/sources/sync
 POST /api/v1/tags
 POST /api/v1/tags/{tag_id}/merge
