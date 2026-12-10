@@ -126,12 +126,15 @@
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
+    var completes = it.is_task && !it.done && can.done, reopens = it.done && can.undone;
     if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(NM.srcName(v.source)) + " ↗</a>";
-    if (it.is_task && !it.done && can.done) acts += '<button class="btn" data-do="done">Complete</button>';
-    if (it.done && can.undone) acts += '<button class="btn" data-do="undone">Reopen</button>';
+    if (completes) acts += '<button class="btn" data-do="done">Complete</button>';
+    if (reopens) acts += '<button class="btn" data-do="undone">Reopen</button>';
     if (it.is_task && can.snooze) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
     if (can.archive) acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
+    // A phone gives the actions a fixed bar only for Complete or Reopen; quiet ones stay in the top bar.
+    $("actions").classList.toggle("bar", !!(completes || reopens));
     applySourceState();
 
     $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (can.tags ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
