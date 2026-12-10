@@ -534,6 +534,9 @@
     );
   };
 
+  /* The glyph inside a Complete button: a control, not a warning, so overdue (said by the due text) draws the open circle. */
+  NM.completeGlyph = function (s) { return NM.status(s === "overdue" ? "open" : s); };
+
   NM.srcName = function (name) { var p = NM.provider(name); return p && p.title ? p.title : name; };
   /* The one table of source-state words (label: Sources page, note: sidebar, why: item page, attention: banner).
      A state this table or the catalog's "states" lacks reads as itself, never as healthy. */

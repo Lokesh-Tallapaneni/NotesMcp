@@ -1848,3 +1848,13 @@ def test_a_list_keeps_at_most_two_thousand_rows_and_then_reads_no_further() -> N
 )
 def test_a_change_a_sync_brought_in_reads_as_what_the_tool_did(op: str, verb: str) -> None:
     assert run_ds(f"NM.verb({json.dumps(op)})") == verb
+
+
+@pytest.mark.parametrize(
+    ("status", "shape"),
+    [("overdue", "st-open"), ("open", "st-open"), ("waiting", "st-waiting"), (None, "st-open")],
+)
+def test_a_complete_button_draws_a_circle_never_the_overdue_warning(
+    status: str | None, shape: str
+) -> None:
+    assert f'class="st {shape}"' in run_ds(f"NM.completeGlyph({json.dumps(status)})")

@@ -163,7 +163,7 @@
     return (
       '<div class="task" tabindex="0" data-id="' + NM.esc(t.id) + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
-      (t.status === "done" ? NM.status(t.status) : '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status) + "</button>") +
+      (t.status === "done" ? NM.status(t.status) : '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>") +
       '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
