@@ -36,25 +36,46 @@
   }
 
   /* ---------------- sources ---------------- */
-  var STATE = { env: "set by environment", saved: "saved", unset: "not set" };
+  var STATE = { env: "set by environment", saved: "saved" };
+  // One source's form is open at a time; the name survives the 30-second refresh.
+  var openSource = null;
   function fetchSources() {
     return NM.server.settings.sources();
+  }
+  function sourceState(s) {
+    var needed = s.fields.filter(function (f) { return f.required; });
+    if (!needed.length) needed = s.fields;
+    if (needed.every(function (f) { return f.state === "env"; })) return { label: "Set by environment", shape: "done" };
+    if (needed.every(function (f) { return f.state !== "unset"; })) return { label: "Saved", shape: "done" };
+    return { label: "Needs setup", shape: "placeholder" };
   }
   function paintSources(d) {
     if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the NOTESMCP_MASTER_KEY setting or the master.key file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
     else pane.innerHTML = "";
-    pane.innerHTML += d.sources.map(function (s) {
-      var editable = s.fields.length > 0;
-      return '<form class="panel s-ec21eec" data-source="' + NM.esc(s.name) + '"><h2 class="h2 s-da12f28">' + NM.esc(s.title) + "</h2>" +
-        (editable ? s.fields.map(function (f) {
+    // A source with nothing to fill in (Local notes) is not drawn.
+    var cards = d.sources.filter(function (s) { return s.fields.length > 0; });
+    if (!cards.length) { pane.innerHTML += '<div class="empty">No source needs a sign-in. <a class="link" href="/settings/connect">Connect a source</a></div>'; return; }
+    pane.innerHTML += cards.map(function (s) {
+      var st = sourceState(s), open = openSource === s.name;
+      return '<details class="panel src-cred" name="src-cred" data-source-card="' + NM.esc(s.name) + '"' + (open ? " open" : "") + '><summary><h2 class="h2">' + NM.esc(s.title) + '</h2><span class="meta src-cred-state">' + NM.status(st.shape) + NM.esc(st.label) + '</span><span class="btn src-cred-act" aria-hidden="true">' + (open ? "Close" : "Edit") + "</span></summary>" +
+        '<form data-source="' + NM.esc(s.name) + '">' + s.fields.map(function (f) {
           var type = f.kind === "secret" ? "password" : "text";
           var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
           // An optional value saved here can be removed; it goes on the next save.
           var remove = !f.required && f.state === "saved" ? ' <button type="button" class="btn quiet" data-clear="' + NM.esc(f.key) + '" aria-pressed="false">Remove</button>' : "";
-          return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">" + remove, (f.help ? NM.esc(f.help) + " · " : "") + STATE[f.state]);
-        }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" : '<p class="muted">No credentials needed.</p>') + "</form>";
+          // An empty box already says "not set", so only a saved or environment value is named.
+          var help = [f.help ? NM.esc(f.help) : "", STATE[f.state] || ""].filter(Boolean).join(" · ");
+          return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">" + remove, help);
+        }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button></form></details>";
     }).join("");
   }
+  document.addEventListener("toggle", function (e) {
+    var card = e.target.closest && e.target.closest("details[data-source-card]");
+    if (!card || card !== e.target) return;
+    card.querySelector(".src-cred-act").textContent = card.open ? "Close" : "Edit";
+    if (card.open) openSource = card.getAttribute("data-source-card");
+    else if (openSource === card.getAttribute("data-source-card")) openSource = null;
+  }, true);
 
   /* ---------------- access ---------------- */
   function fetchAccess() {
@@ -412,7 +433,7 @@
       Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
       var name = f.getAttribute("data-source");
       var clear = Array.prototype.map.call(f.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
-      NM.server.settings.connectSource(name, values, clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); return sources(); }).catch(fail);
+      NM.server.settings.connectSource(name, values, clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); openSource = null; return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
       NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { NM.toast("Saved: who can open NotesMCP"); }).catch(fail);

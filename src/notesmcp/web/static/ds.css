@@ -830,9 +830,6 @@
 .s-d8c0226 {
   padding: 8px 0 !important;
 }
-.s-da12f28 {
-  margin-bottom: 12px !important;
-}
 .s-da1bad3 {
   padding: 16px 20px !important;
   margin-top: 20px !important;
@@ -4439,6 +4436,39 @@ h2.palette-head {
   .rec-table tbody tr.selectable:hover {
     background: var(--hover);
   }
+}
+/* Settings, Sources: one closed row per source (name, state, Edit); one form opens at a time.
+   The row opens at once: a details element never animates its height. */
+.src-cred {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.src-cred > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.src-cred > summary::-webkit-details-marker {
+  display: none;
+}
+.src-cred > summary .h2 {
+  margin: 0;
+}
+.src-cred-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.src-cred-act {
+  margin-left: auto;
+}
+.src-cred > form {
+  padding: 4px 16px 16px;
 }
 /* Who can reach NotesMCP (Settings, Access, and the first-run steps). */
 .reach-page {
