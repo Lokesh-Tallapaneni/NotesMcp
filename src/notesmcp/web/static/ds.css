@@ -2596,6 +2596,16 @@ body.v3 select.field {
   max-width: 320px;
   text-overflow: ellipsis;
 }
+/* In a header row a picker also shrinks with the row, so a screen narrower than the cap never scrolls
+   sideways (layout only; the select's own look is untouched). */
+.page-head label.hstack {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+body.v3 .page-head select.field {
+  min-width: 0;
+  max-width: min(320px, calc(100vw - 32px));
+}
 body.v3 .field[aria-invalid="true"] {
   border-color: var(--signal);
 }
@@ -3750,6 +3760,33 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 .proj-figures {
   display: none;
+}
+/* Next due: the date first, the title at most two lines. */
+#list[data-kind="projects"] .next-due {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 140px;
+}
+#list[data-kind="projects"] .row-more {
+  display: none;
+  min-width: 44px;
+  justify-content: center;
+}
+/* On a laptop the table fits without scrolling sideways: the open, overdue and waiting columns move into
+   the meta line under the name, as on a phone. */
+@media (min-width: 601px) and (max-width: 1300px) {
+  .proj-figures {
+    display: inline;
+  }
+  #list[data-kind="projects"] table.grid :is(th, td):nth-child(n + 4):nth-child(-n + 6),
+  #list[data-kind="projects"] .row-actions {
+    display: none;
+  }
+  #list[data-kind="projects"] .row-more {
+    display: inline-flex;
+  }
 }
 /* A table on a phone (stack-grid): no header row; the first column is the row's line, the rest follow it
    named by NM.cellLabel. */

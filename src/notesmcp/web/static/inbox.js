@@ -70,26 +70,11 @@
     return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status || "open") + "</button>" +
       '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
       '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-schedule="' + id + '">Schedule</button></div>' +
-      '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg></button></div>';
+      '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '">' + NM.MORE_ICON + '</button></div>';
   }
   /* Phones get one "…" button per row; it opens the same three actions the desktop row shows on hover. */
-  function closeRowMore() { var m = document.getElementById("row-menu"); if (m) m.remove(); }
-  function rowMore(anchor, id) {
-    closeRowMore();
-    var menu = document.createElement("div"), row = anchor.closest(".row");
-    menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Inbox row actions");
-    menu.innerHTML = [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]].map(function (a) {
-      return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + a[1] + "</span></button>";
-    }).join("");
-    var box = anchor.getBoundingClientRect();
-    var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.right - m.offsetWidth, top: box.bottom + 4 }; } });
-    menu.addEventListener("click", function (e) {
-      var pick = e.target.closest("[data-pick-action]");
-      if (!pick) return;
-      stop(false);
-      var control = row.querySelector("[data-" + pick.getAttribute("data-pick-action") + "]");
-      if (control) control.click();
-    });
+  function rowMore(anchor) {
+    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]]);
   }
   var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
@@ -139,7 +124,7 @@
       return;
     }
     var more = e.target.closest("[data-row-more]");
-    if (more) { rowMore(more, more.getAttribute("data-row-more")); return; }
+    if (more) { rowMore(more); return; }
     var mvOpen = e.target.closest("[data-move-open]");
     if (mvOpen) {
       inboxFocus = mvOpen.getAttribute("data-move-open");

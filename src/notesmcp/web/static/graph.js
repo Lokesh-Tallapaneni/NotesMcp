@@ -296,6 +296,8 @@
     var v = e.target.closest("[data-view]");
     if (v) { view = v.getAttribute("data-view"); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
     // Expand all opens every row now on screen that has children; theirs open on demand in turn.
+    var more = e.target.closest("[data-row-more]");
+    if (more) { NM.rowMenu(more, "Tree actions", [["expand-all", "Expand all"], ["collapse-all", "Collapse all"]]); return; }
     if (e.target.id === "expand" && tree.top) {
       var shown = tree.top.nodes.slice();
       Object.keys(tree.kids).forEach(function (id) { if (open[id]) shown = shown.concat(tree.kids[id].nodes); });

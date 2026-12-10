@@ -54,6 +54,26 @@
     document.addEventListener("keydown", keys, true);
     return stop;
   };
+  /* A row's "⋯" menu where its inline actions do not fit: each choice clicks the row's own (hidden) control
+     named by ``data-<action>``, so the menu and the buttons share one handler. ``actions`` is [[action, label]]. */
+  NM.rowMenu = function (anchor, label, actions) {
+    var old = document.getElementById("row-menu");
+    if (old) old.remove();
+    var menu = document.createElement("div"), row = anchor.closest("tr, .row, .page-head");
+    menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
+    menu.innerHTML = actions.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
+    var box = anchor.getBoundingClientRect();
+    var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.right - m.offsetWidth, top: box.bottom + 4 }; } });
+    menu.addEventListener("click", function (e) {
+      var pick = e.target.closest("[data-pick-action]");
+      if (!pick) return;
+      stop(false);
+      var control = row.querySelector("[data-" + pick.getAttribute("data-pick-action") + "]");
+      if (control) control.click();
+    });
+  };
+  /* The same dots as the more_button template macro. */
+  NM.MORE_ICON = '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg>';
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
   NM.snoozeChoices = function (now) {

@@ -1639,7 +1639,8 @@ def test_every_popover_shares_one_dismissal() -> None:
     """Snooze and the date picker each carried their own outside-click and Escape code (UI-010)."""
     pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
     assert pickers.count('addEventListener("mousedown", away, true)') == 1
-    assert pickers.count("NM.popover(") == 2
+    # Snooze, the date picker and the shared row "⋯" menu.
+    assert pickers.count("NM.popover(") == 3
     # The filter popover lives with the table controls and goes through NM.popover too.
     tables = (DS.parent / "tables.js").read_text(encoding="utf-8")
     assert "mousedown" not in tables and tables.count("NM.popover(") == 1

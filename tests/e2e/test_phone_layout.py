@@ -240,9 +240,18 @@ async def test_p06_projects_phone_row_with_nothing_open_adds_no_figures(
 
 async def test_p07_projects_desktop_row_does_not_repeat_the_columns(with_open_work: str) -> None:
     out = await asyncio.to_thread(
-        _in_browser_thread, lambda: _project_figures(with_open_work, 1280)
+        _in_browser_thread, lambda: _project_figures(with_open_work, 1440)
     )
     assert "overdue" not in out["Data"]
+
+
+async def test_p07b_projects_laptop_row_carries_the_figures_its_hidden_columns_held(
+    with_open_work: str,
+) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _project_figures(with_open_work, 1280)
+    )
+    assert "2 open" in out["Data"] and "1 overdue" in out["Data"]
 
 
 VISIBLE_HEADERS = """() => [...document.querySelectorAll('#main thead')]

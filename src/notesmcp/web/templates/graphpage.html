@@ -1,10 +1,10 @@
 {% extends "shell.html" %}
-{% from "_macros.html" import page_head with context %}
+{% from "_macros.html" import page_head, more_button with context %}
 {% block content %}
 {% call page_head(view_title) %}
   <div class="hstack wrap">
     {% if nav == 'map' %}<div class="seg" role="group" aria-label="View"><button type="button" class="graph-only" data-view="graph" aria-pressed="true">Graph</button><button type="button" data-view="list" aria-pressed="false">List</button></div><label class="meta hstack center">Project <select class="field" id="map-project" aria-label="Project"><option value="">All projects</option></select></label>{% endif %}
-    {% if nav == 'tree' %}<div class="seg" role="group" aria-label="Show"><button type="button" data-filter="all" aria-pressed="true">Everything</button><button type="button" data-filter="attention" aria-pressed="false">Needs attention</button></div><button class="btn" id="expand" type="button">Expand all</button><button class="btn" id="collapse" type="button">Collapse all</button>{% endif %}
+    {% if nav == 'tree' %}<div class="seg" role="group" aria-label="Show"><button type="button" data-filter="all" aria-pressed="true">Everything</button><button type="button" data-filter="attention" aria-pressed="false">Needs attention</button></div><button class="btn phone-hide" id="expand" data-expand-all type="button">Expand all</button><button class="btn phone-hide" id="collapse" data-collapse-all type="button">Collapse all</button>{{ more_button("More tree actions", "phone-only") }}{% endif %}
   </div>
 {% endcall %}
 <div id="err" class="due-over" role="alert"></div>
