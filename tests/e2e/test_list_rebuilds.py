@@ -321,3 +321,24 @@ async def test_a_failed_load_says_so_once_and_retry_recovers(seeded: Seeded, pat
     assert out["message"].startswith("Could not load"), out
     assert out["recovered"] is True
 
+
+def _open_a_tag(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+        page.goto(f"{seeded.base_url}/tags")
+        link = page.get_by_role("link", name="#q4-launch")
+        link.wait_for()
+        link.click()
+        page.wait_for_url("**/search?**")
+        page.get_by_text("Tagged for launch").first.wait_for()
+        out = {"url": page.url}
+        browser.close()
+        return out
+
+
+async def test_a_tag_opens_the_items_that_carry_it(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="Tagged for launch", is_task=True, tags=["q4-launch"])
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _open_a_tag(seeded))
+    assert out["url"].endswith("/search?q=%23q4-launch")
+
