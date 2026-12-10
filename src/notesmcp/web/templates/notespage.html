@@ -1,7 +1,8 @@
 {% extends "shell.html" %}
 {% from "_macros.html" import page_head with context %}
 {% block head %}<style>
-.notes-wrap{display:grid;grid-template-columns:320px minmax(0,1fr);height:calc(100vh - 170px);min-height:420px;overflow:hidden}
+/* The list gives way on a narrow desktop so the reader keeps a readable measure. */
+.notes-wrap{display:grid;grid-template-columns:minmax(240px,28%) minmax(0,1fr);height:calc(100vh - 170px);min-height:420px;overflow:hidden}
 .notes-side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .notes-side .filter{padding:12px}
 #note-list{overflow:auto;flex:1}
