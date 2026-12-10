@@ -44,6 +44,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: a refused record save scrolls back to the first field in error and reads the errors aloud, as the web form does; before, a failed Save at the bottom of a long form looked like nothing happened.
 - Switching an agent review rule names the rule, on the web and Android ("Rule on: Hold deletes and archives by agents"), as every other toast names its item.
 - Android: restoring a project, saving a view and switching an agent rule say what changed ("Restored: Ops", "Saved view: Due this week", "Rule on"), in the web's words, instead of "Saved." or "View saved.".
 - Android: item and note titles are 24 sp and Markdown headings and code use the web's type roles (h1/h2 20, h3 16, h4-h6 14, all weight 500; code blocks 14/22, inline code 13), so no heading is as large as the title.

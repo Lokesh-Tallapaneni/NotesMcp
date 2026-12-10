@@ -203,6 +203,30 @@ class RecordFormViewModelTest {
     }
 
     @Test
+    fun `each refused save takes the form to its first field in error, like the web`() {
+        val model = model()
+        assertEquals(0, model.state.value.refusals)
+        model.submit()
+        assertEquals(1, model.state.value.refusals)
+        assertEquals("title", model.state.value.firstInError)
+        editor.saveResult = AppResult.Failure(
+            AppError.RecordRejected(listOf(RecordRuleError("title", "min_length", "3", "a", emptyList())))
+        )
+        model.submit()
+        assertEquals(2, model.state.value.refusals)
+        assertEquals("title", model.state.value.firstInError)
+    }
+
+    @Test
+    fun `a refusal with no field in error has nowhere to go`() {
+        val model = model("r1")
+        editor.saveResult = AppResult.Failure(AppError.Conflict("stale"))
+        model.submit()
+        assertEquals(1, model.state.value.refusals)
+        assertNull(model.state.value.firstInError)
+    }
+
+    @Test
     fun `an error that is not about a rule is kept for the form to explain`() {
         val model = model()
         model.edit(listOf("title"), FieldInput.Text("a"))

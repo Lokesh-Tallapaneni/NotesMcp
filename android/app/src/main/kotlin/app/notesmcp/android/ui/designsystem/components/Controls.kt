@@ -31,10 +31,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
@@ -203,7 +205,8 @@ fun AppRadio(
 
 /**
  * Labelled single-line text field: 44 dp tall, ink focus border, optional error line under it.
- * [focusRequester] lets the screen put the cursor in it (capture sheet, filter).
+ * [focusRequester] lets the screen put the cursor in it (capture sheet, filter). [announceError] reads a new error
+ * aloud as it appears, for errors that come back from a save rather than from typing.
  */
 @Composable
 fun AppTextField(
@@ -219,7 +222,8 @@ fun AppTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    announceError: Boolean = false
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -273,7 +277,14 @@ fun AppTextField(
                     error?.let { error(it) }
                 }
         )
-        if (error != null) AppText(error, style = AppTheme.type.secondary, color = colors.signal)
+        if (error != null) {
+            AppText(
+                error,
+                modifier = if (announceError) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+                style = AppTheme.type.secondary,
+                color = colors.signal
+            )
+        }
     }
 }
 

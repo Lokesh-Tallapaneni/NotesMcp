@@ -1,6 +1,8 @@
 package app.notesmcp.android.ui.feature.records
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -17,10 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -89,6 +97,7 @@ fun RecordFormRoute(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordFormBody(
     state: RecordFormState,
@@ -97,15 +106,22 @@ private fun RecordFormBody(
     onBack: () -> Unit
 ) {
     val form = FormHandle(state.matches, viewModel::edit, viewModel::search, state.zone)
+    // A refused save brings the first field in error into view, as the web's form scrolls to it.
+    val goTo = remember(fields) { fields.associate { it.name to BringIntoViewRequester() } }
+    LaunchedEffect(state.refusals) {
+        if (state.refusals > 0) state.firstInError?.let { goTo[it]?.bringIntoView() }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg)
             .padding(bottom = listBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
         fields.forEach { field ->
-            FieldEditor(field, listOf(field.name), state.inputs[field.name], form, state.fieldErrors[field.name])
+            Box(Modifier.bringIntoViewRequester(goTo.getValue(field.name))) {
+                FieldEditor(field, listOf(field.name), state.inputs[field.name], form, state.fieldErrors[field.name])
+            }
         }
-        (state.formMessage ?: state.error?.message())?.let { AppText(it, color = AppTheme.colors.signal) }
+        (state.formMessage ?: state.error?.message())?.let { FieldError(it) }
         AppButton(
             stringResource(R.string.action_save),
             viewModel::submit,
@@ -154,6 +170,7 @@ private fun TextEditor(
             label = if (field.kind == RecordFieldKind.PERCENT) "$label (%)" else label,
             placeholder = placeholderOf(field.kind),
             error = error,
+            announceError = true,
             singleLine = !multiLine,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardOf(field.kind))
         )
@@ -207,6 +224,7 @@ private fun MoneyEditor(
             label = if (fixed != null) "$label ($fixed)" else label,
             placeholder = stringResource(R.string.record_amount_hint),
             error = error,
+            announceError = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         )
         if (fixed == null) {
@@ -222,6 +240,12 @@ private fun MoneyEditor(
     }
 }
 
+/** An error under a field or the form, read aloud when it appears, like the web form's role="alert". */
+@Composable
+private fun FieldError(text: String) {
+    AppText(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = AppTheme.colors.signal)
+}
+
 private const val CURRENCY_CODE_LENGTH = 3
 private val CURRENCY_WIDTH = 96.dp
 
@@ -234,7 +258,7 @@ private fun Flag(label: String, path: List<String>, input: FieldInput?, form: Fo
             label = label
         )
         AppText(label)
-        error?.let { AppText(it, color = AppTheme.colors.signal) }
+        error?.let { FieldError(it) }
     }
 }
 
@@ -263,7 +287,7 @@ private fun EnumChoice(
                 )
             }
         }
-        error?.let { AppText(it, color = AppTheme.colors.signal) }
+        error?.let { FieldError(it) }
     }
 }
 
@@ -280,7 +304,7 @@ private fun Group(
     Column(Modifier.padding(start = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         AppText(label, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         field.fields.forEach { sub -> FieldEditor(sub, path + sub.name, inner[sub.name], form, null) }
-        error?.let { AppText(it, color = AppTheme.colors.signal) }
+        error?.let { FieldError(it) }
     }
 }
 
@@ -320,7 +344,8 @@ private fun RecordPicker(
                 form.search(name, it)
             },
             placeholder = stringResource(R.string.record_find, Names.midSentence(field.referenceTarget.orEmpty())),
-            error = error
+            error = error,
+            announceError = true
         )
         Matches(form.matches[name], picked, field.picksMany) { ref ->
             form.edit(path, FieldInput.Picked(if (field.picksMany) picked + ref else listOf(ref)))

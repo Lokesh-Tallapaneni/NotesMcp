@@ -35,6 +35,8 @@ data class RecordFormState(
     val loadError: AppError? = null,
     val saving: Boolean = false,
     val saved: RecordSaved? = null,
+    /** How many saves were refused; each one takes the form to [firstInError], as the web's form does. */
+    val refusals: Int = 0,
     /** The records a reference field's search found, by field name. */
     val matches: Map<String, List<RecordRef>> = emptyMap(),
     /** Empty required fields were pointed out once; the next Save sends the record as it is. */
@@ -43,6 +45,9 @@ data class RecordFormState(
     val zone: String = "UTC"
 ) {
     val loading: Boolean get() = definition == null && loadError == null
+
+    /** The first field, in the type's order, that the last refusal named; null when none did. */
+    val firstInError: String? get() = definition?.fields?.firstOrNull { it.name in fieldErrors }?.name
 }
 
 /** Asks for each field of a record type, sends what was typed and shows what the server says back. */
@@ -123,6 +128,7 @@ class RecordFormViewModel(
             mutableState.update {
                 it.copy(
                     warnedMissing = true,
+                    refusals = it.refusals + 1,
                     fieldErrors = missing.associateWith(RecordSentences::required),
                     formMessage = RecordSentences.MISSING_REQUIRED
                 )
@@ -145,7 +151,9 @@ class RecordFormViewModel(
 
     private fun rejected(definition: RecordTypeDefinition, error: AppError) {
         if (error is AppError.Conflict) {
-            mutableState.update { it.copy(saving = false, formMessage = RecordSentences.STALE_FORM) }
+            mutableState.update {
+                it.copy(saving = false, formMessage = RecordSentences.STALE_FORM, refusals = it.refusals + 1)
+            }
             return
         }
         if (error !is AppError.RecordRejected) {
@@ -153,6 +161,13 @@ class RecordFormViewModel(
             return
         }
         val breaks = RecordBreaks.split(error.errors, definition.fields.map { it.name }.toSet())
-        mutableState.update { it.copy(saving = false, fieldErrors = breaks.byField, formMessage = breaks.loose) }
+        mutableState.update {
+            it.copy(
+                saving = false,
+                fieldErrors = breaks.byField,
+                formMessage = breaks.loose,
+                refusals = it.refusals + 1
+            )
+        }
     }
 }
