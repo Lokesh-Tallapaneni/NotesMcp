@@ -566,7 +566,7 @@
     return { label: said.charAt(0).toUpperCase() + said.slice(1), note: said, why: "is " + said, attention: " is " + said + ".", shape: "waiting", known: false };
   };
   /* The banner over the Sources table: one sentence per reason, naming every source it holds
-     ("GitHub and Notion were added but never set up."), in the order the reasons first appear. */
+     ("A and B were added but never set up."), in the order the reasons first appear. */
   NM.sourcesAttention = function (sources) {
     var groups = [], by = {};
     sources.forEach(function (s) { var w = NM.sourceState(s), one = w.attention; if (!one) return; if (!by[one]) groups.push(by[one] = { one: one, many: w.known ? STATE_WORDS[s.state].attentionMany : one.replace(/^ is /, " are "), names: [] }); by[one].names.push(NM.srcName(s.name)); });

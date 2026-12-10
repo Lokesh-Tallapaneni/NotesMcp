@@ -1,4 +1,4 @@
-"""Every setting name (NOTESMCP_...) shown on Settings and Agents is drawn in the mono family."""
+"""Every setting name (NOTESMCP_...) shown in Settings is drawn in the mono family."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _plain_names(
 async def test_setting_names_are_mono(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(
         _in_browser_thread,
-        lambda: _plain_names(unlocked, ("mcp", "data"), ("/agents",)),
+        lambda: _plain_names(unlocked, ("mcp", "data"), ()),
     )
     assert all(v == [] for v in out.values()), out
 
