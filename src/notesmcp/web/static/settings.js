@@ -86,7 +86,7 @@
     var gated = c.require_master_key_for_dashboard;
     pane.innerHTML = '<div id="reach-panel"></div>' +
       '<form id="access-form" class="panel u-pad-16 u-mt-12">' +
-      '<fieldset class="s-5c9d879"><legend class="s-80affcc">Who can open NotesMCP?</legend>' +
+      '<fieldset class="s-5c9d879"><legend class="s-80affcc"><h2 class="h2">Who can open NotesMCP?</h2></legend>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
       '<details class="s-87c136d"><summary class="s-ec5cc49">Advanced: limit by website or address</summary><div class="u-mt-12">' +
@@ -95,8 +95,8 @@
       '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
       '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
       '<button class="btn primary" type="submit">Save</button></form>' +
-      '<div class="panel s-fa21ad4"><b>Signed-in browsers</b><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
-      '<form id="password-form" class="panel s-fa21ad4"><b>Sign-in password</b>' +
+      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
+      '<form id="password-form" class="panel s-fa21ad4"><h2 class="h2">Sign-in password</h2>' +
       '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
       (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
       field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
@@ -176,7 +176,7 @@
     var html = "";
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
-    html += '<form id="mint-form" class="panel s-bfac220">' +
+    html += '<form id="mint-form" class="panel s-bfac220"><h2 class="h2">Create a key</h2>' +
       '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off" required></label>' +
       '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
       '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
@@ -196,7 +196,7 @@
     return NM.server.settings.masterKey();
   }
   function paintMaster(m) {
-    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
+    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
       field("Current master key", '<input class="field" name="current" type="password" autocomplete="off">') +
       field("New master key", '<input class="field" name="new_key" type="password" autocomplete="new-password">') +
       field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs you out.") +

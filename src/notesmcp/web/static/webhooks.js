@@ -71,7 +71,7 @@
       html += '<div class="panel s-ec21eec"><b>Signing secret</b><p class="muted">Copy it now; it is shown once. Each delivery carries <span class="mono">X-NotesMCP-Signature: sha256=</span> and the HMAC-SHA256 of the body with this secret.</p>' +
         '<div class="hstack wrap"><input class="field mono s-0466783" readonly value="' + NM.esc(secretShown.secret) + '" aria-label="Signing secret"><button type="button" class="btn" data-wh-copy>Copy</button></div></div>';
     }
-    html += '<div class="hstack wrap wh-top"><p class="meta grow">NotesMCP posts each change to the addresses below as JSON, signed, and retries for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p>' +
+    html += '<h2 class="h2 u-mb-8">Webhooks</h2><div class="hstack wrap wh-top"><p class="meta grow">NotesMCP posts each change to the addresses below as JSON, signed, and retries for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p>' +
       (d.items.length < 20 ? '<button type="button" class="btn primary" data-wh-add>Add a webhook</button>' : "") + "</div>";
     html += d.items.length ? d.items.map(function (w) { return rowHtml(w, paths); }).join("") : '<div class="empty">No webhooks yet.</div>';
     pane.innerHTML = html;

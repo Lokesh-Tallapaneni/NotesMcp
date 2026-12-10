@@ -4509,6 +4509,10 @@ h2.palette-head {
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+/* The key form lays its fields in a wrapping row; its title takes a line of its own. */
+#mint-form > h2 {
+  flex: 0 0 100%;
+}
 /* What an agent key may reach: project rows, then the action groups, one per line. */
 .key-limits {
   display: flex;
