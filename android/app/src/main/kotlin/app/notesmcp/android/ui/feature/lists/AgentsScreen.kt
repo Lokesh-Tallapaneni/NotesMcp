@@ -90,7 +90,7 @@ private fun RuleRow(rule: AgentRule, state: CatalogUiState, onCatalog: (CatalogE
         SwitchRow(
             label = rule.label,
             checked = rule.enabled,
-            onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it))) },
+            onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it, rule.label))) },
             modifier = Modifier.padding(horizontal = Spacing.lg),
             enabled = state.adminAvailable
         )

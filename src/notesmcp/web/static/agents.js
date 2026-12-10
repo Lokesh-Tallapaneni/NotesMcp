@@ -60,7 +60,7 @@
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;
     var box = e.target, want = box.checked;
-    NM.server.agents.setRule(rule, want).then(function () { $("rules-err").textContent = ""; NM.toast(want ? "Rule on" : "Rule off"); }).catch(function (err) { box.checked = !want; $("rules-err").textContent = err.message; });
+    NM.server.agents.setRule(rule, want).then(function () { $("rules-err").textContent = ""; NM.toast((want ? "Rule on: " : "Rule off: ") + box.getAttribute("aria-label")); }).catch(function (err) { box.checked = !want; $("rules-err").textContent = err.message; });
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "thread-form") return;

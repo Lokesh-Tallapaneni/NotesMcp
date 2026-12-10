@@ -2016,7 +2016,8 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
             page.get_by_label("Let agents create local notes freely").is_checked(),
         ]
         deletes.check()
-        page.locator(".toast.show", has_text="Rule on").wait_for()
+        toast = page.locator(".toast.show", has_text="Rule on: Hold deletes and archives by agents")
+        toast.wait_for()
         page.reload()
         page.get_by_label("Hold deletes and archives by agents").wait_for()
         out["persisted"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
