@@ -1841,6 +1841,10 @@ h2.h2 {
 .section {
   margin-top: 28px;
 }
+/* The project page's side column: any of its sections may be hidden, so the gap goes between the shown ones. */
+#project-body > aside > section:not([hidden]) ~ section:not([hidden]) {
+  margin-top: 28px;
+}
 .section-head {
   display: flex;
   align-items: baseline;
@@ -2194,6 +2198,7 @@ body.v3 .field:focus-visible {
 .seg button {
   height: 28px;
   padding: 0 12px;
+  white-space: nowrap;
   border: 0;
   border-radius: calc(var(--r-ctl) - 2px);
   background: none;
@@ -3730,7 +3735,8 @@ dialog[open] {
 }
 /* Keyboard shortcuts mean nothing on a touch-only screen. */
 @media (hover: none) and (pointer: coarse) {
-  .hints {
+  .hints,
+  #side kbd {
     display: none;
   }
 }

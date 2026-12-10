@@ -13,6 +13,7 @@
   function fetchAgents() {
     return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules()]);
   }
+  var TOOLSETS = { full: "All tools", core: "Core tools", search: "Search tools" };
   function paintAgents(r) {
     var d = r[0], k = r[1], now = Date.now(), thread = r[2].items.slice().reverse(), rules = r[3].rules;
     var live = k.live_now;
@@ -21,7 +22,7 @@
     var banner = k.pending_review ? '<div class="agent-note s-7d0b01b" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + NM.REVIEW.pending(k.pending_review) + '</b> <a class="link" href="/review">Open Review</a></div></div>' : "";
     var modeLine = '<p class="meta u-mt-8"><b>Review mode: ' + NM.esc(NM.REVIEW.mode) + '.</b> ' + NM.esc(NM.REVIEW.modeNote) + '</p>';
     var tiles = '<div class="panel s-bb4503a tile-strip">' +
-      kpi("Active now", live, "keys used in the last 5 minutes") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
+      kpi("Active now", live, "keys used in the last 5 minutes") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", TOOLSETS[k.toolset] || NM.esc(k.toolset), "Set by the server") + "</div>";
     var table = k.items.length ? '<table class="grid"><thead><tr><th>Key</th><th>Access</th><th>Status</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.items.map(function (x) {
       return '<tr><td><div class="s-5a5e368">' + NM.actorBadge({ actor_kind: x.kind, actor: x.label }) + '<div><div class="u-weight-500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + "</div>" + (x.reach ? '<div class="meta">Reaches ' + NM.esc(x.reach) + "</div>" : "") + '</div></div></td><td><span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + (x.status === "active" ? '<span class="s-e66b7f0">● Active now</span>' : x.status === "idle" ? "Idle · last seen " + NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">Never used</span>') + '</td><td class="num">' + x.changes_today + "</td><td>" + (x.last_change ? NM.esc(x.last_change.op) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">none</span>') + "</td></tr>";
     }).join("") + "</tbody></table>" : "";
