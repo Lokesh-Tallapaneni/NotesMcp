@@ -31,6 +31,16 @@
     var s = String(url == null ? "" : url).trim();
     return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
   };
+  /* Plain text as escaped HTML with each web address a link that opens in a new tab; a trailing full stop,
+     comma or closing bracket stays text. */
+  NM.linkify = function (text) {
+    return String(text == null ? "" : text).split(/(https?:\/\/[^\s<>"']+)/i).map(function (part, i) {
+      if (i % 2 === 0) return NM.esc(part);
+      var url = part.replace(/[.,;:!?)\]]+$/, ""), rest = part.slice(url.length);
+      if (!NM.safeUrl(url)) return NM.esc(part);
+      return '<a class="link" href="' + NM.esc(url) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(url) + "</a>" + NM.esc(rest);
+    }).join("");
+  };
   /* An href or src value ready for markup: a path on this server or a safe web link, else "#". */
   NM.href = function (url) {
     var s = String(url == null ? "" : url).trim();

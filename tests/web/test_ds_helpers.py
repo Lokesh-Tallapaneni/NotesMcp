@@ -1841,3 +1841,24 @@ def test_a_complete_button_draws_a_circle_never_the_overdue_warning(
     status: str | None, shape: str
 ) -> None:
     assert f'class="st {shape}"' in run_ds(f"NM.completeGlyph({json.dumps(status)})")
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        (
+            "See https://example.com/a?b=1.",
+            'See <a class="link" href="https://example.com/a?b=1" target="_blank" rel="noopener noreferrer">https://example.com/a?b=1</a>.',
+        ),
+        (
+            "(http://x.test)",
+            '(<a class="link" href="http://x.test" target="_blank" rel="noopener noreferrer">http://x.test</a>)',
+        ),
+        ("<b>no</b> javascript:alert(1)", "&lt;b&gt;no&lt;/b&gt; javascript:alert(1)"),
+        (None, ""),
+    ],
+)
+def test_linkify_makes_web_addresses_links_and_escapes_the_rest(
+    text: str | None, html: str
+) -> None:
+    assert run_ds(f"NM.linkify({json.dumps(text)})") == html
