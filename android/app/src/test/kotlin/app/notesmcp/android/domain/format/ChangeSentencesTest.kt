@@ -21,6 +21,15 @@ class ChangeSentencesTest {
     }
 
     @Test
+    fun `a synced change reads as what the tool did, and a synced delete says Deleted`() {
+        assertEquals(ChangeSentence.Created, ChangeSentences.ofOp("sync_create"))
+        assertEquals(ChangeSentence.MarkedDone, ChangeSentences.ofOp("sync_complete"))
+        assertEquals(ChangeSentence.Reopened, ChangeSentences.ofOp("sync_reopen"))
+        assertEquals(ChangeSentence.Edited, ChangeSentences.ofOp("sync_update"))
+        assertEquals(listOf(ChangeSentence.Deleted), of("sync_delete"))
+    }
+
+    @Test
     fun `a repeat change says whether it now repeats, and the operation alone says it changed`() {
         val set = DiffLine("repeat", null, "{\"rule\":\"weeks:1\",\"label\":\"Weekly\"}")
         assertEquals(listOf(ChangeSentence.RepeatChanged(true)), of("set_repeat", set))
