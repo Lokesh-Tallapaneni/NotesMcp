@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,7 +44,9 @@ data class BoardLane(
     val total: Int,
     val cards: List<BoardCard>,
     val more: BoardMore? = null,
-    val limit: Int = LANE_SHOWN
+    val limit: Int = LANE_SHOWN,
+    /** False for a column no card can be moved into (a records board's "Other values"); "Move to" leaves it out. */
+    val takesMoves: Boolean = true
 )
 
 /**
@@ -50,8 +54,7 @@ data class BoardLane(
  * A tap opens a card; a long-press asks where to move it, since dragging across a narrow screen is not reliable.
  */
 @Composable
-fun Board(lanes: List<BoardLane>, onOpen: (String) -> Unit, onMove: (BoardCard, String) -> Unit) {
-    var moving by rememberSaveable { mutableStateOf<String?>(null) }
+fun Board(lanes: List<BoardLane>, moves: BoardMoves, onOpen: (String) -> Unit, onMove: (BoardCard, String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val laneWidth = minOf(maxWidth * LANE_SHARE, LANE_MAX_WIDTH)
@@ -61,15 +64,50 @@ fun Board(lanes: List<BoardLane>, onOpen: (String) -> Unit, onMove: (BoardCard, 
         ) {
             items(lanes, key = { it.key }) { lane ->
                 val open = lane.key in expanded
-                Lane(lane, open, Modifier.width(laneWidth), onOpen, {
-                    moving = it.id
+                Lane(lane, open, Modifier.width(laneWidth), onOpen, { card ->
+                    moves.ask(BoardMoveAsk(card, lane.key, lanes, onMove))
                 }) { expanded = expanded + lane.key }
             }
         }
     }
-    val card = moving?.let { id -> lanes.firstNotNullOfOrNull { lane -> lane.cards.firstOrNull { it.id == id } } }
-    val from = moving?.let { id -> lanes.firstOrNull { lane -> lane.cards.any { it.id == id } }?.key }
-    MoveSheet(card, from, lanes, { moving = null }) { to -> card?.let { onMove(it, to) } }
+}
+
+internal data class BoardMoveAsk(
+    val card: BoardCard,
+    val from: String,
+    val lanes: List<BoardLane>,
+    val onMove: (BoardCard, String) -> Unit
+)
+
+/**
+ * The card a long-press asked to move. A board scrolls inside a screen's list, where a sheet has no height to take,
+ * so the screen draws [BoardMoveSheet] in its own overlay layer, as it does its other sheets.
+ */
+@Stable
+class BoardMoves {
+    internal var asked by mutableStateOf<BoardMoveAsk?>(null)
+        private set
+    internal var open by mutableStateOf(false)
+        private set
+
+    internal fun ask(ask: BoardMoveAsk) {
+        asked = ask
+        open = true
+    }
+
+    internal fun close() {
+        open = false
+    }
+}
+
+@Composable
+fun rememberBoardMoves(): BoardMoves = remember { BoardMoves() }
+
+/** "Move to…" for the card [moves] holds; it keeps the last card while it slides away. */
+@Composable
+fun BoardMoveSheet(moves: BoardMoves) {
+    val ask = moves.asked
+    MoveSheet(moves.open, ask, moves::close)
 }
 
 @Composable
@@ -119,24 +157,19 @@ private fun CardView(card: BoardCard, onOpen: (String) -> Unit, onLongPress: (Bo
     }
 }
 
-/** "Move to…": every column, the one it is in marked; choosing that one just closes the sheet. */
+/** "Move to…": every column a card can go to, the one it is in marked; choosing that one just closes the sheet. */
 @Composable
-private fun MoveSheet(
-    card: BoardCard?,
-    from: String?,
-    lanes: List<BoardLane>,
-    onClose: () -> Unit,
-    onPick: (String) -> Unit
-) {
-    BottomSheet(visible = card != null, onDismiss = onClose) {
+private fun MoveSheet(visible: Boolean, ask: BoardMoveAsk?, onClose: () -> Unit) {
+    BottomSheet(visible = visible && ask != null, onDismiss = onClose) {
+        if (ask == null) return@BottomSheet
         SheetTitle(stringResource(R.string.board_move_to))
-        card?.let { AppText(Markdown.plainTitle(it.title), style = AppTheme.type.secondary, maxLines = 2) }
-        lanes.forEach { lane ->
-            val here = lane.key == from
+        AppText(Markdown.plainTitle(ask.card.title), style = AppTheme.type.secondary, maxLines = 2)
+        ask.lanes.filter { it.takesMoves || it.key == ask.from }.forEach { lane ->
+            val here = lane.key == ask.from
             val label = if (here) stringResource(R.string.board_here_now, lane.label) else lane.label
             ChoiceButton(label, selected = here) {
                 onClose()
-                if (!here) onPick(lane.key)
+                if (!here) ask.onMove(ask.card, lane.key)
             }
         }
     }

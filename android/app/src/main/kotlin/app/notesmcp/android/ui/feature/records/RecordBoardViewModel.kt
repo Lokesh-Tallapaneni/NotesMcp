@@ -32,8 +32,14 @@ sealed interface RecordBoardNotice {
         val cardId: String,
         val title: String,
         val to: String,
-        val undoTo: String?
+        val undoTo: String?,
+        /** The value Undo writes back: the card's own, which for "Other values" is none of the options. */
+        val undoValue: String? = null
     ) : RecordBoardNotice
+
+    /** A move the board refuses before sending it (into "Other values", or emptying a required field). */
+    data class Refused(override val id: Long, val title: String, val field: String, val why: RecordBoard.Refusal) :
+        RecordBoardNotice
 
     /** The record changed elsewhere since the board read it, so it stayed; the board was read again. */
     data class Stale(override val id: Long, val title: String) : RecordBoardNotice
@@ -44,7 +50,11 @@ sealed interface RecordBoardNotice {
 data class RecordBoardState(
     /** The enum field the columns are; null until a type with one is shown. */
     val field: String? = null,
+    /** Every column read; [shown] are the ones drawn. */
     val keys: List<String> = emptyList(),
+    val shown: List<String> = emptyList(),
+    /** The shown columns a card may be moved into. */
+    val targets: Set<String> = emptySet(),
     val columns: Map<String, RecordBoardColumn> = emptyMap(),
     val loading: Boolean = false,
     val error: AppError? = null,
@@ -91,8 +101,10 @@ class RecordBoardViewModel(
                 if (failure != null) {
                     state.copy(loading = false, error = failure.error)
                 } else {
-                    val columns = keys.zip(pages).associate { (key, page) -> key to (page as AppResult.Success).value }
-                    state.copy(loading = false, columns = columns)
+                    val read = keys.zip(pages).associate { (key, page) -> key to (page as AppResult.Success).value }
+                    val columns = RecordBoard.settled(read)
+                    val shown = shownFor(columns)
+                    state.copy(loading = false, columns = columns, shown = shown, targets = targetsOf(shown))
                 }
             }
         }
@@ -107,7 +119,8 @@ class RecordBoardViewModel(
             val page = read(type, field, key, cursor)
             if (page is AppResult.Success) {
                 mutableState.update { state ->
-                    val more = column.copy(cards = column.cards + page.value.cards, next = page.value.next)
+                    val cards = column.cards + RecordBoard.kept(key, page.value.cards)
+                    val more = column.copy(cards = cards, next = page.value.next)
                     state.copy(columns = state.columns + (key to more))
                 }
             }
@@ -118,8 +131,24 @@ class RecordBoardViewModel(
         val columns = mutableState.value.columns
         val from = RecordBoard.columnOf(columns, cardId) ?: return
         val card = columns.getValue(from).cards.first { it.id == cardId }
-        if (from != to) send(card, from, to, undoable = true)
+        if (from == to) return
+        val field = groupField() ?: return
+        val why = RecordBoard.refusal(field, to)
+        if (why != null) {
+            val notice = RecordBoardNotice.Refused(nextNotice++, card.title, field.name, why)
+            mutableState.update { it.copy(notice = notice) }
+            return
+        }
+        send(card, from, to, RecordBoard.valueOf(to), undoable = true)
     }
+
+    private fun groupField() = mutableState.value.field?.let { name -> definition?.field(name) }
+
+    private fun shownFor(columns: Map<String, RecordBoardColumn>): List<String> =
+        groupField()?.let { RecordBoard.shown(it, columns) }.orEmpty()
+
+    private fun targetsOf(shown: List<String>): Set<String> =
+        groupField()?.let { field -> shown.filter { RecordBoard.refusal(field, it) == null }.toSet() }.orEmpty()
 
     /** Undo of notice [noticeId]: the card goes back where it was, with the version the move left it at. */
     fun undo(noticeId: Long) {
@@ -129,21 +158,22 @@ class RecordBoardViewModel(
         mutableState.update { it.copy(notice = null) }
         val columns = mutableState.value.columns
         val now = RecordBoard.columnOf(columns, moved.cardId) ?: return
-        send(columns.getValue(now).cards.first { it.id == moved.cardId }, now, back, undoable = false)
+        send(columns.getValue(now).cards.first { it.id == moved.cardId }, now, back, moved.undoValue, undoable = false)
     }
 
     fun dismissNotice(id: Long) = mutableState.update { if (it.notice?.id == id) it.copy(notice = null) else it }
 
-    private fun send(card: RecordBoardCard, from: String, to: String, undoable: Boolean) {
+    private fun send(card: RecordBoardCard, from: String, to: String, value: String?, undoable: Boolean) {
         val type = definition ?: return
         val field = mutableState.value.field ?: return
-        mutableState.update { it.copy(columns = RecordBoard.moved(it.columns, card, from, to)) }
+        mutableState.update { state ->
+            state.copy(columns = RecordBoard.moved(state.columns, card, from, to).withValue(card.id, value))
+        }
         viewModelScope.launch {
-            val value = RecordBoard.valueOf(to)
             val result = editor.setField(projectId, type.name, RecordFieldChange(card.id, field, value, card.updatedAt))
             when (result) {
                 is AppResult.Success -> {
-                    val fresh = card.copy(updatedAt = result.value ?: card.updatedAt)
+                    val fresh = card.copy(updatedAt = result.value ?: card.updatedAt, value = value)
                     mutableState.update { state ->
                         state.copy(
                             columns = state.columns.mapValues { (_, column) ->
@@ -154,9 +184,8 @@ class RecordBoardViewModel(
                                 card.id,
                                 card.title,
                                 to,
-                                from.takeIf {
-                                    undoable
-                                }
+                                from.takeIf { undoable },
+                                if (from == RecordBoard.OTHER) card.value else RecordBoard.valueOf(from)
                             )
                         )
                     }
@@ -174,7 +203,7 @@ class RecordBoardViewModel(
         }
         mutableState.update {
             it.copy(
-                columns = RecordBoard.moved(it.columns, card, to, from),
+                columns = RecordBoard.moved(it.columns, card, to, from).withValue(card.id, card.value),
                 notice = RecordBoardNotice.Failed(nextNotice++, card.title, error)
             )
         }
@@ -189,7 +218,13 @@ class RecordBoardViewModel(
         val filters = query.filters.mapNotNull { filter ->
             val def = type.field(filter.field) ?: return@mapNotNull null
             RecordFilterValue.of(def, filter.value, zone)?.let { Triple(filter.field, filter.op, it) }
-        } + RecordBoard.filter(field, key)
+        } + type.field(field)?.let { RecordBoard.filters(it, key) }.orEmpty()
         return editor.boardColumn(projectId, type, query, RecordColumnRead(field, filters, cursor))
     }
 }
+
+/** A moved card now holds [value], so "Other values" and the stray mark follow it. */
+private fun Map<String, RecordBoardColumn>.withValue(cardId: String, value: String?): Map<String, RecordBoardColumn> =
+    mapValues { (_, column) ->
+        column.copy(cards = column.cards.map { if (it.id == cardId) it.copy(value = value) else it })
+    }

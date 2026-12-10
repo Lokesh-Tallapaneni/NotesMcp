@@ -31,6 +31,7 @@ import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordBoard
 import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.domain.record.RecordView
+import app.notesmcp.android.ui.common.BoardMoveSheet
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.LoadMoreRow
@@ -41,6 +42,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.commentThread
 import app.notesmcp.android.ui.common.openingFrom
+import app.notesmcp.android.ui.common.rememberBoardMoves
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
@@ -120,6 +122,7 @@ fun RecordTypeRoute(
     val boardType = type?.takeIf { boardAsked && RecordBoard.groupable(it).isNotEmpty() }
     val onBoard = boardType != null
     if (boardType != null) LaunchedEffect(boardType, query, groupBy) { board.show(boardType, query, groupBy) }
+    val moves = rememberBoardMoves()
     Box(modifier) {
         ResourceRoute(
             rows(query),
@@ -148,7 +151,7 @@ fun RecordTypeRoute(
                 )
             }
             if (onBoard) {
-                item(key = "board", contentType = "board") { RecordBoardView(boardState, board, onOpenRecord) }
+                item(key = "board", contentType = "board") { RecordBoardView(boardState, board, moves, onOpenRecord) }
                 return@ResourceRoute
             }
             if (page.rows.isEmpty()) {
@@ -199,6 +202,7 @@ fun RecordTypeRoute(
             RecordFilterSheet(sheet == RecordTableSheet.FILTER, it, query, change, close)
             RecordSetFieldSheet(picking, it, batch)
         }
+        BoardMoveSheet(moves)
         RecordDeleteConfirm(picking, batch)
         RecordBatchToast(picking, batch, Modifier.align(Alignment.BottomCenter))
         RecordBoardToast(boardState.notice, board, Modifier.align(Alignment.BottomCenter))

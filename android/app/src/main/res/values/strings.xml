@@ -724,6 +724,8 @@
     <string name="board_doing">Doing</string>
     <string name="board_done">Done</string>
     <string name="board_no_value">No value</string>
+    <string name="board_other_values">Other values</string>
+    <string name="board_pick_an_option">Pick one of the options for %1$s.</string>
     <string name="board_by">By %1$s</string>
     <string name="board_move_to">Move to…</string>
     <string name="board_here_now">%1$s · here now</string>

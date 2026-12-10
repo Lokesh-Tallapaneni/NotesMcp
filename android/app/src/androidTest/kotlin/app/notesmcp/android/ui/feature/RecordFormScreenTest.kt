@@ -115,7 +115,7 @@ class RecordFormScreenTest {
         rule.onNodeWithText("Title *").assertIsDisplayed()
         rule.onNodeWithText("applied").assertExists()
         rule.onNodeWithText("offer").assertExists()
-        rule.onNodeWithText("Find Company").assertExists()
+        rule.onNodeWithText("Find company").assertExists()
         rule.onNodeWithText("One per line").assertExists()
         rule.onNodeWithText("YYYY-MM-DD").assertExists()
     }

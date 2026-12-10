@@ -17,9 +17,46 @@ class RecordBoardTest {
     )
 
     @Test
-    fun `an optional field gets a No value column and a required one does not`() {
-        assertEquals(listOf("Lead", "Won", ""), RecordBoard.keys(stage))
-        assertEquals(listOf("S", "L"), RecordBoard.keys(size))
+    fun `every field reads a No value and an Other values column after its options`() {
+        assertEquals(listOf("Lead", "Won", "", RecordBoard.OTHER), RecordBoard.keys(stage))
+        assertEquals(listOf("S", "L", "", RecordBoard.OTHER), RecordBoard.keys(size))
+    }
+
+    @Test
+    fun `No value always shows on an optional field, and the extra columns only while a record is in them`() {
+        val empty = RecordBoardColumn(0, emptyList(), null)
+        val none = mapOf("" to empty, RecordBoard.OTHER to empty)
+        assertEquals(listOf("Lead", "Won", ""), RecordBoard.shown(stage, none))
+        assertEquals(listOf("S", "L"), RecordBoard.shown(size, none))
+        val some = mapOf("" to empty.copy(total = 1), RecordBoard.OTHER to empty.copy(total = 2))
+        assertEquals(listOf("S", "L", "", RecordBoard.OTHER), RecordBoard.shown(size, some))
+    }
+
+    @Test
+    fun `Other values reads every value outside the options and leaves the empty ones to No value`() {
+        assertEquals(
+            listOf(Triple("stage", "ne", "Lead"), Triple("stage", "ne", "Won")),
+            RecordBoard.filters(stage, RecordBoard.OTHER)
+        )
+        val stray = RecordBoardCard("r1", "Acme", null, "v1", value = "Lost")
+        val blank = RecordBoardCard("r2", "Beta", null, "v1", value = null)
+        val columns = RecordBoard.settled(
+            mapOf(
+                "" to RecordBoardColumn(1, listOf(blank), null),
+                RecordBoard.OTHER to RecordBoardColumn(2, listOf(stray, blank), null)
+            )
+        )
+        assertEquals(RecordBoardColumn(1, listOf(stray), null), columns[RecordBoard.OTHER])
+        assertEquals(listOf(stray), RecordBoard.kept(RecordBoard.OTHER, listOf(stray, blank)))
+        assertEquals(listOf(stray, blank), RecordBoard.kept("Lead", listOf(stray, blank)))
+    }
+
+    @Test
+    fun `a move into Other values, or a required field into No value, is refused before it is sent`() {
+        assertEquals(RecordBoard.Refusal.PICK_AN_OPTION, RecordBoard.refusal(stage, RecordBoard.OTHER))
+        assertEquals(RecordBoard.Refusal.REQUIRED, RecordBoard.refusal(size, ""))
+        assertNull(RecordBoard.refusal(stage, ""))
+        assertNull(RecordBoard.refusal(size, "L"))
     }
 
     @Test
@@ -31,8 +68,8 @@ class RecordBoardTest {
 
     @Test
     fun `a column reads its value, or the empty field, with each row's version`() {
-        assertEquals(Triple("stage", "eq", "Won"), RecordBoard.filter("stage", "Won"))
-        assertEquals("is_empty", RecordBoard.filter("stage", "").second)
+        assertEquals(listOf(Triple("stage", "eq", "Won")), RecordBoard.filters(stage, "Won"))
+        assertEquals("is_empty", RecordBoard.filters(stage, "").single().second)
         assertEquals(listOf("title", "stage", "size", "updated_at"), RecordBoard.fields(deal, "size"))
         assertNull(RecordBoard.valueOf(""))
     }

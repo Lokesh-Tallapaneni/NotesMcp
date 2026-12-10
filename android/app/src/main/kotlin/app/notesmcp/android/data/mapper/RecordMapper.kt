@@ -87,14 +87,12 @@ fun RecordRowsDto.toRows(zone: ZoneId = ZoneOffset.UTC) = RecordRows(
 
 /** A column page of the board: each row's title, two of its other values, and its version, which is not shown. */
 fun RecordRowsDto.toBoardColumn(field: String, zone: ZoneId = ZoneOffset.UTC): RecordBoardColumn {
-    val versions = rows.associate { row ->
-        row.getValue(ID_KEY).jsonPrimitive.content to
-            (row[RecordBoard.VERSION_FIELD] as? JsonPrimitive)?.contentOrNull
-    }
+    val raw = rows.associateBy { it.getValue(ID_KEY).jsonPrimitive.content }
+    fun text(id: String, name: String) = (raw[id]?.get(name) as? JsonPrimitive)?.contentOrNull?.ifEmpty { null }
     val cards = toRows(zone).rows.map { row ->
         val shown = row.cells.filter { it.name != field && it.name != RecordBoard.VERSION_FIELD }
         val detail = shown.take(BOARD_CARD_VALUES).joinToString(" · ") { it.text }.ifEmpty { null }
-        RecordBoardCard(row.id, row.title, detail, versions[row.id])
+        RecordBoardCard(row.id, row.title, detail, text(row.id, RecordBoard.VERSION_FIELD), text(row.id, field))
     }
     return RecordBoardColumn(total, cards, nextCursor)
 }
