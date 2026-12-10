@@ -16,7 +16,7 @@
   }
   function who(c) { return NM.actorBadge(c); }
   function rel(n, pill, sub) {
-    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div></div>";
+    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '"><span>' + NM.title(n.title) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div></div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
   /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */

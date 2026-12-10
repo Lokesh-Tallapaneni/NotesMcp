@@ -1853,6 +1853,24 @@ a.link.solo {
   align-items: center;
   min-height: var(--hit);
 }
+/* A link that stands alone (a breadcrumb, a relation, a chain step, "All") is a 24 px target. An
+   invisible layer grows the tap area around the words, so the row keeps its drawn height; a link inside
+   a sentence or rendered markdown keeps its line, as WCAG 2.5.8 allows. */
+a.link:not(:is(p, .md, .meta-line) a),
+a.chain-link,
+details.fold > summary {
+  position: relative;
+}
+a.link:not(:is(p, .md, .meta-line) a)::before,
+a.chain-link::before,
+details.fold > summary::before {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - var(--hit) / 2));
+  bottom: min(0px, calc(50% - var(--hit) / 2));
+  left: min(0px, calc(50% - var(--hit) / 2));
+  right: min(0px, calc(50% - var(--hit) / 2));
+}
 /* A text-style button (Remove, Show again): no native button chrome, a 24px hit area. */
 button.link {
   min-height: 24px;
@@ -2689,7 +2707,7 @@ table.grid th.num {
 }
 .task {
   display: grid;
-  grid-template-columns: 28px 22px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 28px 24px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 10px;
   min-height: 48px;
@@ -3460,7 +3478,7 @@ bdi {
     max-width: none;
   }
   .task {
-    grid-template-columns: 22px minmax(0, 1fr) auto;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
   }
   .task .t-due {
     width: auto;
