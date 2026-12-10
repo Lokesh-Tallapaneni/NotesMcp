@@ -42,7 +42,7 @@ CONSOLE_DARK = {
         ("--bg", "#fafafa"),
         ("--surface", "#ffffff"),
         ("--sidebar", "#f4f4f5"),
-        ("--selected", "#dfdfe3"),
+        ("--selected", "#d6d6da"),
         ("--ink", "#171717"),
         ("--ink-2", "#525252"),
         ("--ink-3", "#636368"),
@@ -259,3 +259,22 @@ def test_the_server_renders_the_saved_palette_on_every_page() -> None:
         assert "nm-palette" not in head, (
             f"{name}: the palette lives on the server, not in the browser"
         )
+
+
+ALL_SIX = [("graphite light", LIGHT), ("graphite dark", DARK), *READABLE]
+# Hover and selection tints sit on the page, on panels and on the sidebar.
+TINTED = [
+    (tint, ground)
+    for tint in ("--hover", "--selected")
+    for ground in ("--surface", "--bg", "--sidebar")
+]
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+@pytest.mark.parametrize(("tint", "ground"), TINTED)
+def test_every_hover_and_selection_tint_is_visible(
+    theme: str, tokens: dict[str, str], tint: str, ground: str
+) -> None:
+    assert _contrast(tokens[tint], tokens[ground]) >= 1.3, (theme, tint, ground)
+
+

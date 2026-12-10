@@ -1260,8 +1260,8 @@
   --bg: #fafafa;
   --surface: #ffffff;
   --sidebar: #f4f4f5;
-  --selected: #dfdfe3;
-  --hover: #d9d9de;
+  --selected: #d6d6da;
+  --hover: #d0d0d5;
   --ink: #171717;
   --ink-2: #525252;
   --ink-3: #636368;
@@ -1312,7 +1312,7 @@
   --bg: #141415;
   --surface: #19191b;
   --sidebar: #0f0f10;
-  --selected: #2e2e33;
+  --selected: #2f2f34;
   --hover: #353539;
   --ink: #ededed;
   --ink-2: #a1a1a6;
@@ -1346,8 +1346,8 @@
   --bg: #f4f3ef;
   --surface: #fbfaf8;
   --sidebar: #eeede8;
-  --selected: #e1ded6;
-  --hover: #d9d5cb;
+  --selected: #d3d0c9;
+  --hover: #cecac1;
   --ink: #16140f;
   --ink-2: #56524a;
   --ink-3: #625e55;
@@ -1379,7 +1379,7 @@
   --bg: #141311;
   --surface: #1b1a17;
   --sidebar: #181714;
-  --selected: #2a2823;
+  --selected: #32302b;
   --hover: #37342e;
   --ink: #ece8df;
   --ink-2: #b8b2a5;
@@ -1426,8 +1426,8 @@
   --bg: #f6f3ec;
   --surface: #fbf9f2;
   --sidebar: #f2eee5;
-  --selected: #dfdacc;
-  --hover: #dbd5c6;
+  --selected: #d6d1c4;
+  --hover: #d1cbbd;
   --ink: #12100e;
   --ink-2: #4f4b43;
   --ink-3: #625e51;
@@ -4181,13 +4181,30 @@ h2.palette-head {
   margin: 8px 0 0;
 }
 
-/* A choice shown as a card with a radio on its left (Connect and Access settings). */
+/* A choice shown as a card with a radio on its left (Connect and Access settings). The chosen card is
+   tinted and edged in the accent, so the choice reads at a glance and not only from a small radio. */
 .kind-card {
   display: flex;
   gap: 10px;
   align-items: flex-start;
   padding: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+}
+.kind-card:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+@media (hover: hover) {
+  .kind-card:not(:has(input:checked)):not(:has(input:disabled)):hover {
+    background: var(--hover);
+  }
+  .rec-table tbody tr.selectable:hover {
+    background: var(--hover);
+  }
+}
 /* Who can reach NotesMCP (Settings, Access, and the first-run steps). */
 .reach-page {
   display: grid;
