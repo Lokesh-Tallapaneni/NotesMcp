@@ -22,6 +22,13 @@
       NM.server.tasks.byProject(),
     ]);
   }
+  // Overdue text comes first and in the overdue colour, as in every other list; a future date stays plain.
+  function nextDue(next) {
+    var when = next.days_overdue > 0
+      ? '<span class="due-over" title="' + NM.esc(NM.day(next.due_at)) + '">' + NM.overdueLabel(next.days_overdue) + "</span>"
+      : '<span class="meta nums">' + NM.esc(NM.day(next.due_at)) + "</span>";
+    return when + ' <span class="next-due">' + NM.title(next.title) + "</span>";
+  }
   function paintProjects(r) {
     var counts = r[1].by_project, open = r[2], all = r[0].items;
     var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
@@ -70,7 +77,7 @@
         var groupRow = "";
         if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(NM.srcName(p.source)) + "</b></td></tr>"; }
         // Its items are hidden while archived, so it shows no health, progress or figures.
-        var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : '<td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? '<span class="meta nums">' + NM.esc(NM.day(next.due_at)) + '</span> <span class="next-due">' + NM.title(next.title) + "</span>" : '<span class="muted">—</span>') + '';
+        var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : '<td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? nextDue(next) : '<span class="muted">—</span>') + '';
         return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td>' + cells + '</td><td class="s-4ede699">' + actions + "</td></tr>";
       }).join("") + "</tbody></table>";
   }
