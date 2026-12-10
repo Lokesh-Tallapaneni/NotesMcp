@@ -42,6 +42,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: an empty board column is only its header, as on the web, instead of a full-width "Nothing in …" lane.
 - Android: link rows show whether the linked item is an open task, a done task or a note, put the link type above the title, and let a long title take two lines, as on the web.
 - Android: web addresses in comments are links that open in the browser, with the same rule as the web (the cases are shared in `android/fixtures/linkify_cases.json`).
 - Android: a record stored breaking its type's rules (report mode) says so as on the web: rows read "breaks 2 rules", the record page says "This record breaks 2 rules." with each rule under its field, the form opens with them filled in, and the save toast adds "· breaks 2 rules" with Open.
